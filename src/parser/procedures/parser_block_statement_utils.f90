@@ -312,14 +312,29 @@ contains
         integer, intent(in) :: stmt_start
         integer, intent(in) :: stmt_line
 
-        integer :: pos
+        integer :: pos, depth
 
         stmt_end = stmt_start
+        depth = 0
         do pos = stmt_start, size(all_tokens)
             if (all_tokens(pos)%line /= stmt_line) then
                 stmt_end = pos - 1
                 return
             end if
+            if (all_tokens(pos)%kind /= TK_OPERATOR) cycle
+            select case (all_tokens(pos)%text)
+            case ("(", "[")
+                depth = depth + 1
+            case (")", "]")
+                depth = depth - 1
+            case (";")
+                ! A semicolon ends the statement: the rest of the line holds
+                ! further statements that the caller parses one by one.
+                if (depth == 0) then
+                    stmt_end = pos - 1
+                    return
+                end if
+            end select
         end do
         stmt_end = size(all_tokens)
     end function locate_single_line_end

@@ -87,6 +87,10 @@ contains
                 token = parser%consume()
                 cycle
             end if
+            if (token%kind == TK_OPERATOR .and. token%text == ";") then
+                token = parser%consume()
+                cycle
+            end if
 
             if (token%kind == TK_COMMENT) then
                 stmt_index = parse_comment_or_directive(parser, arena, token)
@@ -1182,6 +1186,10 @@ contains
                 procedure_name)) exit
 
             if (token%kind == TK_NEWLINE) then
+                token = parser%consume()
+                cycle
+            end if
+            if (token%kind == TK_OPERATOR .and. token%text == ";") then
                 token = parser%consume()
                 cycle
             end if
