@@ -45,7 +45,7 @@ use semantic_validation_utils, only: int_to_str
 use ast_nodes_data, only: declaration_node
 use semantic_context_types, only: semantic_context_base_t
 use semantic_input_mode, only: INPUT_MODE_LAZY, INPUT_MODE_STANDARD
-use semantic_implicit_typing, only: type_dimension_only_arrays
+use semantic_implicit_typing, only: type_implicit_entities
 use semantic_operating_mode, only: OPERATING_MODE_INFER, &
     OPERATING_MODE_STRICT
 use debug_trace, only: trace_is_enabled
@@ -130,7 +130,7 @@ contains
                                     ctx%input_mode == INPUT_MODE_STANDARD)
         call validate_kind_selectors(arena, ctx%errors)
         if (ctx%input_mode == INPUT_MODE_STANDARD) &
-            call type_dimension_only_arrays(arena)
+            call type_implicit_entities(arena)
 
         ! Whole-arena scoping-unit checks. They run for every root kind,
         ! including a bare module root, which the dispatch below skips.
