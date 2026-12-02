@@ -10,7 +10,6 @@ module frontend_transformation_structure
     use procedure_classification, only: should_hoist_procedure, &
         procedure_has_entry_statement
     use frontend_transformation_common, only: transform_context_t, format_options_t
-    use compiler_arena, only: compiler_arena_t
     use codegen_arena_interface, only: generate_code_from_arena
     use codegen_basic_utils, only: add_line_continuations
     use codegen_indent, only: set_indent_config, get_indent_config, &

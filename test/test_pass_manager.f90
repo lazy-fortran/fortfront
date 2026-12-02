@@ -7,7 +7,7 @@ program test_pass_manager
         PASS_MONOMORPHIZATION, PASS_CODEGEN
     use frontend_final_passes, only: semantic_pass, standardization_pass, &
         monomorphization_pass, codegen_pass
-    use compiler_arena, only: compiler_arena_t
+    use ast_arena_modern, only: ast_arena_t, create_ast_arena
     use transformation_api, only: transform_lazy_fortran_string
     implicit none
 
@@ -100,7 +100,7 @@ contains
         integer, intent(inout) :: tests_run, tests_passed
         type(pass_manager_t) :: manager
         type(pass_context_t) :: ctx
-        type(compiler_arena_t), target :: arena
+        type(ast_arena_t), target :: arena
 
         tests_run = tests_run + 1
 
@@ -118,8 +118,8 @@ contains
             .true., codegen_pass)
 
         ! Initialize minimal context
-        call arena%init()
-        ctx%compiler_arena => arena
+        arena = create_ast_arena(16)
+        ctx%arena => arena
         ctx%prog_index = 0
         allocate (character(len=0) :: ctx%error_msg)
         ctx%enable_ast_wrapping = .false.

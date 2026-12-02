@@ -1,7 +1,7 @@
 module frontend_pass_manager
     ! Lightweight pass manager for frontend transformation pipeline
     ! Based on GCC's gfc_run_passes architecture
-    use compiler_arena, only: compiler_arena_t
+    use ast_arena_modern, only: ast_arena_t
     use call_graph_signatures_mod, only: signatures_map_t
     use debug_trace, only: trace_enter, trace_leave
     use semantic_operating_mode, only: OPERATING_MODE_INFER
@@ -31,7 +31,7 @@ module frontend_pass_manager
 
     ! Pass context - shared data passed between passes
     type :: pass_context_t
-        type(compiler_arena_t), pointer :: compiler_arena => null()
+        type(ast_arena_t), pointer :: arena => null()
         integer :: prog_index
         character(len=:), allocatable :: output
         character(len=:), allocatable :: error_msg

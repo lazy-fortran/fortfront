@@ -40,7 +40,6 @@ contains
         type(semantic_context_t) :: ctx
         logical :: handled
 
-        call context%compiler_arena%next_phase("semantic")
 
         handled = .false.
         call create_semantic_context(ctx)
@@ -48,32 +47,32 @@ contains
         ctx%operating_mode = context%operating_mode
 
         if (context%prog_index > 0 .and. &
-            context%prog_index <= context%compiler_arena%ast%size) then
-            if (allocated(context%compiler_arena%ast%entries( &
+            context%prog_index <= context%arena%size) then
+            if (allocated(context%arena%entries( &
                 context%prog_index)%node)) then
-                select type (root_node => context%compiler_arena%ast%entries( &
+                select type (root_node => context%arena%entries( &
                         context%prog_index)%node)
                     type is (mixed_construct_container_node)
-                    call analyze_container_semantics(context%compiler_arena%ast, &
+                    call analyze_container_semantics(context%arena, &
                         root_node, &
                         context%signatures, &
                         context%error_msg)
                     if (len(context%error_msg) > 0) then
                         ! Generate output even with semantic errors
-                        call run_code_generation_phase(context%compiler_arena, &
+                        call run_code_generation_phase(context%arena, &
                             context%prog_index, &
                             context%output)
                         return
                     end if
                     handled = .true.
                 class default
-                    call analyze_program(ctx, context%compiler_arena%ast, &
+                    call analyze_program(ctx, context%arena, &
                         context%prog_index)
                     context%signatures = ctx%signatures
                     if (has_semantic_errors(ctx)) then
                         context%error_msg = get_detailed_semantic_errors(ctx)
                         ! Generate output even with semantic errors
-                        call run_code_generation_phase(context%compiler_arena, &
+                        call run_code_generation_phase(context%arena, &
                             context%prog_index, &
                             context%output)
                         return
@@ -95,19 +94,18 @@ contains
         type(pass_context_t), intent(inout) :: context
         logical :: skip_standardization
 
-        call context%compiler_arena%next_phase("standardization")
 
         ! Normalize multi-unit containers
-        call normalize_multi_unit_container(context%compiler_arena%ast, &
+        call normalize_multi_unit_container(context%arena, &
             context%prog_index)
 
         ! Check if we should skip standardization for multi-unit containers
         skip_standardization = .false.
         if (context%prog_index > 0 .and. &
-            context%prog_index <= context%compiler_arena%ast%size) then
-            if (allocated(context%compiler_arena%ast%entries( &
+            context%prog_index <= context%arena%size) then
+            if (allocated(context%arena%entries( &
                 context%prog_index)%node)) then
-                select type (node => context%compiler_arena%ast%entries( &
+                select type (node => context%arena%entries( &
                         context%prog_index)%node)
                     type is (multi_unit_container_node)
                     skip_standardization = .true.
@@ -116,22 +114,21 @@ contains
         end if
 
         if (.not. skip_standardization) then
-            call standardize_ast(context%compiler_arena%ast, context%prog_index)
+            call standardize_ast(context%arena, context%prog_index)
         end if
 
-        call mark_pointer_targets(context%compiler_arena%ast)
+        call mark_pointer_targets(context%arena)
     end subroutine standardization_pass
 
     ! Monomorphization pass - specialize generic code
     subroutine monomorphization_pass(context)
         type(pass_context_t), intent(inout) :: context
 
-        call context%compiler_arena%next_phase("monomorphization")
-        call transform_monomorphization(context%compiler_arena%ast, &
+        call transform_monomorphization(context%arena, &
             context%prog_index, context%signatures)
 
         ! Analyze AST content after monomorphization
-        call analyze_ast_content(context%compiler_arena%ast, context%prog_index, &
+        call analyze_ast_content(context%arena, context%prog_index, &
             context%has_functions, context%has_subroutines, &
             context%has_main_code)
     end subroutine monomorphization_pass
@@ -144,7 +141,7 @@ contains
 
         ! Determine if AST wrapping is needed
         force_internal_wrapping = .not. context%has_wrapping_flag .and. &
-            requires_lazy_internalization(context%compiler_arena%ast, &
+                                  requires_lazy_internalization(context%arena, &
             context%prog_index)
 
         ! Initialize default context for wrapping
@@ -154,29 +151,29 @@ contains
         transform_ctx%has_filename = .false.
         transform_ctx%input_mode = INPUT_MODE_LAZY
 
-        if (.not. has_existing_module_in_ast(context%compiler_arena%ast)) then
+        if (.not. has_existing_module_in_ast(context%arena)) then
             if (context%enable_ast_wrapping .or. force_internal_wrapping) then
                 call promote_functions_to_internal_program( &
-                    context%compiler_arena%ast, context%prog_index)
-                call analyze_ast_content(context%compiler_arena%ast, &
+                    context%arena, context%prog_index)
+                call analyze_ast_content(context%arena, &
                     context%prog_index, context%has_functions, &
                     context%has_subroutines, context%has_main_code)
             end if
             if (context%enable_ast_wrapping .and. &
                 (context%has_functions .or. context%has_subroutines) .and. &
                 .not. context%has_main_code) then
-                call wrap_ast_in_module_only(context%compiler_arena%ast, &
+                call wrap_ast_in_module_only(context%arena, &
                     context%prog_index, transform_ctx)
             end if
         end if
         if (context%has_wrapping_flag .and. &
             .not. context%enable_ast_wrapping) then
-            call unwrap_standard_external_procedure(context%compiler_arena%ast, &
+            call unwrap_standard_external_procedure(context%arena, &
                 context%prog_index)
         end if
 
         ! Generate code
-        call run_code_generation_phase(context%compiler_arena, &
+        call run_code_generation_phase(context%arena, &
             context%prog_index, context%output)
     end subroutine codegen_pass
 
