@@ -1,14 +1,11 @@
 # Hosted checks
 
-Hosted checks run for merge-queue groups. The
-[test workflow](ci.yml) builds with GNU Fortran and fpm on Linux and Windows,
-runs native tests with system tests enabled, and reports the aggregate `test`
-check. Linux also checks test duplication, its negative control and the
-example-corpus rejection baseline.
+The merge gate is local: run the commands in
+[CONTRIBUTING.md](../../CONTRIBUTING.md) before a change enters the queue.
+
+The [ci workflow](ci.yml) is one fast job, `check`, on a GitHub-hosted runner
+for pull requests, merge-queue groups and pushes to main. It builds with fo
+and GNU Fortran 16 and runs [.github/ci/check](../ci/check).
 
 The [repository hygiene workflow](repo-hygiene.yml) runs the shared repository
-checks. Workflow files define the current compiler setup and required checks;
-this page does not claim that a particular revision has passed them.
-
-Use the commands in [CONTRIBUTING.md](../../CONTRIBUTING.md) to verify a change
-locally before it enters the queue.
+checks.
