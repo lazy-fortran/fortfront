@@ -11,6 +11,7 @@ module parser_declarations_derived_module
     use parser_declarations_multi_module, only: parse_multi_declaration
     use parser_submodule_placement_module, only: reject_misplaced_submodule
     use string_utils_mod, only: to_lower
+    use generic_spec_names, only: make_generic_spec
     use string_types, only: string_t
     use ast_nodes_data, only: derived_type_node, PARAM_KIND, PARAM_LEN, &
         PARAM_UNKNOWN
@@ -852,14 +853,50 @@ contains
         end if
 
         token = parser%peek()
-        if (token%kind /= TK_IDENTIFIER) then
+        if (token%kind /= TK_IDENTIFIER .and. token%kind /= TK_KEYWORD) then
             return
         end if
 
         token = parser%consume()
         binding_name = trim(token%text)
         found_name = .true.
+        call read_generic_spec_suffix(parser, binding_name)
     end function read_binding_name
+
+    ! A GENERIC binding may name a generic spec instead of a generic name:
+    ! OPERATOR(op), ASSIGNMENT(=), READ(dtv-type-spec) or WRITE(...). The
+    ! spec becomes the binding name in its canonical spelling, so that the
+    ! two spellings of a relational operator name one binding.
+    subroutine read_generic_spec_suffix(parser, binding_name)
+        type(parser_state_t), intent(inout) :: parser
+        character(len=:), allocatable, intent(inout) :: binding_name
+        type(token_t) :: token
+        character(len=:), allocatable :: spec_kind, symbol
+
+        spec_kind = to_lower(binding_name)
+        select case (spec_kind)
+        case ("operator", "assignment", "read", "write")
+        case default
+            return
+        end select
+        token = parser%peek()
+        if (.not. (token%kind == TK_OPERATOR .and. token%text == "(")) return
+        token = parser%consume()
+        symbol = ""
+        do
+            if (parser%is_at_end()) exit
+            token = parser%peek()
+            if (token%kind == TK_NEWLINE) exit
+            token = parser%consume()
+            if (token%kind == TK_OPERATOR .and. token%text == ")") exit
+            symbol = symbol//trim(token%text)
+        end do
+        if (spec_kind == "operator" .or. spec_kind == "assignment") then
+            binding_name = make_generic_spec(spec_kind, symbol)
+        else
+            binding_name = spec_kind//"("//to_lower(symbol)//")"
+        end if
+    end subroutine read_generic_spec_suffix
 
     subroutine read_binding_target(parser, implementation)
         type(parser_state_t), intent(inout) :: parser
