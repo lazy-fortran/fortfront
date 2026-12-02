@@ -320,23 +320,6 @@ end subroutine
   implementation, PASS, interface, and concrete descendant dispatch targets;
   abstract descendants are excluded even when they provide a concrete
   binding.
-  `query_select_type_owned_array(arena, arm_node_index)` provides the bounded
-  `CLASS IS` alternative for a local `STORAGE_OWNED` allocatable
-  `class(abstract_type)` array. A resolved result carries the selector
-  declaration identity, positive rank, abstract declared type, and exact
-  declared/dynamic type indices and names. Exact identity additionally requires
-  a non-polymorphic MOVE_ALLOC source matching the guard. Between MOVE_ALLOC
-  and SELECT TYPE, only intrinsic scalar assignments of integer, real or
-  logical literals to other variables of the same intrinsic type category are
-  allowed. A guard
-  alone does not exclude extensions. The query refuses `TYPE IS`,
-  `CLASS DEFAULT`, abstract guards, associate or pointer/TARGET aliases,
-  borrowed dummies, module/SAVE/COMMON state, and control-flow-nested arms.
-  `has_unresolved_alias`, `has_global_mutable_state`, and
-  `has_control_flow_boundary` identify those boundaries; a retained guard name
-  is not dynamic identity.
-
-
   Explicit `CALL` statements with an indexed receiver, such as
   `call values(i)%run()`, retain the full receiver designator while resolving
   storage through its declared array object; no receiver AST node is invented.
@@ -356,35 +339,6 @@ end subroutine
   module entities or COMMON members. These are facts, not AD policy: a
   consumer may deliberately reject active mutable global state.
 
-- **Owned-array CLASS IS binding identity query**:
-  `query_select_type_owned_array_binding(arena, arm_node_index, binding_name)`
-  composes the owned-array proof with the static binding hierarchy. Its
-  `declared_binding` preserves an abstract/deferred binding, while
-  `dynamic_binding` and the top-level implementation fields identify the
-  concrete local or inherited implementation only when it is source-resolved.
-  Generic, ambiguous, deferred, unresolved, alias, global-state, and
-  control-flow boundaries remain explicit refusals; no runtime target is
-  guessed.
-- **Owned-array CLASS IS generic/PASS dispatch query**:
-  `query_select_type_owned_array_generic_dispatch(arena, arm_node_index,
-  call_node_index)` resolves an exact generic call on an array element such as
-  `values(i)%choose(value)`. It maps the receiver to the owned selector's
-  storage declaration and exposes the unique selected specific, ordered
-  signature, and PASS position only for one exact type/kind/rank match. PASS
-  metadata is resolved per specific: candidate records expose
-  `pass_metadata_resolved`, `pass_arg`, `pass_name`, and `pass_position`, while
-  `selected_pass_*` records identify the selected specific's effective PASS
-  mapping, including a named passed-object dummy that is not first.
-  Ambiguous, zero-match, deferred, non-element, global, alias, and
-  control-flow cases remain explicit refusals; no runtime target is guessed.
-- **Owned-array CLASS IS direct dispatch query**:
-  `query_select_type_owned_array_dispatch(arena, arm_node_index,
-  call_node_index)` resolves one explicit non-generic call on an indexed owned
-  array receiver. It maps the receiver to the selector's storage declaration
-  and exposes the concrete or inherited implementation, ordered signature,
-  and effective PASS metadata. `receiver_storage` describes the array owner;
-  `is_array_element_receiver` identifies the scalar designator. Generic,
-  global, alias, and control-flow cases remain explicit refusals.
 - **ASSOCIATE selector query**: `query_associate_selectors` returns one
   `associate_selector_query_t` per association. The record identifies the
   ASSOCIATE node, association ordinal, selector expression, storage
@@ -487,14 +441,6 @@ end subroutine
   nested SELECT TYPE arm, unknown components, and pointer, allocatable, or
   polymorphic intermediate storage; no alias ownership or dynamic type is
   inferred.
-- **SELECT TYPE component-binding query**:
-  `query_select_type_component_binding(arena, arm_node_index,
-  component_node_index, binding_name)` composes a resolved narrowed component
-  path with the terminal component's effective `EXTENDS` binding. It reports
-  inherited concrete implementations and their declaring type, while refusing
-  unresolved, generic, ambiguous, or deferred bindings and pointer,
-  allocatable, polymorphic, non-derived, or abstract component boundaries. It
-  does not perform generic argument matching or runtime dispatch.
 - **SELECT TYPE component direct-dispatch query**:
   `query_select_type_component_dispatch(arena, arm_node_index, call_node_index)`
   resolves one explicit non-generic `CALL` through a narrowed component path.
@@ -534,10 +480,6 @@ end subroutine
   dynamic, array, and ownership-changing cases. Function references nested in
   arithmetic or another call, array subscripts, and unresolved dynamic
   dispatch remain refusals; the query never invents a runtime target.
-- **Owned-array CLASS IS dynamic identity query**:
-  See the earlier `query_select_type_owned_array` description for acquisition
-  and refusal boundaries. No dynamic type may be inferred from a refused
-  result.
 - **SELECT TYPE type-bound generic dispatch query**:
   `query_select_type_generic_dispatch(arena, arm_node_index, call_node_index)`
   enumerates the specifics of a generic `CALL selector%generic(...)` after a
@@ -549,17 +491,6 @@ end subroutine
   default. `is_resolved` is set only for one exact type/kind/rank match;
   ambiguous, zero-match, deferred, unresolved, dynamic, array, pointer, and
   allocatable cases remain explicit refusals with no selected implementation.
-- **SELECT TYPE component type-bound generic dispatch query**:
-  `query_select_type_component_generic_dispatch(arena, arm_node_index,
-  call_node_index)` is the downstream bridge for an explicit call such as
-  `CALL typed%leaf%choose(value)` in a concrete narrowed arm. It preserves the
-  source-backed component path and terminal static type, enumerates every
-  specific with implementation node/name, exact-match status, and ordered
-  signature facts, and copies the selected candidate and signature only when
-  exactly one specific matches the actual arguments by semantic type, kind,
-  and rank. Ambiguous, zero-match, deferred, unresolved, pointer,
-  allocatable, polymorphic, array, and dynamic paths remain explicit refusals;
-  no runtime implementation is guessed.
 - **Bounded procedure-pointer call target query**:
   `query_procedure_call_target` reports a complete fact only for a direct
   call through a declared procedure pointer with exactly one unconditional,
