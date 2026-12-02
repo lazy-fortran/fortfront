@@ -15,6 +15,7 @@ program test_compiler_node_queries
     call test_declaration_queries()
     call test_derived_type_name_query()
     call test_label_and_goto_queries()
+    call test_labels_in_construct_bodies()
     print *, 'PASS: compiler node queries'
 
 contains
@@ -111,6 +112,38 @@ contains
             call fail('computed goto selector not exposed')
         end if
     end subroutine test_label_and_goto_queries
+
+    subroutine test_labels_in_construct_bodies()
+        type(compiler_frontend_result_t) :: result
+        integer :: i
+        logical :: saw_do_label, saw_if_label
+        character(len=:), allocatable :: label
+
+        call compile_standard( &
+            'program p'//new_line('a')// &
+            '  integer :: i, s'//new_line('a')// &
+            '  s = 0'//new_line('a')// &
+            '  do i = 1, 4'//new_line('a')// &
+            '    if (i == 2) goto 10'//new_line('a')// &
+            '    s = s + i'//new_line('a')// &
+            '10  continue'//new_line('a')// &
+            '  end do'//new_line('a')// &
+            '  if (s > 0) then'//new_line('a')// &
+            '    goto 20'//new_line('a')// &
+            '20  s = 1'//new_line('a')// &
+            '  end if'//new_line('a')// &
+            'end program p', result)
+
+        saw_do_label = .false.
+        saw_if_label = .false.
+        do i = 1, result%arena%size
+            label = get_node_stmt_label(result%arena, i)
+            if (trim(label) == '10') saw_do_label = .true.
+            if (trim(label) == '20') saw_if_label = .true.
+        end do
+        if (.not. saw_do_label) call fail('label inside DO body not exposed')
+        if (.not. saw_if_label) call fail('label inside IF body not exposed')
+    end subroutine test_labels_in_construct_bodies
 
     subroutine compile_standard(source, result)
         character(len=*), intent(in) :: source
