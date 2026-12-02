@@ -20,7 +20,6 @@ The AST subsystem provides the core data structures and operations for represent
 | ast_base.f90 | Base types and constants for AST nodes |
 | ast_error_nodes.f90 | Error node types for parse error recovery |
 | ast_introspection.f90 | Runtime introspection of AST node properties |
-| ast_traversal_utils.f90 | Utilities for AST traversal patterns |
 | ast_types.f90 | Core AST type definitions |
 
 ## Key Concepts

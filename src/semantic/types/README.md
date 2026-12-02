@@ -15,7 +15,6 @@ This directory implements the type system for semantic analysis: type representa
 | type_constants.f90 | Constants for built-in types (integer, real, character, logical) |
 | type_array_safe.f90 | Safe array type operations with bounds checking |
 | semantic_context_types.f90 | Types for semantic context (scope, type environment) |
-| semantic_result_types.f90 | Result types for semantic operations |
 
 ## Key Concepts
 

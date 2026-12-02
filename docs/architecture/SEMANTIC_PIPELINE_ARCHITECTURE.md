@@ -20,10 +20,7 @@
    `semantic_assignment_inference`, `semantic_binary_operations`, and
    `semantic_function_analysis` infer or refine types, emitting diagnostics via
    `semantic_context_t%errors` when inference fails.
-4. **Array safety checks** – `validate_array_bounds` and
-   `check_shape_conformance` run after inference to guard against inconsistent
-   dimensions introduced during transformation.
-5. **Post-processing** – Constant folding (`constant_transformation`) and
+4. **Post-processing** – Constant folding (`constant_transformation`) and
    optional arena compaction execute once per traversal; they operate on the same
    arena produced by the Pratt parser.
 
