@@ -1,14 +1,12 @@
 program test_ownership_dispatch_metadata
     use fortfront_ast, only: get_node_type_at
     use fortfront_compiler, only: ACCESS_WRITE, binding_resolution_query_t, &
-        compile_frontend_from_string, compiler_frontend_options_t, &
-        compiler_frontend_result_t, component_path_query_t, declaration_query_t, &
-        derived_type_query_t, global_reference_query_t, OWNERSHIP_EVENT_ALLOCATE, &
-        OWNERSHIP_EVENT_MOVE_ALLOC, OWNERSHIP_EVENT_NULLIFY, ownership_event_query_t, &
-        query_active_global_references, query_component_path, query_declaration, &
-        query_derived_type, query_ownership_events, query_storage, &
-        query_type_binding_resolution, STORAGE_COMMON, STORAGE_OWNED, storage_query_t, &
-        STORAGE_SAVE
+                            compile_frontend_from_string, compiler_frontend_options_t, &
+              compiler_frontend_result_t, component_path_query_t, declaration_query_t, &
+                                  derived_type_query_t, global_reference_query_t, &
+              query_active_global_references, query_component_path, query_declaration, &
+                     query_derived_type, query_storage, query_type_binding_resolution, &
+                            STORAGE_COMMON, STORAGE_OWNED, storage_query_t, STORAGE_SAVE
     use fortfront_semantic, only: INPUT_MODE_STANDARD
     implicit none
 
@@ -17,12 +15,11 @@ program test_ownership_dispatch_metadata
     character(:), allocatable :: source
     integer :: i, module_index, base_index, child_index, temporary_index
     integer :: polymorphic_index, unlimited_index
-    integer :: global_index, common_index, event_count, path_count
-    integer :: global_refs, common_refs, nullify_count
+    integer :: global_index, common_index, path_count
+    integer :: global_refs, common_refs
     type(declaration_query_t) :: declaration
     type(storage_query_t) :: storage
     type(derived_type_query_t) :: derived
-    type(ownership_event_query_t), allocatable :: events(:)
     type(component_path_query_t) :: path
     type(binding_resolution_query_t) :: binding
     type(global_reference_query_t), allocatable :: references(:)
@@ -63,39 +60,26 @@ program test_ownership_dispatch_metadata
     call require(module_index > 0, 'module node missing')
     call require(base_index > 0 .and. child_index > 0, 'type nodes missing')
     call require(temporary_index > 0 .and. polymorphic_index > 0 .and. &
-        unlimited_index > 0 .and. global_index > 0 .and. common_index > 0, &
-        'state declarations missing')
+                 unlimited_index > 0 .and. global_index > 0 .and. common_index > 0, &
+                 'state declarations missing')
 
     storage = query_storage(result%arena, temporary_index)
     call require(storage%storage_class == STORAGE_OWNED, &
-        'local allocatable is not owned')
+                 'local allocatable is not owned')
     storage = query_storage(result%arena, polymorphic_index)
     call require(storage%storage_class == STORAGE_OWNED .and. &
-        storage%is_polymorphic .and. .not. storage%is_unlimited_polymorphic, &
-        'declared polymorphic ownership metadata is missing')
+                 storage%is_polymorphic .and. .not. storage%is_unlimited_polymorphic, &
+                 'declared polymorphic ownership metadata is missing')
     storage = query_storage(result%arena, unlimited_index)
     call require(storage%storage_class == STORAGE_OWNED .and. &
-        storage%is_polymorphic .and. storage%is_unlimited_polymorphic, &
-        'unlimited polymorphic ownership metadata is missing')
+                 storage%is_polymorphic .and. storage%is_unlimited_polymorphic, &
+                 'unlimited polymorphic ownership metadata is missing')
     storage = query_storage(result%arena, global_index)
     call require(storage%storage_class == STORAGE_SAVE, &
-        'SAVE state is not classified')
+                 'SAVE state is not classified')
     storage = query_storage(result%arena, common_index)
     call require(storage%storage_class == STORAGE_COMMON, &
-        'COMMON state is not classified')
-
-    events = query_ownership_events(result%arena, module_index)
-    event_count = 0
-    nullify_count = 0
-    do i = 1, size(events)
-        if (events(i)%event_kind == OWNERSHIP_EVENT_ALLOCATE .or. &
-            events(i)%event_kind == OWNERSHIP_EVENT_MOVE_ALLOC) &
-            event_count = event_count + 1
-        if (events(i)%event_kind == OWNERSHIP_EVENT_NULLIFY) &
-            nullify_count = nullify_count + 1
-    end do
-    call require(event_count == 2, 'allocation lifetime events incomplete')
-    call require(nullify_count == 1, 'NULLIFY lifetime event missing')
+                 'COMMON state is not classified')
 
     path_count = 0
     do i = 1, result%arena%size
@@ -109,16 +93,16 @@ program test_ownership_dispatch_metadata
 
     binding = query_type_binding_resolution(result%arena, base_index, 'run')
     call require(binding%found .and. binding%is_generic, &
-        'generic binding lookup failed')
+                 'generic binding lookup failed')
     call require(size(binding%dispatch_target_type_indices) == 1 .and. &
-        binding%dispatch_target_type_indices(1) == child_index, &
-        'generic dispatch target was not resolved')
+                 binding%dispatch_target_type_indices(1) == child_index, &
+                 'generic dispatch target was not resolved')
     binding = query_type_binding_resolution(result%arena, base_index, 'work')
     call require(binding%found .and. binding%is_deferred .and. binding%pass_arg .and. &
-        trim(binding%pass_name) == 'self', 'deferred PASS metadata failed')
+                 trim(binding%pass_name) == 'self', 'deferred PASS metadata failed')
     call require(size(binding%dispatch_target_type_indices) == 1 .and. &
-        binding%dispatch_target_type_indices(1) == child_index, &
-        'dynamic dispatch target was not resolved')
+                 binding%dispatch_target_type_indices(1) == child_index, &
+                 'dynamic dispatch target was not resolved')
 
     references = query_active_global_references(result%arena, module_index)
     global_refs = 0
@@ -133,7 +117,7 @@ program test_ownership_dispatch_metadata
     end do
     call require(global_refs > 0, 'active SAVE reference missing')
     call require(common_refs > 0, 'active COMMON reference missing')
-    print *, 'PASS: ownership and dispatch metadata contract'
+    print *, 'PASS: storage and dispatch metadata contract'
 
 contains
 

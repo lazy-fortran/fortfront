@@ -6,7 +6,6 @@ ACCEPTED	examples/f90/abstract_dispatch_target_query.f90
 ACCEPTED	examples/f90/abstract_select_type_dispatch_contract.f90
 ACCEPTED	examples/f90/abstract_select_type_dispatch_refusals.f90
 ACCEPTED	examples/f90/abstract_select_type_function_dispatch.f90
-ACCEPTED	examples/f90/allocation_ownership_query.f90
 ACCEPTED	examples/f90/api_pipeline_minimal_program.f90
 ACCEPTED	examples/f90/arithmetic_if_expression_complex.f90
 ACCEPTED	examples/f90/arithmetic_if_inline_comment.f90
@@ -503,12 +502,7 @@ ACCEPTED	examples/f90/nullify_basic.f90
 ACCEPTED	examples/f90/nullify_in_if_block.f90
 ACCEPTED	examples/f90/operator_6_corrected.f90
 REJECTED	examples/f90/operator_6.f90
-ACCEPTED	examples/f90/ownership_deep_assignment_facts.f90
 ACCEPTED	examples/f90/ownership_dispatch_metadata.f90
-ACCEPTED	examples/f90/ownership_dynamic_identity_facts.f90
-ACCEPTED	examples/f90/ownership_event_sequence_facts.f90
-ACCEPTED	examples/f90/ownership_lifetime_facts.f90
-ACCEPTED	examples/f90/ownership_reallocation_facts.f90
 ACCEPTED	examples/f90/parameter_attributes_simple.f90
 REJECTED	examples/f90/parameter_save.f90
 ACCEPTED	examples/f90/pause_in_if_block.f90
@@ -516,7 +510,6 @@ ACCEPTED	examples/f90/pause_without_message.f90
 ACCEPTED	examples/f90/pause_with_string_in_loop.f90
 ACCEPTED	examples/f90/pdt_33.f90
 ACCEPTED	examples/f90/placement_sections_corrected.f90
-ACCEPTED	examples/f90/polymorphic_allocation_facts.f90
 ACCEPTED	examples/f90/polymorphic_array_storage_query.f90
 ACCEPTED	examples/f90/polymorphic_assignment_replay_facts.f90
 ACCEPTED	examples/f90/pr104351_corrected.f90
