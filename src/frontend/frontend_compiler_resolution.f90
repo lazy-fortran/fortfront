@@ -242,15 +242,19 @@ contains
 
         parent_index = arena%entries(scope_node_index)%parent_index
         if (.not. arena%has_node_at(parent_index)) return
+        ! The interface body lives in the ancestor module, which for a
+        ! separate module procedure in a module is the host itself.
         select type (parent => arena%entries(parent_index)%node)
             type is (submodule_node)
             if (.not. allocated(parent%parent_identifier)) return
             parent_name = root_parent_name(parent%parent_identifier)
+            module_index = find_module_index(arena, parent_name)
+        type is (module_node)
+            module_index = parent_index
         class default
             return
         end select
 
-        module_index = find_module_index(arena, parent_name)
         if (.not. arena%has_node_at(module_index)) return
         select type (parent_module => arena%entries(module_index)%node)
             type is (module_node)
