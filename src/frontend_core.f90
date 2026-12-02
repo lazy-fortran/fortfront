@@ -16,9 +16,7 @@ module frontend_core
     use parser_control_flow_module, only: &
         parse_select_case
     ! Migrated from ast_core: use explicit imports for better dependency management
-    use ast_arena_modern, only: ast_arena_t
-    use compiler_arena, only: compiler_arena_t, create_compiler_arena, &
-        & destroy_compiler_arena
+    use ast_arena_modern, only: ast_arena_t, create_ast_arena, destroy_ast_arena
     use semantic_analyzer, only: semantic_context_t, create_semantic_context, &
         analyze_program, has_semantic_errors
     use type_system_unified, only: reset_type_system
@@ -69,7 +67,7 @@ contains
 
         ! Local variables
         type(token_t), allocatable, target :: tokens(:)
-        type(compiler_arena_t) :: compiler_arena
+        type(ast_arena_t) :: arena
         integer :: prog_index
         character(len=:), allocatable :: code, source
         logical :: is_fixed_form
@@ -103,51 +101,46 @@ contains
         if (error_msg /= "") return
 
         ! Initialize unified compiler arena for all phases
-        compiler_arena = create_compiler_arena()
+        arena = create_ast_arena(16)
 
         ! Phase 1: Lexical Analysis
-        call compiler_arena%next_phase("lexer")
         call lex_file(source, tokens, error_msg)
         if (error_msg /= "") then
-            call destroy_compiler_arena(compiler_arena)
+            call destroy_ast_arena(arena)
             return
         end if
 
         ! Phase 2: Parsing
-        call compiler_arena%next_phase("parser")
-        call parse_tokens(tokens, compiler_arena%ast, prog_index, error_msg)
+        call parse_tokens(tokens, arena, prog_index, error_msg)
         if (error_msg /= "") then
-            call destroy_compiler_arena(compiler_arena)
+            call destroy_ast_arena(arena)
             return
         end if
 
         ! Phase 3: Semantic Analysis (only for lazy fortran)
-        call compiler_arena%next_phase("semantic")
         ! Use the version with INTENT checking
-        call run_semantic_analysis(compiler_arena%ast, prog_index, error_msg)
+        call run_semantic_analysis(arena, prog_index, error_msg)
         if (error_msg /= "") then
-            call destroy_compiler_arena(compiler_arena)
+            call destroy_ast_arena(arena)
             return
         end if
 
         ! Phase 4: Standardization (transform dialect to standard Fortran)
-        call compiler_arena%next_phase("standardization")
-        call standardize_multi_unit_children(compiler_arena%ast, prog_index)
-        call standardize_ast(compiler_arena%ast, prog_index)
-        call promote_functions_to_internal_program(compiler_arena%ast, prog_index)
+        call standardize_multi_unit_children(arena, prog_index)
+        call standardize_ast(arena, prog_index)
+        call promote_functions_to_internal_program(arena, prog_index)
 
         ! Phase 5: Standard Fortran Code Generation
-        call compiler_arena%next_phase("codegen")
         call initialize_codegen()
-        code = generate_code_from_arena(compiler_arena%ast, prog_index)
+        code = generate_code_from_arena(arena, prog_index)
 
         call write_compiled_output(options, code, error_msg)
         if (error_msg /= "") then
-            call destroy_compiler_arena(compiler_arena)
+            call destroy_ast_arena(arena)
             return
         end if
 
-        call destroy_compiler_arena(compiler_arena)
+        call destroy_ast_arena(arena)
 
     end subroutine compile_source
 

@@ -14,11 +14,11 @@
         character(len=:), allocatable, intent(inout) :: error_msg
         logical, intent(out) :: pipeline_ok
         type(token_t), allocatable, target :: tokens(:)
-        type(compiler_arena_t) :: arena
+        type(ast_arena_t) :: arena
         integer :: prog_index
 
         pipeline_ok = .false.
-        call arena%init()
+        arena = create_ast_arena(16)
 
         ! Phase 1: Lexical Analysis
         call trace_enter('phase:lexer')
@@ -26,7 +26,7 @@
         call trace_leave('phase:lexer')
         if (error_msg /= "") then
             call handle_lexical_error(source, error_msg, output, arena)
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             return
         end if
 
@@ -36,14 +36,14 @@
             & arena)
         call trace_leave('phase:syntax')
         if (error_msg /= "") then
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             return
         end if
 
         ! Check for meaningful content
         if (not_meaningful_for_parsing(tokens)) then
             call emit_meaningless_content_output(has_wrapping_flag, output)
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             return
         end if
 
@@ -52,12 +52,12 @@
         call run_parsing_phase(tokens, arena, prog_index, error_msg, output)
         call trace_leave('phase:parser')
         if (error_msg /= "") then
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             return
         end if
 
         ! Optional: Validate AST locations after parsing
-        call validate_locations_if_enabled(arena%ast, 'post-parse')
+        call validate_locations_if_enabled(arena, 'post-parse')
 
         ! Phases 3-5: Semantic Analysis, Standardization, Code Generation
         call trace_enter('phase:final')
@@ -65,7 +65,7 @@
                                           has_wrapping_flag, apply_ast_wrapping, &
                                           local_operating_mode, apply_default_format)
         call trace_leave('phase:final')
-        call arena%destroy()
+        call destroy_ast_arena(arena)
         if (error_msg /= "") return
 
         pipeline_ok = .true.
@@ -159,7 +159,7 @@
     subroutine run_final_phases_with_format(arena, prog_index, output, error_msg, &
                                             has_wrapping_flag, apply_ast_wrapping, &
                                             local_operating_mode, apply_default_format)
-        type(compiler_arena_t), intent(inout) :: arena
+        type(ast_arena_t), intent(inout) :: arena
         integer, intent(inout) :: prog_index
         character(len=:), allocatable, intent(out) :: output
         character(len=:), allocatable, intent(inout) :: error_msg

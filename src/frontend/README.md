@@ -108,7 +108,7 @@ subroutine custom_loop_warning_pass(context)
     use frontend_pass_manager, only: pass_context_t
     type(pass_context_t), intent(inout) :: context
 
-    ! Access AST via context%compiler_arena%ast
+    ! Access AST via context%arena
     ! Set context%error_msg on fatal errors
     ! Write warnings to error_unit for non-fatal issues
 end subroutine

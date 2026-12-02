@@ -3,8 +3,8 @@
 ## Overview
 - The Pratt-driven parser defined in `parser_expressions_module` now backs every
   expression entry point exposed through `frontend_parsing::parse_tokens`.
-- `frontend_transformation` reuses a module-level `compiler_arena_t` so lexing,
-  Pratt parsing, semantic analysis, and code generation share a contiguous slab.
+- `frontend_transformation` keeps one `ast_arena_t` per transformation, shared
+  by Pratt parsing, semantic analysis and code generation.
 - Tooling surfaces reuse the same arena; `fortfront`, `frontend_tooling_api`,
   `call_graph_module`, and `variable_usage` avoid secondary parsing or CFG
   builders in the hot path.
@@ -19,9 +19,8 @@
 3. `parser_dispatcher_module::parse_statement_dispatcher` drives statement-level
    helpers and delegates every expression boundary to the Pratt loop hosted in
    `parser_expressions_module`.
-4. AST nodes are allocated inside `compiler_arena%ast`, an `ast_arena_t` owned by
-   `compiler_arena_t`; indices returned from Pratt parsing flow straight into
-   later semantic and codegen phases.
+4. AST nodes are allocated inside that `ast_arena_t`. Indices returned from
+   Pratt parsing flow straight into later semantic and codegen phases.
 5. `semantic_analyzer::analyze_program` runs on demand; lazy mode keeps implicit
    typing unless `implicit none` toggles strict analysis inside the semantic
    context.
