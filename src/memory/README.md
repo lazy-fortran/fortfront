@@ -9,7 +9,6 @@ The memory subsystem provides arena-based allocators for compiler-wide memory ma
 | File | Description |
 |------|-------------|
 | arena_memory.f90 | General-purpose arena allocator, block management, growth strategy |
-| compiler_arena.f90 | Compiler-wide allocation context, phase-specific arenas, lifetime management |
 
 ## Key Concepts
 
@@ -30,12 +29,6 @@ The memory subsystem provides arena-based allocators for compiler-wide memory ma
 - Growth factor: 2x (each block twice the size of previous)
 - Maximum block: Platform-dependent (32 MB typical)
 - Exponential growth amortizes allocation cost
-
-**Compiler Arena**
-- Phase-specific arenas: Lexer, parser, semantic, codegen
-- Independent lifetimes: Free phases independently
-- Hierarchical structure: Parent arena owns child arenas
-- Global arena: Compiler-wide persistent allocations
 
 **Memory Safety**
 - Index-based references (not pointers)

@@ -430,14 +430,13 @@
     end function is_procedure_name
 
     ! Run code generation phase
-    subroutine run_code_generation_phase(compiler_arena, prog_index, output)
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+    subroutine run_code_generation_phase(arena, prog_index, output)
+        type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: prog_index
         character(len=:), allocatable, intent(out) :: output
 
-        call compiler_arena%next_phase("codegen")
-        call maybe_dump_program_overview(compiler_arena%ast, prog_index)
-        output = generate_code_from_arena(compiler_arena%ast, prog_index)
+        call maybe_dump_program_overview(arena, prog_index)
+        output = generate_code_from_arena(arena, prog_index)
         output = add_line_continuations(output)
     end subroutine run_code_generation_phase
 

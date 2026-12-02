@@ -40,7 +40,6 @@ Behavioral coverage is in `test/api/test_source_text_retrieval_api.f90`.
 
 **Memory Infrastructure**
 - `memory/arena_memory` - General-purpose arena allocator
-- `memory/compiler_arena` - Compiler-wide allocation context
 
 **AST Types**
 - `ast/ast_base` - Base node types for allocation

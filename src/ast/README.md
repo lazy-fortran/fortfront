@@ -60,7 +60,6 @@ The AST subsystem provides the core data structures and operations for represent
 
 **Memory Management**
 - `memory/arena_memory` - General arena allocator
-- `memory/compiler_arena` - Compiler-wide allocation context
 
 **Common Utilities**
 - `common/identifier_table` - String interning for identifiers

@@ -9,8 +9,7 @@ module frontend_transformation_pipeline
         TK_EOF, TK_KEYWORD, TK_COMMENT, TK_NEWLINE, &
         TK_OPERATOR, TK_IDENTIFIER, TK_NUMBER, TK_STRING, &
         TK_UNKNOWN
-    use compiler_arena, only: compiler_arena_t
-    use ast_arena_modern, only: ast_arena_t
+    use ast_arena_modern, only: ast_arena_t, create_ast_arena, destroy_ast_arena
     use semantic_analyzer, only: semantic_context_t, create_semantic_context, &
         analyze_program, has_semantic_errors
     use type_system_unified, only: reset_type_system
@@ -262,7 +261,7 @@ contains
         character(len=:), allocatable, intent(out) :: error_msg
         type(transform_context_t), intent(in) :: context
         type(token_t), allocatable, target :: tokens(:)
-        type(compiler_arena_t) :: arena
+        type(ast_arena_t) :: arena
         integer :: prog_index
         logical :: has_functions, has_subroutines, has_main_code
         type(signatures_map_t) :: signatures
@@ -293,13 +292,13 @@ contains
             return
         end if
 
-        call arena%init()
+        arena = create_ast_arena(16)
 
         ! Run transformation pipeline up to AST construction
         call run_lexical_analysis(source, tokens, arena, error_msg)
         if (error_msg /= "") then
             call handle_lexical_error(source, error_msg, output, arena)
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             call trace_leave('transform_lazy_with_ast_wrapping')
             return
         end if
@@ -307,7 +306,7 @@ contains
         call validate_syntax_with_reporting(source, tokens, error_msg, output, &
             arena)
         if (error_msg /= "") then
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             call trace_leave('transform_lazy_with_ast_wrapping')
             return
         end if
@@ -326,7 +325,7 @@ contains
                     error_msg = format_diagnostic(diag)
                 end block
                 call create_minimal_program(output)
-                call arena%destroy()
+                call destroy_ast_arena(arena)
                 call trace_leave('transform_lazy_with_ast_wrapping')
                 return
             end if
@@ -334,14 +333,14 @@ contains
 
         if (not_meaningful_for_parsing(tokens)) then
             call create_minimal_program(output)
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             call trace_leave('transform_lazy_with_ast_wrapping')
             return
         end if
 
         call run_parsing_phase(tokens, arena, prog_index, error_msg, output)
         if (error_msg /= "") then
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             call trace_leave('transform_lazy_with_ast_wrapping')
             return
         end if
@@ -360,7 +359,7 @@ contains
             call restore_configuration(saved_size, saved_char, saved_line_length, &
                 saved_standardize_types, &
                 saved_standardizer_types)
-            call arena%destroy()
+            call destroy_ast_arena(arena)
             call trace_leave('transform_lazy_with_ast_wrapping')
             return
         end if
@@ -371,18 +370,18 @@ contains
         call run_standardization_phase(arena, prog_index, .true.)
 
         ! AST-BASED WRAPPING: Analyze and modify AST directly
-        call analyze_ast_content(arena%ast, prog_index, has_functions, &
+        call analyze_ast_content(arena, prog_index, has_functions, &
             has_subroutines, has_main_code)
 
         ! Check if there's already a module in the AST - if so, no wrapping needed
-        if (has_existing_module_in_ast(arena%ast)) then
+        if (has_existing_module_in_ast(arena)) then
             ! Don't wrap - preserve existing module structure
         else
-            call promote_functions_to_internal_program(arena%ast, prog_index)
-            call analyze_ast_content(arena%ast, prog_index, has_functions, &
+            call promote_functions_to_internal_program(arena, prog_index)
+            call analyze_ast_content(arena, prog_index, has_functions, &
                 has_subroutines, has_main_code)
             if ((has_functions .or. has_subroutines) .and. .not. has_main_code) then
-                call wrap_ast_in_module_only(arena%ast, prog_index, context)
+                call wrap_ast_in_module_only(arena, prog_index, context)
             end if
         end if
         ! If only main code or nothing to wrap, leave AST as-is
@@ -403,7 +402,7 @@ contains
             end block
         end if
 
-        call arena%destroy()
+        call destroy_ast_arena(arena)
         call trace_leave('transform_lazy_with_ast_wrapping')
     end subroutine transform_lazy_with_ast_wrapping
 
@@ -425,22 +424,21 @@ contains
     end subroutine create_minimal_program
 
     ! Run lexical analysis
-    subroutine run_lexical_analysis(input, tokens, compiler_arena, error_msg)
+    subroutine run_lexical_analysis(input, tokens, arena, error_msg)
         character(len=*), intent(in) :: input
         type(token_t), allocatable, intent(out) :: tokens(:)
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+        type(ast_arena_t), intent(inout) :: arena
         character(len=:), allocatable, intent(inout) :: error_msg
 
-        call compiler_arena%next_phase("lexer")
         call lex_source(input, tokens, error_msg)
     end subroutine run_lexical_analysis
 
     ! Handle lexical error
-    subroutine handle_lexical_error(input, error_msg, output, compiler_arena)
+    subroutine handle_lexical_error(input, error_msg, output, arena)
         character(len=*), intent(in) :: input
         character(len=:), allocatable, intent(inout) :: error_msg
         character(len=:), allocatable, intent(out) :: output
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+        type(ast_arena_t), intent(inout) :: arena
 
         ! CRITICAL FIX for Issue #1058: Generate valid Fortran output only
         ! Error messages go to error_msg (stderr), valid Fortran goes to output (stdout)
@@ -454,12 +452,12 @@ contains
 
     ! Validate syntax with reporting
     subroutine validate_syntax_with_reporting(input, tokens, error_msg, output, &
-            & compiler_arena)
+            & arena)
         character(len=*), intent(in) :: input
         type(token_t), intent(in) :: tokens(:)
         character(len=:), allocatable, intent(inout) :: error_msg
         character(len=:), allocatable, intent(out) :: output
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+        type(ast_arena_t), intent(inout) :: arena
 
         call validate_basic_syntax(input, tokens, error_msg)
         if (error_msg /= "") then
@@ -495,9 +493,9 @@ contains
     end function not_meaningful_for_parsing
 
     ! Run parsing phase
-    subroutine run_parsing_phase(tokens, compiler_arena, prog_index, error_msg, output)
+    subroutine run_parsing_phase(tokens, arena, prog_index, error_msg, output)
         type(token_t), intent(in) :: tokens(:)
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+        type(ast_arena_t), intent(inout) :: arena
         integer, intent(out) :: prog_index
         character(len=:), allocatable, intent(inout) :: error_msg
         character(len=:), allocatable, intent(out) :: output
@@ -506,8 +504,7 @@ contains
         character(len=500) :: parse_error_buffer
 
         ! Phase 2: Parsing with enhanced error recovery
-        call compiler_arena%next_phase("parser")
-        call parse_tokens(tokens, compiler_arena%ast, prog_index, parse_error_buffer)
+        call parse_tokens(tokens, arena, prog_index, parse_error_buffer)
 
         ! Copy buffer to allocatable error_msg
         if (len_trim(parse_error_buffer) > 0) then
@@ -518,20 +515,20 @@ contains
         if (error_msg /= "" .and. index(error_msg, "Cannot open") == 0) then
             ! Don't clear error_msg - we need to propagate it to the caller
             ! Even if prog_index > 0 (partial parse), the error must be reported
-            call handle_parsing_error(compiler_arena, prog_index, &
+            call handle_parsing_error(arena, prog_index, &
                 error_msg, output)
             return
         end if
 
         ! Check if we got a valid program index
         if (prog_index <= 0) then
-            call handle_invalid_program_index(error_msg, output, compiler_arena)
+            call handle_invalid_program_index(error_msg, output, arena)
         end if
     end subroutine run_parsing_phase
 
     ! Handle parsing error
-    subroutine handle_parsing_error(compiler_arena, prog_index, error_msg, output)
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+    subroutine handle_parsing_error(arena, prog_index, error_msg, output)
+        type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: prog_index
         character(len=:), allocatable, intent(inout) :: error_msg
         character(len=:), allocatable, intent(out) :: output
@@ -539,7 +536,7 @@ contains
         ! CRITICAL FIX for Issue #1058: Generate valid Fortran output only
         ! Error messages go to error_msg (stderr), valid Fortran goes to output (stdout)
         if (prog_index > 0) then
-            call emit_fortran(compiler_arena%ast, prog_index, output)
+            call emit_fortran(arena, prog_index, output)
             ! Don't append error messages to output - they go to stderr via error_msg
         else
             call create_parsing_error_program(error_msg, output)
@@ -563,10 +560,10 @@ contains
     end subroutine create_parsing_error_program
 
     ! Handle invalid program index
-    subroutine handle_invalid_program_index(error_msg, output, compiler_arena)
+    subroutine handle_invalid_program_index(error_msg, output, arena)
         character(len=:), allocatable, intent(inout) :: error_msg
         character(len=:), allocatable, intent(out) :: output
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+        type(ast_arena_t), intent(inout) :: arena
         type(diagnostic_t) :: diag
 
         diag = make_diagnostic(DIAG_NO_PROGRAM_UNIT, DIAGNOSTIC_ERROR, &
@@ -586,9 +583,9 @@ contains
     end subroutine handle_invalid_program_index
 
     ! Run final phases (semantic, standardization, codegen) using pass manager
-    subroutine run_final_phases(compiler_arena, prog_index, output, error_msg, &
+    subroutine run_final_phases(arena, prog_index, output, error_msg, &
             has_wrapping_flag, enable_ast_wrapping, operating_mode)
-        type(compiler_arena_t), target, intent(inout) :: compiler_arena
+        type(ast_arena_t), target, intent(inout) :: arena
         integer, intent(inout) :: prog_index
         character(len=:), allocatable, intent(out) :: output
         character(len=:), allocatable, intent(inout) :: error_msg
@@ -617,7 +614,7 @@ contains
             "phase:codegen", .true., codegen_pass)
 
         ! Initialize pass context
-        pass_ctx%compiler_arena => compiler_arena
+        pass_ctx%arena => arena
         pass_ctx%prog_index = prog_index
         allocate (character(len=0) :: pass_ctx%error_msg)
         pass_ctx%operating_mode = operating_mode
@@ -646,22 +643,21 @@ contains
         prog_index = pass_ctx%prog_index
 
         ! Optional: Validate AST locations after standardization
-        call validate_locations_if_enabled(compiler_arena%ast, 'post-standardize')
+        call validate_locations_if_enabled(arena, 'post-standardize')
 
         ! Clean up
         call manager%clear()
     end subroutine run_final_phases
 
     ! Run semantic analysis phase
-    subroutine run_semantic_analysis_phase(compiler_arena, prog_index, &
+    subroutine run_semantic_analysis_phase(arena, prog_index, &
             operating_mode, error_msg, signatures)
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+        type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: prog_index
         integer, intent(in) :: operating_mode
         character(len=:), allocatable, intent(out) :: error_msg
         type(signatures_map_t), intent(out) :: signatures
 
-        call compiler_arena%next_phase("semantic")
         block
             type(semantic_context_t) :: ctx
             logical :: handled
@@ -678,19 +674,19 @@ contains
             ! which will switch to STANDARD mode for better performance
             ctx%input_mode = INPUT_MODE_LAZY
 
-            if (prog_index > 0 .and. prog_index <= compiler_arena%ast%size) then
-                if (allocated(compiler_arena%ast%entries(prog_index)%node)) then
+            if (prog_index > 0 .and. prog_index <= arena%size) then
+                if (allocated(arena%entries(prog_index)%node)) then
                     select type (root_node => &
-                            compiler_arena%ast%entries(prog_index)%node)
+                                 arena%entries(prog_index)%node)
                         type is (mixed_construct_container_node)
-                        call analyze_container_semantics(compiler_arena%ast, &
+                        call analyze_container_semantics(arena, &
                             root_node, signatures, &
                             error_msg)
                         if (len(error_msg) > 0) return
                         handled = .true.
                     class default
                         call trace_enter('semantic:analyze_program')
-                        call analyze_program(ctx, compiler_arena%ast, prog_index)
+                        call analyze_program(ctx, arena, prog_index)
                         call trace_leave('semantic:analyze_program')
                         signatures = ctx%signatures
                         if (has_semantic_errors(ctx)) then
@@ -711,37 +707,36 @@ contains
     end subroutine run_semantic_analysis_phase
 
     ! Run standardization phase
-    subroutine run_standardization_phase(compiler_arena, prog_index, &
+    subroutine run_standardization_phase(arena, prog_index, &
             enable_multi_unit_normalization)
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+        type(ast_arena_t), intent(inout) :: arena
         integer, intent(inout) :: prog_index
         logical, intent(in) :: enable_multi_unit_normalization
 
-        call compiler_arena%next_phase("standardization")
         if (enable_multi_unit_normalization) then
-            call normalize_multi_unit_container(compiler_arena%ast, prog_index)
+            call normalize_multi_unit_container(arena, prog_index)
         end if
         ! Skip standardization for multi-unit containers
-        if (should_skip_standardization(compiler_arena, prog_index)) then
-            call mark_pointer_targets(compiler_arena%ast)
+        if (should_skip_standardization(arena, prog_index)) then
+            call mark_pointer_targets(arena)
             return
         end if
 
-        call standardize_ast(compiler_arena%ast, prog_index)
-        call mark_pointer_targets(compiler_arena%ast)
+        call standardize_ast(arena, prog_index)
+        call mark_pointer_targets(arena)
     end subroutine run_standardization_phase
 
     ! Check if should skip standardization
-    function should_skip_standardization(compiler_arena, prog_index) &
+    function should_skip_standardization(arena, prog_index) &
             & result(skip_standardization)
-        type(compiler_arena_t), intent(in) :: compiler_arena
+        type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: prog_index
         logical :: skip_standardization
 
         skip_standardization = .false.
-        if (prog_index > 0 .and. prog_index <= compiler_arena%ast%size) then
-            if (allocated(compiler_arena%ast%entries(prog_index)%node)) then
-                select type (node => compiler_arena%ast%entries(prog_index)%node)
+        if (prog_index > 0 .and. prog_index <= arena%size) then
+            if (allocated(arena%entries(prog_index)%node)) then
+                select type (node => arena%entries(prog_index)%node)
                     type is (multi_unit_container_node)
                     skip_standardization = .true.
                 end select
@@ -749,28 +744,27 @@ contains
         end if
     end function should_skip_standardization
 
-    subroutine run_monomorphization_phase(compiler_arena, prog_index, signatures)
-        type(compiler_arena_t), intent(inout) :: compiler_arena
+    subroutine run_monomorphization_phase(arena, prog_index, signatures)
+        type(ast_arena_t), intent(inout) :: arena
         integer, intent(inout) :: prog_index
         type(signatures_map_t), intent(in) :: signatures
         logical :: trace_active
 
         call trace_init()
-        call compiler_arena%next_phase("monomorphization")
 
         trace_active = trace_is_enabled()
 
         if (trace_active) then
-            if (prog_index > 0 .and. prog_index <= compiler_arena%ast%size) then
-                if (allocated(compiler_arena%ast%entries(prog_index)%node_type)) then
+            if (prog_index > 0 .and. prog_index <= arena%size) then
+                if (allocated(arena%entries(prog_index)%node_type)) then
                     write (error_unit, '(A,1X,A)') 'DEBUG run_mono node_type', &
-                        trim(compiler_arena%ast%entries(prog_index)%node_type)
+                        trim(arena%entries(prog_index)%node_type)
                 else
                     write (error_unit, '(A)') 'DEBUG run_mono node_type <not set>'
                 end if
-                if (allocated(compiler_arena%ast%entries(prog_index)%node)) then
+                if (allocated(arena%entries(prog_index)%node)) then
                     select type (root_node => &
-                            compiler_arena%ast%entries(prog_index)%node)
+                                 arena%entries(prog_index)%node)
                         type is (program_node)
                         write (error_unit, '(A,1X,A)') 'DEBUG run_mono root=program', &
                             trim(root_node%name)
@@ -792,7 +786,7 @@ contains
         end if
 
         ! Transform AST to add monomorphized variants
-        call transform_monomorphization(compiler_arena%ast, prog_index, signatures)
+        call transform_monomorphization(arena, prog_index, signatures)
     end subroutine run_monomorphization_phase
 
     ! Helper: Run location validation if enabled via environment variable
