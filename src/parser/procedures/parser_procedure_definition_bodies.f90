@@ -5,8 +5,8 @@ module parser_procedure_definition_bodies_module
         TK_WHITESPACE, TK_OPERATOR, TK_COMMENT, TK_EOF, TK_NUMBER
     use parser_state_module, only: parser_state_t, create_parser_state, &
         reject_unconsumed_tokens
-    use parser_if_statements_module, only: parse_if_statement_tokens
     use parser_do_constructs_module, only: parse_do_loop
+    use parser_if_constructs_module, only: parse_if
     use parser_select_constructs_module, only: parse_select_case, parse_select_type, &
         parse_select_rank
     use parser_array_constructs_module, only: parse_associate, parse_block_construct
@@ -782,13 +782,13 @@ contains
                         source=stmt_tokens(keyword_token:size(stmt_tokens)))
                 end if
                 if (trim(token_lower) == "if") then
+                    block_parser = create_parser_state(construct_tokens)
                     if (associated(parent_parser%diagnostic_sink)) then
-                        stmt_index = parse_if_statement_tokens(construct_tokens, &
-                            arena, parent_parser%diagnostic_sink)
-                    else
-                        stmt_index = parse_if_statement_tokens(construct_tokens, &
-                            arena)
+                        block_parser%diagnostic_sink => &
+                            parent_parser%diagnostic_sink
                     end if
+                    stmt_index = parse_if(block_parser, arena)
+                    call parent_parser%absorb_errors(block_parser)
                 else if (trim(token_lower) == "do") then
                     stmt_index = parse_do_statement_tokens(construct_tokens, arena, &
                         parent_parser)
