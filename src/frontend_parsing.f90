@@ -53,6 +53,7 @@ module frontend_parsing
                    process_program_unit, find_program_unit_boundary, procedure_has_entry
     use frontend_token_normalization, only: normalize_keyword_identifiers
     use frontend_nonblock_do, only: rewrite_nonblock_do
+    use parser_entity_split_module, only: reset_entity_splits, place_entity_splits
 
     implicit none
     private
@@ -102,6 +103,7 @@ contains
         call reset_statement_label_error()
         call clear_parser_errors()
         call ensure_if_do_registration()
+        call reset_entity_splits()
 
         ! Keep unsupported conditional syntax from becoming a different expression.
         do i = 1, size(tokens)
@@ -141,6 +143,7 @@ contains
         if (should_use_mixed_constructs(tokens_local, mixed_result)) then
             call parse_mixed_construct_file(tokens_local, arena, mixed_result, &
                 prog_index, error_msg, diagnostics)
+            call place_entity_splits(arena)
             if (has_statement_label_error()) then
                 error_msg = get_statement_label_message()
                 prog_index = 0
@@ -182,6 +185,7 @@ contains
         end if
 
         if (.not. allocated(unit_indices)) allocate (unit_indices(0))
+        call place_entity_splits(arena)
         call finalize_program_result(arena, unit_indices, prog_index, error_msg)
         call export_parser_errors(diagnostics, parser_errors)
     end subroutine parse_tokens
