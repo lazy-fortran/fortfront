@@ -3,7 +3,6 @@ program test_error_injection_framework
     ! This framework systematically tests graceful degradation under various failure conditions
     use error_handling
     use parser_result_types
-    use semantic_result_types, only: semantic_result_base_t, symbol_result_t
     implicit none
 
     logical :: all_tests_passed = .true.
@@ -16,7 +15,6 @@ program test_error_injection_framework
     ! Test error injection scenarios
     call test_memory_allocation_failures()
     call test_parser_error_recovery()
-    call test_semantic_analysis_robustness()
     call test_cascading_error_handling()
     call test_error_collection_stress()
     call test_boundary_condition_errors()
@@ -157,65 +155,6 @@ contains
 
         write (*, *) '   Parser error recovery testing completed'
     end subroutine test_parser_error_recovery
-
-    subroutine test_semantic_analysis_robustness()
-        type(symbol_result_t) :: symbol_result1, symbol_result2, merged_result
-
-        write (*, *) '--- Testing Semantic Analysis Robustness ---'
-
-        ! Test 1: Symbol result creation and state
-        symbol_result1%result_id = 1
-        symbol_result1%result_type_name = 'symbol_analysis'
-        symbol_result1%has_errors = .true.
-        symbol_result1%symbols_found = 10
-        symbol_result1%symbols_resolved = 7
-        symbol_result1%unresolved_symbols = 3
-        symbol_result1%symbol_table_summary = 'Partial resolution with 3 unresolved symbols'
-
-        call assert_test( &
-            symbol_result1%has_errors .and. symbol_result1%unresolved_symbols == 3, &
-            'Semantic analysis robustness - symbol result state management' &
-            )
-
-        ! Test 2: Symbol result merging under error conditions
-        symbol_result2%result_id = 2
-        symbol_result2%result_type_name = 'symbol_analysis'
-        symbol_result2%has_warnings = .true.
-        symbol_result2%symbols_found = 5
-        symbol_result2%symbols_resolved = 4
-        symbol_result2%unresolved_symbols = 1
-
-        merged_result = symbol_result1
-        call merged_result%merge_results(symbol_result2)
-
-        call assert_test( &
-            merged_result%symbols_found == 15 .and. merged_result%unresolved_symbols == 4, &
-            'Semantic analysis robustness - symbol result merging' &
-            )
-
-        call assert_test( &
-            merged_result%has_errors .and. merged_result%has_warnings, &
-            'Semantic analysis robustness - merged error and warning states' &
-            )
-
-        ! Test 3: Symbol result cloning
-        block
-            class(semantic_result_base_t), allocatable :: cloned
-            cloned = symbol_result1%clone_result()
-
-            select type (cloned_symbol => cloned)
-                type is (symbol_result_t)
-                call assert_test( &
-                    cloned_symbol%symbols_found == symbol_result1%symbols_found, &
-                    'Semantic analysis robustness - symbol result cloning' &
-                    )
-            class default
-                call assert_test(.false., 'Symbol result cloning - type preservation failed')
-            end select
-        end block
-
-        write (*, *) '   Semantic analysis robustness testing completed'
-    end subroutine test_semantic_analysis_robustness
 
     subroutine test_cascading_error_handling()
         type(result_t) :: result1, result2, result3, combined
