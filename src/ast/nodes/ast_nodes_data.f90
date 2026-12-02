@@ -67,6 +67,9 @@ module ast_nodes_data
         logical :: is_array = .false. ! Whether this is
         ! an array declaration
         integer, allocatable :: dimension_indices(:) ! Dimension indices (stack-based)
+        ! Cobounds of a coarray entity (Fortran 2023 R809), in the form of
+        ! dimension_indices. Unallocated for a noncoarray.
+        integer, allocatable :: codimension_indices(:)
         logical :: is_allocatable = .false. ! Whether allocatable
         ! attribute is present
         logical :: is_pointer = .false. ! Whether pointer
@@ -335,6 +338,11 @@ contains
             lhs%dimension_indices = rhs%dimension_indices
         else if (allocated(lhs%dimension_indices)) then
             deallocate (lhs%dimension_indices)
+        end if
+        if (allocated(rhs%codimension_indices)) then
+            lhs%codimension_indices = rhs%codimension_indices
+        else if (allocated(lhs%codimension_indices)) then
+            deallocate (lhs%codimension_indices)
         end if
     end subroutine declaration_assign
 

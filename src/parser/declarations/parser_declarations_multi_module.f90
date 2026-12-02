@@ -6,17 +6,22 @@ module parser_declarations_multi_module
         procedure_decl_has_attributes
     use parser_declarations_construction_module, only: handle_complex_initializer, &
         add_single_declaration, &
-        emit_multi_declaration
+                                              emit_multi_declaration, apply_codimensions
     use parser_declarations_type_spec_support_module, only: type_specifier_t
     use parser_declarations_type_spec_module, only: parse_type_specifier
     use parser_declaration_attributes_module, only: parse_declaration_attributes, &
-        parse_array_dimensions
+                                              parse_array_dimensions, parse_coarray_spec
     use parser_expressions_module, only: parse_comparison
     use declaration_attribute_utils, only: declaration_attribute_info_t
     implicit none
     private
 
     public :: parse_multi_declaration
+
+    ! Cobounds of one entity's own coarray-spec
+    type :: entity_codims_t
+        integer, allocatable :: indices(:)
+    end type entity_codims_t
 
 contains
 
@@ -32,6 +37,7 @@ contains
         integer, allocatable :: per_var_dims(:, :)
         logical, allocatable :: has_dims(:)
         integer, allocatable :: init_indices(:)
+        type(entity_codims_t), allocatable :: codims(:)
         integer :: var_count
         logical :: has_any_initializer
         logical :: split_individual
@@ -60,13 +66,28 @@ contains
 
         call initialize_multi_state(var_names, per_var_dims, has_dims, &
             init_indices)
+        allocate (codims(0))
         call collect_multi_variable_data(parser, arena, type_spec, var_names, &
             per_var_dims, has_dims, init_indices, &
-            var_count, has_any_initializer)
+            var_count, has_any_initializer, codims)
+        ! Entities with their own cobounds need their own declaration nodes.
+        do idx_i = 1, size(codims)
+            if (allocated(codims(idx_i)%indices)) split_individual = .true.
+        end do
         call finalize_multi_declaration( &
             arena, type_spec, attr_info, var_names, per_var_dims, has_dims, &
             init_indices, var_count, has_any_initializer, decl_indices, &
             split_individual)
+        if (size(decl_indices) == var_count) then
+            do idx_i = 1, var_count
+                call apply_codimensions(arena, decl_indices(idx_i), attr_info, &
+                                        codims(idx_i)%indices)
+            end do
+        else
+            do idx_i = 1, size(decl_indices)
+                call apply_codimensions(arena, decl_indices(idx_i), attr_info)
+            end do
+        end if
 
         ! Set line numbers on created declaration nodes
         if (allocated(decl_indices)) then
@@ -106,7 +127,7 @@ contains
     subroutine collect_multi_variable_data(parser, arena, type_spec, var_names, &
             per_var_dims, has_dims, &
             init_indices, var_count, &
-            has_any_initializer)
+            has_any_initializer, codims)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(type_specifier_t), intent(in) :: type_spec
@@ -116,6 +137,7 @@ contains
         integer, allocatable, intent(inout) :: init_indices(:)
         integer, intent(out) :: var_count
         logical, intent(out) :: has_any_initializer
+        type(entity_codims_t), allocatable, intent(inout) :: codims(:)
         integer :: capacity
         type(token_t) :: token
 
@@ -147,6 +169,8 @@ contains
 
             call parse_multi_variable_dimensions(parser, arena, per_var_dims, &
                 has_dims, var_count)
+            codims = [codims, entity_codims_t()]
+            call parse_coarray_spec(parser, arena, codims(var_count)%indices)
             call parse_multi_variable_initializer(parser, arena, type_spec, &
                 init_indices(var_count), &
                 has_any_initializer)

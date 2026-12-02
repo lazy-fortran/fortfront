@@ -13,6 +13,7 @@ module parser_declaration_attributes_module
 
     public :: parse_declaration_attributes
     public :: parse_array_dimensions
+    public :: parse_coarray_spec
 
 contains
 
@@ -92,6 +93,15 @@ contains
         case ("dimension")
             token = parser%consume()
             call handle_dimension_attribute(parser, arena, attr_info, handled)
+        case ("codimension")
+            token = parser%consume()
+            call parse_coarray_spec(parser, arena, attr_info%codimension_indices)
+            if (.not. allocated(attr_info%codimension_indices)) then
+                call parser%error_at_token("CODIMENSION requires a coarray "// &
+                                           "specification in brackets", parser%peek())
+                return
+            end if
+            handled = .true.
         case ("intent")
             token = parser%consume()
             call handle_intent_attribute(parser, attr_info, handled, &
@@ -155,7 +165,7 @@ contains
         case ("allocatable", "pointer", "parameter", "external", "unsigned", &
                 "dimension", "intent", "bind", "optional", "save", "target", &
                 "volatile", "protected", "asynchronous", "contiguous", "value", &
-                "public", "private", "pass", "nopass")
+                "public", "private", "pass", "nopass", "codimension")
             is_attribute = .true.
         case default
             is_attribute = .false.
@@ -334,10 +344,33 @@ contains
         end if
     end subroutine parse_bind_name_clause
 
-    subroutine parse_array_dimensions(parser, arena, dimension_indices)
+    ! A coarray-spec "[cobounds]" (Fortran 2023 R809-R812) after an entity
+    ! name, its array-spec or CODIMENSION. Unallocated without one.
+    subroutine parse_coarray_spec(parser, arena, codimension_indices)
+        type(parser_state_t), intent(inout) :: parser
+        type(ast_arena_t), intent(inout) :: arena
+        integer, allocatable, intent(inout) :: codimension_indices(:)
+        type(token_t) :: token
+
+        if (parser%is_at_end()) return
+        token = parser%peek()
+        if (token%text /= "[") return
+        token = parser%consume()
+        if (allocated(codimension_indices)) deallocate (codimension_indices)
+        call parse_array_dimensions(parser, arena, codimension_indices, "]")
+        if (size(codimension_indices) == 0) then
+            call parser%error_at_token("Coarray specification requires a "// &
+                                       "cobound", token)
+            deallocate (codimension_indices)
+        end if
+    end subroutine parse_coarray_spec
+
+    subroutine parse_array_dimensions(parser, arena, dimension_indices, closing)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer, allocatable, intent(out) :: dimension_indices(:)
+        character(len=*), intent(in), optional :: closing
+        character(len=1) :: close_text
 
         integer, parameter :: max_dims = 10
         integer :: temp_indices(max_dims)
@@ -345,11 +378,13 @@ contains
         integer :: range_index
         type(token_t) :: token
 
+        close_text = ")"
+        if (present(closing)) close_text = closing
         dim_count = 0
 
         do while (.not. parser%is_at_end())
             token = parser%peek()
-            if (token%text == ")") then
+            if (token%text == close_text) then
                 token = parser%consume()
                 exit
             end if
@@ -363,7 +398,7 @@ contains
             token = parser%peek()
             if (token%text == ",") then
                 token = parser%consume()
-            else if (token%text /= ")") then
+            else if (token%text /= close_text) then
                 exit
             end if
         end do

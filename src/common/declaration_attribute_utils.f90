@@ -57,6 +57,8 @@ module declaration_attribute_utils
         character(len=:), allocatable :: accessibility ! 'public'/'private'
         character(len=:), allocatable :: bind_name ! bind(c, name="...") value
         integer, allocatable :: global_dimension_indices(:)
+        ! CODIMENSION [cobounds] attribute
+        integer, allocatable :: codimension_indices(:)
     end type declaration_attribute_info_t
 
 contains
@@ -84,6 +86,7 @@ contains
         if (allocated(attr%intent)) deallocate (attr%intent)
         if (allocated(attr%accessibility)) deallocate (attr%accessibility)
         if (allocated(attr%bind_name)) deallocate (attr%bind_name)
+        if (allocated(attr%codimension_indices)) deallocate (attr%codimension_indices)
         attr%has_global_dimensions = .false.
         if (allocated(attr%global_dimension_indices)) then
             deallocate (attr%global_dimension_indices)
@@ -321,6 +324,8 @@ contains
         call add_present_attribute(attr%is_bind_c, "bind", names, name_count)
         call add_present_attribute(attr%has_global_dimensions, "dimension", &
             names, name_count)
+        call add_present_attribute(allocated(attr%codimension_indices), &
+            "codimension", names, name_count)
         if (attr%has_intent) then
             if (allocated(attr%intent)) then
                 call add_present_attribute(.true., "intent(" // &
