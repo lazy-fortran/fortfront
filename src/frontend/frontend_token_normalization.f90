@@ -52,6 +52,13 @@ contains
                 tokens(i)%kind = TK_IDENTIFIER
             end if
         end do
+
+        ! Keywords are case-insensitive, but the parser compares keyword text
+        ! literally, so upper-case sources such as fixed-form codes must reach
+        ! it in one case.
+        do i = 1, size(tokens)
+            if (tokens(i)%kind == TK_KEYWORD) tokens(i)%text = to_lower(tokens(i)%text)
+        end do
     end subroutine normalize_keyword_identifiers
 
     function find_previous_nontrivial_token(tokens, pos) result(prev_token)
