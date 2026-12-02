@@ -439,9 +439,17 @@ contains
                     copy%type_param_indices = clone_child_list( &
                         arena, copy%type_param_indices)
                 end if
+                if (allocated(copy%codimension_indices)) then
+                    copy%codimension_indices = clone_child_list( &
+                                               arena, copy%codimension_indices)
+                end if
                 call arena%push(copy, node_type)
                 new_index = arena%size
                 call link_child(arena, new_index, copy%initializer_index)
+                if (allocated(copy%codimension_indices)) then
+                    call link_children_to_parent(arena, new_index, &
+                                                 copy%codimension_indices)
+                end if
                 if (allocated(copy%dimension_indices)) then
                     call link_children_to_parent(arena, new_index, &
                                                  copy%dimension_indices)

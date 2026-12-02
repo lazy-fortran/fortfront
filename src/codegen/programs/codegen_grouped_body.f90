@@ -477,7 +477,7 @@ contains
             can_group = .false.
             return
         end if
-        if (node%is_array) then
+        if (node%is_array .or. allocated(node%codimension_indices)) then
             can_group = .false.
             return
         end if

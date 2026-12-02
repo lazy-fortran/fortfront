@@ -279,6 +279,7 @@ contains
                             node%is_allocatable .and. .not. node%is_parameter)
                     end if
                 end if
+                entities = entities//build_codimension_clause(arena, node)
             end do
         else
             entities = node%var_name
@@ -290,8 +291,25 @@ contains
                         node%is_allocatable .and. .not. node%is_parameter)
                 end if
             end if
+            entities = entities//build_codimension_clause(arena, node)
         end if
     end function build_declaration_entity_list
+
+    function build_codimension_clause(arena, node) result(clause)
+        type(ast_arena_t), intent(in) :: arena
+        type(declaration_node), intent(in) :: node
+        character(len=:), allocatable :: clause
+        integer :: i
+
+        clause = ""
+        if (.not. allocated(node%codimension_indices)) return
+        do i = 1, size(node%codimension_indices)
+            if (i > 1) clause = clause//","
+            clause = clause//generate_code_from_arena(arena, &
+                                                      node%codimension_indices(i))
+        end do
+        clause = "["//clause//"]"
+    end function build_codimension_clause
 
     function build_dimension_clause(arena, dimension_indices, is_allocatable) &
             result(clause)

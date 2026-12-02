@@ -5,14 +5,14 @@ module parser_declarations_core_module
     use ast_arena_modern, only: ast_arena_t
     use parser_declarations_construction_module, only: add_single_declaration, &
         emit_multi_declaration, &
-        handle_complex_initializer
+                                          handle_complex_initializer, apply_codimensions
     use parser_declarations_type_spec_support_module, only: type_specifier_t
     use parser_declarations_type_spec_module, only: parse_type_specifier
     use parser_result_types, only: parse_result_t, error_parse_result
     use error_handling, only: ERROR_PARSER
     use parser_expressions_module, only: parse_comparison
     use parser_declaration_attributes_module, only: parse_declaration_attributes, &
-        parse_array_dimensions
+                                              parse_array_dimensions, parse_coarray_spec
     use declaration_attribute_utils, only: declaration_attribute_info_t
     use parser_utilities, only: peek_next_nontrivial_token
     use parser_keyword_disambiguation_module, only: looks_like_implicit_statement
@@ -123,6 +123,7 @@ contains
         type(token_t) :: identifier_token
         integer :: initializer_index
         integer, allocatable :: local_dimension_indices(:)
+        integer, allocatable :: local_codimension_indices(:)
         logical :: has_local_dimensions
         character(len=:), allocatable :: var_name
         logical :: handled_multi
@@ -158,10 +159,16 @@ contains
         var_name = identifier_token%text
         call parse_variable_dimensions(parser, arena, local_dimension_indices, &
             has_local_dimensions)
-        handled_multi = handle_multi_variable_declaration( &
+        call parse_coarray_spec(parser, arena, local_codimension_indices)
+        ! A list whose first entity has its own coarray-spec is parsed by
+        ! parse_multi_declaration, which keeps each entity's cobounds.
+        handled_multi = .false.
+        if (.not. allocated(local_codimension_indices)) &
+            handled_multi = handle_multi_variable_declaration( &
             parser, arena, type_spec, attr_info, identifier_token, &
             decl_index, has_local_dimensions, local_dimension_indices)
         if (handled_multi) then
+            call apply_codimensions(arena, decl_index, attr_info)
             if (decl_index > 0 .and. decl_index <= arena%size) then
                 if (arena%has_node_at(decl_index)) then
                     if (allocated(arena%entries(decl_index)%node)) then
@@ -187,6 +194,8 @@ contains
                 arena, type_spec, attr_info, var_name, initializer_index, &
                 .false.)
         end if
+        call apply_codimensions(arena, decl_index, attr_info, &
+                                local_codimension_indices)
 
         if (decl_index > 0 .and. decl_index <= arena%size) then
             if (arena%has_node_at(decl_index)) then
