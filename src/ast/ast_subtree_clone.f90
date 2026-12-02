@@ -36,6 +36,7 @@ module ast_subtree_clone
         interface_block_node, statement_function_node
     use ast_nodes_procedure, only: function_def_node, subroutine_call_node, &
         subroutine_def_node
+    use ast_nodes_parallel, only: image_control_node, image_control_children
     use ast_nodes_transfer, only: entry_node, error_stop_node, &
         goto_node, nullify_node, &
         pause_node, return_node, &
@@ -1079,6 +1080,27 @@ contains
                 call arena%push(copy, node_type)
                 new_index = arena%size
                 call link_child(arena, new_index, copy%body_expr_index)
+            end block
+        type is (image_control_node)
+            block
+                type(image_control_node) :: copy
+
+                copy = src
+                copy%uid = generate_uid()
+                copy%operand_index = clone_ast_subtree(arena, copy%operand_index)
+                copy%team_variable_index = &
+                    clone_ast_subtree(arena, copy%team_variable_index)
+                copy%stat_index = clone_ast_subtree(arena, copy%stat_index)
+                copy%errmsg_index = clone_ast_subtree(arena, copy%errmsg_index)
+                copy%acquired_lock_index = &
+                    clone_ast_subtree(arena, copy%acquired_lock_index)
+                copy%until_count_index = &
+                    clone_ast_subtree(arena, copy%until_count_index)
+                copy%new_index_index = clone_ast_subtree(arena, copy%new_index_index)
+                call arena%push(copy, node_type)
+                new_index = arena%size
+                call link_children_to_parent(arena, new_index, &
+                                             image_control_children(copy))
             end block
         type is (stop_node)
             block
