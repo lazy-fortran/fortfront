@@ -503,11 +503,6 @@ ACCEPTED	examples/f90/nullify_basic.f90
 ACCEPTED	examples/f90/nullify_in_if_block.f90
 ACCEPTED	examples/f90/operator_6_corrected.f90
 REJECTED	examples/f90/operator_6.f90
-ACCEPTED	examples/f90/owned_array_class_is_binding_identity.f90
-ACCEPTED	examples/f90/owned_array_class_is_dispatch.f90
-ACCEPTED	examples/f90/owned_array_class_is_dynamic_identity.f90
-ACCEPTED	examples/f90/owned_array_class_is_explicit_pass.f90
-ACCEPTED	examples/f90/owned_array_class_is_generic_dispatch.f90
 ACCEPTED	examples/f90/ownership_deep_assignment_facts.f90
 ACCEPTED	examples/f90/ownership_dispatch_metadata.f90
 ACCEPTED	examples/f90/ownership_dynamic_identity_facts.f90
@@ -589,9 +584,7 @@ ACCEPTED	examples/f90/select_rank_facts.f90
 ACCEPTED	examples/f90/select_rank_simple.f90
 ACCEPTED	examples/f90/select_type_arm_facts.f90
 ACCEPTED	examples/f90/select_type_associate_facts.f90
-ACCEPTED	examples/f90/select_type_component_binding.f90
 ACCEPTED	examples/f90/select_type_component_dispatch.f90
-ACCEPTED	examples/f90/select_type_component_generic_dispatch.f90
 ACCEPTED	examples/f90/select_type_component_path.f90
 ACCEPTED	examples/f90/select_type_dispatch_facts.f90
 ACCEPTED	examples/f90/select_type_generic_dispatch.f90
@@ -614,7 +607,6 @@ ACCEPTED	examples/f90/trivia_leading_comment.f90
 ACCEPTED	examples/f90/type_bound_call_base_oracle.f90
 ACCEPTED	examples/f90/type_bound_call_query.f90
 ACCEPTED	examples/f90/type_bound_dispatch_signature.f90
-ACCEPTED	examples/f90/type_bound_generic_dispatch_ambiguous.f90
 ACCEPTED	examples/f90/type_bound_generic_dispatch_query.f90
 ACCEPTED	examples/f90/type_bound_nested_receiver_query.f90
 REJECTED	examples/f90/typebound_override_1.f90
