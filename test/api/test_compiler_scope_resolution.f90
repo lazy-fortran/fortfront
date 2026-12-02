@@ -2,7 +2,7 @@ program test_compiler_scope_resolution
     use, intrinsic :: iso_fortran_env, only: error_unit
     use ast_nodes_associate, only: associate_node, block_construct_node
     use ast_nodes_core, only: program_node
-    use ast_nodes_data, only: declaration_node
+    use ast_nodes_data, only: declaration_node, module_node
     use ast_nodes_procedure, only: function_def_node, subroutine_def_node
     use fortfront_compiler, only: compiler_frontend_options_t, &
         compiler_frontend_result_t, compile_frontend_from_string, &
@@ -28,6 +28,7 @@ program test_compiler_scope_resolution
     call test_module_accessibility()
     call test_procedure_and_generic()
     call test_derived_dummy_type_identity()
+    call test_separate_module_procedure_in_module()
     print *, 'PASS: compiler scope resolution queries'
 
 contains
@@ -643,6 +644,62 @@ contains
             error stop 1
         end if
     end subroutine test_derived_dummy_type_identity
+
+    subroutine test_separate_module_procedure_in_module()
+        ! A separate module procedure defined in the module that declares its
+        ! interface takes its dummy arguments from that interface body.
+        type(compiler_frontend_result_t) :: result
+        type(declaration_binding_t) :: binding, interface_binding
+        character(len=:), allocatable :: error_msg
+        integer :: i, body_index, interface_index
+
+        call compile_standard( &
+            'module m'//new_line('a')// &
+            '  implicit none'//new_line('a')// &
+            '  interface'//new_line('a')// &
+            '    module subroutine show(x)'//new_line('a')// &
+            '      integer, intent(in) :: x'//new_line('a')// &
+            '    end subroutine show'//new_line('a')// &
+            '  end interface'//new_line('a')// &
+            'contains'//new_line('a')// &
+            '  module procedure show'//new_line('a')// &
+            '    print *, x + 1'//new_line('a')// &
+            '  end procedure show'//new_line('a')// &
+            'end module m', result)
+        body_index = 0
+        interface_index = 0
+        do i = 1, result%arena%size
+            if (.not. result%arena%has_node_at(i)) cycle
+            select type (node => result%arena%entries(i)%node)
+            type is (subroutine_def_node)
+                if (node%name /= 'show') cycle
+                if (.not. result%arena%has_node_at( &
+                    result%arena%entries(i)%parent_index)) cycle
+                select type (parent => result%arena%entries( &
+                             result%arena%entries(i)%parent_index)%node)
+                type is (module_node)
+                    body_index = i
+                class default
+                    interface_index = i
+                end select
+            end select
+        end do
+        if (body_index == 0 .or. interface_index == 0) then
+            write (error_unit, '(A)') 'FAIL: separate module procedure body missing'
+            error stop 1
+        end if
+        call resolve_name_in_scope(result%arena, interface_index, 'x', &
+                                   interface_binding, error_msg)
+        call require_found(error_msg, interface_binding, &
+                           interface_binding%binding_kind, ASSOCIATION_DIRECT, &
+                           'dummy x of the interface body')
+        call resolve_name_in_scope(result%arena, body_index, 'x', binding, &
+                                   error_msg)
+        call require_binding(error_msg, binding, &
+                             interface_binding%declaration_node_index, &
+                             interface_binding%binding_kind, ASSOCIATION_DIRECT, &
+                             'interface dummy x in the separate module procedure')
+    end subroutine test_separate_module_procedure_in_module
 
     subroutine compile_standard(source, result)
         character(len=*), intent(in) :: source
