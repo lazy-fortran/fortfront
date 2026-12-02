@@ -5,8 +5,14 @@ module parser_expression_arrays_module
     use parser_state_module, only: parser_state_t
     use ast_arena_modern, only: ast_arena_t
     use ast_nodes_core, only: call_or_subscript_node, component_access_node, &
-                              identifier_node, literal_node, binary_op_node
-    use ast_nodes_bounds, only: range_expression_node, array_bounds_node
+                              identifier_node, literal_node, binary_op_node, &
+                              assignment_node, range_subscript_node
+    use ast_nodes_parallel, only: image_selector_node, image_selector_children
+    use ast_arena_modern, only: link_children_to_parent
+    use parser_statement_placement_module, only: parser_input_mode
+    use semantic_input_mode, only: INPUT_MODE_STANDARD
+    use ast_nodes_bounds, only: range_expression_node, array_bounds_node, &
+                                array_slice_node
     use ast_base, only: LITERAL_INTEGER, LITERAL_STRING
     use ast_factory_control, only: push_do_loop
     use ast_factory_core, only: push_array_literal
@@ -859,8 +865,152 @@ contains
         integer, intent(in) :: base_expr
         type(array_parse_helpers_t), intent(in) :: helpers
         integer :: expr_index
-        expr_index = apply_index_postfix(parser, arena, base_expr, helpers, "]")
+        type(token_t) :: open_token, close_token
+        integer, allocatable :: arg_indices(:)
+
+        if (parser_input_mode() /= INPUT_MODE_STANDARD) then
+            expr_index = apply_index_postfix(parser, arena, base_expr, helpers, "]")
+            return
+        end if
+        expr_index = base_expr
+        if (.not. associated(helpers%parse_range)) return
+        open_token = parser%consume()
+        call collect_index_arguments(parser, arena, helpers, "]", arg_indices, &
+                                     close_token)
+        if (.not. allocated(arg_indices)) return
+        call attach_image_selector(parser, arena, base_expr, arg_indices, &
+                                   open_token)
     end function parse_square_indexing_postfix
+
+    ! An image selector follows a part name or its section subscripts
+    ! (Fortran 2023 R911, R924): x[2], a(i)[j], s%c[k, stat=st].
+    subroutine attach_image_selector(parser, arena, base_expr, arg_indices, &
+                                     open_token)
+        type(parser_state_t), intent(inout) :: parser
+        type(ast_arena_t), intent(inout) :: arena
+        integer, intent(in) :: base_expr
+        integer, intent(in) :: arg_indices(:)
+        type(token_t), intent(in) :: open_token
+        type(image_selector_node) :: selector
+        character(len=:), allocatable :: keyword
+        integer :: i, value_index, selector_index, cosubscript_count
+        integer :: cosubscripts(size(arg_indices))
+
+        if (.not. arena%has_node_at(base_expr)) return
+        select type (base => arena%entries(base_expr)%node)
+        type is (identifier_node)
+        type is (call_or_subscript_node)
+        type is (component_access_node)
+        type is (array_slice_node)
+        type is (range_subscript_node)
+        class default
+            call parser%error_at_token( &
+                "Image selector must follow a variable or component name", &
+                open_token)
+            return
+        end select
+        if (arena%entries(base_expr)%node%image_selector_index > 0) then
+            call parser%error_at_token("A part reference has one image selector", &
+                                       open_token)
+            return
+        end if
+
+        cosubscript_count = 0
+        do i = 1, size(arg_indices)
+            call selector_keyword(arena, arg_indices(i), keyword, value_index)
+            select case (keyword)
+            case ("")
+                if (selector%team_index > 0 .or. selector%team_number_index > 0 &
+                    .or. selector%stat_index > 0 .or. selector%notify_index > 0) &
+                    then
+                    call parser%error_at_token("Cosubscripts must precede "// &
+                                               "image selector specifiers", open_token)
+                    return
+                end if
+                cosubscript_count = cosubscript_count + 1
+                cosubscripts(cosubscript_count) = arg_indices(i)
+            case ("team")
+                if (.not. set_once(selector%team_index)) return
+            case ("team_number")
+                if (.not. set_once(selector%team_number_index)) return
+            case ("stat")
+                if (.not. set_once(selector%stat_index)) return
+            case ("notify")
+                if (.not. set_once(selector%notify_index)) return
+            case default
+                call parser%error_at_token("Unknown image selector specifier "// &
+                                           keyword//"=", open_token)
+                return
+            end select
+        end do
+        if (cosubscript_count == 0) then
+            call parser%error_at_token("Image selector requires a cosubscript", &
+                                       open_token)
+            return
+        end if
+        if (selector%team_index > 0 .and. selector%team_number_index > 0) then
+            call parser%error_at_token("Image selector has both TEAM= and "// &
+                                       "TEAM_NUMBER=", open_token)
+            return
+        end if
+        selector%cosubscript_indices = cosubscripts(:cosubscript_count)
+        selector%line = open_token%line
+        selector%column = open_token%column
+        call arena%push(selector, "image_selector")
+        selector_index = arena%size
+        call link_children_to_parent(arena, selector_index, &
+                                     image_selector_children(selector))
+        arena%entries(base_expr)%node%image_selector_index = selector_index
+        call link_children_to_parent(arena, base_expr, [selector_index])
+
+    contains
+
+        logical function set_once(field) result(ok)
+            integer, intent(inout) :: field
+
+            ok = field == 0
+            if (ok) then
+                field = value_index
+            else
+                call parser%error_at_token("Repeated image selector specifier "// &
+                                           keyword//"=", open_token)
+            end if
+        end function set_once
+
+    end subroutine attach_image_selector
+
+    ! A specifier is parsed as an assignment of its value to its keyword.
+    subroutine selector_keyword(arena, arg_index, keyword, value_index)
+        type(ast_arena_t), intent(in) :: arena
+        integer, intent(in) :: arg_index
+        character(len=:), allocatable, intent(out) :: keyword
+        integer, intent(out) :: value_index
+
+        keyword = ""
+        value_index = arg_index
+        if (.not. arena%has_node_at(arg_index)) return
+        select type (arg => arena%entries(arg_index)%node)
+        type is (assignment_node)
+            if (.not. arena%has_node_at(arg%target_index)) return
+            select type (name => arena%entries(arg%target_index)%node)
+            type is (identifier_node)
+                keyword = to_lower_ascii(name%name)
+                value_index = arg%value_index
+            end select
+        end select
+    end subroutine selector_keyword
+
+    pure function to_lower_ascii(text) result(lowered)
+        character(len=*), intent(in) :: text
+        character(len=len(text)) :: lowered
+        integer :: i
+
+        lowered = text
+        do i = 1, len(text)
+            if (text(i:i) >= "A" .and. text(i:i) <= "Z") &
+                lowered(i:i) = achar(iachar(text(i:i)) + 32)
+        end do
+    end function to_lower_ascii
 
     recursive function apply_index_postfix(parser, arena, base_expr, helpers, &
                                            closing_char) result(expr_index)
