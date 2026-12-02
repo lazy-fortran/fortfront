@@ -844,7 +844,7 @@ contains
             if (kind_value > 0) return
         end if
 
-        if (resolve_iso_c_binding_kind(arena, reference_index, lowered, &
+        if (resolve_intrinsic_module_kind(arena, reference_index, lowered, &
             kind_value)) return
 
         kind_value = conventional_kind_selector(lowered)
@@ -871,20 +871,20 @@ contains
         end select
     end function conventional_kind_selector
 
-    logical function resolve_iso_c_binding_kind(arena, reference_index, selector, &
-            kind_value) result(found)
+    ! Kind named by an iso_c_binding or iso_fortran_env constant that the
+    ! scope of reference_index imports, directly or through a rename.
+    logical function resolve_intrinsic_module_kind(arena, reference_index, &
+                                                   selector, kind_value) result(found)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: reference_index
         character(len=*), intent(in) :: selector
         integer, intent(out) :: kind_value
         integer :: current, child, i
         logical :: imported
-        character(len=:), allocatable :: canonical_selector, remote_selector
+        character(len=:), allocatable :: module_name, canonical_selector
 
         found = .false.
         kind_value = 0
-        imported = .false.
-        canonical_selector = compact_lower(selector)
         current = reference_index
         do while (current > 0)
             if (.not. arena%has_node_at(current)) return
@@ -895,29 +895,59 @@ contains
                     select type (use_node => arena%entries(child)%node)
                         type is (use_statement_node)
                         if (.not. allocated(use_node%module_name)) cycle
-                        if (compact_lower(use_node%module_name) /= &
-                            'iso_c_binding') cycle
+                        module_name = compact_lower(use_node%module_name)
+                        if (module_name /= 'iso_c_binding' .and. &
+                            module_name /= 'iso_fortran_env') cycle
+                        canonical_selector = compact_lower(selector)
                         if (.not. use_node%has_only) then
                             imported = .true.
                         else if (allocated(use_node%only_list)) then
                             imported = use_list_contains(use_node%only_list, selector)
+                        else
+                            imported = .false.
                         end if
-                        if (.not. imported .and. allocated(use_node%rename_list)) then
-                            remote_selector = ''
-                            imported = use_rename_contains(use_node%rename_list, &
-                                selector, remote_selector)
-                            if (imported) canonical_selector = remote_selector
+                        if (allocated(use_node%rename_list)) then
+                            if (use_rename_contains(use_node%rename_list, &
+                                                    selector, canonical_selector)) then
+                                imported = .true.
+                                canonical_selector = compact_lower(canonical_selector)
+                            end if
                         end if
-                        if (imported) exit
+                        if (.not. imported) cycle
+                        kind_value = intrinsic_module_kind(module_name, &
+                                                           canonical_selector)
+                        if (kind_value > 0) then
+                            found = .true.
+                            return
+                        end if
                     end select
                 end do
             end if
-            if (imported) exit
             current = arena%entries(current)%parent_index
         end do
-        if (.not. imported) return
+    end function resolve_intrinsic_module_kind
 
-        select case (compact_lower(canonical_selector))
+    integer pure function intrinsic_module_kind(module_name, name) &
+        result(kind_value)
+        character(len=*), intent(in) :: module_name, name
+
+        kind_value = 0
+        if (module_name == 'iso_fortran_env') then
+            select case (name)
+            case ('int8')
+                kind_value = 1
+            case ('int16')
+                kind_value = 2
+            case ('int32', 'real32')
+                kind_value = 4
+            case ('int64', 'real64')
+                kind_value = 8
+            case ('real128')
+                kind_value = 16
+            end select
+            return
+        end if
+        select case (name)
         case ('c_signed_char', 'c_int8_t', 'c_int_least8_t', &
                 'c_int_fast8_t', 'c_bool', 'c_char')
             kind_value = 1
@@ -932,11 +962,8 @@ contains
             kind_value = 8
         case ('c_long_double', 'c_float128')
             kind_value = 16
-        case default
-            return
         end select
-        found = .true.
-    end function resolve_iso_c_binding_kind
+    end function intrinsic_module_kind
 
     logical function use_list_contains(list, selector) result(found)
         type(string_t), allocatable, intent(in) :: list(:)
