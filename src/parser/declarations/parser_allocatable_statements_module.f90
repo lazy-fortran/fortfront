@@ -5,6 +5,8 @@ module parser_allocatable_statements_module
     use ast_arena_modern, only: ast_arena_t
     use ast_nodes_data, only: declaration_node
     use parser_declaration_attributes_module, only: parse_array_dimensions
+    use parser_entity_split_module, only: find_declaration_of, &
+                                          split_declared_entity
     implicit none
     private
 
@@ -42,24 +44,18 @@ contains
             end if
         end if
 
+        ! The token stream may continue with the next statement, so the
+        ! list ends at the first entity that no comma follows.
         do
             if (parser%is_at_end()) exit
-
             token = parser%peek()
-            if (token%kind == TK_OPERATOR .and. token%text == ",") then
-                token = parser%consume()
-                call skip_trivia(parser)
-                cycle
-            end if
-
-            if (token%kind == TK_NEWLINE) exit
-
             if (.not. token_is_identifier(token)) exit
-
-            if (parse_single_allocatable_var(parser, arena)) then
-                success = .true.
-            end if
-
+            if (parse_single_allocatable_var(parser, arena)) success = .true.
+            call skip_trivia(parser)
+            if (parser%is_at_end()) exit
+            token = parser%peek()
+            if (token%kind /= TK_OPERATOR .or. token%text /= ",") exit
+            token = parser%consume()
             call skip_trivia(parser)
         end do
     end function parse_allocatable_statement
@@ -127,69 +123,25 @@ contains
         character(len=*), intent(in) :: name
         integer, intent(in) :: dimension_indices(:)
         logical, intent(in) :: has_dimensions
-        character(len=:), allocatable :: target, decl_name
+        character(len=:), allocatable :: target
         integer :: idx
 
         applied = .false.
         target = to_lower(adjustl(trim(name)))
+        idx = find_declaration_of(arena, target)
+        if (idx == 0) return
+        call split_declared_entity(arena, idx, target)
 
-        do idx = arena%size, 1, -1
-            if (.not. allocated(arena%entries(idx)%node)) cycle
-            select type (decl => arena%entries(idx)%node)
-                type is (declaration_node)
-                if (decl%is_multi_declaration .and. allocated(decl%var_names)) then
-                    if (apply_allocatable_multi(arena, idx, decl, target, &
-                        dimension_indices, has_dimensions)) then
-                        applied = .true.
-                        return
-                    end if
-                end if
-                if (allocated(decl%var_name)) then
-                    decl_name = to_lower(trim(decl%var_name))
-                    if (decl_name == target) then
-                        decl%is_allocatable = .true.
-                        if (has_dimensions) then
-                            decl%is_array = .true.
-                            call set_declaration_dimensions(decl, dimension_indices)
-                        end if
-                        arena%entries(idx)%node = decl
-                        applied = .true.
-                        return
-                    end if
-                end if
-            end select
-        end do
-    end function apply_allocatable_to_variable
-
-    logical function apply_allocatable_multi(arena, decl_index, decl, target, &
-            dimension_indices, has_dimensions) &
-            result(updated)
-        type(ast_arena_t), intent(inout) :: arena
-        integer, intent(in) :: decl_index
-        type(declaration_node), intent(inout) :: decl
-        character(len=*), intent(in) :: target
-        integer, intent(in) :: dimension_indices(:)
-        logical, intent(in) :: has_dimensions
-        integer :: i
-        character(len=:), allocatable :: decl_name
-
-        updated = .false.
-        if (.not. allocated(decl%var_names)) return
-
-        do i = 1, size(decl%var_names)
-            decl_name = to_lower(trim(decl%var_names(i)))
-            if (decl_name == target) then
-                decl%is_allocatable = .true.
-                if (has_dimensions) then
-                    decl%is_array = .true.
-                    call set_declaration_dimensions(decl, dimension_indices)
-                end if
-                arena%entries(decl_index)%node = decl
-                updated = .true.
-                return
+        select type (decl => arena%entries(idx)%node)
+        type is (declaration_node)
+            decl%is_allocatable = .true.
+            if (has_dimensions) then
+                decl%is_array = .true.
+                call set_declaration_dimensions(decl, dimension_indices)
             end if
-        end do
-    end function apply_allocatable_multi
+            applied = .true.
+        end select
+    end function apply_allocatable_to_variable
 
     subroutine set_declaration_dimensions(decl, dimension_indices)
         type(declaration_node), intent(inout) :: decl

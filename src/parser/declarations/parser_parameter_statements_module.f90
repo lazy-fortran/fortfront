@@ -6,6 +6,8 @@ module parser_parameter_statements_module
     use ast_arena_modern, only: ast_arena_t
     use ast_nodes_data, only: declaration_node
     use ast_factory_declarations, only: push_declaration
+    use parser_entity_split_module, only: split_declared_entity, &
+                                          find_declaration_of
     implicit none
     private
 
@@ -160,73 +162,27 @@ contains
         type(ast_arena_t), intent(inout) :: arena
         character(len=*), intent(in) :: name
         integer, intent(in) :: value_index
-        character(len=:), allocatable :: target, decl_name
+        character(len=:), allocatable :: target
         integer :: idx
 
         applied = .false.
         target = to_lower(adjustl(trim(name)))
+        idx = find_declaration_of(arena, target)
+        if (idx == 0) return
+        call split_declared_entity(arena, idx, target)
 
-        do idx = arena%size, 1, -1
-            if (.not. allocated(arena%entries(idx)%node)) cycle
-            select type (decl => arena%entries(idx)%node)
-                type is (declaration_node)
-                if (decl%is_multi_declaration .and. allocated(decl%var_names)) then
-                    if (apply_parameter_multi(arena, idx, decl, target, &
-                        value_index)) then
-                        applied = .true.
-                        return
-                    end if
-                end if
-                if (allocated(decl%var_name)) then
-                    decl_name = to_lower(trim(decl%var_name))
-                    if (decl_name == target) then
-                        ! A PARAMETER statement applied to a variable that was
-                        ! already initialized hides the double-initialization.
-                        ! Record that we overwrote a pre-existing initializer so
-                        ! drivers (e.g. ffc) can diagnose the conflict.
-                        if (decl%has_initializer) then
-                            decl%initializer_was_overridden = .true.
-                        end if
-                        decl%is_parameter = .true.
-                        decl%has_initializer = .true.
-                        decl%initializer_index = value_index
-                        arena%entries(idx)%node = decl
-                        applied = .true.
-                        return
-                    end if
-                end if
-            end select
-        end do
+        select type (decl => arena%entries(idx)%node)
+        type is (declaration_node)
+            ! A PARAMETER statement applied to a variable that was already
+            ! initialized hides the double-initialization. Record it so
+            ! drivers (e.g. ffc) can diagnose the conflict.
+            if (decl%has_initializer) decl%initializer_was_overridden = .true.
+            decl%is_parameter = .true.
+            decl%has_initializer = .true.
+            decl%initializer_index = value_index
+            applied = .true.
+        end select
     end function apply_parameter_to_variable
-
-    logical function apply_parameter_multi(arena, decl_index, decl, target, &
-            value_index) result(updated)
-        type(ast_arena_t), intent(inout) :: arena
-        integer, intent(in) :: decl_index
-        type(declaration_node), intent(inout) :: decl
-        character(len=*), intent(in) :: target
-        integer, intent(in) :: value_index
-        integer :: i
-        character(len=:), allocatable :: decl_name
-
-        updated = .false.
-        if (.not. allocated(decl%var_names)) return
-
-        do i = 1, size(decl%var_names)
-            decl_name = to_lower(trim(decl%var_names(i)))
-            if (decl_name == target) then
-                if (decl%has_initializer) then
-                    decl%initializer_was_overridden = .true.
-                end if
-                decl%is_parameter = .true.
-                decl%has_initializer = .true.
-                decl%initializer_index = value_index
-                arena%entries(decl_index)%node = decl
-                updated = .true.
-                return
-            end if
-        end do
-    end function apply_parameter_multi
 
     logical function create_parameter_declaration(arena, name, value_index) &
             result(created)

@@ -9,6 +9,7 @@ module parser_statement_utilities_module
     use parser_declarations, only: parse_declaration, parse_multi_declaration, &
         parse_derived_type_def, parser_is_at_type_definition, parse_save_statement
     use parser_parameter_statements_module, only: parse_parameter_statement
+    use parser_allocatable_statements_module, only: parse_allocatable_statement
     use parser_dimension_statements_module, only: parse_dimension_statement
     use parser_value_statements_module, only: parse_value_statement
     use parser_utils, only: analyze_declaration_structure
@@ -164,6 +165,12 @@ contains
                 end if
             case ("parameter")
                 if (parse_parameter_statement(parser, arena)) then
+                    stmt_index = -1
+                else
+                    stmt_index = 0
+                end if
+            case ("allocatable")
+                if (parse_allocatable_statement(parser, arena)) then
                     stmt_index = -1
                 else
                     stmt_index = 0
