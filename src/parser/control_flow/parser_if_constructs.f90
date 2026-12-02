@@ -13,7 +13,7 @@ module parser_if_constructs_module
     use parser_if_inline_module, only: parse_inline_if
     use parser_if_body_module, only: parse_if_body
     use ast_arena_modern, only: ast_arena_t, link_children_to_parent
-    use ast_nodes_conditional, only: if_node
+    use ast_nodes_conditional, only: if_node, elseif_wrapper_t
     use ast_factory_control, only: push_if
     use parser_trailing_comment_module, only: capture_trailing_comment
     implicit none
@@ -122,7 +122,7 @@ contains
 
         type(token_t) :: then_token
         integer, allocatable :: then_body_indices(:), else_body_indices(:)
-        integer, allocatable :: elseif_indices(:)
+        type(elseif_wrapper_t), allocatable :: elseif_blocks(:)
 
         ! Consume 'then' keyword
         then_token = parser%consume()
@@ -148,23 +148,23 @@ contains
         then_body_indices = parse_if_body(parser, arena, if_index, callbacks)
 
         ! Parse elseif/else blocks and endif
-        allocate (elseif_indices(0))
-        call parse_elseif_else_chain(parser, arena, if_index, elseif_indices, &
+        allocate (elseif_blocks(0))
+        call parse_elseif_else_chain(parser, arena, if_index, elseif_blocks, &
             else_body_indices, callbacks)
 
         ! Update the if node with the actual body indices
         call update_if_node_bodies(arena, if_index, then_body_indices, &
-            elseif_indices, else_body_indices)
+                                   elseif_blocks, else_body_indices)
     end function parse_block_if
 
     ! Parse ELSEIF/ELSE chain and ENDIF
     recursive subroutine parse_elseif_else_chain(parser, arena, if_index, &
-            elseif_indices, else_body_indices, &
+            elseif_blocks, else_body_indices, &
             callbacks)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: if_index
-        integer, allocatable, intent(inout) :: elseif_indices(:)
+        type(elseif_wrapper_t), allocatable, intent(inout) :: elseif_blocks(:)
         integer, allocatable, intent(out) :: else_body_indices(:)
         type(statement_callbacks_t), intent(in) :: callbacks
 
@@ -183,10 +183,10 @@ contains
 
             select case (to_lower(token%text))
             case ("elseif", "else if")
-                call append_elseif_block(parser, arena, elseif_indices)
+                elseif_blocks = [elseif_blocks, parse_elseif_block(parser, arena)]
             case ("else")
                 if (is_else_if_construct(parser)) then
-                    call append_elseif_block(parser, arena, elseif_indices)
+                    elseif_blocks = [elseif_blocks, parse_elseif_block(parser, arena)]
                     cycle
                 end if
                 call parse_else_body(parser, arena, if_index, else_body_indices, &
@@ -213,18 +213,6 @@ contains
         if (parser%tokens(parser%current_token + 1)%kind /= TK_KEYWORD) return
         is_else_if = to_lower(parser%tokens(parser%current_token + 1)%text) == "if"
     end function is_else_if_construct
-
-    ! Append an elseif block to the indices array
-    subroutine append_elseif_block(parser, arena, elseif_indices)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer, allocatable, intent(inout) :: elseif_indices(:)
-
-        integer :: elseif_pair(2)
-
-    elseif_pair = parse_elseif_block(parser, arena)
-    elseif_indices = [elseif_indices, elseif_pair]
-    end subroutine append_elseif_block
 
     ! Parse else body block
     subroutine parse_else_body(parser, arena, if_index, else_body_indices, callbacks)
@@ -306,11 +294,11 @@ contains
 
     ! Update if_node with body indices
     subroutine update_if_node_bodies(arena, if_index, then_body_indices, &
-            elseif_indices, else_body_indices)
+                                     elseif_blocks, else_body_indices)
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: if_index
         integer, allocatable, intent(in) :: then_body_indices(:)
-        integer, allocatable, intent(in) :: elseif_indices(:)
+        type(elseif_wrapper_t), intent(in) :: elseif_blocks(:)
         integer, allocatable, intent(in) :: else_body_indices(:)
 
         integer :: i
@@ -327,18 +315,14 @@ contains
                 node%else_body_indices = else_body_indices
                 call link_children_to_parent(arena, if_index, else_body_indices)
             end if
-            if (allocated(elseif_indices)) then
-                if (size(elseif_indices) > 0 .and. &
-                    mod(size(elseif_indices), 2) == 0) then
-                    call link_children_to_parent(arena, if_index, elseif_indices)
-                    allocate (node%elseif_blocks(size(elseif_indices) / 2))
-                    do i = 1, size(elseif_indices) / 2
-                        node%elseif_blocks(i)%condition_index = &
-                            elseif_indices(2 * i - 1)
-                        node%elseif_blocks(i)%body_indices = &
-                            [elseif_indices(2 * i)]
-                    end do
-                end if
+            if (size(elseif_blocks) > 0) then
+                node%elseif_blocks = elseif_blocks
+                do i = 1, size(elseif_blocks)
+                    call link_children_to_parent(arena, if_index, &
+                                                 [elseif_blocks(i)%condition_index])
+                    call link_children_to_parent(arena, if_index, &
+                                                 elseif_blocks(i)%body_indices)
+                end do
             end if
         end select
     end subroutine update_if_node_bodies
@@ -456,10 +440,10 @@ contains
     end function parse_if_condition_no_paren
 
     ! Parse elseif block
-    function parse_elseif_block(parser, arena) result(elseif_indices)
+    function parse_elseif_block(parser, arena) result(elseif_block)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
-        integer :: elseif_indices(2) ! condition_index, body_indices_start
+        type(elseif_wrapper_t) :: elseif_block
         type(token_t) :: elseif_token
         type(statement_callbacks_t) :: callbacks
 
@@ -472,7 +456,7 @@ contains
         end if
 
         ! Parse condition
-    elseif_indices(1) = parse_if_condition(parser, arena)
+        elseif_block%condition_index = parse_if_condition(parser, arena)
 
         ! Look for 'then' keyword
     elseif_token = parser%peek()
@@ -483,15 +467,8 @@ contains
 
         ! Parse body
         callbacks = build_if_body_callbacks()
-        block
-            integer, allocatable :: body_indices(:)
-            body_indices = parse_if_body(parser, arena, callbacks=callbacks)
-            if (allocated(body_indices) .and. size(body_indices) > 0) then
-            elseif_indices(2) = body_indices(1) ! Store first body statement index
-            else
-            elseif_indices(2) = 0
-            end if
-        end block
+        elseif_block%body_indices = parse_if_body(parser, arena, &
+                                                  callbacks=callbacks)
 
     end function parse_elseif_block
 
