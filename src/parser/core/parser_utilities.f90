@@ -12,8 +12,7 @@ module parser_utilities
 
     ! Public utility functions
     public :: parse_identifier_list, parse_letter_ranges, parse_character_type_spec, &
-        parse_kind_specification, is_type_specification, skip_to_end_of_line, &
-        peek_next_nontrivial_token, consume_token
+              parse_kind_specification, peek_next_nontrivial_token, consume_token
 
 contains
 
@@ -249,60 +248,6 @@ contains
             end if
         end if
     end subroutine parse_kind_specification
-
-    ! Check if current token sequence represents a type specification
-    function is_type_specification(parser, type_name) result(is_type_spec)
-        type(parser_state_t), intent(inout) :: parser
-        character(len=:), allocatable, intent(out) :: type_name
-        logical :: is_type_spec
-        type(token_t) :: token
-
-        is_type_spec = .false.
-        token = parser%peek()
-
-        if (token%kind == TK_IDENTIFIER) then
-            select case (trim(token%text))
-            case ("integer", "real", "logical", "character", "complex", &
-                    "double", "byte", "procedure")
-                is_type_spec = .true.
-                type_name = token%text
-
-                ! Handle "double precision"
-                if (trim(token%text) == "double") then
-                    token = parser%consume() ! consume 'double'
-                    token = parser%peek()
-                    if (token%kind == TK_IDENTIFIER .and. trim(token%text) == &
-                        "precision") then
-                        type_name = "double precision"
-                    else
-                        ! Put back the token
-                        parser%current_token = parser%current_token - 1
-                        type_name = "double"
-                    end if
-                end if
-
-            case default
-                type_name = ""
-            end select
-        else
-            type_name = ""
-        end if
-    end function is_type_specification
-
-    ! Skip to end of current line
-    subroutine skip_to_end_of_line(parser)
-        type(parser_state_t), intent(inout) :: parser
-        type(token_t) :: token
-
-        do while (.not. parser%is_at_end())
-            token = parser%peek()
-            if (token%kind == TK_NEWLINE) then
-                token = parser%consume() ! consume newline
-                exit
-            end if
-            token = parser%consume()
-        end do
-    end subroutine skip_to_end_of_line
 
     ! Peek at the next non-trivial token
     function peek_next_nontrivial_token(parser) result(next_token)

@@ -11,7 +11,6 @@ module ast_factory_expressions
     ! Public expression node creation functions
     public :: push_call_or_subscript, push_subroutine_call
     public :: push_call_or_subscript_with_slice_detection
-    public :: build_ast_from_nodes
 
 contains
 
@@ -127,47 +126,5 @@ contains
                 base_expr_index)
         end if
     end function push_call_or_subscript_with_slice_detection
-
-    ! Build AST from individual nodes (helper function)
-    subroutine build_ast_from_nodes(arena, node_specs, indices)
-        use ast_factory_core, only: push_identifier, push_literal
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=*), intent(in) :: node_specs(:) ! Array of "type:name" specs
-        integer, intent(out) :: indices(:) ! Output indices
-        integer :: i
-
-        do i = 1, size(node_specs)
-            block
-                character(len=:), allocatable :: spec
-                integer :: colon_pos
-                character(len=:), allocatable :: node_type, node_name
-
-                spec = trim(node_specs(i))
-                colon_pos = index(spec, ':')
-
-                if (colon_pos > 0) then
-                    node_type = spec(1:colon_pos - 1)
-                    node_name = spec(colon_pos + 1:)
-
-                    select case (trim(node_type))
-                    case ('identifier')
-                        indices(i) = push_identifier(arena, node_name, i, 1)
-                    case ('literal_int')
-                        indices(i) = push_literal(arena, node_name, &
-                            LITERAL_INTEGER, i, 1)
-                    case ('literal_real')
-                        indices(i) = push_literal(arena, node_name, LITERAL_REAL, i, 1)
-                    case ('literal_string')
-                        indices(i) = push_literal(arena, node_name, &
-                            LITERAL_STRING, i, 1)
-                    case default
-                        indices(i) = push_identifier(arena, node_name, i, 1)
-                    end select
-                else
-                    indices(i) = push_identifier(arena, spec, i, 1)
-                end if
-            end block
-        end do
-    end subroutine build_ast_from_nodes
 
 end module ast_factory_expressions

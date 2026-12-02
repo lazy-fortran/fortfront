@@ -10,9 +10,8 @@ module ast_nodes_core
     public :: create_pointer_assignment, create_array_literal, create_component_access
     public :: create_range_subscript
     ! Constructors migrated from ast_core
-    public :: create_identifier, create_literal, create_binary_op
-    public :: create_call_or_subscript, create_assignment, create_program
-    public :: create_subroutine_call
+    public :: create_identifier, create_literal
+    public :: create_assignment, create_program
 
     ! Core AST node types used by all Fortran dialects
 
@@ -495,40 +494,6 @@ contains
         if (present(column)) node%column = column
     end function create_literal
 
-    function create_binary_op(left_index, right_index, operator, line, column) &
-            result(node)
-        integer, intent(in) :: left_index, right_index
-        character(len=*), intent(in) :: operator
-        integer, intent(in), optional :: line, column
-        type(binary_op_node) :: node
-
-        node%uid = generate_uid()
-        node%left_index = left_index
-        node%right_index = right_index
-        node%operator = operator
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_binary_op
-
-    function create_call_or_subscript(name, args, line, column) result(node)
-        use intrinsic_registry, only: get_intrinsic_info
-        character(len=*), intent(in) :: name
-        integer, intent(in), optional :: args(:)
-        integer, intent(in), optional :: line, column
-        type(call_or_subscript_node) :: node
-
-        node%uid = generate_uid()
-        node%name = name
-        if (present(args)) then
-            if (size(args) > 0) then
-                node%arg_indices = args
-            end if
-        end if
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-        call get_intrinsic_info(name, node%is_intrinsic, node%intrinsic_signature)
-    end function create_call_or_subscript
-
     function create_assignment(target_index, value_index, line, column, &
             inferred_type, inferred_type_name) result(node)
         use type_system_unified, only: mono_type_t
@@ -565,20 +530,5 @@ contains
         if (present(line)) node%line = line
         if (present(column)) node%column = column
     end function create_program
-
-    function create_subroutine_call(name, args, line, column) result(node)
-        character(len=*), intent(in) :: name
-        integer, intent(in), optional :: args(:)
-        integer, intent(in), optional :: line, column
-        type(subroutine_call_node) :: node
-
-        node%name = name
-        node%uid = generate_uid()
-        if (present(args)) then
-            if (size(args) > 0) node%arg_indices = args
-        end if
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_subroutine_call
 
 end module ast_nodes_core

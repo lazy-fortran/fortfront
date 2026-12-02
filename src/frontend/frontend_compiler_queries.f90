@@ -60,10 +60,7 @@ module frontend_compiler_queries
     public :: type_parameter_t
     public :: PARAM_UNKNOWN, PARAM_KIND, PARAM_LEN
     public :: get_array_literal_elements
-    public :: get_import_list
-    public :: get_interface_block_body
     public :: has_bind_c_attribute
-    public :: get_bind_c_name
     public :: get_select_case_info
     public :: get_case_block_info
     public :: get_case_default_body
@@ -140,7 +137,7 @@ module frontend_compiler_queries
     public :: binding_resolution_query_t, global_reference_query_t
     public :: query_storage, query_ownership_events, query_component_path
     public :: query_polymorphic_allocation, query_polymorphic_assignment_into
-    public :: query_associate_selector, query_associate_selectors
+    public :: query_associate_selectors
     public :: query_type_binding_resolution, query_active_global_references
     public :: binding_hierarchy_entry_t, binding_hierarchy_query_t
     public :: query_type_binding_hierarchy
@@ -4151,67 +4148,6 @@ contains
         end select
     end subroutine get_array_literal_elements
 
-    ! Compiler-facing query: copy the import_list of an import_statement_node
-    ! into an allocatable character array.
-    subroutine get_import_list(arena, node_index, names)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: node_index
-        character(len=:), allocatable, intent(out) :: names(:)
-        integer :: i, max_len
-
-        if (.not. arena%has_node_at(node_index)) then
-            allocate (character(len=1) :: names(0))
-            return
-        end if
-        select type (node => arena%entries(node_index)%node)
-            type is (import_statement_node)
-            if (.not. allocated(node%import_list)) then
-                allocate (character(len=1) :: names(0))
-                return
-            end if
-            max_len = 1
-            do i = 1, size(node%import_list)
-                if (allocated(node%import_list(i)%s)) then
-                    if (len(node%import_list(i)%s) > max_len) &
-                        max_len = len(node%import_list(i)%s)
-                end if
-            end do
-            allocate (character(len=max_len) :: names(size(node%import_list)))
-            do i = 1, size(node%import_list)
-                if (allocated(node%import_list(i)%s)) then
-                    names(i) = node%import_list(i)%s
-                else
-                    names(i) = ''
-                end if
-            end do
-        class default
-            allocate (character(len=1) :: names(0))
-        end select
-    end subroutine get_import_list
-
-    ! Compiler-facing query: return whether an interface_block_node has
-    ! body indices and copy them out.
-    subroutine get_interface_block_body(arena, node_index, body_indices)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: node_index
-        integer, allocatable, intent(out) :: body_indices(:)
-
-        if (.not. arena%has_node_at(node_index)) then
-            allocate (body_indices(0))
-            return
-        end if
-        select type (node => arena%entries(node_index)%node)
-            type is (interface_block_node)
-            if (allocated(node%procedure_indices)) then
-                body_indices = node%procedure_indices
-            else
-                allocate (body_indices(0))
-            end if
-        class default
-            allocate (body_indices(0))
-        end select
-    end subroutine get_interface_block_body
-
     ! Compiler-facing query: whether a function/subroutine definition has
     ! a bind(c) clause.
     function has_bind_c_attribute(arena, node_index) result(present_flag)
@@ -4228,23 +4164,6 @@ contains
             present_flag = allocated(node%bind_c_clause)
         end select
     end function has_bind_c_attribute
-
-    ! Compiler-facing query: return the bind-name from a bind(c, name="...")
-    ! clause if specified; empty string otherwise.
-    function get_bind_c_name(arena, node_index) result(bind_name)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: node_index
-        character(len=:), allocatable :: bind_name
-
-        bind_name = ''
-        if (.not. arena%has_node_at(node_index)) return
-        select type (node => arena%entries(node_index)%node)
-            type is (function_def_node)
-            if (allocated(node%bind_c_clause)) bind_name = node%bind_c_clause
-            type is (subroutine_def_node)
-            if (allocated(node%bind_c_clause)) bind_name = node%bind_c_clause
-        end select
-    end function get_bind_c_name
 
     ! Compiler-facing query: return the selector index, the case-arm arena
     ! indices, and the optional default-arm arena index of a select_case_node.
@@ -7178,41 +7097,6 @@ contains
         end if
     end function query_component_path
 
-    function query_associate_selector(arena, node_index, association_index) &
-            result(query)
-        !! Return bounded facts for one ASSOCIATE association.
-        !!
-        !! NODE_INDEX may be an ASSOCIATE node with an optional association
-        !! ordinal, or the selector expression itself.  The latter form is
-        !! useful to a transformer walking expression nodes.  A selector
-        !! expression is evaluated in the enclosing scope.  Storage facts
-        !! are enabled only for this query, so the existing conservative
-        !! query_storage behavior for associate-name aliases is unchanged.
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: node_index
-        integer, intent(in), optional :: association_index
-        type(associate_selector_query_t) :: query
-        integer :: associate_index, selected_index
-
-        call initialize_associate_selector_query(query)
-        if (.not. arena%has_node_at(node_index)) return
-
-        associate_index = 0
-        selected_index = 0
-        select type (node => arena%entries(node_index)%node)
-            type is (associate_node)
-            associate_index = node_index
-            selected_index = 1
-            if (present(association_index)) selected_index = association_index
-        class default
-            call find_associate_selector(arena, node_index, associate_index, &
-                selected_index)
-        end select
-        if (associate_index <= 0 .or. selected_index <= 0) return
-        call populate_associate_selector_query(arena, associate_index, &
-            selected_index, query)
-    end function query_associate_selector
-
     function query_associate_selectors(arena, associate_node_index) result(queries)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: associate_node_index
@@ -7247,39 +7131,6 @@ contains
         call set_empty(query%selector_storage%type_name)
         call initialize_component_path_query(query%selector_path)
     end subroutine initialize_associate_selector_query
-
-    subroutine find_associate_selector(arena, node_index, associate_index, &
-            association_index)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: node_index
-        integer, intent(out) :: associate_index, association_index
-        integer :: current, i, guard
-
-        associate_index = 0
-        association_index = 0
-        current = node_index
-        guard = 0
-        do while (current > 0 .and. arena%has_node_at(current))
-            select type (node => arena%entries(current)%node)
-                type is (associate_node)
-                if (allocated(node%associations)) then
-                    do i = 1, size(node%associations)
-                        if (node%associations(i)%expr_index <= 0) cycle
-                        if (node_is_in_scope(arena, node_index, &
-                            node%associations(i)%expr_index)) then
-                            associate_index = current
-                            association_index = i
-                            return
-                        end if
-                    end do
-                end if
-            class default
-            end select
-            current = arena%entries(current)%parent_index
-            guard = guard + 1
-            if (guard > arena%size) exit
-        end do
-    end subroutine find_associate_selector
 
     subroutine populate_associate_selector_query(arena, associate_index, &
             association_index, query)

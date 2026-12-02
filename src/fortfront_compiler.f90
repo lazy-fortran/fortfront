@@ -3,23 +3,32 @@ module fortfront_compiler
         compiler_frontend_result_t, &
         compile_frontend_from_string, &
         compile_frontend_from_file
-    use frontend_compiler_queries, only: is_subroutine_call_statement, &
+    use frontend_compiler_queries, only: &
+        is_subroutine_call_statement, &
         get_subroutine_call_name, &
         get_subroutine_call_arg_indices, &
-        is_binary_op, get_binary_op_info, &
-        is_literal, get_literal_info, &
-        is_identifier, get_identifier_name, &
+        is_binary_op, &
+        get_binary_op_info, &
+        is_literal, &
+        get_literal_info, &
+        is_identifier, &
+        get_identifier_name, &
         get_declaration_initializer, &
         get_derived_type_components, &
         get_derived_type_parameters, &
         get_declaration_type_parameters, &
-        type_parameter_t, PARAM_UNKNOWN, PARAM_KIND, PARAM_LEN, &
+        type_parameter_t, &
+        PARAM_UNKNOWN, &
+        PARAM_KIND, &
+        PARAM_LEN, &
         get_array_literal_elements, &
-        get_import_list, get_interface_block_body, &
-        has_bind_c_attribute, get_bind_c_name, &
-        get_select_case_info, get_case_block_info, &
-        get_case_default_body, get_case_range_info, &
-        get_select_type_info, get_type_guard_info, &
+        has_bind_c_attribute, &
+        get_select_case_info, &
+        get_case_block_info, &
+        get_case_default_body, &
+        get_case_range_info, &
+        get_select_type_info, &
+        get_type_guard_info, &
         get_dummy_allocatable_attribute, &
         get_alternate_return_label, &
         get_construct_name, &
@@ -29,55 +38,116 @@ module fortfront_compiler
         get_module_body_info, &
         get_function_body_info, &
         get_subroutine_body_info, &
-        get_used_modules, get_defined_module, &
-        used_module_t, defined_module_t, &
-        program_unit_query_t, declaration_query_t, &
-        derived_type_query_t, type_binding_query_t, &
-        use_statement_query_t, interface_query_t, visibility_query_t, &
-        namelist_query_t, data_statement_query_t, common_block_query_t, &
-        enum_query_t, statement_function_query_t, block_data_query_t, &
-        query_program_units, query_program_unit, query_declarations, &
-        query_declaration, query_derived_type, query_type_binding, &
-        query_use_statement, query_use_statements, query_interface, &
-        query_visibility, query_namelist, query_data_statement, &
-        query_common_block, query_enum, query_statement_function, &
+        get_used_modules, &
+        get_defined_module, &
+        used_module_t, &
+        defined_module_t, &
+        program_unit_query_t, &
+        declaration_query_t, &
+        derived_type_query_t, &
+        type_binding_query_t, &
+        use_statement_query_t, &
+        interface_query_t, &
+        visibility_query_t, &
+        namelist_query_t, &
+        data_statement_query_t, &
+        common_block_query_t, &
+        enum_query_t, &
+        statement_function_query_t, &
+        block_data_query_t, &
+        query_program_units, &
+        query_program_unit, &
+        query_declarations, &
+        query_declaration, &
+        query_derived_type, &
+        query_type_binding, &
+        query_use_statement, &
+        query_use_statements, &
+        query_interface, &
+        query_visibility, &
+        query_namelist, &
+        query_data_statement, &
+        query_common_block, &
+        query_enum, &
+        query_statement_function, &
         query_block_data, &
-        array_slice_query_t, array_bounds_query_t, &
-        range_expression_query_t, component_access_query_t, &
-        array_literal_query_t, pointer_assignment_query_t, nullify_query_t, &
-        query_array_slice, query_array_bounds, query_range_expression, &
-        query_component_access, query_array_literal, &
-        query_pointer_assignment, query_nullify, &
-        STORAGE_LOCAL, STORAGE_OWNED, STORAGE_BORROWED, STORAGE_POINTER, &
-        STORAGE_MODULE, STORAGE_SAVE, STORAGE_COMMON, &
-        OWNERSHIP_EVENT_ALLOCATE, OWNERSHIP_EVENT_DEALLOCATE, &
-        OWNERSHIP_EVENT_POINTER_ASSIGN, OWNERSHIP_EVENT_MOVE_ALLOC, &
-        OWNERSHIP_EVENT_NULLIFY, OWNERSHIP_EVENT_ASSIGNMENT, &
-        OWNERSHIP_ASSIGNMENT_NONE, OWNERSHIP_ASSIGNMENT_WHOLE_ALLOCATABLE, &
+        array_slice_query_t, &
+        array_bounds_query_t, &
+        range_expression_query_t, &
+        component_access_query_t, &
+        array_literal_query_t, &
+        pointer_assignment_query_t, &
+        nullify_query_t, &
+        query_array_slice, &
+        query_array_bounds, &
+        query_range_expression, &
+        query_component_access, &
+        query_array_literal, &
+        query_pointer_assignment, &
+        query_nullify, &
+        STORAGE_LOCAL, &
+        STORAGE_OWNED, &
+        STORAGE_BORROWED, &
+        STORAGE_POINTER, &
+        STORAGE_MODULE, &
+        STORAGE_SAVE, &
+        STORAGE_COMMON, &
+        OWNERSHIP_EVENT_ALLOCATE, &
+        OWNERSHIP_EVENT_DEALLOCATE, &
+        OWNERSHIP_EVENT_POINTER_ASSIGN, &
+        OWNERSHIP_EVENT_MOVE_ALLOC, &
+        OWNERSHIP_EVENT_NULLIFY, &
+        OWNERSHIP_EVENT_ASSIGNMENT, &
+        OWNERSHIP_ASSIGNMENT_NONE, &
+        OWNERSHIP_ASSIGNMENT_WHOLE_ALLOCATABLE, &
         OWNERSHIP_ASSIGNMENT_DEEP_DERIVED, &
-        OWNERSHIP_REALLOCATION_NONE, OWNERSHIP_REALLOCATION_POTENTIAL, &
-        OWNERSHIP_STATE_UNKNOWN, OWNERSHIP_STATE_UNALLOCATED, &
-        OWNERSHIP_STATE_ALLOCATED, OWNERSHIP_STATE_SAME_AS_SOURCE, &
-        ACCESS_READ, ACCESS_WRITE, ACCESS_READ_WRITE, &
-        storage_query_t, ownership_event_query_t, component_path_query_t, &
-        polymorphic_allocation_query_t, polymorphic_assignment_query_t, &
-        associate_selector_query_t, query_associate_selector, &
+        OWNERSHIP_REALLOCATION_NONE, &
+        OWNERSHIP_REALLOCATION_POTENTIAL, &
+        OWNERSHIP_STATE_UNKNOWN, &
+        OWNERSHIP_STATE_UNALLOCATED, &
+        OWNERSHIP_STATE_ALLOCATED, &
+        OWNERSHIP_STATE_SAME_AS_SOURCE, &
+        ACCESS_READ, &
+        ACCESS_WRITE, &
+        ACCESS_READ_WRITE, &
+        storage_query_t, &
+        ownership_event_query_t, &
+        component_path_query_t, &
+        polymorphic_allocation_query_t, &
+        polymorphic_assignment_query_t, &
+        associate_selector_query_t, &
         query_associate_selectors, &
-        binding_resolution_query_t, global_reference_query_t, &
-        binding_hierarchy_entry_t, binding_hierarchy_query_t, &
-        query_storage, query_ownership_events, query_component_path, &
-        query_polymorphic_allocation, query_polymorphic_assignment_into, &
-        query_type_binding_resolution, query_active_global_references, &
+        binding_resolution_query_t, &
+        global_reference_query_t, &
+        binding_hierarchy_entry_t, &
+        binding_hierarchy_query_t, &
+        query_storage, &
+        query_ownership_events, &
+        query_component_path, &
+        query_polymorphic_allocation, &
+        query_polymorphic_assignment_into, &
+        query_type_binding_resolution, &
+        query_active_global_references, &
         query_type_binding_hierarchy, &
-        type_bound_call_query_t, query_type_bound_call, &
-        procedure_dummy_query_t, procedure_signature_query_t, &
+        type_bound_call_query_t, &
+        query_type_bound_call, &
+        procedure_dummy_query_t, &
+        procedure_signature_query_t, &
         query_procedure_signature, &
-        call_argument_query_t, call_arguments_query_t, query_call_arguments, &
-        procedure_actual_argument_query_t, query_procedure_actual_argument, &
-        generic_argument_query_t, generic_candidate_query_t, generic_call_query_t, &
-        query_generic_call, defined_operator_operand_query_t, &
-        defined_operator_candidate_query_t, defined_operator_query_t, &
-        query_defined_operator, query_defined_operator_into
+        call_argument_query_t, &
+        call_arguments_query_t, &
+        query_call_arguments, &
+        procedure_actual_argument_query_t, &
+        query_procedure_actual_argument, &
+        generic_argument_query_t, &
+        generic_candidate_query_t, &
+        generic_call_query_t, &
+        query_generic_call, &
+        defined_operator_operand_query_t, &
+        defined_operator_candidate_query_t, &
+        defined_operator_query_t, &
+        query_defined_operator, &
+        query_defined_operator_into
     use frontend_compiler_diagnostics, only: compiler_diagnostic_t, &
         get_compiler_diagnostics, &
         DIAGNOSTIC_PHASE_PARSER, DIAGNOSTIC_PHASE_SEMANTIC, &

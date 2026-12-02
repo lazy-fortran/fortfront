@@ -49,12 +49,8 @@ module frontend_parsing
     use parser_label_validation_module, only: reset_statement_label_error, &
         has_statement_label_error, get_statement_label_message
     use frontend_program_unit_scanner, only: detect_explicit_program_unit, &
-        is_inside_module, is_program_unit_start, &
-        unit_has_meaningful_content, &
-        should_process_unit, &
-        process_program_unit, &
-        find_program_unit_boundary, &
-        procedure_has_entry
+              is_program_unit_start, unit_has_meaningful_content, should_process_unit, &
+                   process_program_unit, find_program_unit_boundary, procedure_has_entry
     use frontend_token_normalization, only: normalize_keyword_identifiers
 
     implicit none
@@ -64,12 +60,9 @@ module frontend_parsing
     public :: parse_tokens
 
     ! Re-export functions needed by other modules
-    public :: find_program_unit_boundary, is_function_start, is_end_function, &
-        parse_program_unit
-    public :: is_do_loop_start, is_do_while_start, is_select_case_start, &
-        is_end_do, is_end_select
-    public :: is_if_then_start, is_end_if
-    public :: is_type_start, is_end_type, find_statement_boundary
+    public :: find_program_unit_boundary, is_function_start, parse_program_unit
+    public :: is_end_select
+    public :: is_type_start, find_statement_boundary
 
 contains
 
@@ -543,67 +536,6 @@ contains
         end if
     end function is_end_construct
 
-    function is_end_function(tokens, pos) result(is_end)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: is_end
-
-        is_end = is_end_construct(tokens, pos, "function")
-    end function is_end_function
-
-    function is_do_loop_start(tokens, pos) result(is_start)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: is_start
-
-        is_start = .false.
-        if (pos <= size(tokens)) then
-            if (tokens(pos)%kind == TK_KEYWORD .and. tokens(pos)%text == "do") then
-                is_start = .true.
-            end if
-        end if
-    end function is_do_loop_start
-
-    function is_do_while_start(tokens, pos) result(is_start)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: is_start
-
-        is_start = .false.
-        if (pos < size(tokens)) then
-            if (tokens(pos)%kind == TK_KEYWORD .and. &
-                tokens(pos)%text == "do" .and. &
-                tokens(pos + 1)%kind == TK_KEYWORD .and. &
-                tokens(pos + 1)%text == "while") then
-                is_start = .true.
-            end if
-        end if
-    end function is_do_while_start
-
-    function is_select_case_start(tokens, pos) result(is_start)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: is_start
-
-        is_start = .false.
-        if (pos < size(tokens)) then
-            if (tokens(pos)%kind == TK_KEYWORD .and. &
-                tokens(pos)%text == "select" .and. &
-                tokens(pos + 1)%kind == TK_KEYWORD .and. &
-                tokens(pos + 1)%text == "case") then
-                is_start = .true.
-            end if
-        end if
-    end function is_select_case_start
-
-    function is_end_do(tokens, pos) result(is_end)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: is_end
-
-        is_end = is_end_construct(tokens, pos, "do")
-    end function is_end_do
-
     function is_end_select(tokens, pos) result(is_end)
         type(token_t), intent(in) :: tokens(:)
         integer, intent(in) :: pos
@@ -611,34 +543,5 @@ contains
 
         is_end = is_end_construct(tokens, pos, "select")
     end function is_end_select
-
-    function is_if_then_start(tokens, pos) result(is_start)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: is_start
-
-        is_start = .false.
-        if (pos <= size(tokens)) then
-            if (tokens(pos)%kind == TK_KEYWORD .and. tokens(pos)%text == "if") then
-                is_start = .true.
-            end if
-        end if
-    end function is_if_then_start
-
-    function is_end_if(tokens, pos) result(is_end)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: is_end
-
-        is_end = is_end_construct(tokens, pos, "if")
-    end function is_end_if
-
-    function is_end_type(tokens, pos) result(is_end)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: is_end
-
-        is_end = is_end_construct(tokens, pos, "type")
-    end function is_end_type
 
 end module frontend_parsing

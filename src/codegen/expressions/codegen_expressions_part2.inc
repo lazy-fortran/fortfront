@@ -131,15 +131,6 @@
         code = "array_op"  ! Basic operation - needs proper element-wise processing
     end function generate_code_array_operation
 
-    function generate_code_implied_do(arena, node, node_index) result(code)
-        type(ast_arena_t), intent(in) :: arena
-        class(*), intent(in) :: node
-        integer, intent(in) :: node_index
-        character(len=:), allocatable :: code
-        ! Generate implied do code (e.g., (expr, var=start,end))
-        code = "(expr, i=1,n)"  ! Basic implied do - needs variable and bounds extraction
-    end function generate_code_implied_do
-
     ! Generate inner implied do without outer (/ /) wrapper
     recursive function generate_implied_do_inner(arena, do_index) result(code)
         type(ast_arena_t), intent(in) :: arena

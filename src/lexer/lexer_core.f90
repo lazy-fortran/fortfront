@@ -20,18 +20,14 @@ module lexer_core
     public :: tokenize_safe, tokenize_core, tokenize_core_safe
     public :: tokenize_safe_with_trivia, tokenize_core_with_trivia
     public :: normalize_line_endings
-    public :: token_type_name
 
     ! Re-export scanning functions
     public :: scan_number, scan_comment, scan_string, scan_identifier, scan_operator, &
         scan_logical_token
-    public :: scan_number_safe, scan_comment_safe, scan_string_safe, &
-        scan_identifier_safe
-    public :: scan_operator_safe, scan_logical_token_safe
     public :: find_unterminated_character_constant
 
     ! Re-export utilities
-    public :: to_lower, resize_tokens, resize_trivia_buffer
+    public :: to_lower, resize_tokens
 
     ! Source character validation
     public :: validate_source_characters
@@ -895,20 +891,6 @@ contains
         temp(1:min(count, size(tokens))) = tokens(1:min(count, size(tokens)))
         call move_alloc(temp, tokens)
     end subroutine resize_tokens_to_count
-
-    ! Resize trivia buffer
-    subroutine resize_trivia_buffer(trivia)
-        type(trivia_token_t), allocatable, intent(inout) :: trivia(:)
-        type(trivia_token_t), allocatable :: temp(:)
-        integer :: old_size, new_size
-
-        old_size = size(trivia)
-        new_size = old_size * 2
-
-        allocate (temp(new_size))
-        temp(1:old_size) = trivia
-        call move_alloc(temp, trivia)
-    end subroutine resize_trivia_buffer
 
     ! Scan assumed-rank operator (..) - Fortran 2018 feature for SELECT RANK
     subroutine scan_assumed_rank_operator(source, pos, line_num, col_num, &

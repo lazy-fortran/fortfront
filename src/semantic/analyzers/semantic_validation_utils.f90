@@ -14,7 +14,7 @@ module semantic_validation_utils
     implicit none
     private
 
-    public :: validate_array_bounds, check_shape_conformance
+    public :: validate_array_bounds
     public :: update_identifier_type_in_arena
     public :: rename_identifier_in_arena
     public :: int_to_str
@@ -95,13 +95,6 @@ contains
             valid = lower >= upper
         end if
     end function constant_bounds_valid
-
-    subroutine check_shape_conformance(lhs_shape, rhs_shape, result)
-        integer, intent(in) :: lhs_shape(:), rhs_shape(:)
-        logical, intent(out) :: result
-
-        result = size(lhs_shape) == size(rhs_shape)
-    end subroutine check_shape_conformance
 
     ! Helper: Update identifier type throughout arena
     ! PERFORMANCE: This is O(n²) when called repeatedly - only needed for lazy Fortran

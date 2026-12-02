@@ -8,7 +8,6 @@ module semantic_placement_validation
     implicit none
     private
 
-    public :: validate_main_program_declaration_placement
     public :: validate_declaration_placement_in_arena
 
 contains
@@ -52,31 +51,6 @@ contains
             end select
         end do
     end function declaration_is_in_module_spec
-
-    ! F2018 C858: the PROTECTED attribute is permitted only in the
-    ! specification part of a module. A main program has no module semantics
-    ! to protect anything from, so the attribute cannot appear there.
-    subroutine validate_main_program_declaration_placement(arena, body_indices, &
-            errors)
-        type(ast_arena_t), intent(in) :: arena
-        integer, allocatable, intent(in) :: body_indices(:)
-        type(error_collection_t), intent(inout) :: errors
-
-        integer :: i
-
-        if (.not. allocated(body_indices)) return
-
-        do i = 1, size(body_indices)
-            if (.not. arena%has_node_at(body_indices(i))) cycle
-            select type (node => arena%entries(body_indices(i))%node)
-                type is (declaration_node)
-                if (.not. node%is_protected) cycle
-                call emit_protected_outside_module(errors, node%line, node%column)
-            class default
-                cycle
-            end select
-        end do
-    end subroutine validate_main_program_declaration_placement
 
     subroutine emit_protected_outside_module(errors, line, column)
         type(error_collection_t), intent(inout) :: errors

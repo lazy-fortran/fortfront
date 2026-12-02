@@ -11,83 +11,10 @@ module ast_factory_arrays
     private
 
     ! Public array node creation functions
-    public :: push_array_section, push_array_bounds, push_array_slice
+    public :: push_array_slice
     public :: push_range_expression, push_assumed_size_bounds, push_assumed_rank_bounds
 
 contains
-
-    function push_array_section(arena, array_name, start_idx, end_idx, &
-            line, column, parent_index) result(section_index)
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=*), intent(in) :: array_name
-        integer, intent(in) :: start_idx, end_idx
-        integer, intent(in), optional :: line, column, parent_index
-        integer :: section_index
-        type(call_or_subscript_node) :: section
-        integer :: start_literal_idx, end_literal_idx
-        character(len=20) :: start_str, end_str
-
-        ! Convert indices to strings
-        start_str = int_to_string(start_idx)
-        end_str = int_to_string(end_idx)
-
-        ! Create start and end index literals
-        start_literal_idx = push_literal(arena, trim(start_str), LITERAL_INTEGER, &
-            line, column)
-        end_literal_idx = push_literal(arena, trim(end_str), LITERAL_INTEGER, &
-            line, column)
-
-        ! Create subscript node with array section range
-        section%uid = generate_uid()
-        section%name = array_name
-        allocate (section%arg_indices(2))
-        section%arg_indices(1) = start_literal_idx
-        section%arg_indices(2) = end_literal_idx
-
-        if (present(line)) section%line = line
-        if (present(column)) section%column = column
-
-        call arena%push(section, "call_or_subscript", parent_index)
-        section_index = arena%size
-
-        ! Link children to this parent for AST traversal
-        call link_children_to_parent(arena, section_index, &
-            [start_literal_idx, end_literal_idx])
-    end function push_array_section
-
-    ! Create array bounds node and add to stack
-    function push_array_bounds(arena, lower_index, upper_index, stride_index, &
-            line, column, parent_index) result(bounds_index)
-        type(ast_arena_t), intent(inout) :: arena
-        integer, intent(in) :: lower_index, upper_index
-        integer, intent(in), optional :: stride_index
-        integer, intent(in), optional :: line, column, parent_index
-        integer :: bounds_index
-        type(array_bounds_node) :: bounds
-
-        bounds%uid = generate_uid()
-        bounds%lower_bound_index = lower_index
-        bounds%upper_bound_index = upper_index
-        if (present(stride_index)) bounds%stride_index = stride_index
-        if (present(line)) bounds%line = line
-        if (present(column)) bounds%column = column
-
-        call arena%push(bounds, "array_bounds", parent_index)
-        bounds_index = arena%size
-
-        ! Link children to this parent for AST traversal
-        if (lower_index > 0) then
-            call link_children_to_parent(arena, bounds_index, [lower_index])
-        end if
-        if (upper_index > 0) then
-            call link_children_to_parent(arena, bounds_index, [upper_index])
-        end if
-        if (present(stride_index)) then
-            if (stride_index > 0) then
-                call link_children_to_parent(arena, bounds_index, [stride_index])
-            end if
-        end if
-    end function push_array_bounds
 
     ! Create array slice node and add to stack
     function push_array_slice(arena, array_index, bounds_indices, num_dims, &

@@ -1172,18 +1172,6 @@ contains
         end do
     end function any_range_argument
 
-    logical function base_is_literal(arena, base_expr) result(ok)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: base_expr
-
-        ok = .false.
-        if (.not. arena%has_node_at(base_expr)) return
-        select type (node => arena%entries(base_expr)%node)
-            type is (literal_node)
-            ok = .true.
-        end select
-    end function base_is_literal
-
     subroutine extract_target_name(arena, expr_index, call_name)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: expr_index
