@@ -5,7 +5,7 @@ module ast_arena_source_text
     private
 
     public :: set_source_text, has_source_text, get_source_text
-    public :: get_source_line, get_source_range, get_source_range_by_pos
+    public :: get_source_line, get_source_range
 
 contains
 
@@ -100,34 +100,6 @@ contains
         text = arena%source_text(start_pos:end_pos)
         found = .true.
     end subroutine get_source_range
-
-    subroutine get_source_range_by_pos(arena, start_pos, end_pos, text, found)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: start_pos, end_pos
-        character(len=:), allocatable, intent(out) :: text
-        logical, intent(out) :: found
-
-        integer :: src_len
-
-        found = .false.
-        allocate (character(len=0) :: text)
-
-        if (.not. allocated(arena%source_text)) return
-        if (start_pos < 1) return
-        if (end_pos < start_pos) return
-
-        src_len = len(arena%source_text)
-
-        if (start_pos == src_len + 1 .and. end_pos == start_pos) then
-            found = .true.
-            return
-        end if
-
-        if (end_pos > src_len) return
-
-        text = arena%source_text(start_pos:end_pos)
-        found = .true.
-    end subroutine get_source_range_by_pos
 
     subroutine build_source_line_starts(arena)
         type(ast_arena_t), intent(inout) :: arena

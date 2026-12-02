@@ -5,7 +5,6 @@ module parser_block_statement_utils_module
     implicit none
     private
 
-    public :: is_if_statement_start
     public :: is_block_construct_keyword
     public :: block_construct_start
     public :: locate_block_statement_end
@@ -38,14 +37,6 @@ contains
         never = trim(to_lower(tok%text)) == "block" .or. &
             trim(to_lower(tok%text)) == "do"
     end function keyword_never_takes_parenthesis
-
-    ! Retained name for the historical caller: a statement starts a block
-    ! construct when its first token is one of the construct keywords.
-    logical function is_if_statement_start(first_token) result(is_if_start)
-        type(token_t), intent(in) :: first_token
-
-        is_if_start = is_block_construct_keyword(first_token)
-    end function is_if_statement_start
 
     ! Index of the token that opens the construct of the statement beginning at
     ! stmt_start, skipping a leading construct name ("check: if (...) then").

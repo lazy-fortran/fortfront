@@ -56,7 +56,6 @@ module frontend_transformation_pipeline
         collect_procedure_indices, &
         create_module_with_procedures, &
         wrap_ast_in_module_only, &
-        wrap_ast_in_module_and_program, &
         run_code_generation_phase, &
         is_whitespace_only, &
         has_leading_comment, &

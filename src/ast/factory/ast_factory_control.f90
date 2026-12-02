@@ -21,7 +21,7 @@ module ast_factory_control
         push_select_case_with_default
     public :: push_select_type, push_select_type_with_default, push_type_guard_block
     public :: push_select_rank, push_select_rank_with_default, push_rank_block
-    public :: push_where, push_where_construct, push_where_construct_with_elsewhere
+    public :: push_where, push_where_construct_with_elsewhere
 
 contains
 

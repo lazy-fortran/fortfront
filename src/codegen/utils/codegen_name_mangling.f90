@@ -6,7 +6,6 @@ module codegen_name_mangling
     private
 
     public :: mangle_procedure_name
-    public :: type_signature_to_string
 
 contains
 
@@ -247,23 +246,5 @@ contains
             end if
         end do
     end function is_numeric
-
-    function type_signature_to_string(signature) result(sig_str)
-        integer, intent(in) :: signature(:)
-        character(len=:), allocatable :: sig_str
-        integer :: i
-
-        if (size(signature) == 0) then
-            sig_str = ""
-            return
-        end if
-
-        sig_str = "("
-        do i = 1, size(signature)
-            if (i > 1) sig_str = sig_str // ", "
-            sig_str = sig_str // kind_to_string(signature(i))
-        end do
-        sig_str = sig_str // ")"
-    end function type_signature_to_string
 
 end module codegen_name_mangling

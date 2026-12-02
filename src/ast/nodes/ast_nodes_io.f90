@@ -14,14 +14,6 @@ module ast_nodes_io
     end type io_specifier_t
 
     ! Public factory functions
-    public :: create_print_statement
-    public :: create_io_implied_do
-    public :: create_open_statement
-    public :: create_close_statement
-    public :: create_inquire_statement
-    public :: create_backspace_statement
-    public :: create_rewind_statement
-    public :: create_endfile_statement
 
     ! I/O statement AST nodes
 
@@ -453,66 +445,6 @@ contains
         call copy_io_specifiers(rhs%specifiers, lhs%specifiers)
     end subroutine close_statement_assign
 
-    ! Factory functions
-    function create_print_statement(expression_indices, format_spec, &
-            line, column) result(node)
-        integer, intent(in), optional :: expression_indices(:)
-        character(len=*), intent(in), optional :: format_spec
-        integer, intent(in), optional :: line, column
-        type(print_statement_node) :: node
-
-        node%uid = generate_uid()
-        if (present(expression_indices)) then
-            if (size(expression_indices) > 0) then
-                node%expression_indices = expression_indices
-            end if
-        end if
-        if (present(format_spec)) then
-            node%format_spec = format_spec
-        else
-            node%format_spec = "*"
-        end if
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_print_statement
-
-    function create_io_implied_do(expr_index, var_name, start_expr_index, &
-            end_expr_index, step_expr_index, line, column, &
-            object_indices) result(node)
-        integer, intent(in) :: expr_index
-        character(len=*), intent(in) :: var_name
-        integer, intent(in) :: start_expr_index, end_expr_index
-        integer, intent(in), optional :: step_expr_index
-        integer, intent(in), optional :: line, column
-        integer, intent(in), optional :: object_indices(:)
-        type(io_implied_do_node) :: node
-
-        node%uid = generate_uid()
-        node%expr_index = expr_index
-        node%var_name = var_name
-        node%start_expr_index = start_expr_index
-        node%end_expr_index = end_expr_index
-        if (present(step_expr_index)) node%step_expr_index = step_expr_index
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-        if (present(object_indices)) then
-            if (size(object_indices) > 0) then
-                node%object_indices = object_indices
-                if (node%expr_index <= 0) node%expr_index = object_indices(1)
-            end if
-        end if
-    end function create_io_implied_do
-
-    function create_open_statement() result(node)
-        type(open_statement_node) :: node
-        node%uid = generate_uid()
-    end function create_open_statement
-
-    function create_close_statement() result(node)
-        type(close_statement_node) :: node
-        node%uid = generate_uid()
-    end function create_close_statement
-
     ! INQUIRE statement implementations
     subroutine inquire_statement_accept(this, visitor)
         class(inquire_statement_node), intent(in) :: this
@@ -537,11 +469,6 @@ contains
         lhs%err_label_index = rhs%err_label_index
         call copy_io_specifiers(rhs%specifiers, lhs%specifiers)
     end subroutine inquire_statement_assign
-
-    function create_inquire_statement() result(node)
-        type(inquire_statement_node) :: node
-        node%uid = generate_uid()
-    end function create_inquire_statement
 
     ! BACKSPACE statement implementations
     subroutine backspace_statement_accept(this, visitor)
@@ -568,11 +495,6 @@ contains
         call copy_io_specifiers(rhs%specifiers, lhs%specifiers)
     end subroutine backspace_statement_assign
 
-    function create_backspace_statement() result(node)
-        type(backspace_statement_node) :: node
-        node%uid = generate_uid()
-    end function create_backspace_statement
-
     ! REWIND statement implementations
     subroutine rewind_statement_accept(this, visitor)
         class(rewind_statement_node), intent(in) :: this
@@ -598,11 +520,6 @@ contains
         call copy_io_specifiers(rhs%specifiers, lhs%specifiers)
     end subroutine rewind_statement_assign
 
-    function create_rewind_statement() result(node)
-        type(rewind_statement_node) :: node
-        node%uid = generate_uid()
-    end function create_rewind_statement
-
     ! ENDFILE statement implementations
     subroutine endfile_statement_accept(this, visitor)
         class(endfile_statement_node), intent(in) :: this
@@ -627,11 +544,6 @@ contains
         lhs%err_label_index = rhs%err_label_index
         call copy_io_specifiers(rhs%specifiers, lhs%specifiers)
     end subroutine endfile_statement_assign
-
-    function create_endfile_statement() result(node)
-        type(endfile_statement_node) :: node
-        node%uid = generate_uid()
-    end function create_endfile_statement
 
     subroutine copy_io_specifiers(source, target)
         type(io_specifier_t), allocatable, intent(in) :: source(:)

@@ -8,7 +8,7 @@ module path_validation
     private
 
     ! Public interface
-    public :: validate_file_path, validate_input_path, validate_output_path
+    public :: validate_file_path, validate_input_path
     public :: path_validation_result_t, PATH_VALID, PATH_INVALID_TRAVERSAL, &
         PATH_INVALID_ABSOLUTE, PATH_INVALID_CHARACTERS, PATH_INVALID_EXTENSION
 
@@ -97,32 +97,6 @@ contains
             end if
         end if
     end function validate_input_path
-
-    ! Specialized validation for output file paths (writing)
-    function validate_output_path(filepath) result(result)
-        character(len=*), intent(in) :: filepath
-        type(path_validation_result_t) :: result
-
-        ! Be more restrictive with output paths - don't allow absolute paths by default
-        result = validate_file_path(filepath, allow_absolute=.false.)
-
-        ! Additional checks specific to output files
-        if (result%is_valid()) then
-            ! Check if path is empty or whitespace only
-            if (len_trim(filepath) == 0) then
-                result%code = PATH_INVALID_CHARACTERS
-                result%message = "Output file path cannot be empty"
-                return
-            end if
-
-            ! Ensure output path doesn't try to overwrite system files
-            if (is_system_path(filepath)) then
-                result%code = PATH_INVALID_CHARACTERS
-                result%message = "Cannot write to system directories or files"
-                return
-            end if
-        end if
-    end function validate_output_path
 
     ! Check for directory traversal sequences
     function contains_traversal_sequences(path) result(has_traversal)
@@ -318,43 +292,6 @@ contains
             is_suspicious = .true.
         end select
     end function has_suspicious_extension
-
-    ! Check if path points to system directories
-    function is_system_path(path) result(is_system)
-        character(len=*), intent(in) :: path
-        logical :: is_system
-        character(len=:), allocatable :: normalized_path
-
-        is_system = .false.
-        normalized_path = to_lower(trim(path))
-
-        ! Check for common system directories (Unix/Linux)
-        if (starts_with(normalized_path, '/etc/') .or. &
-            starts_with(normalized_path, '/bin/') .or. &
-            starts_with(normalized_path, '/sbin/') .or. &
-            starts_with(normalized_path, '/usr/bin/') .or. &
-            starts_with(normalized_path, '/usr/sbin/') .or. &
-            starts_with(normalized_path, '/boot/') .or. &
-            starts_with(normalized_path, '/dev/') .or. &
-            starts_with(normalized_path, '/proc/') .or. &
-            starts_with(normalized_path, '/sys/')) then
-            is_system = .true.
-            return
-        end if
-
-        ! Check for Windows system directories
-        if (starts_with(normalized_path, &
-            'c:'//WINDOWS_SEPARATOR//'windows'//WINDOWS_SEPARATOR) .or. &
-            starts_with(normalized_path, &
-            'c:'//WINDOWS_SEPARATOR//'program files'//WINDOWS_SEPARATOR) .or. &
-            starts_with(normalized_path, &
-            'c:'//WINDOWS_SEPARATOR//'program files (x86)'//WINDOWS_SEPARATOR) .or. &
-            starts_with(normalized_path, &
-            'c:'//WINDOWS_SEPARATOR//'system32'//WINDOWS_SEPARATOR)) then
-            is_system = .true.
-            return
-        end if
-    end function is_system_path
 
     ! Helper function to check if string starts with prefix
     function starts_with(str, prefix) result(matches)

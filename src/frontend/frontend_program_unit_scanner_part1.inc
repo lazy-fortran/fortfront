@@ -33,32 +33,6 @@
         end do
     end function detect_explicit_program_unit
 
-    function is_inside_module(tokens, pos) result(inside_module)
-        type(token_t), intent(in) :: tokens(:)
-        integer, intent(in) :: pos
-        logical :: inside_module
-        integer :: i
-        logical :: in_module
-
-        inside_module = .false.
-        in_module = .false.
-
-        do i = 1, min(pos, size(tokens))
-            if (tokens(i)%kind == TK_KEYWORD) then
-                if (tokens(i)%text == "module") then
-                    in_module = .true.
-                else if (tokens(i)%text == "end") then
-                    if (i < size(tokens) .and. tokens(i + 1)%kind == TK_KEYWORD .and. &
-                        tokens(i + 1)%text == "module") then
-                        in_module = .false.
-                    end if
-                end if
-            end if
-        end do
-
-        inside_module = in_module
-    end function is_inside_module
-
     function is_program_unit_start(tokens, i) result(is_start)
         type(token_t), intent(in) :: tokens(:)
         integer, intent(in) :: i

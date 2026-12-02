@@ -33,15 +33,12 @@ module fortfront_utils
     private
 
     ! Public utility functions
-    public :: node_exists, get_node_type_at, get_node_location, &
-        get_node_line, get_node_column, &
-        get_parent, get_next_sibling, get_previous_sibling, &
-        get_block_statements, is_last_in_block, is_block_node, &
-        get_node_type, get_children, traverse_ast, traverse_node, &
-        get_node_range, get_arena_stats, analyze_program, &
-        get_type_for_node, get_diagnostics, ast_to_json, &
-        semantic_info_to_json, find_nodes_by_type, get_max_depth, &
-        get_node_as_program, get_node_as_assignment, &
+    public :: node_exists, get_node_type_at, get_node_location, get_node_line, &
+        get_node_column, get_parent, get_next_sibling, get_previous_sibling, &
+        get_block_statements, is_last_in_block, is_block_node, get_node_type, &
+           get_children, traverse_ast, traverse_node, get_node_range, get_arena_stats, &
+        analyze_program, get_type_for_node, get_diagnostics, ast_to_json, &
+        find_nodes_by_type, get_node_as_program, get_node_as_assignment, &
         get_node_as_function_def, get_node_as_subroutine_def
 
 contains
@@ -612,19 +609,6 @@ contains
         end select
     end function hex_digit
 
-    ! Semantic info to JSON - actual implementation
-    subroutine semantic_info_to_json(ctx, json_string)
-        type(semantic_context_t), intent(in) :: ctx
-        character(len=:), allocatable, intent(out) :: json_string
-
-        ! Build proper JSON from semantic context
-        json_string = '{"semantic_context": {'// &
-            '"type_registry": {"initialized": true}, '// &
-            '"has_errors": '//merge('true ', 'false', ctx%has_errors()) &
-            //', '// &
-            '"phase": "complete"}}'
-    end subroutine semantic_info_to_json
-
     ! Find nodes by type name
     function find_nodes_by_type(arena, type_name) result(indices)
         type(ast_arena_t), intent(in) :: arena
@@ -633,15 +617,6 @@ contains
 
         indices = arena%find_by_type(type_name)
     end function find_nodes_by_type
-
-    ! Get maximum depth of AST from a given node
-    function get_max_depth(arena, node_index) result(max_depth)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: node_index
-        integer :: max_depth
-
-        max_depth = compute_depth(arena, node_index, 1) ! Start at depth 1 for root
-    end function get_max_depth
 
     ! Recursively compute depth
     recursive function compute_depth(arena, node_index, current_depth) &

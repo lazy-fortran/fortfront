@@ -8,9 +8,6 @@ module lexer_scanners
     ! Public scanning functions
     public :: scan_number, scan_comment, scan_string, scan_identifier, scan_operator, &
         scan_logical_token
-    public :: scan_number_safe, scan_comment_safe, scan_string_safe, &
-        scan_identifier_safe
-    public :: scan_operator_safe, scan_logical_token_safe
     public :: find_unterminated_character_constant
 
     ! Public source character classification (F2018 6.1 character set)
@@ -385,24 +382,6 @@ contains
         end if
     end subroutine retain_string_continuation_comment
 
-    ! Safe string scanning with error handling
-    subroutine scan_string_safe(source, pos, line_num, col_num, tokens, token_count, &
-            scan_result)
-        character(len=*), intent(in) :: source
-        integer, intent(inout) :: pos, line_num, col_num, token_count
-        type(token_t), intent(inout) :: tokens(:)
-        type(scan_result_t), intent(out) :: scan_result
-        integer :: start_pos
-
-        start_pos = pos
-        scan_result%success = .true.
-        scan_result%result = success_result()
-
-        call scan_string(source, pos, line_num, col_num, tokens, token_count)
-
-        scan_result%chars_consumed = pos - start_pos
-    end subroutine scan_string_safe
-
     ! Scan an identifier token
     subroutine scan_identifier(source, pos, line_num, col_num, tokens, token_count)
         character(len=*), intent(in) :: source
@@ -588,94 +567,6 @@ contains
             tokens(token_count)%column = start_col
         end if
     end subroutine scan_logical_token
-
-    ! Safe scanning functions
-    subroutine scan_number_safe(source, pos, line_num, col_num, tokens, token_count, &
-            scan_result)
-        character(len=*), intent(in) :: source
-        integer, intent(inout) :: pos, line_num, col_num, token_count
-        type(token_t), intent(inout) :: tokens(:)
-        type(scan_result_t), intent(out) :: scan_result
-        integer :: start_pos
-
-        start_pos = pos
-        scan_result%success = .true.
-        scan_result%result = success_result()
-
-        call scan_number(source, pos, line_num, col_num, tokens, token_count)
-
-        scan_result%chars_consumed = pos - start_pos
-    end subroutine scan_number_safe
-
-    subroutine scan_identifier_safe(source, pos, line_num, col_num, tokens, &
-            token_count, &
-            scan_result)
-        character(len=*), intent(in) :: source
-        integer, intent(inout) :: pos, line_num, col_num, token_count
-        type(token_t), intent(inout) :: tokens(:)
-        type(scan_result_t), intent(out) :: scan_result
-        integer :: start_pos
-
-        start_pos = pos
-        scan_result%success = .true.
-        scan_result%result = success_result()
-
-        call scan_identifier(source, pos, line_num, col_num, tokens, token_count)
-
-        scan_result%chars_consumed = pos - start_pos
-    end subroutine scan_identifier_safe
-
-    subroutine scan_comment_safe(source, pos, line_num, col_num, tokens, token_count, &
-            scan_result)
-        character(len=*), intent(in) :: source
-        integer, intent(inout) :: pos, line_num, col_num, token_count
-        type(token_t), intent(inout) :: tokens(:)
-        type(scan_result_t), intent(out) :: scan_result
-        integer :: start_pos
-
-        start_pos = pos
-        scan_result%success = .true.
-        scan_result%result = success_result()
-
-        call scan_comment(source, pos, line_num, col_num, tokens, token_count)
-
-        scan_result%chars_consumed = pos - start_pos
-    end subroutine scan_comment_safe
-
-    subroutine scan_operator_safe(source, pos, line_num, col_num, tokens, &
-            token_count, &
-            scan_result)
-        character(len=*), intent(in) :: source
-        integer, intent(inout) :: pos, line_num, col_num, token_count
-        type(token_t), intent(inout) :: tokens(:)
-        type(scan_result_t), intent(out) :: scan_result
-        integer :: start_pos
-
-        start_pos = pos
-        scan_result%success = .true.
-        scan_result%result = success_result()
-
-        call scan_operator(source, pos, line_num, col_num, tokens, token_count)
-
-        scan_result%chars_consumed = pos - start_pos
-    end subroutine scan_operator_safe
-
-    subroutine scan_logical_token_safe(source, pos, line_num, col_num, tokens, &
-            token_count, scan_result)
-        character(len=*), intent(in) :: source
-        integer, intent(inout) :: pos, line_num, col_num, token_count
-        type(token_t), intent(inout) :: tokens(:)
-        type(scan_result_t), intent(out) :: scan_result
-        integer :: start_pos
-
-        start_pos = pos
-        scan_result%success = .true.
-        scan_result%result = success_result()
-
-        call scan_logical_token(source, pos, line_num, col_num, tokens, token_count)
-
-        scan_result%chars_consumed = pos - start_pos
-    end subroutine scan_logical_token_safe
 
     ! Locate the first unterminated character constant in a source text.
     !

@@ -1,27 +1,11 @@
 module lexer_api
     ! Public lexer API for library consumers
     ! Provides tokenization functionality for Fortran source code
-    use lexer_core, only: &
-        token_t, &
-        tokenize_core, &
-        tokenize_core_with_trivia, &
-        tokenize_safe, &
-        tokenize_safe_with_trivia, &
-        tokenize_core_safe, &
-        token_type_name, &
-        tokenize_result_t, &
-        lexer_options_t, &
-        to_lower, &
-        TK_EOF, &
-        TK_IDENTIFIER, &
-        TK_NUMBER, &
-        TK_STRING, &
-        TK_OPERATOR, &
-        TK_KEYWORD, &
-        TK_NEWLINE, &
-        TK_COMMENT, &
-        TK_WHITESPACE, &
-        TK_UNKNOWN
+    use lexer_core, only: token_t, tokenize_core, tokenize_core_with_trivia, &
+                         tokenize_safe, tokenize_safe_with_trivia, tokenize_core_safe, &
+                  tokenize_result_t, lexer_options_t, to_lower, TK_EOF, TK_IDENTIFIER, &
+                TK_NUMBER, TK_STRING, TK_OPERATOR, TK_KEYWORD, TK_NEWLINE, TK_COMMENT, &
+                          TK_WHITESPACE, TK_UNKNOWN
     use frontend_core, only: lex_source, lex_file
 
     implicit none
@@ -54,7 +38,6 @@ module lexer_api
     public :: lex_file
 
     ! Utility functions
-    public :: token_type_name
     public :: to_lower
 
 end module lexer_api
