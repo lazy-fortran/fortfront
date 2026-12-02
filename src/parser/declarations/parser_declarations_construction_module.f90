@@ -1,7 +1,7 @@
 module parser_declarations_construction_module
     use lexer_core, only: token_t, TK_OPERATOR
     use parser_state_module, only: parser_state_t
-    use ast_arena_modern, only: ast_arena_t
+    use ast_arena_modern, only: ast_arena_t, link_children_to_parent
     use ast_nodes_data, only: declaration_node
     use ast_factory_core, only: push_complex_literal
     use ast_factory_declarations, only: push_declaration
@@ -15,6 +15,7 @@ module parser_declarations_construction_module
     public :: add_single_declaration
     public :: emit_multi_declaration
     public :: handle_complex_initializer
+    public :: apply_codimensions
 
 contains
 
@@ -518,5 +519,31 @@ contains
             complex_index = real_index
         end if
     end function handle_complex_initializer
+
+    ! An entity's own coarray-spec takes precedence over CODIMENSION
+    ! (Fortran 2023 8.5.6.1).
+    subroutine apply_codimensions(arena, decl_index, attr_info, entity_codims)
+        type(ast_arena_t), intent(inout) :: arena
+        integer, intent(in) :: decl_index
+        type(declaration_attribute_info_t), intent(in) :: attr_info
+        integer, allocatable, intent(in), optional :: entity_codims(:)
+        integer, allocatable :: codims(:)
+
+        if (present(entity_codims)) then
+            if (allocated(entity_codims)) codims = entity_codims
+        end if
+        if (.not. allocated(codims) .and. &
+            allocated(attr_info%codimension_indices)) &
+            codims = attr_info%codimension_indices
+        if (.not. allocated(codims)) return
+        if (.not. arena%has_node_at(decl_index)) return
+        select type (decl => arena%entries(decl_index)%node)
+        type is (declaration_node)
+            decl%codimension_indices = codims
+        class default
+            return
+        end select
+        call link_children_to_parent(arena, decl_index, codims)
+    end subroutine apply_codimensions
 
 end module parser_declarations_construction_module
