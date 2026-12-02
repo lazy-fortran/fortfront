@@ -72,6 +72,10 @@
                                                           parser%current_token)
                 if (parser%is_at_end()) exit
                 token = parser%peek()
+                if (token%kind == TK_OPERATOR .and. token%text == ";") then
+                    parser%current_token = parser%current_token + 1
+                    cycle
+                end if
 
                 if (token%kind == TK_KEYWORD .and. token%text == "end") then
                     ! Skip whitespace/newlines/comments after "end"
@@ -173,6 +177,12 @@
                                 stmt_end = j - 1
                             end if
                             exit
+                        case (TK_OPERATOR)
+                            if (j > stmt_start .and. &
+                                parser%tokens(j)%text == ";") then
+                                stmt_end = j - 1
+                                exit
+                            end if
                         end select
                         stmt_end = j
                     end do
