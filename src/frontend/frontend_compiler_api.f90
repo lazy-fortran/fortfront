@@ -70,6 +70,9 @@ contains
         if (present(options)) opts = options
 
         call initialize_result(result)
+        ! Type metadata queries read the dialect's default real kind from this
+        ! setting, also when the caller does not standardize.
+        call set_standardizer_input_mode(opts%input_mode)
 
         call lex_source(source_code, local_tokens, lex_error)
         if (message_has_error(lex_error)) then
