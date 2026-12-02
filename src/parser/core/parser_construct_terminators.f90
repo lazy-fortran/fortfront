@@ -366,17 +366,7 @@ contains
         type(token_t), intent(in) :: tokens(:)
         integer, intent(in) :: j
 
-        integer :: k
-
-        is_construct = .false.
-        if (tokens(j)%kind /= TK_KEYWORD) return
-        k = next_significant(tokens, j + 1)
-        ! A labelled DO is terminated by its label, not by END DO. The label
-        ! belongs to the DO statement itself, so it must be on the same line.
-        if (continues_statement(tokens, j, k)) then
-            if (tokens(k)%kind == TK_NUMBER) return
-        end if
-        is_construct = .true.
+        is_construct = tokens(j)%kind == TK_KEYWORD
     end function starts_do_construct
 
     ! Only the block form of IF opens a construct: its statement ends with

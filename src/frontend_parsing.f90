@@ -52,6 +52,7 @@ module frontend_parsing
               is_program_unit_start, unit_has_meaningful_content, should_process_unit, &
                    process_program_unit, find_program_unit_boundary, procedure_has_entry
     use frontend_token_normalization, only: normalize_keyword_identifiers
+    use frontend_nonblock_do, only: rewrite_nonblock_do
 
     implicit none
     private
@@ -117,6 +118,7 @@ contains
 
         tokens_local = tokens
         call normalize_keyword_identifiers(tokens_local)
+        call rewrite_nonblock_do(tokens_local)
         debug_units = debug_dump_enabled()
 
         call validate_construct_terminators(tokens_local, terminator_error)

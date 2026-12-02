@@ -647,20 +647,9 @@ contains
         integer, intent(in) :: j
         character(len=*), intent(in) :: word
 
-        integer :: k
-
         opens = .false.
         select case (word)
-        case ("select", "associate", "critical", "enum", "block")
-            opens = .true.
-        case ("do")
-            ! A labelled DO ends at its label, not at an END DO.
-            k = placement_next_significant(tokens, j + 1)
-            if (k > 0) then
-                if (placement_statement_continues(tokens, k)) then
-                    if (tokens(k)%kind == TK_NUMBER) return
-                end if
-            end if
+        case ("select", "associate", "critical", "enum", "block", "do")
             opens = .true.
         case ("where", "forall")
             ! A one-line WHERE or FORALL carries its statement after the mask
