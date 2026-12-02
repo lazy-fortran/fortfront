@@ -3,7 +3,7 @@ use type_system_unified, only: type_var_t, mono_type_t, poly_type_t, &
     allocation_info_t, create_mono_type, &
     create_fun_type, create_poly_type, &
     create_type_var, TREAL, TVAR, TCOMPLEX, &
-    TFUN, TARRAY, TLOGICAL, TINT, TCHAR
+    TFUN, TARRAY, TLOGICAL, TINT, TCHAR, empty_type_vars
 use error_handling, only: create_error_result, ERROR_SEMANTIC
 use semantic_type_operations, only: get_common_type
 use ast_nodes_misc, only: data_statement_node
@@ -26,6 +26,7 @@ use semantic_elemental_validation, only: validate_elemental_procedure
 use semantic_abstract_validation, only: validate_abstract_extension
 use semantic_implied_do_validation, only: validate_implied_do_array
 use string_utils_mod, only: int_to_string
+use semantic_implicit_typing, only: implicit_type_of
 implicit none
 
 ! Module-level context for wrapper function

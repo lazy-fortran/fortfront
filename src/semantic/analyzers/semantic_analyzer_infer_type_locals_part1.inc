@@ -64,6 +64,13 @@
             type is (identifier_node)
                 node_type = infer_identifier_type(expr, this%scopes, this%errors, &
                                                   this%input_mode, this%next_var_id)
+                if (this%input_mode == INPUT_MODE_STANDARD .and. &
+                    node_type%kind == TVAR .and. allocated(expr%name)) then
+                    if (implicit_type_of(arena, node_index, expr%name, &
+                                         node_type)) &
+                        call this%scopes%define(expr%name, create_poly_type( &
+                            forall_vars=empty_type_vars(), mono=node_type))
+                end if
                 call finalize_node(node_index, node_type)
             type is (binary_op_node)
                 call schedule_binary_operation(current, expr)
