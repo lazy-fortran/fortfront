@@ -326,12 +326,7 @@ contains
                 if (trim(lookahead_lower) == to_lower(trim(compact_end_keyword))) then
                     token = parser%consume()
                     at_end = .true.
-                    if (parser%current_token <= size(parser%tokens)) then
-                        lookahead = parser%tokens(parser%current_token)
-                        if (lookahead%kind == TK_IDENTIFIER) then
-                            token = parser%consume()
-                        end if
-                    end if
+                    call consume_block_end_name(parser)
                     return
                 end if
             case ("end")
@@ -343,12 +338,7 @@ contains
                         token = parser%consume()
                         token = parser%consume()
                         at_end = .true.
-                        if (parser%current_token <= size(parser%tokens)) then
-                            lookahead = parser%tokens(parser%current_token)
-                            if (lookahead%kind == TK_IDENTIFIER) then
-                                token = parser%consume()
-                            end if
-                        end if
+                        call consume_block_end_name(parser)
                     else if (lookahead%kind == TK_NEWLINE .or. &
                             lookahead%kind == TK_COMMENT .or. &
                             lookahead%kind == TK_EOF) then
@@ -362,6 +352,18 @@ contains
             end select
         end if
     end function check_named_block_end
+
+    subroutine consume_block_end_name(parser)
+        ! Fortran has no reserved words, so the unit name after END MODULE may
+        ! be spelled like a keyword (module go).
+        type(parser_state_t), intent(inout) :: parser
+        type(token_t) :: token
+
+        if (parser%current_token > size(parser%tokens)) return
+        token = parser%tokens(parser%current_token)
+        if (token%kind == TK_IDENTIFIER .or. token%kind == TK_KEYWORD) &
+            token = parser%consume()
+    end subroutine consume_block_end_name
 
     subroutine parse_module_body(parser, arena, prefix_buffer, &
             has_contains, in_contains_section, &

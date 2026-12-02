@@ -269,12 +269,8 @@
                     if (next_idx > 0 .and. next_idx <= size(tokens)) then
                         if (token_is_word_at(tokens, next_idx, "module")) then
                             unit_end = next_idx
-                            next_idx = find_next_nontrivial_index(tokens, next_idx)
-                            if (next_idx > 0 .and. next_idx <= size(tokens)) then
-                                if (tokens(next_idx)%kind == TK_IDENTIFIER) then
-                                    unit_end = next_idx
-                                end if
-                            end if
+                            next_idx = end_name_index(tokens, next_idx)
+                            if (next_idx > 0) unit_end = next_idx
                             exit
                         end if
                     end if
@@ -371,11 +367,8 @@
                     nesting_level = nesting_level - 1
                     if (nesting_level == 0) then
                         unit_end = i
-                        if (i + 1 <= size(tokens)) then
-                            if (tokens(i + 1)%kind == TK_IDENTIFIER) then
-                                unit_end = i + 1
-                            end if
-                        end if
+                        if (end_name_index(tokens, i) > 0) &
+                            unit_end = end_name_index(tokens, i)
                         exit
                     end if
                 case ("end")
@@ -386,11 +379,8 @@
                                 nesting_level = nesting_level - 1
                                 if (nesting_level == 0) then
                                     unit_end = i + 1
-                                    if (i + 2 <= size(tokens)) then
-                                        if (tokens(i + 2)%kind == TK_IDENTIFIER) then
-                                            unit_end = i + 2
-                                        end if
-                                    end if
+                                    if (end_name_index(tokens, i + 1) > 0) &
+                                        unit_end = end_name_index(tokens, i + 1)
                                     exit
                                 end if
                             end if
@@ -519,18 +509,8 @@
                             nesting_level = nesting_level - 1
                             if (nesting_level == 0) then
                                 unit_end = next_pos
-                                name_pos = next_pos + 1
-                                do while (name_pos <= size(tokens))
-                                    select case (tokens(name_pos)%kind)
-                                    case (TK_WHITESPACE)
-                                        name_pos = name_pos + 1
-                                    case (TK_IDENTIFIER)
-                                        unit_end = name_pos
-                                        exit
-                                    case default
-                                        exit
-                                    end select
-                                end do
+                                name_pos = end_name_index(tokens, next_pos)
+                                if (name_pos > 0) unit_end = name_pos
                                 exit
                             end if
                         end if
