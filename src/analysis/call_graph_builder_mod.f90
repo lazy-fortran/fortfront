@@ -21,7 +21,6 @@ module call_graph_builder_mod
     implicit none
     private
 
-    public :: build_call_graph_from_ast
     public :: build_call_graph
 
     type, private :: stack_item_t
@@ -30,17 +29,6 @@ module call_graph_builder_mod
     end type stack_item_t
 
 contains
-
-    subroutine build_call_graph_from_ast(graph, arena, root_index)
-        type(call_graph_t), intent(inout) :: graph
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: root_index
-
-        type(call_graph_t) :: built_graph
-
-        built_graph = build_call_graph(arena, root_index)
-        graph = built_graph
-    end subroutine build_call_graph_from_ast
 
     function build_call_graph(arena, root_index) result(graph)
         type(ast_arena_t), intent(in) :: arena

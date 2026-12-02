@@ -34,7 +34,7 @@ module parser_result_types
     end type compile_result_t
 
     ! Factory functions
-    public :: success_parse_result, error_parse_result
+    public :: error_parse_result
     public :: success_compile_result, error_compile_result
 
     ! Error recovery functions
@@ -148,14 +148,6 @@ contains
         this%result = success_result()
         this%program_index = program_index
     end subroutine compile_result_set_success
-
-    ! Factory functions
-    function success_parse_result(node_index) result(parse_res)
-        integer, intent(in) :: node_index
-        type(parse_result_t) :: parse_res
-
-        call parse_res%set_success(node_index)
-    end function success_parse_result
 
     function error_parse_result(message, code, component, context, suggestion) &
             result(parse_res)

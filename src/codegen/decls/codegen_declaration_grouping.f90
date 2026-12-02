@@ -10,9 +10,7 @@ module codegen_declaration_grouping
     private
 
     public :: can_group_declarations
-    public :: can_group_declarations_with_params
     public :: can_group_parameters
-    public :: build_param_name_with_dims
     public :: generate_grouped_declaration
     public :: is_type_definition_declaration
 
@@ -147,80 +145,6 @@ contains
             (node1%is_optional .eqv. node2%is_optional) .and. &
             (node1%is_target .eqv. node2%is_target)
     end function can_group_parameters
-
-    subroutine resolve_parameter_metadata(node, param_map, intent_text, &
-            optional_flag, &
-            target_flag)
-        type(declaration_node), intent(in) :: node
-        type(parameter_info_t), intent(in) :: param_map(:)
-        character(len=:), allocatable, intent(out) :: intent_text
-        logical, intent(out) :: optional_flag
-        logical, intent(out) :: target_flag
-        integer :: idx
-
-        idx = find_parameter_info(param_map, node%var_name)
-        if (idx > 0) then
-            intent_text = param_map(idx)%intent_str
-            optional_flag = param_map(idx)%is_optional
-            target_flag = param_map(idx)%is_target
-            return
-        end if
-
-        if (node%has_intent) then
-            intent_text = node%intent
-        else
-            intent_text = ""
-        end if
-        optional_flag = node%is_optional
-        target_flag = node%is_target
-    end subroutine resolve_parameter_metadata
-
-    function can_group_declarations_with_params(node1, node2, param_map) &
-            result(can_group)
-        type(declaration_node), intent(in) :: node1
-        type(declaration_node), intent(in) :: node2
-        type(parameter_info_t), intent(in) :: param_map(:)
-        logical :: can_group
-        character(len=:), allocatable :: intent1
-        character(len=:), allocatable :: intent2
-        logical :: optional1
-        logical :: optional2
-        logical :: target1
-        logical :: target2
-
-        if (.not. declarations_share_basic_flags(node1, node2)) then
-            can_group = .false.
-            return
-        end if
-
-        if (trim(node1%type_name) /= trim(node2%type_name)) then
-            can_group = .false.
-            return
-        end if
-        if (node1%kind_value /= node2%kind_value) then
-            can_group = .false.
-            return
-        end if
-        if (node1%has_kind .neqv. node2%has_kind) then
-            can_group = .false.
-            return
-        end if
-
-        call resolve_parameter_metadata(node1, param_map, intent1, optional1, target1)
-        call resolve_parameter_metadata(node2, param_map, intent2, optional2, target2)
-
-        can_group = trim(intent1) == trim(intent2) .and. &
-            optional1 .eqv. optional2 .and. &
-            target1 .eqv. target2
-    end function can_group_declarations_with_params
-
-    function build_param_name_with_dims(arena, param_node) result(name_with_dims)
-        type(ast_arena_t), intent(in) :: arena
-        type(parameter_declaration_node), intent(in) :: param_node
-        character(len=:), allocatable :: name_with_dims
-
-        name_with_dims = param_node%name
-    end function build_param_name_with_dims
 
     function generate_grouped_declaration(type_name, kind_value, has_kind, intent, &
             var_list, is_optional, is_target) &

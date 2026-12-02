@@ -6,7 +6,6 @@ module ieee_intrinsic_module
     implicit none
     private
 
-    public :: is_ieee_intrinsic_module
     public :: is_ieee_function
     public :: is_ieee_subroutine
     public :: ieee_function_return_type
@@ -46,12 +45,6 @@ module ieee_intrinsic_module
         "ieee_set_rounding_mode", "ieee_set_status"]
 
 contains
-
-    logical function is_ieee_intrinsic_module(name) result(is_ieee)
-        character(len=*), intent(in) :: name
-
-        is_ieee = name_in_list(name, ieee_module_names)
-    end function is_ieee_intrinsic_module
 
     logical function is_ieee_function(name) result(is_func)
         character(len=*), intent(in) :: name

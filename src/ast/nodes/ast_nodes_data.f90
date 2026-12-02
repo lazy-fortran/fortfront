@@ -20,7 +20,7 @@ module ast_nodes_data
     integer, parameter :: INTENT_INOUT = 3
 
     ! Public factory functions
-    public :: create_declaration, create_derived_type, create_mixed_construct_container
+    public :: create_declaration, create_mixed_construct_container
     public :: create_multi_unit_container
     public :: create_type_binding
 
@@ -29,7 +29,7 @@ module ast_nodes_data
     ! name labels the corresponding aggregate procedure.
     character(len=*), parameter, public :: MULTI_UNIT_NAME = '__MULTI_UNIT__'
     ! Constructors migrated from ast_core
-    public :: create_module, create_block_data, create_submodule
+    public :: create_module
 
     ! Public utility functions
     public :: intent_type_to_string
@@ -650,68 +650,6 @@ contains
         if (present(column)) node%column = column
     end function create_module
 
-    ! Constructor for block data node
-    function create_block_data(name, statement_indices, line, column, header_label, &
-            end_label) result(node)
-        use uid_generator, only: generate_uid
-        character(len=*), intent(in) :: name
-        integer, intent(in), optional :: statement_indices(:)
-        integer, intent(in), optional :: line, column
-        character(len=*), intent(in), optional :: header_label, end_label
-        type(block_data_node) :: node
-
-        node%uid = generate_uid()
-        node%name = name
-        if (present(header_label)) then
-            if (len_trim(header_label) > 0) node%header_label = header_label
-        end if
-        if (present(end_label)) then
-            if (len_trim(end_label) > 0) node%end_label = end_label
-        end if
-
-        if (present(statement_indices)) then
-            if (size(statement_indices) > 0) then
-                node%statement_indices = statement_indices
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_block_data
-
-    ! Constructor for submodule node (Fortran 2008)
-    function create_submodule(name, parent_identifier, declaration_indices, &
-            procedure_indices, has_contains, line, column) &
-            result(node)
-        use uid_generator, only: generate_uid
-        character(len=*), intent(in) :: name
-        character(len=*), intent(in) :: parent_identifier
-        integer, intent(in), optional :: declaration_indices(:), procedure_indices(:)
-        logical, intent(in), optional :: has_contains
-        integer, intent(in), optional :: line, column
-        type(submodule_node) :: node
-
-        node%uid = generate_uid()
-        node%name = name
-        node%parent_identifier = parent_identifier
-        if (present(has_contains)) node%has_contains = has_contains
-
-        if (present(declaration_indices)) then
-            if (size(declaration_indices) > 0) then
-                node%declaration_indices = declaration_indices
-            end if
-        end if
-
-        if (present(procedure_indices)) then
-            if (size(procedure_indices) > 0) then
-                node%procedure_indices = procedure_indices
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_submodule
-
     ! Factory functions
     function create_declaration(type_name, var_name, kind_value, &
             initializer_index, dimension_indices, &
@@ -763,36 +701,6 @@ contains
         if (present(line)) node%line = line
         if (present(column)) node%column = column
     end function create_declaration
-
-    function create_derived_type(name, component_indices, param_indices, &
-            extends_parent, line, column) result(node)
-        character(len=*), intent(in) :: name
-        integer, intent(in), optional :: component_indices(:)
-        integer, intent(in), optional :: param_indices(:)
-        character(len=*), intent(in), optional :: extends_parent
-        integer, intent(in), optional :: line, column
-        type(derived_type_node) :: node
-
-        node%uid = generate_uid()
-        node%name = name
-
-        if (present(extends_parent)) node%extends_parent = extends_parent
-
-        if (present(component_indices)) then
-            if (size(component_indices) > 0) then
-                node%component_indices = component_indices
-            end if
-        end if
-
-        if (present(param_indices)) then
-            if (size(param_indices) > 0) then
-                node%param_indices = param_indices
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_derived_type
 
     function create_type_binding(binding_name, implementation, is_generic, &
             is_final, is_deferred, pass_arg, &

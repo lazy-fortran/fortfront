@@ -9,7 +9,6 @@ module ast_nodes_associate
     public :: association_t, associate_node, block_construct_node
 
     ! Public factory functions
-    public :: create_associate, create_block_construct
 
     ! Association type for ASSOCIATE construct
     type :: association_t
@@ -66,28 +65,6 @@ contains
         end if
     end subroutine associate_assign
 
-    ! Factory function for ASSOCIATE node
-    function create_associate(associations, body_indices, line, column) result(node)
-        type(association_t), intent(in) :: associations(:)
-        integer, intent(in), optional :: body_indices(:)
-        integer, intent(in), optional :: line, column
-        type(associate_node) :: node
-
-        node%uid = generate_uid()
-        if (size(associations) > 0) then
-            node%associations = associations
-        end if
-
-        if (present(body_indices)) then
-            if (size(body_indices) > 0) then
-                node%body_indices = body_indices
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_associate
-
     ! BLOCK construct node implementations
     subroutine block_construct_accept(this, visitor)
         class(block_construct_node), intent(in) :: this
@@ -104,22 +81,5 @@ contains
             lhs%body_indices = rhs%body_indices
         end if
     end subroutine block_construct_assign
-
-    function create_block_construct(body_indices, line, column) result(node)
-        integer, intent(in), optional :: body_indices(:)
-        integer, intent(in), optional :: line, column
-        type(block_construct_node) :: node
-
-        node%uid = generate_uid()
-
-        if (present(body_indices)) then
-            if (size(body_indices) > 0) then
-                node%body_indices = body_indices
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_block_construct
 
 end module ast_nodes_associate

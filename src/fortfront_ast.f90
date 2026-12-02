@@ -2,8 +2,7 @@ module fortfront_ast
     use ast_arena_modern, only: ast_arena_t, create_ast_arena, &
         ast_arena_stats_t
     use ast_arena_source_text, only: set_source_text, has_source_text, &
-        get_source_text, get_source_line, &
-        get_source_range, get_source_range_by_pos
+                                     get_source_text, get_source_line, get_source_range
     use ast_base, only: ast_node, LITERAL_INTEGER, LITERAL_REAL, &
         LITERAL_STRING, LITERAL_LOGICAL, LITERAL_ARRAY, &
         LITERAL_COMPLEX
@@ -40,31 +39,24 @@ module fortfront_ast
         get_node_type_kind, get_node_type_details, &
         get_node_type_id_from_arena, &
         get_node_source_location_from_arena
-    use ast_traversal, only: traverse_ast_visitor => traverse_ast, &
-        traverse_preorder, traverse_postorder, &
-        is_program_node, is_assignment_node, &
-        is_binary_op_node, is_function_def_node, &
-        is_subroutine_def_node, is_identifier_node, &
-        is_literal_node, is_declaration_node, &
-        is_if_node, is_do_loop_node, is_do_while_node, &
-        is_call_or_subscript_node, &
-        is_subroutine_call_node, is_print_statement_node, &
-        is_use_statement_node, is_select_case_node, &
-        is_derived_type_node, is_module_node, &
-        is_interface_block_node
+    use ast_traversal, only: &
+        traverse_ast_visitor => traverse_ast, &
+        traverse_preorder, &
+        traverse_postorder, &
+        is_program_node, &
+        is_declaration_node, &
+        is_if_node, &
+        is_print_statement_node, &
+        is_derived_type_node, &
+        is_module_node
     use ast_visitor, only: ast_visitor_t, debug_visitor_t
-    use fortfront_utils, only: node_exists, get_node_type_at, &
-        get_node_location, get_node_line, &
-        get_node_column, get_parent, get_next_sibling, &
-        get_previous_sibling, get_block_statements, &
-        is_last_in_block, is_block_node, get_node_type, &
-        find_nodes_by_type, ast_to_json, get_arena_stats, &
-        analyze_program, get_type_for_node, &
-        get_diagnostics, semantic_info_to_json, &
-        get_max_depth, get_node_as_program, &
-        get_node_as_assignment, get_node_as_function_def, &
-        get_children, traverse_ast, traverse_node, &
-        get_node_range
+    use fortfront_utils, only: node_exists, get_node_type_at, get_node_location, &
+                         get_node_line, get_node_column, get_parent, get_next_sibling, &
+          get_previous_sibling, get_block_statements, is_last_in_block, is_block_node, &
+                      get_node_type, find_nodes_by_type, ast_to_json, get_arena_stats, &
+             analyze_program, get_type_for_node, get_diagnostics, get_node_as_program, &
+         get_node_as_assignment, get_node_as_function_def, get_children, traverse_ast, &
+                               traverse_node, get_node_range
     use fortfront_node_constants
     use cst_nodes, only: trivia_t, CST_COMMENT, CST_WHITESPACE, CST_NEWLINE
     use cst_trivia_query, only: get_source_trivia_at, &

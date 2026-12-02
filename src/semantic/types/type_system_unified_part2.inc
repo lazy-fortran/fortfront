@@ -372,39 +372,6 @@
         end do
     end function substitution_find_var
 
-    subroutine grow_type_stack(stack)
-        type(mono_type_t), allocatable, intent(inout) :: stack(:)
-        type(mono_type_t), allocatable :: tmp(:)
-        integer :: new_size
-
-        new_size = max(2 * size(stack), 16)
-        allocate (tmp(new_size))
-        tmp(1:size(stack)) = stack
-        call move_alloc(tmp, stack)
-    end subroutine grow_type_stack
-
-    subroutine grow_seen_array(seen)
-        integer, allocatable, intent(inout) :: seen(:)
-        integer, allocatable :: tmp(:)
-        integer :: new_size
-
-        new_size = max(2 * size(seen), 32)
-        allocate (tmp(new_size))
-        tmp(1:size(seen)) = seen
-        call move_alloc(tmp, seen)
-    end subroutine grow_seen_array
-
-    subroutine grow_type_var_array(vars)
-        type(type_var_t), allocatable, intent(inout) :: vars(:)
-        type(type_var_t), allocatable :: tmp(:)
-        integer :: new_size
-
-        new_size = max(2 * size(vars), 16)
-        allocate (tmp(new_size))
-        tmp(1:size(vars)) = vars
-        call move_alloc(tmp, vars)
-    end subroutine grow_type_var_array
-
     ! Type environment helper functions
     subroutine type_env_extend(this, name, scheme)
         class(type_env_t), intent(inout) :: this

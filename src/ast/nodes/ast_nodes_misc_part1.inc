@@ -231,10 +231,7 @@
     end type implicit_statement_node
 
     ! Constructors migrated from ast_core
-    public :: create_comment, create_blank_line, create_end_statement
-    public :: create_use_statement, create_visibility_statement, &
-              create_include_statement
-    public :: create_import_statement
+    public :: create_use_statement
     public :: create_implicit_statement, create_interface_block, &
               create_module_procedure
 
@@ -254,53 +251,6 @@ contains
         lhs%constant_real = rhs%constant_real
         lhs%constant_type = rhs%constant_type
     end subroutine copy_ast_node_base_fields
-
-    ! Constructors
-    function create_comment(text, line, column) result(node)
-        use uid_generator, only: generate_uid
-        character(len=*), intent(in) :: text
-        integer, intent(in), optional :: line, column
-        type(comment_node) :: node
-
-        node%uid = generate_uid()
-        node%text = text
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_comment
-
-    function create_blank_line(count, line, column) result(node)
-        use uid_generator, only: generate_uid
-        integer, intent(in), optional :: count
-        integer, intent(in), optional :: line, column
-        type(blank_line_node) :: node
-
-        node%uid = generate_uid()
-        if (present(count)) node%count = count
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_blank_line
-
-    function create_end_statement(line, column) result(node)
-        use uid_generator, only: generate_uid
-        integer, intent(in), optional :: line, column
-        type(end_statement_node) :: node
-
-        node%uid = generate_uid()
-        if (present(line)) then
-            if (line < 1) then
-                node%line = 1
-            else
-                node%line = line
-            end if
-        end if
-        if (present(column)) then
-            if (column < 1) then
-                node%column = 1
-            else
-                node%column = column
-            end if
-        end if
-    end function create_end_statement
 
     function create_use_statement(module_name, only_list, rename_list, &
                                   has_only, line, column, url_spec, &
@@ -346,59 +296,6 @@ contains
         if (present(line)) node%line = line
         if (present(column)) node%column = column
     end function create_use_statement
-
-    function create_visibility_statement(is_private, names, has_double_colon, &
-                                         line, column) result(node)
-        use uid_generator, only: generate_uid
-        logical, intent(in) :: is_private
-        character(len=*), intent(in), optional :: names(:)
-        logical, intent(in), optional :: has_double_colon
-        integer, intent(in), optional :: line, column
-        type(visibility_statement_node) :: node
-        integer :: i
-
-        node%uid = generate_uid()
-        node%is_private = is_private
-        if (present(has_double_colon)) node%has_double_colon = has_double_colon
-
-        if (present(names)) then
-            if (size(names) > 0) then
-                node%has_list = .true.
-                allocate (node%names(size(names)))
-                do i = 1, size(names)
-                    node%names(i)%s = names(i)
-                end do
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_visibility_statement
-
-    function create_namelist_statement(group_name, variable_names, line, column) &
-        result(node)
-        use uid_generator, only: generate_uid
-        character(len=*), intent(in) :: group_name
-        character(len=*), intent(in), optional :: variable_names(:)
-        integer, intent(in), optional :: line, column
-        type(namelist_statement_node) :: node
-        integer :: i
-
-        node%uid = generate_uid()
-        node%group_name = trim(group_name)
-
-        if (present(variable_names)) then
-            if (size(variable_names) > 0) then
-                allocate (node%variable_names(size(variable_names)))
-                do i = 1, size(variable_names)
-                    node%variable_names(i)%s = trim(variable_names(i))
-                end do
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_namelist_statement
 
     function create_implicit_statement(is_none, type_name, kind_value, has_kind, &
                                        length_value, has_length, letter_ranges, &
@@ -450,46 +347,6 @@ contains
         if (present(line)) node%line = line
         if (present(column)) node%column = column
     end function create_implicit_statement
-
-    function create_include_statement(filename, line, column) result(node)
-        use uid_generator, only: generate_uid
-        character(len=*), intent(in) :: filename
-        integer, intent(in), optional :: line, column
-        type(include_statement_node) :: node
-
-        node%filename = filename
-        node%uid = generate_uid()
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_include_statement
-
-    function create_import_statement(import_list, has_double_colon, is_all, &
-                                     is_none, line, column) result(node)
-        use uid_generator, only: generate_uid
-        character(len=*), intent(in), optional :: import_list(:)
-        logical, intent(in), optional :: has_double_colon, is_all, is_none
-        integer, intent(in), optional :: line, column
-        type(import_statement_node) :: node
-        integer :: i
-
-        node%uid = generate_uid()
-        if (present(has_double_colon)) node%has_double_colon = has_double_colon
-        if (present(is_all)) node%is_all = is_all
-        if (present(is_none)) node%is_none = is_none
-
-        if (present(import_list)) then
-            if (size(import_list) > 0) then
-                node%has_list = .true.
-                allocate (node%import_list(size(import_list)))
-                do i = 1, size(import_list)
-                    node%import_list(i)%s = import_list(i)
-                end do
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_import_statement
 
     function create_interface_block(name, kind, operator, procedure_indices, &
                                     line, column) result(node)

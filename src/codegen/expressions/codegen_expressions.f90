@@ -29,7 +29,6 @@ module codegen_expressions
     public :: generate_code_array_slice
     public :: generate_code_array_operation
     public :: generate_code_io_implied_do
-    public :: generate_code_implied_do
     public :: get_operator_precedence
     public :: needs_parentheses
     public :: get_node_operator

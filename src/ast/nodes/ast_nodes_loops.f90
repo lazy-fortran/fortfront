@@ -12,7 +12,6 @@ module ast_nodes_loops
     public :: do_loop_node, do_while_node, forall_node, forall_triplet_t
 
     ! Public factory functions
-    public :: create_do_loop, create_do_while
 
     ! Do loop node
     type, extends(ast_node) :: do_loop_node
@@ -177,51 +176,5 @@ contains
             allocate (lhs%dependency_pairs, source=rhs%dependency_pairs)
         end if
     end subroutine forall_assign
-
-    ! Factory functions
-    function create_do_loop(var_name, start_expr_index, end_expr_index, &
-            step_expr_index, body_indices, line, column) &
-            result(node)
-        character(len=*), intent(in) :: var_name
-        integer, intent(in) :: start_expr_index, end_expr_index
-        integer, intent(in), optional :: step_expr_index
-        integer, intent(in), optional :: body_indices(:)
-        integer, intent(in), optional :: line, column
-        type(do_loop_node) :: node
-
-        node%uid = generate_uid()
-        node%var_name = var_name
-        node%start_expr_index = start_expr_index
-        node%end_expr_index = end_expr_index
-        if (present(step_expr_index)) node%step_expr_index = step_expr_index
-
-        if (present(body_indices)) then
-            if (size(body_indices) > 0) then
-                node%body_indices = body_indices
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_do_loop
-
-    function create_do_while(condition_index, body_indices, line, column) result(node)
-        integer, intent(in) :: condition_index
-        integer, intent(in), optional :: body_indices(:)
-        integer, intent(in), optional :: line, column
-        type(do_while_node) :: node
-
-        node%uid = generate_uid()
-        node%condition_index = condition_index
-
-        if (present(body_indices)) then
-            if (size(body_indices) > 0) then
-                node%body_indices = body_indices
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_do_while
 
 end module ast_nodes_loops

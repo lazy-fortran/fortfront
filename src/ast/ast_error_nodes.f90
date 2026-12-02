@@ -3,7 +3,7 @@ module ast_error_nodes
     implicit none
     private
 
-    public :: error_node_t, create_error_node
+    public :: error_node_t
 
     ! Error node for unknown AST node types - safer than source= allocation
     type, extends(ast_node) :: error_node_t
@@ -16,26 +16,6 @@ module ast_error_nodes
     end type
 
 contains
-
-    ! Factory function for creating error nodes
-    function create_error_node(message, original_data, line, column) result(node)
-        character(*), intent(in) :: message
-        character(*), intent(in), optional :: original_data
-        integer, intent(in), optional :: line, column
-        type(error_node_t) :: node
-
-        node%error_message = message
-        if (present(original_data)) then
-            node%original_data = original_data
-        else
-            node%original_data = "unknown"
-        end if
-        node%error_code = -1
-
-        ! Use inherited line and column fields from ast_node
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function
 
     ! Visitor pattern support for error nodes
     subroutine error_node_accept(this, visitor)

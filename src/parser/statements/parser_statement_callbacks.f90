@@ -44,8 +44,7 @@ module parser_statement_callbacks_module
     end type statement_callbacks_t
 
     public :: null_statement_callbacks
-    public :: register_fallback_do_parser, fallback_do_parser_is_set, &
-              call_fallback_do_parser
+    public :: register_fallback_do_parser, call_fallback_do_parser
     public :: register_fallback_if_parser, call_fallback_if_parser
     public :: register_fallback_block_parser, call_fallback_block_parser
     public :: register_fallback_select_parsers
@@ -87,10 +86,6 @@ contains
 
         do_parser => proc
     end subroutine register_fallback_do_parser
-
-    logical function fallback_do_parser_is_set() result(yes)
-        yes = associated(do_parser)
-    end function fallback_do_parser_is_set
 
     integer function call_fallback_do_parser(parser, arena) result(node_index)
         type(parser_state_t), intent(inout) :: parser

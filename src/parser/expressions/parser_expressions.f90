@@ -70,12 +70,9 @@ module parser_expressions_module
 
     ! Public expression parsing interface
     public :: parse_expression
-    public :: parse_range, parse_logical_eqv, parse_logical_or, parse_logical_and, &
-        parse_comparison
-    public :: parse_concatenation, parse_term, parse_factor, parse_power, &
-        parse_unary, &
-        parse_primary
-    public :: parse_expression_until, parse_postfix_chain
+    public :: parse_range, parse_logical_eqv, parse_logical_or, parse_comparison
+    public :: parse_unary
+    public :: parse_expression_until
 
 contains
 
@@ -718,15 +715,6 @@ contains
         expr_index = parse_expression_with_precedence(parser, arena, PREC_LOGICAL_OR)
     end function parse_logical_or
 
-    ! Parse logical AND operators
-    recursive function parse_logical_and(parser, arena) result(expr_index)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer :: expr_index
-
-        expr_index = parse_expression_with_precedence(parser, arena, PREC_LOGICAL_AND)
-    end function parse_logical_and
-
     ! Parse comparison operators
     recursive function parse_comparison(parser, arena) result(expr_index)
         type(parser_state_t), intent(inout) :: parser
@@ -736,40 +724,6 @@ contains
         expr_index = parse_expression_with_precedence(parser, arena, PREC_COMPARISON)
     end function parse_comparison
 
-    ! Parse string concatenation operator (//) - Issue #214
-    recursive function parse_concatenation(parser, arena) result(expr_index)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer :: expr_index
-
-        expr_index = parse_expression_with_precedence(parser, arena, PREC_CONCAT)
-    end function parse_concatenation
-    ! Parse addition and subtraction
-    recursive function parse_term(parser, arena) result(expr_index)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer :: expr_index
-
-        expr_index = parse_expression_with_precedence(parser, arena, PREC_TERM)
-    end function parse_term
-
-    ! Parse multiplication and division
-    recursive function parse_factor(parser, arena) result(expr_index)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer :: expr_index
-
-        expr_index = parse_expression_with_precedence(parser, arena, PREC_FACTOR)
-    end function parse_factor
-
-    ! Parse exponentiation (**) - right-associative
-    recursive function parse_power(parser, arena) result(expr_index)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer :: expr_index
-
-        expr_index = parse_expression_with_precedence(parser, arena, PREC_POWER)
-    end function parse_power
 
     ! Parse unary operators (+, -, .NOT.) - Issue #215
     recursive function parse_unary(parser, arena) result(expr_index)
@@ -779,15 +733,6 @@ contains
 
         expr_index = parse_expression_with_precedence(parser, arena, PREC_UNARY)
     end function parse_unary
-
-    ! Parse primary expressions (literals, identifiers, parentheses)
-    recursive function parse_primary(parser, arena) result(expr_index)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer :: expr_index
-
-        expr_index = parse_expression_with_precedence(parser, arena, PREC_POSTFIX)
-    end function parse_primary
 
     recursive function parse_expression_until(parser, arena, terminators) &
             result(expr_index)
@@ -814,21 +759,6 @@ contains
                 PREC_RANGE + 1)
         end if
     end function parse_expression_until
-
-    recursive function parse_postfix_chain(parser, arena, base_expr) &
-            result(expr_index)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer, intent(in) :: base_expr
-        integer :: expr_index
-        type(token_view_t) :: view
-
-        expr_index = base_expr
-        if (expr_index <= 0) return
-
-        call build_token_view(view, parser)
-        expr_index = parse_postfix_ops(parser, arena, view, expr_index)
-    end function parse_postfix_chain
 
     logical function is_trailing_comment(parser) result(is_trailing)
         type(parser_state_t), intent(in) :: parser

@@ -7,52 +7,9 @@ module parser_implicit_shared_module
     implicit none
     private
 
-    public :: parse_simple_implicit_statement, parse_none_spec_list
+    public :: parse_none_spec_list
 
 contains
-
-    subroutine parse_simple_implicit_statement(parser, arena, stmt_index)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer, intent(out) :: stmt_index
-        type(token_t) :: implicit_token, none_token, lparen_token
-        character(len=:), allocatable :: implicit_type, none_spec
-
-        stmt_index = 0
-
-        implicit_token = parser%consume()
-
-        none_token = parser%peek()
-        if (none_token%kind == TK_KEYWORD .and. none_token%text == "none") then
-            none_token = parser%consume()
-            implicit_type = "none"
-
-            lparen_token = parser%peek()
-            if (lparen_token%kind == TK_OPERATOR .and. lparen_token%text == "(") then
-                lparen_token = parser%consume()
-                call parse_none_spec_list(parser, none_spec)
-            end if
-        else
-            implicit_type = "default"
-        end if
-
-        if (implicit_type == "none") then
-            if (allocated(none_spec)) then
-                stmt_index = push_implicit_statement(arena, .true., &
-                    line=implicit_token%line, &
-                    column=implicit_token%column, &
-                    none_spec=none_spec)
-            else
-                stmt_index = push_implicit_statement(arena, .true., &
-                    line=implicit_token%line, &
-                    column=implicit_token%column)
-            end if
-        else
-            stmt_index = push_implicit_statement(arena, .false., &
-                line=implicit_token%line, &
-                column=implicit_token%column)
-        end if
-    end subroutine parse_simple_implicit_statement
 
     subroutine parse_none_spec_list(parser, none_spec)
         type(parser_state_t), intent(inout) :: parser

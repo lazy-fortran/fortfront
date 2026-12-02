@@ -21,7 +21,6 @@ module uid_generator
     public :: reset_uid_generator
     public :: uid_equal
     public :: uid_to_string
-    public :: get_current_generation
 
     ! UID type with generation tracking
     type :: uid_t
@@ -127,15 +126,6 @@ contains
         ! Format: "generation:value"
         write (str, '(I0,":",I0)') uid%generation, uid%value
     end function uid_to_string
-
-    ! Get current generation
-    function get_current_generation() result(generation)
-        integer :: generation
-
-        !$omp critical(uid_generator_state)
-        generation = current_generation
-        !$omp end critical(uid_generator_state)
-    end function get_current_generation
 
     ! Check if UID is valid (non-zero)
     pure function uid_is_valid(this) result(valid)

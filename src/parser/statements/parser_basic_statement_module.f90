@@ -16,7 +16,6 @@ module parser_basic_statement_module
     private
 
     public :: parse_basic_statement_multi, parse_statement_body
-    public :: parse_expression_length
 
     interface
         recursive function parse_block_construct_bridge(parser, arena) &
@@ -373,18 +372,5 @@ contains
             end if
         end if
     end function next_statement_start
-
-    ! Helper function to determine how many tokens an expression consumes
-    function parse_expression_length(parser, arena) result(length)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        integer :: length
-        integer :: start_pos, expr_index
-
-        start_pos = parser%current_token
-        expr_index = parse_range(parser, arena)
-        length = parser%current_token - start_pos
-        if (length == 0) length = 1 ! At least one token
-    end function parse_expression_length
 
 end module parser_basic_statement_module

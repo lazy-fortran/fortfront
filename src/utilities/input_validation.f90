@@ -28,8 +28,6 @@ module input_validation
 
     ! Internal helper functions (private to module)
     private :: is_likely_valid_fortran
-    private :: has_any_fortran_patterns
-    private :: is_likely_fortran_expression
     private :: detect_lazy_func_header
 
 contains

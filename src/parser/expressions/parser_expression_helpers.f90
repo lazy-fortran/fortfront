@@ -82,48 +82,4 @@ contains
         end if
     end function parse_component_access_postfix
 
-    logical function promote_keyword_component(parser, token) result(promoted)
-        type(parser_state_t), intent(inout) :: parser
-        type(token_t), intent(inout) :: token
-        type(token_t) :: next_token
-        character(len=:), allocatable :: lowered
-        character(len=:), allocatable :: next_lower
-        integer :: index
-
-        promoted = .false.
-        if (token%kind /= TK_KEYWORD) then
-            return
-        end if
-
-        lowered = to_lower(trim(token%text))
-        if (lowered /= "end") then
-            return
-        end if
-
-        next_token = peek_next_nontrivial_token(parser)
-        if (next_token%kind == TK_KEYWORD) then
-            next_lower = to_lower(trim(next_token%text))
-            select case (next_lower)
-            case ("type", "module", "subroutine", "function", "program", &
-                    "interface", "procedure", "select", "if", "do", "forall", &
-                    "where", "associate", "block", "team", "critical", &
-                    "blockdata")
-                return
-            end select
-        end if
-
-        if (.not. associated(parser%tokens)) then
-            return
-        end if
-
-        index = parser%current_token - 1
-        if (index < 1 .or. index > size(parser%tokens)) then
-            return
-        end if
-
-        parser%tokens(index)%kind = TK_IDENTIFIER
-        token%kind = TK_IDENTIFIER
-        promoted = .true.
-    end function promote_keyword_component
-
 end module parser_expression_helpers_module

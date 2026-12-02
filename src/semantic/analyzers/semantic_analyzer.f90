@@ -3,9 +3,7 @@ module semantic_analyzer
         substitution_t, allocation_info_t
     use scope_manager, only: scope_stack_t, create_scope_stack
     use ast_arena_modern, only: ast_arena_t
-    use semantic_validation_utils, only: &
-        check_shape_conformance, &
-        update_identifier_type_in_arena, int_to_str
+    use semantic_validation_utils, only: update_identifier_type_in_arena, int_to_str
     use semantic_function_analysis, only: &
         analyze_function_parameters, &
         determine_function_return_type, &
@@ -16,8 +14,7 @@ module semantic_analyzer
         apply_substitution_to_type, &
         generalize_type_op, &
         instantiate_type_scheme_op, get_common_type
-    use semantic_assignment_inference, only: process_assignment_inference, &
-        ensure_var_declared_from_arena
+    use semantic_assignment_inference, only: process_assignment_inference
     use semantic_binary_operations, only: &
         infer_comparison_operation, &
         infer_logical_operation
@@ -60,9 +57,8 @@ module semantic_analyzer
     use ast_nodes_data, only: declaration_node, &
         module_node, derived_type_node, &
         multi_unit_container_node
-    use ast_nodes_bounds, only: array_slice_node, &
-        array_bounds_node, range_expression_node, &
-        get_array_slice_node
+    use ast_nodes_bounds, only: array_slice_node, array_bounds_node, &
+          range_expression_node
     use ast_nodes_misc, only: complex_literal_node, allocate_statement_node, &
         data_statement_node
     use ast_nodes_io, only: read_statement_node, print_statement_node

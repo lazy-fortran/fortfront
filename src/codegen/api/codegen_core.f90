@@ -60,7 +60,6 @@ module codegen_core
 
     public :: codegen_core_generate_arena
     public :: generate_code_polymorphic
-    public :: safe_codegen_core_generate_arena
     public :: set_type_standardization, get_type_standardization
     public :: initialize_codegen
 
@@ -543,27 +542,6 @@ contains
 
         code = codegen_core_generate_arena(arena, node_index)
     end function generate_code_polymorphic
-
-    subroutine safe_codegen_core_generate_arena(arena, node_index, code)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: node_index
-        character(len=:), allocatable, intent(out) :: code
-
-        if (node_index <= 0 .or. node_index > arena%size) then
-            code = ""
-            return
-        end if
-
-        if (.not. allocated(arena%entries(node_index)%node)) then
-            code = ""
-            return
-        end if
-
-        code = codegen_core_generate_arena(arena, node_index)
-
-        ! Add line continuations for overly long lines
-        code = add_line_continuations(code)
-    end subroutine safe_codegen_core_generate_arena
 
     ! Initialize the codegen system by setting up dependency injection
     subroutine initialize_codegen()

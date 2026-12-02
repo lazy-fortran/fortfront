@@ -23,7 +23,6 @@ module ast_factory_core
         push_literal, push_binary_op
     public :: push_assignment, push_pointer_assignment
     public :: push_array_literal, push_complex_literal, push_component_access
-    public :: push_range_subscript, push_type_constructor
 
 contains
 
@@ -374,79 +373,5 @@ contains
             call link_children_to_parent(arena, access_index, [object_index])
         end if
     end function push_component_access
-
-    ! Create range subscript node (for array slices or character substrings)
-    function push_range_subscript(arena, base_expr_index, start_index, end_index, &
-            line, column, parent_index) result(subscript_index)
-        use ast_nodes_core, only: range_subscript_node, create_range_subscript
-        type(ast_arena_t), intent(inout) :: arena
-        integer, intent(in) :: base_expr_index
-        integer, intent(in), optional :: start_index, end_index
-        integer, intent(in), optional :: line, column, parent_index
-        integer :: subscript_index
-        type(range_subscript_node) :: subscript_node
-
-        ! Validate base expression index
-        if (base_expr_index <= 0 .or. base_expr_index > arena%size) then
-            subscript_index = 0
-            return
-        end if
-
-        ! Create range subscript node
-        subscript_node = create_range_subscript(base_expr_index, start_index, &
-            end_index, &
-            line, column)
-
-        call arena%push(subscript_node, "range_subscript", parent_index)
-        subscript_index = arena%size
-
-        ! Link children to this parent for AST traversal
-        if (base_expr_index > 0) then
-            call link_children_to_parent(arena, subscript_index, [base_expr_index])
-        end if
-        if (present(start_index)) then
-            if (start_index > 0) then
-                call link_children_to_parent(arena, subscript_index, [start_index])
-            end if
-        end if
-        if (present(end_index)) then
-            if (end_index > 0) then
-                call link_children_to_parent(arena, subscript_index, [end_index])
-            end if
-        end if
-    end function push_range_subscript
-
-    ! Create type constructor node and add to stack
-    function push_type_constructor(arena, type_name, arg_indices, line, &
-            column, parent_index) result(constructor_index)
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=*), intent(in) :: type_name
-        integer, intent(in), optional :: arg_indices(:)
-        integer, intent(in), optional :: line, column, parent_index
-        integer :: constructor_index
-        type(call_or_subscript_node) :: constructor_node
-
-        ! Type constructors are treated as special function calls
-        constructor_node%uid = generate_uid()
-        constructor_node%name = type_name
-        if (present(arg_indices)) then
-            if (size(arg_indices) > 0) then
-                constructor_node%arg_indices = arg_indices
-            end if
-        end if
-
-        if (present(line)) constructor_node%line = line
-        if (present(column)) constructor_node%column = column
-
-        call arena%push(constructor_node, "type_constructor", parent_index)
-        constructor_index = arena%size
-
-        ! Link children to this parent for AST traversal
-        if (present(arg_indices)) then
-            if (size(arg_indices) > 0) then
-                call link_children_to_parent(arena, constructor_index, arg_indices)
-            end if
-        end if
-    end function push_type_constructor
 
 end module ast_factory_core

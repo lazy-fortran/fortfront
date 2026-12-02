@@ -8,8 +8,7 @@ module parser_declarations_core_module
         handle_complex_initializer
     use parser_declarations_type_spec_support_module, only: type_specifier_t
     use parser_declarations_type_spec_module, only: parse_type_specifier
-    use parser_result_types, only: parse_result_t, success_parse_result, &
-        error_parse_result
+    use parser_result_types, only: parse_result_t, error_parse_result
     use error_handling, only: ERROR_PARSER
     use parser_expressions_module, only: parse_comparison
     use parser_declaration_attributes_module, only: parse_declaration_attributes, &
@@ -23,7 +22,6 @@ module parser_declarations_core_module
 
     public :: parse_declaration
     public :: parse_save_statement
-    public :: parse_declaration_with_result
     public :: parse_array_dimensions
     public :: skip_declaration_separator
     public :: procedure_decl_has_attributes
@@ -467,23 +465,6 @@ contains
         end if
     end function parse_variable_initializer
 
-
-    ! Result-based declaration parser with structured error handling
-    function parse_declaration_with_result(parser, arena) result(parse_res)
-        type(parser_state_t), intent(inout) :: parser
-        type(ast_arena_t), intent(inout) :: arena
-        type(parse_result_t) :: parse_res
-
-        integer :: decl_index
-
-        decl_index = parse_declaration(parser, arena)
-
-        if (decl_index > 0) then
-            parse_res = success_parse_result(decl_index)
-        else
-            parse_res = error_parse_result("Failed to parse declaration", ERROR_PARSER)
-        end if
-    end function parse_declaration_with_result
 
     logical function try_promote_keyword_identifier(parser, token) result(promoted)
         type(parser_state_t), intent(inout) :: parser

@@ -65,7 +65,6 @@ module lexer_token_types
     end type scan_result_t
 
     ! Public utilities
-    public :: token_type_name
 
 contains
 
@@ -121,34 +120,5 @@ contains
 
         copy = this
     end function token_deep_copy
-
-    ! Get token type name for debugging
-    function token_type_name(kind) result(name)
-        integer, intent(in) :: kind
-        character(len=:), allocatable :: name
-
-        select case (kind)
-        case (TK_EOF)
-            name = "eof"
-        case (TK_IDENTIFIER)
-            name = "identifier"
-        case (TK_NUMBER)
-            name = "number"
-        case (TK_STRING)
-            name = "string"
-        case (TK_OPERATOR)
-            name = "operator"
-        case (TK_KEYWORD)
-            name = "keyword"
-        case (TK_NEWLINE)
-            name = "newline"
-        case (TK_COMMENT)
-            name = "comment"
-        case (TK_WHITESPACE)
-            name = "whitespace"
-        case default
-            name = "unknown"
-        end select
-    end function token_type_name
 
 end module lexer_token_types

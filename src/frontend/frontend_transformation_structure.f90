@@ -36,7 +36,6 @@ module frontend_transformation_structure
     public :: collect_procedure_indices
     public :: create_module_with_procedures
     public :: wrap_ast_in_module_only
-    public :: wrap_ast_in_module_and_program
     public :: run_code_generation_phase
     public :: is_whitespace_only
     public :: has_leading_comment

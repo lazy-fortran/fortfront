@@ -14,7 +14,7 @@ module frontend_program_unit_scanner
     implicit none
     private
 
-    public :: detect_explicit_program_unit, is_inside_module, is_program_unit_start
+    public :: detect_explicit_program_unit, is_program_unit_start
     public :: unit_has_meaningful_content, should_process_unit, process_program_unit
     public :: find_program_unit_boundary, procedure_has_entry
     public :: find_next_nontrivial_index, token_precedes_identifier

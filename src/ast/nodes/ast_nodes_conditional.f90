@@ -13,7 +13,6 @@ module ast_nodes_conditional
     public :: select_rank_node, rank_block_node
 
     ! Public factory functions
-    public :: create_if, create_select_case, create_select_type, create_select_rank
 
     ! Elseif wrapper (not an AST node itself)
     type :: elseif_wrapper_t
@@ -328,103 +327,5 @@ contains
             lhs%body_indices = rhs%body_indices
         end if
     end subroutine rank_block_assign
-
-    ! Factory functions
-    function create_if(condition_index, then_body_indices, elseif_blocks, &
-            else_body_indices, line, column) result(node)
-        integer, intent(in) :: condition_index
-        integer, intent(in), optional :: then_body_indices(:)
-        type(elseif_wrapper_t), intent(in), optional :: elseif_blocks(:)
-        integer, intent(in), optional :: else_body_indices(:)
-        integer, intent(in), optional :: line, column
-        type(if_node) :: node
-
-        node%uid = generate_uid()
-        node%condition_index = condition_index
-
-        if (present(then_body_indices)) then
-            if (size(then_body_indices) > 0) then
-                node%then_body_indices = then_body_indices
-            end if
-        end if
-
-        if (present(elseif_blocks)) then
-            if (size(elseif_blocks) > 0) then
-                node%elseif_blocks = elseif_blocks
-            end if
-        end if
-
-        if (present(else_body_indices)) then
-            if (size(else_body_indices) > 0) then
-                node%else_body_indices = else_body_indices
-            end if
-        end if
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_if
-
-    function create_select_case(expr_index, case_indices, default_index, &
-            line, column) result(node)
-        integer, intent(in) :: expr_index
-        integer, intent(in), optional :: case_indices(:)
-        integer, intent(in), optional :: default_index
-        integer, intent(in), optional :: line, column
-        type(select_case_node) :: node
-
-        node%uid = generate_uid()
-        node%selector_index = expr_index
-        if (present(case_indices)) then
-            if (size(case_indices) > 0) then
-                node%case_indices = case_indices
-            end if
-        end if
-        if (present(default_index)) node%default_index = default_index
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_select_case
-
-    function create_select_type(selector_index, guard_indices, &
-            default_index, line, column) result(node)
-        integer, intent(in) :: selector_index
-        integer, intent(in), optional :: guard_indices(:)
-        integer, intent(in), optional :: default_index
-        integer, intent(in), optional :: line, column
-        type(select_type_node) :: node
-
-        node%uid = generate_uid()
-        node%selector_index = selector_index
-        if (present(guard_indices)) then
-            if (size(guard_indices) > 0) then
-                node%guard_indices = guard_indices
-            end if
-        end if
-        if (present(default_index)) node%default_index = default_index
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_select_type
-
-    function create_select_rank(selector_index, rank_indices, &
-            default_index, line, column) result(node)
-        integer, intent(in) :: selector_index
-        integer, intent(in), optional :: rank_indices(:)
-        integer, intent(in), optional :: default_index
-        integer, intent(in), optional :: line, column
-        type(select_rank_node) :: node
-
-        node%uid = generate_uid()
-        node%selector_index = selector_index
-        if (present(rank_indices)) then
-            if (size(rank_indices) > 0) then
-                node%rank_indices = rank_indices
-            end if
-        end if
-        if (present(default_index)) node%default_index = default_index
-
-        if (present(line)) node%line = line
-        if (present(column)) node%column = column
-    end function create_select_rank
 
 end module ast_nodes_conditional
