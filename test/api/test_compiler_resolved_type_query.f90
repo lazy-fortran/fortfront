@@ -57,6 +57,7 @@ program test_compiler_resolved_type_query
     call require_shadowed_kind_selector()
     call require_renamed_kind_selector()
     call require_iso_c_binding_kinds()
+    call require_iso_fortran_env_renamed_kinds()
     call require_indirect_kind_selectors()
     call require_selected_kind_parameter_selectors()
     call require_unavailable_selected_kind_is_rejected()
@@ -315,6 +316,30 @@ contains
             c_size_t, 0)
     end subroutine require_iso_c_binding_kinds
 
+    subroutine require_iso_fortran_env_renamed_kinds()
+        character(len=*), parameter :: source = &
+                                       'program main'//new_line('a')// &
+                         '  use, intrinsic :: iso_fortran_env, only: wp => real64, '// &
+                                       'ik => int64, int16'//new_line('a')// &
+                                       '  implicit none'//new_line('a')// &
+                                     '  complex(wp) :: complex_value'//new_line('a')// &
+                                       '  integer(ik) :: long_value'//new_line('a')// &
+                                    '  integer(int16) :: short_value'//new_line('a')// &
+                                       'end program main'
+        type(compiler_frontend_result_t) :: iso_result
+
+        call compile_frontend_from_string(source, iso_result, options)
+        call require(iso_result%parse_ok, &
+                     'iso_fortran_env query source did not parse')
+        call require(iso_result%semantic_ok, &
+                     'iso_fortran_env query source did not analyze: '// &
+                     iso_result%error_msg)
+        call require_result_declaration(iso_result, 'complex_value', TCOMPLEX, &
+                                        8, 0)
+        call require_result_declaration(iso_result, 'long_value', TINT, 8, 0)
+        call require_result_declaration(iso_result, 'short_value', TINT, 2, 0)
+    end subroutine require_iso_fortran_env_renamed_kinds
+
     subroutine require_indirect_kind_selectors()
         character(len=*), parameter :: source = &
             'program main'//new_line('a')// &
@@ -484,6 +509,8 @@ contains
             call require(query%rank == expected_rank, &
                 'declaration '//expected_name//' resolved to the wrong rank')
             expected_storage_bits = 8 * expected_kind
+            if (expected_type == TCOMPLEX) &
+                expected_storage_bits = 2 * expected_storage_bits
             call require(query%storage_size_bits == expected_storage_bits, &
                 'declaration '//expected_name//' reported the wrong storage size')
             matched = .true.
