@@ -1,11 +1,11 @@
 module semantic_function_call
     use type_system_unified, only: mono_type_t, poly_type_t, create_mono_type, &
-        TREAL, TINT, TCHAR, TLOGICAL, TFUN, TARRAY, TCOMPLEX
+                           TREAL, TINT, TCHAR, TLOGICAL, TFUN, TARRAY, TCOMPLEX, TDOUBLE
     use scope_manager, only: scope_stack_t
     use ast_arena_modern, only: ast_arena_t
     use ast_nodes_core, only: call_or_subscript_node
     use intrinsic_registry, only: get_intrinsic_signature, &
-        is_intrinsic_function
+                                  is_intrinsic_function, intrinsic_result_kind
     use string_utils_mod, only: to_lower
     use semantic_array_type_builders, only: collapse_array_rank
     use semantic_array_intrinsics, only: infer_array_intrinsic_type
@@ -138,6 +138,8 @@ contains
 
         if (index(intrinsic_sig, "real(") == 1) then
             typ = create_mono_type(TREAL)
+            if (intrinsic_result_kind(call_node%name) == 8) &
+                typ = create_mono_type(TDOUBLE)
             return_type_locked = .true.
         else if (index(intrinsic_sig, "integer(") == 1) then
             typ = create_mono_type(TINT)

@@ -60,6 +60,7 @@ program test_compiler_resolved_type_query
     call require_iso_c_binding_kinds()
     call require_iso_fortran_env_renamed_kinds()
     call require_bit_intrinsic_kinds()
+    call require_specific_intrinsic_kinds()
     call require_indirect_kind_selectors()
     call require_selected_kind_parameter_selectors()
     call require_unavailable_selected_kind_is_rejected()
@@ -363,6 +364,46 @@ contains
         call require_call_kind(bit_result, 'maskl', TINT, 8)
         call require_call_kind(bit_result, 'maskr', TINT, 4)
     end subroutine require_bit_intrinsic_kinds
+
+    subroutine require_specific_intrinsic_kinds()
+        character(len=*), parameter :: source = &
+                                       'program main'//new_line('a')// &
+                                       '  implicit none'//new_line('a')// &
+                                       '  integer(8) :: k'//new_line('a')// &
+                                       '  real(8) :: d'//new_line('a')// &
+                                       '  complex :: z'//new_line('a')// &
+                                       '  k = 3_8'//new_line('a')// &
+                                       '  d = 2.5d0'//new_line('a')// &
+                                       '  z = (1.0, 2.0)'//new_line('a')// &
+                     '  print *, float(k), dfloat(k), sngl(d), dble(1.0), ifix(2.5)'// &
+                                       new_line('a')// &
+                     '  print *, idint(d), amax0(1, 2), max1(1.0, 2.0), dmax1(d, d)'// &
+                                       new_line('a')// &
+                  '  print *, cabs(z), dsqrt(d), idnint(d), char(65), lge("a", "b")'// &
+                                       new_line('a')// &
+                                       'end program main'
+        type(compiler_frontend_result_t) :: specific_result
+
+        call compile_frontend_from_string(source, specific_result, options)
+        call require(specific_result%parse_ok, &
+                     'specific intrinsic source did not parse')
+        call require(specific_result%semantic_ok, &
+                     'specific intrinsic source did not analyze: '// &
+                     specific_result%error_msg)
+        call require_call_kind(specific_result, 'float', TREAL, 4)
+        call require_call_kind(specific_result, 'dfloat', TREAL, 8)
+        call require_call_kind(specific_result, 'sngl', TREAL, 4)
+        call require_call_kind(specific_result, 'dble', TREAL, 8)
+        call require_call_kind(specific_result, 'ifix', TINT, 4)
+        call require_call_kind(specific_result, 'idint', TINT, 4)
+        call require_call_kind(specific_result, 'amax0', TREAL, 4)
+        call require_call_kind(specific_result, 'max1', TINT, 4)
+        call require_call_kind(specific_result, 'dmax1', TREAL, 8)
+        call require_call_kind(specific_result, 'cabs', TREAL, 4)
+        call require_call_kind(specific_result, 'dsqrt', TREAL, 8)
+        call require_call_kind(specific_result, 'idnint', TINT, 4)
+        call require_call_kind(specific_result, 'lge', TLOGICAL, 4)
+    end subroutine require_specific_intrinsic_kinds
 
     subroutine require_call_kind(call_result, expected_name, expected_type, &
                                  expected_kind)
