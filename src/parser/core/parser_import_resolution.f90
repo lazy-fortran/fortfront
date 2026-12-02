@@ -315,7 +315,7 @@ contains
             token = parser%peek()
         end if
 
-        if (token%kind == TK_IDENTIFIER) then
+        if (token%kind == TK_IDENTIFIER .or. token%kind == TK_KEYWORD) then
             token = parser%consume()
             module_name = token%text
             if (allocated(url_spec)) then

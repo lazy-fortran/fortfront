@@ -127,6 +127,28 @@
         is_first = .true.
     end function token_is_first_on_line
 
+    integer function end_name_index(tokens, pos) result(idx)
+        ! Index of the unit name that may follow an END statement's keyword
+        ! at pos on the same line, or 0. The name may be spelled like a
+        ! keyword because Fortran has no reserved words (end module go).
+        type(token_t), intent(in) :: tokens(:)
+        integer, intent(in) :: pos
+        integer :: i
+
+        idx = 0
+        do i = pos + 1, size(tokens)
+            select case (tokens(i)%kind)
+            case (TK_WHITESPACE)
+                cycle
+            case (TK_IDENTIFIER, TK_KEYWORD)
+                idx = i
+                return
+            case default
+                return
+            end select
+        end do
+    end function end_name_index
+
     integer function find_next_nontrivial_index(tokens, pos) result(idx)
         type(token_t), intent(in) :: tokens(:)
         integer, intent(in) :: pos
