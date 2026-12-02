@@ -161,7 +161,7 @@ contains
 
     ! Initialize the intrinsic function registry
     subroutine initialize_intrinsic_registry()
-        integer, parameter :: NUM_INTRINSICS = 73
+        integer, parameter :: NUM_INTRINSICS = 100
         integer :: i
 
         if (registry_initialized) return
@@ -177,6 +177,7 @@ contains
         call register_inquiry_intrinsics(i)
         call register_c_interop_intrinsics(i)
         call register_image_intrinsics(i)
+        call register_bit_intrinsics(i)
 
         if (i /= NUM_INTRINSICS) then
             write (error_unit, '(A)') &
@@ -647,5 +648,147 @@ contains
             arg_types="c_ptr", &
             description="C pointer association status")
     end subroutine register_c_interop_intrinsics
+
+    ! Bit model intrinsics (F2018 16.3). The elemental ones that return
+    ! the kind of their first argument are numeric, the counts and masks
+    ! default integers, and the comparisons logical.
+    subroutine register_bit_intrinsics(i)
+        integer, intent(inout) :: i
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                      name="iand", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                       name="ior", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                      name="ieor", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                               name="not", return_type="numeric", arg_types="integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                     name="ishft", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                    name="ishftc", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                     name="ibset", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                     name="ibclr", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+             name="ibits", return_type="numeric", arg_types="integer,integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                    name="shiftl", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                    name="shiftr", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                    name="shifta", return_type="numeric", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+           name="dshiftl", return_type="numeric", arg_types="integer,integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+           name="dshiftr", return_type="numeric", arg_types="integer,integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+        name="merge_bits", return_type="numeric", arg_types="integer,integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                          name="bit_size", return_type="numeric", arg_types="integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                            name="popcnt", return_type="integer", arg_types="integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                            name="poppar", return_type="integer", arg_types="integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                             name="leadz", return_type="integer", arg_types="integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                            name="trailz", return_type="integer", arg_types="integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                             name="maskl", return_type="integer", arg_types="integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                             name="maskr", return_type="integer", arg_types="integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                     name="btest", return_type="logical", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                       name="bge", return_type="logical", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                       name="bgt", return_type="logical", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                       name="ble", return_type="logical", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                       name="blt", return_type="logical", arg_types="integer,integer", &
+                                 description="Bit model intrinsic")
+    end subroutine register_bit_intrinsics
 
 end module intrinsic_registry

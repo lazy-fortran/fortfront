@@ -8,6 +8,7 @@ program test_compiler_resolved_type_query
         is_literal, get_literal_info, is_identifier, get_identifier_name, &
         is_binary_op, get_binary_op_info, get_node_type_at, &
         is_declaration_node, get_declaration_var_name
+    use fortfront_compiler, only: TLOGICAL
     use ast_nodes_core, only: call_or_subscript_node
     implicit none
 
@@ -58,6 +59,7 @@ program test_compiler_resolved_type_query
     call require_renamed_kind_selector()
     call require_iso_c_binding_kinds()
     call require_iso_fortran_env_renamed_kinds()
+    call require_bit_intrinsic_kinds()
     call require_indirect_kind_selectors()
     call require_selected_kind_parameter_selectors()
     call require_unavailable_selected_kind_is_rejected()
@@ -339,6 +341,54 @@ contains
         call require_result_declaration(iso_result, 'long_value', TINT, 8, 0)
         call require_result_declaration(iso_result, 'short_value', TINT, 2, 0)
     end subroutine require_iso_fortran_env_renamed_kinds
+
+    subroutine require_bit_intrinsic_kinds()
+        character(len=*), parameter :: source = &
+                                       'program main'//new_line('a')// &
+                                       '  implicit none'//new_line('a')// &
+                                       '  integer(8) :: k'//new_line('a')// &
+                                       '  k = 255_8'//new_line('a')// &
+                      '  print *, iand(k, k), popcnt(k), btest(k, 1), maskl(3, 8), '// &
+                                       'maskr(3)'//new_line('a')// &
+                                       'end program main'
+        type(compiler_frontend_result_t) :: bit_result
+
+        call compile_frontend_from_string(source, bit_result, options)
+        call require(bit_result%parse_ok, 'bit intrinsic source did not parse')
+        call require(bit_result%semantic_ok, &
+                     'bit intrinsic source did not analyze: '//bit_result%error_msg)
+        call require_call_kind(bit_result, 'iand', TINT, 8)
+        call require_call_kind(bit_result, 'popcnt', TINT, 4)
+        call require_call_kind(bit_result, 'btest', TLOGICAL, 4)
+        call require_call_kind(bit_result, 'maskl', TINT, 8)
+        call require_call_kind(bit_result, 'maskr', TINT, 4)
+    end subroutine require_bit_intrinsic_kinds
+
+    subroutine require_call_kind(call_result, expected_name, expected_type, &
+                                 expected_kind)
+        type(compiler_frontend_result_t), intent(in) :: call_result
+        character(len=*), intent(in) :: expected_name
+        integer, intent(in) :: expected_type, expected_kind
+        logical :: matched
+        integer :: i
+
+        matched = .false.
+        do i = 1, call_result%arena%size
+            if (.not. call_result%arena%has_node_at(i)) cycle
+            select type (node => call_result%arena%entries(i)%node)
+            type is (call_or_subscript_node)
+                if (.not. allocated(node%name)) cycle
+                if (trim(node%name) /= expected_name) cycle
+                call require(node%is_intrinsic, &
+                             expected_name//' was not marked as intrinsic')
+                call require_query(query_resolved_type(call_result%arena, i), &
+                                   expected_type, expected_kind, expected_name//' call')
+                matched = .true.
+                exit
+            end select
+        end do
+        call require(matched, 'intrinsic call not found: '//expected_name)
+    end subroutine require_call_kind
 
     subroutine require_indirect_kind_selectors()
         character(len=*), parameter :: source = &

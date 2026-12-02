@@ -401,6 +401,14 @@ contains
             call set_intrinsic_metadata(node, result_type, kind_value, result_rank)
         case ("kind", "selected_int_kind", "selected_real_kind")
             call set_intrinsic_metadata(node, TINT, 4, 0)
+        case ("popcnt", "poppar", "leadz", "trailz")
+            call set_intrinsic_metadata(node, TINT, 4, result_rank)
+        case ("btest", "bge", "bgt", "ble", "blt")
+            call set_intrinsic_metadata(node, TLOGICAL, 4, result_rank)
+        case ("maskl", "maskr")
+            kind_value = intrinsic_kind_argument(arena, node, name)
+            if (kind_value <= 0) kind_value = 4
+            call set_intrinsic_metadata(node, TINT, kind_value, result_rank)
         case ("aimag", "abs")
             call resolve_unary_same_kind_intrinsic(arena, node, visiting, name, &
                 result_rank)
