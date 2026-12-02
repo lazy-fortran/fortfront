@@ -5,7 +5,8 @@ program test_standard_implicit_typing
                                  compiler_frontend_options_t, compiler_frontend_result_t
     use fortfront_semantic, only: INPUT_MODE_STANDARD
     use ast_nodes_core, only: identifier_node
-    use ast_nodes_data, only: declaration_node
+    use ast_nodes_data, only: declaration_node, parameter_declaration_node
+    use ast_nodes_procedure, only: function_def_node
     use type_system_unified, only: TINT, TREAL, TDOUBLE
     implicit none
 
@@ -30,7 +31,10 @@ program test_standard_implicit_typing
         "  dimension v(2)"//nl// &
         "  y = n / 3"//nl// &
         "  v = y"//nl// &
-        "end subroutine s"//nl, fe, options)
+        "end subroutine s"//nl// &
+        "function g(m, a)"//nl// &
+        "  g = m / 2 + a"//nl// &
+        "end function g"//nl, fe, options)
     if (.not. fe%success()) then
         print *, 'FAIL: ', trim(fe%diagnostic_text)
         error stop 1
@@ -43,6 +47,9 @@ program test_standard_implicit_typing
     call expect_type('d', TDOUBLE)
     call expect_type('y', TREAL)
     call expect_declared('v', 'real')
+    call expect_dummy('a', 'real')
+    call expect_dummy('m', 'integer')
+    call expect_result('g', 'real')
     if (.not. passed) error stop 1
     print *, 'PASS: standard implicit typing follows the letter map'
 
@@ -90,5 +97,41 @@ contains
         print *, 'FAIL: ', name, ' is not declared ', type_name
         passed = .false.
     end subroutine expect_declared
+
+    subroutine expect_dummy(name, type_name)
+        character(len=*), intent(in) :: name, type_name
+        integer :: i
+
+        do i = 1, fe%arena%size
+            if (.not. allocated(fe%arena%entries(i)%node)) cycle
+            select type (n => fe%arena%entries(i)%node)
+            type is (parameter_declaration_node)
+                if (n%name /= name) cycle
+                if (allocated(n%type_name)) then
+                    if (n%type_name == type_name) return
+                end if
+            end select
+        end do
+        print *, 'FAIL: dummy ', name, ' is not ', type_name
+        passed = .false.
+    end subroutine expect_dummy
+
+    subroutine expect_result(name, type_name)
+        character(len=*), intent(in) :: name, type_name
+        integer :: i
+
+        do i = 1, fe%arena%size
+            if (.not. allocated(fe%arena%entries(i)%node)) cycle
+            select type (n => fe%arena%entries(i)%node)
+            type is (function_def_node)
+                if (n%name /= name) cycle
+                if (allocated(n%return_type)) then
+                    if (n%return_type == type_name) return
+                end if
+            end select
+        end do
+        print *, 'FAIL: function ', name, ' does not return ', type_name
+        passed = .false.
+    end subroutine expect_result
 
 end program test_standard_implicit_typing

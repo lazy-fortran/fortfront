@@ -60,6 +60,15 @@ contains
         candidate = find_declared_result_type(arena, func_node, result_name)
         if (candidate%kind /= 0) return
 
+        ! A type on the FUNCTION statement, or the implicit type of the result,
+        ! is authoritative over the values assigned to the result.
+        if (allocated(func_node%return_type)) then
+            if (len_trim(func_node%return_type) > 0) then
+                candidate = declaration_type_to_mono(func_node%return_type)
+                if (candidate%kind /= 0 .and. candidate%kind /= TCHAR) return
+            end if
+        end if
+
         candidate = infer_result_type_from_assignments(arena, func_node, result_name, &
             param_names, param_types)
     end function derive_result_type_candidate
