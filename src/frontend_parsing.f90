@@ -24,11 +24,6 @@ module frontend_parsing
 
     ! Import from split modules
     use frontend_program_units, only: parse_program_unit, &
-        parse_function_unit, parse_subroutine_unit, &
-        parse_type_unit, parse_explicit_program_unit, &
-        parse_implicit_main_program, &
-        not_meaningful_program_unit, &
-        has_any_non_comment_content, &
         has_executable_statements, &
         is_function_start
     use frontend_statement_processing, only: &

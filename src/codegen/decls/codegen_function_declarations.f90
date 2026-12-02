@@ -31,6 +31,7 @@ module codegen_function_declarations
     use codegen_import_reorder, only: reorder_import_lines
     use codegen_parameter_info, only: parameter_info_t
     use codegen_arena_interface, only: generate_code_from_arena
+    use codegen_subroutine_declarations, only: extract_use_statements
     use codegen_entry_utils, only: collect_entry_param_names, &
         is_entry_parameter_decl
     use string_utils_mod, only: to_lower

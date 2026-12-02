@@ -24,16 +24,12 @@ module frontend_program_units
     private
 
     ! Public program unit parsing interface
-    public :: parse_program_unit, parse_module_unit, parse_submodule_unit
-    public :: parse_function_unit
-    public :: parse_subroutine_unit, parse_type_unit, parse_explicit_program_unit
-    public :: parse_implicit_main_program, parse_block_data_unit
-    public :: not_meaningful_program_unit, has_any_non_comment_content, &
-        has_executable_statements
+    public :: parse_program_unit
+    public :: parse_explicit_program_unit
+    public :: has_executable_statements
 
     ! Helper functions for unit detection
-    public :: is_function_start, is_subroutine_start, is_module_start, &
-        is_submodule_start, is_program_start, is_type_start, is_block_data_start
+    public :: is_function_start, is_type_start
 
 contains
 
@@ -79,25 +75,25 @@ contains
                 unit_index = parse_function_unit(trimmed_tokens, arena, parse_error, &
                     diagnostic_sink)
             else if (is_subroutine_start(trimmed_tokens, 1)) then
-                unit_index = parse_subroutine_unit(trimmed_tokens, arena, parse_error, &
+                unit_index = parse_dispatched_unit(trimmed_tokens, arena, parse_error, &
                     diagnostic_sink)
             else if (is_submodule_start(trimmed_tokens, 1)) then
                 ! Parse the entire submodule with its content
-                unit_index = parse_submodule_unit(trimmed_tokens, arena, parse_error, &
+                unit_index = parse_dispatched_unit(trimmed_tokens, arena, parse_error, &
                     diagnostic_sink)
             else if (is_module_start(trimmed_tokens, 1)) then
                 ! Parse the entire module with its content
-                unit_index = parse_module_unit(trimmed_tokens, arena, parse_error, &
+                unit_index = parse_dispatched_unit(trimmed_tokens, arena, parse_error, &
                     diagnostic_sink)
             else if (is_template_start(trimmed_tokens, 1)) then
-                unit_index = parse_template_unit(trimmed_tokens, arena, parse_error, &
+                unit_index = parse_dispatched_unit(trimmed_tokens, arena, parse_error, &
                     diagnostic_sink)
             else if (is_program_start(trimmed_tokens, 1)) then
                 unit_index = parse_explicit_program_unit(trimmed_tokens, arena, &
                     parse_error, diagnostic_sink)
             else if (is_block_data_start(trimmed_tokens, 1)) then
                 ! Parse BLOCK DATA unit
-                unit_index = parse_block_data_unit(trimmed_tokens, arena, parse_error, &
+                unit_index = parse_dispatched_unit(trimmed_tokens, arena, parse_error, &
                     diagnostic_sink)
             else if (is_interface_start(trimmed_tokens, 1)) then
                 unit_index = parse_interface_unit(trimmed_tokens, arena, &
@@ -107,7 +103,7 @@ contains
                 ! (and is used by the LF parser tests).  Route it through the
                 ! dispatcher instead of treating its component declarations as
                 ! an implicit main-program body.
-                unit_index = parse_type_unit(trimmed_tokens, arena, parse_error, &
+                unit_index = parse_dispatched_unit(trimmed_tokens, arena, parse_error, &
                     diagnostic_sink)
             else
                 ! Mixed module/main files still require implicit main detection
@@ -133,48 +129,8 @@ contains
     end function parse_program_unit
 
     ! Parse module unit with all its content
-    function parse_module_unit(tokens, arena, error_msg, diagnostic_sink) &
-            result(unit_index)
-        type(token_t), intent(in) :: tokens(:)
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=:), allocatable, intent(out), optional :: error_msg
-        type(error_collection_t), target, intent(inout), optional :: diagnostic_sink
-        integer :: unit_index
-        type(parser_prefix_buffer_t) :: prefix_buffer
-
-        ! Parse the complete module including its content
-        ! Module should be parsed with all its statements
-        unit_index = parse_statement_dispatcher(tokens, arena, prefix_buffer, &
-            diagnostic_sink, error_msg)
-    end function parse_module_unit
-
-    function parse_template_unit(tokens, arena, error_msg, diagnostic_sink) &
-            result(unit_index)
-        type(token_t), intent(in) :: tokens(:)
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=:), allocatable, intent(out), optional :: error_msg
-        type(error_collection_t), target, intent(inout), optional :: diagnostic_sink
-        integer :: unit_index
-        type(parser_prefix_buffer_t) :: prefix_buffer
-
-        unit_index = parse_statement_dispatcher(tokens, arena, prefix_buffer, &
-            diagnostic_sink, error_msg)
-    end function parse_template_unit
 
     ! Parse submodule unit with all its content (Fortran 2008)
-    function parse_submodule_unit(tokens, arena, error_msg, diagnostic_sink) &
-            result(unit_index)
-        type(token_t), intent(in) :: tokens(:)
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=:), allocatable, intent(out), optional :: error_msg
-        type(error_collection_t), target, intent(inout), optional :: diagnostic_sink
-        integer :: unit_index
-        type(parser_prefix_buffer_t) :: prefix_buffer
-
-        ! Parse the complete submodule including its content
-        unit_index = parse_statement_dispatcher(tokens, arena, prefix_buffer, &
-            diagnostic_sink, error_msg)
-    end function parse_submodule_unit
 
     ! Check if program unit has meaningful content
     function not_meaningful_program_unit(tokens) result(not_meaningful)
@@ -225,49 +181,10 @@ contains
     end function parse_function_unit
 
     ! Parse subroutine unit
-    function parse_subroutine_unit(tokens, arena, error_msg, diagnostic_sink) &
-            result(unit_index)
-        type(token_t), intent(in) :: tokens(:)
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=:), allocatable, intent(out), optional :: error_msg
-        type(error_collection_t), target, intent(inout), optional :: diagnostic_sink
-        integer :: unit_index
-        type(parser_prefix_buffer_t) :: prefix_buffer
-
-        ! Parse the subroutine using the dispatcher
-        unit_index = parse_statement_dispatcher(tokens, arena, prefix_buffer, &
-            diagnostic_sink, error_msg)
-    end function parse_subroutine_unit
 
     ! Parse type unit
-    function parse_type_unit(tokens, arena, error_msg, diagnostic_sink) &
-            result(unit_index)
-        type(token_t), intent(in) :: tokens(:)
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=:), allocatable, intent(out), optional :: error_msg
-        type(error_collection_t), target, intent(inout), optional :: diagnostic_sink
-        integer :: unit_index
-        type(parser_prefix_buffer_t) :: prefix_buffer
-
-        ! Statement dispatcher handles parser creation for type definitions
-        unit_index = parse_statement_dispatcher(tokens, arena, prefix_buffer, &
-            diagnostic_sink, error_msg)
-    end function parse_type_unit
 
     ! Parse BLOCK DATA unit
-    function parse_block_data_unit(tokens, arena, error_msg, diagnostic_sink) &
-            result(unit_index)
-        type(token_t), intent(in) :: tokens(:)
-        type(ast_arena_t), intent(inout) :: arena
-        character(len=:), allocatable, intent(out), optional :: error_msg
-        type(error_collection_t), target, intent(inout), optional :: diagnostic_sink
-        integer :: unit_index
-        type(parser_prefix_buffer_t) :: prefix_buffer
-
-        ! Parse BLOCK DATA using statement dispatcher
-        unit_index = parse_statement_dispatcher(tokens, arena, prefix_buffer, &
-            diagnostic_sink, error_msg)
-    end function parse_block_data_unit
 
     function parse_interface_unit(tokens, arena, error_msg, diagnostic_sink) &
             result(unit_index)
@@ -639,5 +556,18 @@ contains
             end select
         end do
     end function find_first_meaningful_token
+
+    function parse_dispatched_unit(tokens, arena, error_msg, diagnostic_sink) &
+        result(unit_index)
+        type(token_t), intent(in) :: tokens(:)
+        type(ast_arena_t), intent(inout) :: arena
+        character(len=:), allocatable, intent(out), optional :: error_msg
+        type(error_collection_t), target, intent(inout), optional :: diagnostic_sink
+        integer :: unit_index
+        type(parser_prefix_buffer_t) :: prefix_buffer
+
+        unit_index = parse_statement_dispatcher(tokens, arena, prefix_buffer, &
+                                                diagnostic_sink, error_msg)
+    end function parse_dispatched_unit
 
 end module frontend_program_units
