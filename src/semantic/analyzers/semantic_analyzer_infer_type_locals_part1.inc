@@ -135,6 +135,7 @@
                 call finalize_node(node_index, control_flow_type())
             class default
                 call schedule_default_post(current)
+                call schedule_image_selector(node_index)
             end select
         end subroutine handle_previsit
 

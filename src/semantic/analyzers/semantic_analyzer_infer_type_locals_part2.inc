@@ -213,6 +213,24 @@
             end do
         end subroutine schedule_image_control_node
 
+        ! Cosubscripts and specifier values of a coindexed reference are
+        ! typed like the subscripts of its part reference.
+        subroutine schedule_image_selector(node_index)
+            integer, intent(in) :: node_index
+            integer, allocatable :: children(:)
+            integer :: selector_index, i
+
+            selector_index = arena%entries(node_index)%node%image_selector_index
+            if (.not. arena%has_node_at(selector_index)) return
+            select type (selector => arena%entries(selector_index)%node)
+            type is (image_selector_node)
+                children = image_selector_children(selector)
+                do i = size(children), 1, -1
+                    call push_child(children(i))
+                end do
+            end select
+        end subroutine schedule_image_selector
+
         subroutine schedule_read_statement_node(current, expr)
             type(infer_frame_t), intent(in) :: current
             type(read_statement_node), intent(in) :: expr

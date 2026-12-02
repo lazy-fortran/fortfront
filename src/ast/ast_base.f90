@@ -35,6 +35,10 @@ module ast_base
         integer :: resolved_rank = -1
         character(len=64) :: resolved_derived_type_name = ""
 
+        ! Image selector node of a coindexed part reference such as x[2] or
+        ! a(i)[j, stat=s] (Fortran 2023 9.6). Zero for a local reference.
+        integer :: image_selector_index = 0
+
         ! Unique identifier for CST/AST bidirectional linking
         type(uid_t) :: uid
 
@@ -93,6 +97,7 @@ contains
         lhs%line = rhs%line
         lhs%column = rhs%column
         lhs%uid = rhs%uid
+        lhs%image_selector_index = rhs%image_selector_index
         lhs%inferred_type = rhs%inferred_type
         lhs%resolved_type_found = rhs%resolved_type_found
         lhs%resolved_type_kind = rhs%resolved_type_kind

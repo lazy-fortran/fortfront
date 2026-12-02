@@ -21,7 +21,7 @@ module parser_statement_placement_module
     private
 
     public :: validate_statement_placement
-    public :: set_statement_placement_input_mode
+    public :: set_statement_placement_input_mode, parser_input_mode
 
     integer, parameter :: SCOPE_MAX_KIND_LEN = 16
 
@@ -184,6 +184,12 @@ contains
 
         placement_input_mode = mode
     end subroutine set_statement_placement_input_mode
+
+    ! The parser's dialect: brackets after a name index an array in lazy
+    ! Fortran and select an image in standard Fortran.
+    integer function parser_input_mode()
+        parser_input_mode = placement_input_mode
+    end function parser_input_mode
 
     subroutine validate_statement_placement(tokens, error_msg)
         type(token_t), intent(in) :: tokens(:)

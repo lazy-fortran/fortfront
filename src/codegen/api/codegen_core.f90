@@ -46,7 +46,7 @@ module codegen_core
     use ast_nodes_transfer, only: alt_return_spec_node, error_stop_node, continue_node, &
         nullify_node, return_node, cycle_node, pause_node, entry_node, goto_node, &
         exit_node, stop_node
-    use ast_nodes_parallel, only: image_control_node
+    use ast_nodes_parallel, only: image_control_node, image_selector_node
     use ast_nodes_associate, only: block_construct_node, associate_node
     use ast_nodes_loops
     use ast_nodes_io
@@ -77,6 +77,8 @@ contains
         if (.not. arena%has_node_at(node_index)) return
 
         call dispatch_expressions(arena, node_index, code, handled)
+        if (handled) code = code//image_selector_code(arena, &
+                                    arena%entries(node_index)%node%image_selector_index)
         if (.not. handled) call dispatch_statements(arena, node_index, code, handled)
         if (.not. handled) call dispatch_control_flow(arena, node_index, code, handled)
         if (.not. handled) call dispatch_declarations(arena, node_index, code, handled)
@@ -90,6 +92,41 @@ contains
             code = append_trailing_comment(code, arena, node_index)
         end if
     end function codegen_core_generate_arena
+
+    recursive function image_selector_code(arena, selector_index) result(code)
+        type(ast_arena_t), intent(in) :: arena
+        integer, intent(in) :: selector_index
+        character(len=:), allocatable :: code
+        integer :: i
+
+        code = ""
+        if (.not. arena%has_node_at(selector_index)) return
+        select type (selector => arena%entries(selector_index)%node)
+        type is (image_selector_node)
+            do i = 1, size(selector%cosubscript_indices)
+                if (i > 1) code = code//", "
+                code = code//codegen_core_generate_arena(arena, &
+                                                        selector%cosubscript_indices(i))
+            end do
+            call append_specifier("team", selector%team_index)
+            call append_specifier("team_number", selector%team_number_index)
+            call append_specifier("stat", selector%stat_index)
+            call append_specifier("notify", selector%notify_index)
+            code = "["//code//"]"
+        end select
+
+    contains
+
+        recursive subroutine append_specifier(keyword, value_index)
+            character(len=*), intent(in) :: keyword
+            integer, intent(in) :: value_index
+
+            if (value_index <= 0) return
+            code = code//", "//keyword//"="// &
+                   codegen_core_generate_arena(arena, value_index)
+        end subroutine append_specifier
+
+    end function image_selector_code
 
     recursive subroutine dispatch_expressions(arena, node_index, code, handled)
         type(ast_arena_t), intent(in) :: arena
