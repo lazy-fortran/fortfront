@@ -1,6 +1,6 @@
 module parser_type_specifications_module
     ! Type specification parsing module for implicit statements
-    use lexer_core, only: token_t, TK_IDENTIFIER, TK_NUMBER, &
+    use lexer_core, only: to_lower, token_t, TK_IDENTIFIER, TK_NUMBER, &
         TK_OPERATOR, TK_KEYWORD, TK_NEWLINE, TK_COMMENT, &
         TK_WHITESPACE
     use parser_state_module, only: parser_state_t
@@ -119,7 +119,7 @@ contains
         length_value = 0
 
         token = parser%peek()
-        if (token%kind == TK_KEYWORD .and. token%text == "len") then
+        if (to_lower(token%text) == "len") then
             token = parser%consume() ! consume 'len'
             token = parser%peek()
             if (token%kind == TK_OPERATOR .and. token%text == "=") then
@@ -149,6 +149,14 @@ contains
         kind_value = 0
 
         token = parser%peek()
+        if (to_lower(token%text) == "kind") then
+            token = parser%consume()
+            token = parser%peek()
+            if (token%kind == TK_OPERATOR .and. token%text == "=") then
+                token = parser%consume()
+                token = parser%peek()
+            end if
+        end if
         if (token%kind == TK_NUMBER) then
             read (token%text, *) kind_value
             has_kind = .true.
@@ -173,13 +181,12 @@ contains
 
         if (type_name == "character") then
             ! For character: check for "len" keyword or number
-            if ((token%kind == TK_KEYWORD .and. token%text == "len") .or. &
-                token%kind == TK_NUMBER) then
+            if (to_lower(token%text) == "len" .or. token%kind == TK_NUMBER) then
                 is_type_spec = .true.
             end if
         else
             ! For other types: check for number (kind specification)
-            if (token%kind == TK_NUMBER) then
+            if (to_lower(token%text) == "kind" .or. token%kind == TK_NUMBER) then
                 is_type_spec = .true.
             end if
         end if
@@ -308,8 +315,34 @@ contains
         token = parser%peek()
         if (token%kind /= TK_KEYWORD) return
 
-        spec%type_name = token%text
+        spec%type_name = to_lower(token%text)
         token = parser%consume()
+        if (spec%type_name == "double") then
+            token = parser%peek()
+            if (to_lower(token%text) == "precision") then
+                token = parser%consume()
+                spec%type_name = "double precision"
+            end if
+        else if (spec%type_name == "doubleprecision") then
+            spec%type_name = "double precision"
+        end if
+
+        ! Old-style length or kind, as in CHARACTER*8 or REAL*8
+        token = parser%peek()
+        if (token%kind == TK_OPERATOR .and. token%text == "*") then
+            token = parser%consume()
+            token = parser%peek()
+            if (token%kind == TK_NUMBER) then
+                token = parser%consume()
+                if (spec%type_name == "character") then
+                    read (token%text, *) spec%length_value
+                    spec%has_length = .true.
+                else
+                    read (token%text, *) spec%kind_value
+                    spec%has_kind = .true.
+                end if
+            end if
+        end if
 
         token = parser%peek()
         if (token%kind == TK_OPERATOR .and. token%text == "(") then

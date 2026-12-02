@@ -21,6 +21,8 @@ module semantic_assignment_inference
     use parser_type_hooks_module, only: type_annotation_t
     use semantic_annotation_utils, only: type_from_annotation
     use semantic_declaration_utils, only: fetch_declaration_type
+    use semantic_implicit_typing, only: implicit_type_of
+    use semantic_input_mode, only: INPUT_MODE_STANDARD
     use lexer_core, only: to_lower
     use string_utils_mod, only: int_to_string
     implicit none
@@ -246,7 +248,7 @@ contains
         type(type_annotation_t), intent(in), optional :: type_hints(:)
         type(poly_type_t) :: scheme
         type(poly_type_t), allocatable :: existing_scheme
-        type(mono_type_t) :: final_type
+        type(mono_type_t) :: final_type, implicit_type
 
         ! Check if already defined in current or parent scope
         call scopes%lookup(identifier%name, existing_scheme)
@@ -275,6 +277,12 @@ contains
 
         ! Force complex type for variables assigned from complex literals
         final_type = get_final_assignment_type(arena, assignment, expr_typ)
+
+        ! In standard Fortran an assignment never types its variable.
+        if (input_mode == INPUT_MODE_STANDARD) then
+            if (implicit_type_of(arena, assignment_index, identifier%name, &
+                                 implicit_type)) final_type = implicit_type
+        end if
 
         ! Issue #2152: Preserve array type if assigning scalar to array
         ! (scalar broadcast is valid in Fortran, e.g., in WHERE blocks)
