@@ -7,7 +7,7 @@ module parser_module_structures_module
     use ast_arena_modern, only: ast_arena_t
     use ast_factory_core, only: push_assignment, push_identifier, push_literal
     use ast_factory_errors, only: push_error_node
-    use ast_factory_procedures, only: push_module_structured
+    use ast_factory_procedures, only: push_module_structured, push_subroutine_def
     use ast_factory_statements, only: push_namelist_statement, push_visibility_statement
     use parser_namelist_shared_module, only: consume_namelist_group, append_name
     use parser_declarations, only: parse_declaration, parse_derived_type_def, &
@@ -18,6 +18,7 @@ module parser_module_structures_module
         parse_interface_block
     use parser_prefix_buffer_module, only: parser_prefix_buffer_t, append_prefix_token
     use parser_procedure_shared_module, only: consume_optional_kind_spec
+    use parser_procedure_definition_bodies_module, only: parse_procedure_body
     use parser_import_resolution_module, only: parse_use_statement, &
         parse_include_statement
     use ast_types, only: LITERAL_STRING
@@ -31,8 +32,6 @@ module parser_module_structures_module
     use parser_dimension_statements_module, only: parse_dimension_statement
     use parser_allocatable_statements_module, only: parse_allocatable_statement
     use parser_value_statements_module, only: parse_value_statement
-    ! Temporarily removed to avoid circular dependency
-    ! Will be added back after refactoring is complete
     implicit none
     private
 
@@ -228,6 +227,14 @@ contains
         stmt_index = 0
         token = parser%peek()
         lowered = to_lower(token%text)
+
+        if (token%kind == TK_KEYWORD .and. lowered == "module") then
+            if (is_separate_module_procedure_start(parser)) then
+                stmt_index = parse_separate_module_procedure(parser, arena, &
+                                                             prefix_buffer)
+                return
+            end if
+        end if
 
         if (token%kind == TK_KEYWORD .and. lowered == "interface") then
             stmt_index = parse_interface_block(parser, arena, prefix_buffer)
@@ -788,5 +795,165 @@ contains
                 is_abstract=.true.)
         end if
     end function parse_abstract_interface_in_module
+
+    logical function is_separate_module_procedure_start(parser) result(is_sep_proc)
+        ! Check if current position starts a separate module procedure definition
+        ! Pattern: module procedure <identifier> (not module procedure :: ...)
+        type(parser_state_t), intent(in) :: parser
+        integer :: idx
+        type(token_t) :: token
+        character(len=:), allocatable :: lowered
+        logical :: found_procedure, found_identifier
+
+        is_sep_proc = .false.
+        found_procedure = .false.
+        found_identifier = .false.
+        idx = parser%current_token + 1
+
+        ! Skip whitespace after module
+        do while (idx <= parser%get_token_count())
+            token = parser%get_token_at_index(idx)
+            if (token%kind /= TK_WHITESPACE .and. token%kind /= TK_NEWLINE) exit
+            idx = idx + 1
+        end do
+
+        if (idx > parser%get_token_count()) return
+
+        ! Check for procedure keyword
+        token = parser%get_token_at_index(idx)
+        if (token%kind /= TK_KEYWORD) return
+        lowered = to_lower(trim(token%text))
+        if (lowered /= "procedure") return
+        found_procedure = .true.
+        idx = idx + 1
+
+        ! Skip whitespace after procedure
+        do while (idx <= parser%get_token_count())
+            token = parser%get_token_at_index(idx)
+            if (token%kind /= TK_WHITESPACE .and. token%kind /= TK_NEWLINE) exit
+            idx = idx + 1
+        end do
+
+        if (idx > parser%get_token_count()) return
+
+        ! Check next token - if it is identifier (not :: or (), this is
+        ! a separate module procedure definition
+        token = parser%get_token_at_index(idx)
+        if (token%kind == TK_IDENTIFIER .or. token%kind == TK_KEYWORD) then
+            ! This is module procedure <name> - a separate module procedure
+            is_sep_proc = .true.
+        else if (token%kind == TK_OPERATOR) then
+            ! If :: or ( follows, this is NOT a separate module procedure
+            ! module procedure :: name1, name2 is interface declaration
+            ! module procedure(iface) is procedure declaration
+            is_sep_proc = .false.
+        end if
+    end function is_separate_module_procedure_start
+
+    function parse_separate_module_procedure(parser, arena, prefix_buffer) &
+        result(proc_index)
+        ! Parse a separate module procedure definition
+        ! ISO/IEC 1539-1:2008 Section 12.6.2.5
+        ! Syntax: module procedure <name>
+        !             <body>
+        !         end procedure [<name>]
+        type(parser_state_t), intent(inout) :: parser
+        type(ast_arena_t), intent(inout) :: arena
+        type(parser_prefix_buffer_t), intent(inout) :: prefix_buffer
+        integer :: proc_index
+
+        type(token_t) :: token
+        character(len=:), allocatable :: procedure_name
+        integer :: line, column
+        integer, allocatable :: body_indices(:)
+        character(len=16), allocatable :: prefix_keywords(:)
+        character(len=16), allocatable :: stored(:)
+        logical :: infer_recursive
+
+        proc_index = 0
+        infer_recursive = .false.
+
+        ! Get any accumulated prefix keywords
+        call prefix_buffer%get_all(stored)
+        if (allocated(stored) .and. size(stored) > 0) then
+            allocate (prefix_keywords(size(stored) + 1))
+            prefix_keywords(1:size(stored)) = stored
+            prefix_keywords(size(stored) + 1) = "module"
+        else
+            allocate (prefix_keywords(1))
+            prefix_keywords(1) = "module"
+        end if
+        call prefix_buffer%clear()
+
+        ! Consume module keyword
+        token = parser%consume()
+        line = token%line
+        column = token%column
+
+        ! Skip whitespace
+        do while (.not. parser%is_at_end())
+            token = parser%peek()
+            if (token%kind /= TK_WHITESPACE) exit
+            token = parser%consume()
+        end do
+
+        ! Consume procedure keyword
+        token = parser%peek()
+        if (token%kind /= TK_KEYWORD) return
+        if (to_lower(trim(token%text)) /= "procedure") return
+        token = parser%consume()
+
+        ! Skip whitespace
+        do while (.not. parser%is_at_end())
+            token = parser%peek()
+            if (token%kind /= TK_WHITESPACE) exit
+            token = parser%consume()
+        end do
+
+        ! Get procedure name
+        token = parser%peek()
+        if (token%kind /= TK_IDENTIFIER .and. token%kind /= TK_KEYWORD) then
+            proc_index = push_error_node(arena, "Expected procedure name after " &
+                                         //"module procedure", &
+                                         line=line, column=column)
+            return
+        end if
+        procedure_name = trim(token%text)
+        token = parser%consume()
+
+        ! Fortran 2018 R1505: an mp-subprogram-stmt is
+        !     MODULE PROCEDURE procedure-name
+        ! with no dummy argument list. The characteristics come from the
+        ! module procedure interface body, so repeating them here is invalid.
+        do while (.not. parser%is_at_end())
+            token = parser%peek()
+            if (token%kind /= TK_WHITESPACE) exit
+            token = parser%consume()
+        end do
+        token = parser%peek()
+        if (token%kind == TK_OPERATOR .and. token%text == "(") then
+            call parser%error_at_token( &
+                "MODULE PROCEDURE statement for '"//procedure_name// &
+                "' must not have a dummy argument list", token, &
+                suggestion="write 'module procedure "//procedure_name// &
+                "' without arguments")
+            proc_index = push_error_node(arena, &
+                                  "MODULE PROCEDURE statement for '"//procedure_name// &
+                                         "' must not have a dummy argument list", &
+                                         line=line, column=column)
+            return
+        end if
+
+        ! Parse the procedure body until end procedure
+        call parse_procedure_body(parser, arena, procedure_name, "procedure", &
+                                  body_indices, infer_recursive)
+
+        ! Create subroutine def node with module prefix
+        ! Note: module procedure has no parameters - they come from the interface
+        proc_index = push_subroutine_def(arena, procedure_name, &
+                                         body_indices=body_indices, &
+                                         line=line, column=column, &
+                                         prefix_keywords=prefix_keywords)
+    end function parse_separate_module_procedure
 
 end module parser_module_structures_module
