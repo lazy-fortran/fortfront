@@ -45,7 +45,6 @@ f90/binding_hierarchy_query.f90
 f90/procedure_call_target_query.f90
 f90/procedure_callback_signature_query.f90
 f90/abstract_dispatch_target_query.f90
-f90/ownership_event_sequence_facts.f90
 f90/type_bound_generic_dispatch_query.f90
 f90/type_bound_dispatch_signature.f90
 f90/type_bound_call_query.f90

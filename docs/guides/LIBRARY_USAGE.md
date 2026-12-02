@@ -384,7 +384,7 @@ target. See `examples/f90/select_type_component_dispatch.f90` and
 
 ## Defined-operator exact dispatch
 
-`query_defined_operator(arena, operator_node_index)` is the compiler-facing
+`query_defined_operator_into(arena, operator_node_index, query)` is the compiler-facing
 query for a user-defined unary or binary operator expression. It accepts the
 arena index of a `binary_op_node`, finds visible same-arena
 `INTERFACE OPERATOR(...)` blocks, and exposes one
@@ -478,112 +478,6 @@ formed from a `REAL(8)` identifier and an integer literal. The query itself
 reads semantic metadata;
 it does not parse source text. If compiler options disable semantic analysis,
 exact type queries are unavailable.
-
-## Bounded polymorphic allocation facts
-
-Ownership events expose `event%polymorphic_allocation`; the same record is
-available directly through `query_polymorphic_allocation`. For a direct scalar
-`allocate(owner, source=concrete_child)`, it reports the owner node and
-component path, declaration indices, declared owner type (`class(base_t)` or
-`class(*)`), source expression index/path, resolved concrete source type, and
-`POLYMORPHIC_SOURCE_CONCRETE`. `is_bounded` is true only for this bounded
-case. Factories, dynamic polymorphic sources, repeated acquisition, and
-aliases remain explicit unknown or refusal facts rather than being guessed;
-use `source_classification` and the corresponding `is_*` flags to branch.
-
-## Deep derived assignment ownership facts
-
-`query_ownership_events(arena, scope_index)` includes intrinsic assignments of
-whole, statically concrete derived objects when the declared type owns an
-allocatable component, including one nested in another derived component or
-inherited from a parent type. Such an event has
-`is_deep_assignment=.true.`, `has_owned_components=.true.`, and
-`assignment_kind == OWNERSHIP_ASSIGNMENT_DEEP_DERIVED`. Its source and
-destination operand paths are available through `rhs_owner_path` and
-`lhs_owner_path`; `reallocation_kind` remains
-`OWNERSHIP_REALLOCATION_NONE` unless the destination itself is allocatable.
-
-The query does not guess across mutable global state or possible aliases.
-Assignments involving module, `SAVE`, or `COMMON` state set
-`has_global_mutable_state` and `is_refused`; pointer, `TARGET`, and
-`ASSOCIATE`-selector operands set `has_unresolved_alias` and `is_refused`.
-The event remains visible so a consumer can distinguish a known deep-copy
-operation from a transformation refusal. Polymorphic, array-section, and
-unresolved operands are not classified as deep assignments.
-
-See `examples/f90/ownership_deep_assignment_facts.f90` and
-`test/api/test_ownership_deep_assignment.f90` for the GNU syntax and
-independent expected-facts oracle.
-
-## Polymorphic allocatable assignment and replay facts
-
-`query_polymorphic_assignment_into(arena, assignment_node_index, query)` writes
-the bounded fact for an intrinsic assignment whose destination is a
-polymorphic allocatable derived object. The same record is attached to the
-corresponding `ownership_event_query_t` as
-`polymorphic_assignment`. It retains exact
-source/destination paths and declaration identities, reports recursively
-whether the concrete source type owns allocatable components, and sets
-`is_replayable` only when the source type is statically compatible with the
-declared destination type and no global state, alias, control-flow, or
-polymorphic-source boundary is present. For a replayable assignment,
-`dynamic_type` is the concrete source type and the ownership event carries the
-same type as its destination dynamic type. `class(*)` accepts any concrete
-source; extension-to-base assignment is checked through the existing type
-hierarchy. A polymorphic source or incompatible type remains an explicit
-refusal with no guessed dynamic type.
-
-See `examples/f90/polymorphic_assignment_replay_facts.f90` and
-`test/api/test_polymorphic_assignment_replay.f90` for a runtime-backed GNU
-semantic oracle that verifies both dynamic-type acquisition and deep-copy
-isolation of an allocatable component. The out-argument form is the supported
-choice across compiler/runtime boundaries because it avoids copying a result
-with nested allocatable query fields.
-
-## Ownership event sequence facts
-
-`query_ownership_events` returns events in source order within the queried
-scope. Each record's one-based `sequence_index` is stable for that result and
-can be used to preserve ownership sequencing without relying on arena node
-numbers. `ALLOCATE` has an unallocated owner precondition and an allocated
-owner postcondition; `DEALLOCATE` has the inverse. An allocatable assignment
-has an allocated owner postcondition and
-`has_potential_implicit_reallocation=.true.` because automatic deallocation
-and reallocation occur before assignment when required.
-
-`MOVE_ALLOC(source, destination)` is an explicit transfer: the source is
-unallocated afterward, the destination has the source's allocation state, and
-`has_implicit_destination_deallocation=.true.` records that an allocated
-destination is deallocated before the transfer. These are sequencing facts,
-not runtime allocation-state guesses. The query adds no ownership for
-pointer, `TARGET`, `ASSOCIATE`, mutable global, or unresolved alias paths.
-
-See `examples/f90/ownership_event_sequence_facts.f90` and
-`test/api/test_ownership_event_sequence.f90` for the independent sequence
-oracle.
-
-## Bounded ownership storage and dynamic-type identity
-
-Ownership events also expose `source_declaration_index` and
-`destination_declaration_index`, their resolved storage classes, and
-`is_source_dynamic_type_known` / `is_destination_dynamic_type_known` with the
-corresponding dynamic type names. For a direct whole-allocatable sequence,
-these facts preserve the concrete type through `MOVE_ALLOC` and allocatable
-reallocation even when the destination is declared `class(base_t)`; the
-destination declaration identity is the storage owner after the transfer.
-Array rank remains available through the existing `lhs_rank` and `rhs_rank`
-facts.
-
-This is a bounded source-order fact, not a runtime alias analysis. Module,
-`SAVE`, and `COMMON` state, pointer or `TARGET` operands, component and
-array-section/element paths, `ASSOCIATE` selectors, control-flow boundaries,
-and unresolved operands set `is_refused` or `has_dynamic_type_boundary` and do
-not receive a guessed destination type. A false dynamic-type-known flag is
-therefore an explicit boundary for downstream ownership/lifetime consumers.
-
-See `examples/f90/ownership_dynamic_identity_facts.f90` and
-`test/api/test_ownership_dynamic_identity.f90` for the GNU fixture and
-independent expected-facts oracle.
 
 ## ASSOCIATE selector facts
 
