@@ -16,7 +16,7 @@ module semantic_implicit_typing
     implicit none
     private
 
-    public :: implicit_type_of, type_dimension_only_arrays
+    public :: implicit_type_of, type_implicit_entities
 
     integer, parameter :: MAX_UNITS = 16
 
@@ -25,11 +25,15 @@ contains
     ! Implicit type of name in the scoping unit containing node_index. False
     ! when the name has no implicit type there (IMPLICIT NONE, an unsupported
     ! type kind), is declared in an enclosing unit, or may come from a module.
-    logical function implicit_type_of(arena, node_index, name, typ) result(found)
+    logical function implicit_type_of(arena, node_index, name, typ, &
+                                      result_of_unit) result(found)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: node_index
         character(len=*), intent(in) :: name
         type(mono_type_t), intent(out) :: typ
+        ! The name is the result of the innermost unit, whose header has no
+        ! type for it.
+        logical, intent(in), optional :: result_of_unit
         integer :: units(MAX_UNITS), n, u, i, letter
         integer :: kinds(26), lengths(26)
         integer, allocatable :: body(:)
@@ -48,7 +52,9 @@ contains
         kinds(9:14) = TINT
         lengths = 0
         do u = n, 1, -1
-            if (typed_by_unit(arena, units(u), name)) return
+            if (.not. (u == 1 .and. present(result_of_unit))) then
+                if (typed_by_unit(arena, units(u), name)) return
+            end if
             call unit_body(arena, units(u), body)
             do i = 1, size(body)
                 if (.not. arena%has_node_at(body(i))) cycle
@@ -220,7 +226,7 @@ contains
         integer :: i
 
         declares = .false.
-        if (untyped(decl)) return
+        if (untyped(decl) .and. .not. decl%is_external) return
         if (allocated(decl%var_name)) declares = same_name(decl%var_name, name)
         if (declares) return
         if (.not. allocated(decl%var_names)) return
@@ -236,36 +242,68 @@ contains
         if (allocated(decl%type_name)) untyped = len_trim(decl%type_name) == 0
     end function untyped
 
-    ! A DIMENSION statement for a name without a type declaration declares
-    ! an array of the name's implicit type.
-    subroutine type_dimension_only_arrays(arena)
+    ! Entities that have no type yet take their implicit type: arrays
+    ! declared only by a DIMENSION statement, dummy arguments and function
+    ! results without a type declaration.
+    subroutine type_implicit_entities(arena)
         type(ast_arena_t), intent(inout) :: arena
         type(mono_type_t) :: typ
+        character(len=:), allocatable :: result_name
         integer :: i
 
         do i = 1, arena%size
             if (.not. arena%has_node_at(i)) cycle
-            select type (decl => arena%entries(i)%node)
+            select type (node => arena%entries(i)%node)
             type is (declaration_node)
-                if (.not. decl%is_array .or. .not. untyped(decl)) cycle
-                if (.not. allocated(decl%var_name)) cycle
-                if (decl%is_external) cycle
-                if (.not. implicit_type_of(arena, i, decl%var_name, typ)) cycle
-                select case (typ%kind)
-                case (TINT)
-                    decl%type_name = 'integer'
-                case (TREAL)
-                    decl%type_name = 'real'
-                case (TDOUBLE)
-                    decl%type_name = 'double precision'
-                case (TLOGICAL)
-                    decl%type_name = 'logical'
-                case (TCOMPLEX)
-                    decl%type_name = 'complex'
-                end select
+                if (.not. node%is_array .or. .not. untyped(node)) cycle
+                if (.not. allocated(node%var_name)) cycle
+                if (node%is_external) cycle
+                if (.not. implicit_type_of(arena, i, node%var_name, typ)) cycle
+                if (typ%kind == TCHAR) cycle
+                node%type_name = type_name_of(typ)
+            type is (parameter_declaration_node)
+                if (.not. allocated(node%name)) cycle
+                if (allocated(node%type_name)) then
+                    if (len_trim(node%type_name) > 0) cycle
+                end if
+                if (.not. implicit_type_of(arena, i, node%name, typ)) cycle
+                if (typ%kind == TCHAR) cycle
+                node%type_name = type_name_of(typ)
+            type is (function_def_node)
+                if (allocated(node%return_type)) then
+                    if (len_trim(node%return_type) > 0) cycle
+                end if
+                if (.not. allocated(node%name)) cycle
+                result_name = node%name
+                if (allocated(node%result_variable)) then
+                    if (len_trim(node%result_variable) > 0) &
+                        result_name = node%result_variable
+                end if
+                if (.not. implicit_type_of(arena, i, result_name, typ, &
+                                           result_of_unit=.true.)) cycle
+                if (typ%kind == TCHAR) cycle
+                node%return_type = type_name_of(typ)
             end select
         end do
-    end subroutine type_dimension_only_arrays
+    end subroutine type_implicit_entities
+
+    function type_name_of(typ) result(name)
+        type(mono_type_t), intent(in) :: typ
+        character(len=:), allocatable :: name
+
+        select case (typ%kind)
+        case (TINT)
+            name = 'integer'
+        case (TDOUBLE)
+            name = 'double precision'
+        case (TLOGICAL)
+            name = 'logical'
+        case (TCOMPLEX)
+            name = 'complex'
+        case default
+            name = 'real'
+        end select
+    end function type_name_of
 
     ! True unless name is known not to come from the module: an intrinsic
     ! module, an ONLY list without it, or a module of this source that
