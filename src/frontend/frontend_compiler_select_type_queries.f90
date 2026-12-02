@@ -4,27 +4,27 @@ module frontend_compiler_select_type_queries
     use ast_nodes_core, only: assignment_node, identifier_node, &
                               call_or_subscript_node, literal_node
     use ast_nodes_conditional, only: if_node, select_case_node, &
-        select_rank_node, select_type_node, type_guard_block_node
+                               select_rank_node, select_type_node, type_guard_block_node
     use ast_nodes_array, only: where_node
     use ast_nodes_loops, only: do_loop_node, do_while_node, forall_node
     use ast_nodes_procedure, only: subroutine_call_node
     use frontend_compiler_control_queries, only: control_statement_query_t, &
-        select_type_arm_query_t, query_control_statement, CONTROL_SELECT_TYPE
+                   select_type_arm_query_t, query_control_statement, CONTROL_SELECT_TYPE
     use frontend_compiler_queries, only: type_bound_call_query_t, &
-        query_type_bound_call, binding_hierarchy_query_t, &
-        query_type_binding_hierarchy, procedure_signature_query_t, &
-        query_procedure_signature, derived_type_query_t, query_derived_type, &
-        storage_query_t, component_path_query_t, component_access_query_t, &
-        query_component_access, query_component_path, query_declaration, &
-        query_storage, get_identifier_name, declaration_query_t, &
-        query_type_binding, type_binding_query_t, STORAGE_BORROWED, &
-        STORAGE_OWNED, STORAGE_LOCAL, query_active_global_references, &
-        global_reference_query_t, query_type_binding_hierarchy
+                                     query_type_bound_call, binding_hierarchy_query_t, &
+                            query_type_binding_hierarchy, procedure_signature_query_t, &
+                  query_procedure_signature, derived_type_query_t, query_derived_type, &
+                    storage_query_t, component_path_query_t, component_access_query_t, &
+                      query_component_access, query_component_path, query_declaration, &
+                              query_storage, get_identifier_name, declaration_query_t, &
+                           query_type_binding, type_binding_query_t, STORAGE_BORROWED, &
+                         STORAGE_OWNED, STORAGE_LOCAL, query_active_global_references, &
+                                  global_reference_query_t, query_type_binding_hierarchy
     use frontend_compiler_resolution, only: declaration_binding_t, &
-        resolve_name_at_node, BINDING_ASSOCIATE_NAME, BINDING_FUNCTION, &
-    BINDING_SUBROUTINE, find_enclosing_scope, get_scope_statement_indices
+                       resolve_name_at_node, BINDING_ASSOCIATE_NAME, BINDING_FUNCTION, &
+                   BINDING_SUBROUTINE, find_enclosing_scope, get_scope_statement_indices
     use frontend_compiler_type_queries, only: resolved_type_query_t, &
-        query_resolved_type
+                                              query_resolved_type
     use semantic_procedure_signature, only: type_category
     use string_utils_mod, only: to_lower
     implicit none
@@ -73,84 +73,6 @@ module frontend_compiler_select_type_queries
         character(len=:), allocatable :: refusal_reason
     end type select_type_branch_query_t
 
-    type, public :: select_type_owned_array_query_t
-        !! Bounded dynamic-type identity for one local owned polymorphic array.
-        !!
-        !! Exact identity additionally requires a concrete MOVE_ALLOC acquisition.
-        !! The query deliberately does not follow an
-        !! associate or pointer alias, mutable global state, or a branch
-        !! nested in another control-flow construct.
-        logical :: found = .false.
-        logical :: is_resolved = .false.
-        logical :: is_unresolved = .false.
-        logical :: is_refused = .false.
-        logical :: is_class_is = .false.
-        logical :: is_owned_array = .false.
-        logical :: is_declared_type_abstract = .false.
-        logical :: is_dynamic_type_concrete = .false.
-        logical :: has_global_mutable_state = .false.
-        logical :: has_unresolved_alias = .false.
-        logical :: has_control_flow_boundary = .false.
-        integer :: select_type_node_index = 0
-        integer :: arm_node_index = 0
-        integer :: selector_node_index = 0
-        integer :: selector_expression_node_index = 0
-        integer :: selector_declaration_index = 0
-        integer :: selector_rank = -1
-        integer :: selector_storage_class = 0
-        integer :: declared_type_index = 0
-        integer :: dynamic_type_index = 0
-        character(len=:), allocatable :: selector_name
-        character(len=:), allocatable :: selector_associate_name
-        character(len=:), allocatable :: declared_type_name
-        character(len=:), allocatable :: dynamic_type_name
-        character(len=:), allocatable :: refusal_reason
-        type(storage_query_t) :: selector_storage
-    end type select_type_owned_array_query_t
-
-    type, public :: select_type_owned_array_binding_query_t
-        !! Bounded binding identity through one owned polymorphic array.
-        !!
-        !! The owned-array proof supplies the declared and narrowed dynamic
-        !! types.  The two hierarchy records retain both sides of the
-        !! abstract/deferred binding boundary: the declared binding may be
-        !! deferred, while the concrete guard type may expose one inherited
-        !! or local implementation.  No runtime dispatch or array-element
-        !! inspection is performed.
-        logical :: found = .false.
-        logical :: is_resolved = .false.
-        logical :: is_unresolved = .false.
-        logical :: is_refused = .false.
-        logical :: is_owned_array = .false.
-        logical :: is_declared_binding_deferred = .false.
-        logical :: is_inherited = .false.
-        logical :: is_deferred_binding = .false.
-        logical :: is_generic_binding = .false.
-        logical :: is_ambiguous_binding = .false.
-        logical :: is_implementation_concrete = .false.
-        logical :: has_global_mutable_state = .false.
-        logical :: has_unresolved_alias = .false.
-        logical :: has_control_flow_boundary = .false.
-        integer :: select_type_node_index = 0
-        integer :: arm_node_index = 0
-        integer :: selector_declaration_index = 0
-        integer :: declared_type_index = 0
-        integer :: dynamic_type_index = 0
-        integer :: declaring_type_index = 0
-        integer :: binding_node_index = 0
-        integer :: implementation_node_index = 0
-        character(len=:), allocatable :: selector_name
-        character(len=:), allocatable :: declared_type_name
-        character(len=:), allocatable :: dynamic_type_name
-        character(len=:), allocatable :: binding_name
-        character(len=:), allocatable :: declaring_type_name
-        character(len=:), allocatable :: implementation
-        character(len=:), allocatable :: refusal_reason
-        type(select_type_owned_array_query_t) :: owned_array
-        type(binding_hierarchy_query_t) :: declared_binding
-        type(binding_hierarchy_query_t) :: dynamic_binding
-    end type select_type_owned_array_binding_query_t
-
     type, public :: select_type_component_query_t
         !! Bounded component/storage facts for one component path in a
         !! resolved SELECT TYPE arm.  This is the bridge for a branch
@@ -181,47 +103,10 @@ module frontend_compiler_select_type_queries
         type(storage_query_t) :: terminal_storage
     end type select_type_component_query_t
 
-    type, public :: select_type_component_binding_query_t
-        !! Effective binding facts for a derived component in a narrowed arm.
-        !!
-        !! The component path is resolved first, then its declared concrete
-        !! type is used for the local EXTENDS hierarchy query.  This reports
-        !! inherited implementations without treating a polymorphic,
-        !! pointer, or allocatable component as having a static target.
-        logical :: found = .false.
-        logical :: is_resolved = .false.
-        logical :: is_unresolved = .false.
-        logical :: is_refused = .false.
-        logical :: is_inherited = .false.
-        logical :: is_deferred = .false.
-        logical :: is_generic = .false.
-        logical :: is_ambiguous = .false.
-        logical :: is_abstract_type = .false.
-        logical :: is_pointer_boundary = .false.
-        logical :: is_allocatable_boundary = .false.
-        logical :: is_polymorphic_boundary = .false.
-        integer :: select_type_node_index = 0
-        integer :: arm_node_index = 0
-        integer :: component_node_index = 0
-        integer :: component_type_index = 0
-        integer :: declaring_type_index = 0
-        integer :: binding_node_index = 0
-        integer :: implementation_node_index = 0
-        character(len=:), allocatable :: component_type_name
-        character(len=:), allocatable :: binding_name
-        character(len=:), allocatable :: declaring_type_name
-        character(len=:), allocatable :: implementation
-        character(len=:), allocatable :: refusal_reason
-        type(select_type_component_query_t) :: component
-        type(binding_hierarchy_query_t) :: hierarchy
-    end type select_type_component_binding_query_t
-
     type, public :: select_type_component_dispatch_query_t
         !! Direct non-generic binding facts through a narrowed component.
         !!
-        !! This is the call-site counterpart to
-        !! ``query_select_type_component_binding``.  It is deliberately
-        !! limited to one explicit CALL that is the sole direct statement of
+        !! It is deliberately limited to one explicit CALL that is the sole direct statement of
         !! a concrete SELECT TYPE arm.  The receiver path normally ends in a
         !! scalar, concrete, non-pointer, non-allocatable component.  The
         !! bounded array extension also admits exactly one rank-one component
@@ -386,49 +271,6 @@ module frontend_compiler_select_type_queries
         type(procedure_signature_query_t) :: signature
     end type select_type_generic_candidate_query_t
 
-    type, public :: type_bound_generic_dispatch_query_t
-        !! Exact generic dispatch for one statically typed scalar receiver.
-        !!
-        !! The selected specific is source-resolved only when exactly one
-        !! candidate matches the supplied actuals.  PASS metadata is taken
-        !! from that specific's effective inherited binding, not copied from
-        !! the enclosing generic interface.
-        logical :: found = .false.
-        logical :: is_resolved = .false.
-        logical :: is_unresolved = .false.
-        logical :: is_refused = .false.
-        logical :: is_generic_binding = .false.
-        logical :: is_ambiguous = .false.
-        logical :: is_deferred_binding = .false.
-        logical :: has_unresolved_alias = .false.
-        logical :: has_global_mutable_state = .false.
-        logical :: has_dynamic_receiver = .false.
-        logical :: has_pointer_boundary = .false.
-        logical :: has_allocatable_boundary = .false.
-        logical :: has_array_receiver = .false.
-        logical :: has_unsupported_ownership = .false.
-        logical :: pass_arg = .true.
-        logical :: is_nopass = .false.
-        integer :: call_node_index = 0
-        integer :: receiver_node_index = 0
-        integer :: receiver_declaration_index = 0
-        integer :: declared_type_index = 0
-        integer :: binding_node_index = 0
-        integer :: selected_candidate_index = 0
-        integer :: selected_procedure_node_index = 0
-        integer :: pass_position = 0
-        integer :: selected_pass_position = 0
-        character(len=:), allocatable :: receiver_name
-        character(len=:), allocatable :: declared_type_name
-        character(len=:), allocatable :: generic_name
-        character(len=:), allocatable :: pass_name
-        character(len=:), allocatable :: selected_pass_name
-        character(len=:), allocatable :: refusal_reason
-        type(storage_query_t) :: receiver_storage
-        type(select_type_generic_candidate_query_t), allocatable :: candidates(:)
-        type(procedure_signature_query_t) :: signature
-    end type type_bound_generic_dispatch_query_t
-
     type, public :: select_type_generic_dispatch_query_t
         !! Exact type-bound generic resolution for one narrowed SELECT TYPE arm.
         !!
@@ -462,777 +304,11 @@ module frontend_compiler_select_type_queries
         type(procedure_signature_query_t) :: signature
     end type select_type_generic_dispatch_query_t
 
-    type, public :: select_type_component_generic_dispatch_query_t
-        !! Exact type-bound generic resolution through one narrowed component.
-        !!
-        !! This is the downstream contract after component-path narrowing:
-        !! ``SELECT TYPE (typed => object); TYPE IS (container_t); CALL
-        !! typed%leaf%choose(value)``.  The terminal component must have one
-        !! statically known concrete derived type.  Candidates retain their
-        !! implementation and ordered signature facts; no dynamic component,
-        !! pointer, allocatable, deferred, or ambiguous target is guessed.
-        logical :: found = .false.
-        logical :: is_resolved = .false.
-        logical :: is_unresolved = .false.
-        logical :: is_refused = .false.
-        logical :: is_generic_binding = .false.
-        logical :: is_ambiguous = .false.
-        logical :: is_deferred_binding = .false.
-        logical :: is_pointer_boundary = .false.
-        logical :: is_allocatable_boundary = .false.
-        logical :: is_polymorphic_boundary = .false.
-        logical :: is_dynamic_receiver = .false.
-        logical :: is_array_receiver = .false.
-        integer :: select_type_node_index = 0
-        integer :: arm_node_index = 0
-        integer :: call_node_index = 0
-        integer :: component_type_index = 0
-        integer :: selected_candidate_index = 0
-        integer :: selected_procedure_node_index = 0
-        integer :: binding_node_index = 0
-        character(len=:), allocatable :: selector_name
-        character(len=:), allocatable :: receiver_name
-        character(len=:), allocatable :: component_type_name
-        character(len=:), allocatable :: generic_name
-        character(len=:), allocatable :: refusal_reason
-        type(component_path_query_t) :: receiver_path
-        type(select_type_generic_candidate_query_t), allocatable :: candidates(:)
-        type(procedure_signature_query_t) :: signature
-    end type select_type_component_generic_dispatch_query_t
-
-    type, public :: select_type_owned_array_generic_dispatch_query_t
-        !! Exact generic/PASS resolution through one owned polymorphic array.
-        !!
-        !! The receiver remains a source designator such as ``values(i)``;
-        !! its storage identity is mapped back to the direct SELECT TYPE
-        !! selector without manufacturing an AST receiver.  A unique exact
-        !! specific is required before any implementation or signature fact
-        !! is exposed.
-        logical :: found = .false.
-        logical :: is_resolved = .false.
-        logical :: is_unresolved = .false.
-        logical :: is_refused = .false.
-        logical :: is_owned_array = .false.
-        logical :: is_generic_binding = .false.
-        logical :: is_ambiguous = .false.
-        logical :: is_deferred_binding = .false.
-        logical :: is_array_element_receiver = .false.
-        logical :: is_array_section_receiver = .false.
-        logical :: pass_arg = .true.
-        logical :: is_nopass = .false.
-        ! PASS metadata on the generic binding itself is retained above;
-        ! selected_pass_* identifies the effective selected specific.
-        logical :: selected_pass_metadata_resolved = .false.
-        logical :: selected_pass_arg = .true.
-        logical :: selected_is_nopass = .false.
-        logical :: has_global_mutable_state = .false.
-        logical :: has_unresolved_alias = .false.
-        logical :: has_control_flow_boundary = .false.
-        integer :: select_type_node_index = 0
-        integer :: arm_node_index = 0
-        integer :: call_node_index = 0
-        integer :: selector_declaration_index = 0
-        integer :: receiver_node_index = 0
-        integer :: receiver_declaration_index = 0
-        integer :: declared_type_index = 0
-        integer :: dynamic_type_index = 0
-        integer :: binding_node_index = 0
-        integer :: selected_candidate_index = 0
-        integer :: selected_procedure_node_index = 0
-        integer :: pass_position = 0
-        integer :: selected_pass_position = 0
-        character(len=:), allocatable :: selector_name
-        character(len=:), allocatable :: receiver_name
-        character(len=:), allocatable :: declared_type_name
-        character(len=:), allocatable :: dynamic_type_name
-        character(len=:), allocatable :: generic_name
-        character(len=:), allocatable :: pass_name
-        character(len=:), allocatable :: selected_pass_name
-        character(len=:), allocatable :: refusal_reason
-        type(storage_query_t) :: receiver_storage
-        type(select_type_owned_array_query_t) :: owned_array
-        type(select_type_generic_candidate_query_t), allocatable :: candidates(:)
-        type(procedure_signature_query_t) :: signature
-    end type select_type_owned_array_generic_dispatch_query_t
-
-    type, public :: select_type_owned_array_dispatch_query_t
-        !! Direct non-generic binding dispatch through one owned polymorphic
-        !! array element.  The receiver storage remains the selector's array
-        !! owner; IS_ARRAY_ELEMENT_RECEIVER identifies the scalar designator
-        !! used for the call.
-        logical :: found = .false.
-        logical :: is_resolved = .false.
-        logical :: is_unresolved = .false.
-        logical :: is_refused = .false.
-        logical :: is_owned_array = .false.
-        logical :: is_inherited = .false.
-        logical :: is_generic_binding = .false.
-        logical :: is_deferred_binding = .false.
-        logical :: is_ambiguous_target = .false.
-        logical :: is_array_element_receiver = .false.
-        logical :: is_array_section_receiver = .false.
-        logical :: pass_arg = .true.
-        logical :: is_nopass = .false.
-        logical :: pass_metadata_resolved = .false.
-        logical :: has_global_mutable_state = .false.
-        logical :: has_unresolved_alias = .false.
-        logical :: has_control_flow_boundary = .false.
-        integer :: select_type_node_index = 0
-        integer :: arm_node_index = 0
-        integer :: call_node_index = 0
-        integer :: selector_declaration_index = 0
-        integer :: receiver_node_index = 0
-        integer :: receiver_declaration_index = 0
-        integer :: declared_type_index = 0
-        integer :: dynamic_type_index = 0
-        integer :: declaring_type_index = 0
-        integer :: binding_node_index = 0
-        integer :: implementation_node_index = 0
-        integer :: pass_position = 0
-        integer :: implementation_pass_position = 0
-        character(len=:), allocatable :: selector_name
-        character(len=:), allocatable :: receiver_name
-        character(len=:), allocatable :: declared_type_name
-        character(len=:), allocatable :: dynamic_type_name
-        character(len=:), allocatable :: binding_name
-        character(len=:), allocatable :: declaring_type_name
-        character(len=:), allocatable :: implementation
-        character(len=:), allocatable :: pass_name
-        character(len=:), allocatable :: implementation_pass_name
-        character(len=:), allocatable :: implementation_passed_object_type
-        character(len=:), allocatable :: refusal_reason
-        type(storage_query_t) :: receiver_storage
-        type(select_type_owned_array_query_t) :: owned_array
-        type(procedure_signature_query_t) :: signature
-    end type select_type_owned_array_dispatch_query_t
-
-    public :: query_select_type_branch, query_select_type_owned_array, &
-        query_select_type_owned_array_binding, &
-        query_select_type_component_path, &
-        query_select_type_component_binding, query_select_type_dispatch, &
-        query_select_type_component_dispatch, &
-        query_select_type_generic_dispatch, &
-        query_type_bound_generic_dispatch, &
-        query_select_type_component_generic_dispatch, &
-        query_select_type_owned_array_generic_dispatch, &
-        query_select_type_owned_array_dispatch
+    public :: query_select_type_branch, query_select_type_component_path, &
+              query_select_type_dispatch, query_select_type_component_dispatch, &
+              query_select_type_generic_dispatch
 
 contains
-
-    function query_select_type_owned_array(arena, arm_node_index) result(query)
-        !! Return one bounded CLASS IS-to-owned-array dynamic identity fact.
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: arm_node_index
-        type(select_type_owned_array_query_t) :: query
-        type(select_type_branch_query_t) :: branch
-        type(control_statement_query_t) :: control
-        type(select_type_arm_query_t) :: arm
-        integer :: i
-
-        call initialize_owned_array_query(query, arm_node_index)
-        branch = query_select_type_branch(arena, arm_node_index)
-        query%found = branch%found
-        query%select_type_node_index = branch%select_type_node_index
-        query%arm_node_index = branch%arm_node_index
-        query%selector_node_index = branch%selector_node_index
-        query%selector_declaration_index = branch%selector_declaration_index
-        query%declared_type_index = branch%declared_type_index
-        query%dynamic_type_index = branch%concrete_type_index
-        query%selector_name = branch%selector_name
-        query%declared_type_name = branch%declared_type_name
-        query%dynamic_type_name = branch%guard_type_name
-        query%is_class_is = branch%is_class_is
-        if (.not. branch%found) then
-            call refuse_owned_array(query, 'SELECT TYPE arm identity is absent')
-            return
-        end if
-
-        if (.not. arena%has_node_at(branch%select_type_node_index)) then
-            call refuse_owned_array(query, 'SELECT TYPE construct identity is absent')
-            return
-        end if
-        control = query_control_statement(arena, branch%select_type_node_index)
-        do i = 1, size(control%type_arms)
-            if (control%type_arms(i)%arm_node_index /= arm_node_index) cycle
-            arm = control%type_arms(i)
-            exit
-        end do
-        if (arm%arm_node_index /= arm_node_index) then
-            call refuse_owned_array(query, 'SELECT TYPE arm storage facts are absent')
-            return
-        end if
-
-        query%selector_expression_node_index = arm%selector_expression_node_index
-        query%selector_associate_name = arm%selector_associate_name
-        query%selector_storage = arm%selector_storage
-        query%selector_rank = arm%selector_storage%rank
-        query%selector_storage_class = arm%selector_storage%storage_class
-        query%is_declared_type_abstract = arm%selector_storage%is_abstract_type
-
-        if (.not. branch%is_class_is) then
-            call refuse_owned_array(query, 'owned-array identity requires CLASS IS')
-            return
-        end if
-        if (arm%is_selector_associate) then
-            query%has_unresolved_alias = .true.
-            call refuse_owned_array(query, &
-                'SELECT TYPE associate selector is an alias boundary')
-            return
-        end if
-        if (arm%selector_storage%is_pointer .or. &
-            arm%selector_storage%is_target .or. &
-            arm%selector_storage%storage_class == STORAGE_BORROWED) then
-            query%has_unresolved_alias = .true.
-            call refuse_owned_array(query, &
-                'pointer, TARGET, or borrowed selector is an alias boundary')
-            return
-        end if
-        if (arm%selector_storage%is_module_state .or. &
-            arm%selector_storage%is_save_state .or. &
-            arm%selector_storage%is_common_state) then
-            query%has_global_mutable_state = .true.
-            call refuse_owned_array(query, &
-                'mutable global selector storage is outside the bounded query')
-            return
-        end if
-        if (owned_array_has_control_flow_boundary(arena, arm_node_index) .or. &
-            owned_array_body_has_control_flow(arena, arm)) then
-            query%has_control_flow_boundary = .true.
-            call refuse_owned_array(query, &
-                'SELECT TYPE arm is nested in a control-flow construct')
-            return
-        end if
-        if (.not. arm%selector_storage%found .or. &
-            .not. arm%selector_storage%is_allocatable) then
-            call refuse_owned_array(query, 'selector is not an allocatable array')
-            return
-        end if
-        if (arm%selector_storage%storage_class /= STORAGE_OWNED .or. &
-            arm%selector_storage%rank <= 0) then
-            call refuse_owned_array(query, 'selector is not a local owned array')
-            return
-        end if
-        if (.not. arm%selector_storage%is_polymorphic .or. &
-            arm%selector_storage%is_unlimited_polymorphic) then
-            call refuse_owned_array(query, &
-                'selector is not a bounded CLASS(base) array')
-            return
-        end if
-        if (.not. query%is_declared_type_abstract) then
-            call refuse_owned_array(query, &
-                'selector declared type is not abstract')
-            return
-        end if
-        if (.not. branch%is_resolved .or. branch%is_refused .or. &
-            branch%concrete_type_index <= 0) then
-            call refuse_owned_array(query, &
-                'CLASS IS guard does not provide a concrete dynamic identity')
-            return
-        end if
-        if (branch%is_guard_type_abstract) then
-            call refuse_owned_array(query, &
-                'abstract CLASS IS guard is not a concrete dynamic identity')
-            return
-        end if
-
-        if (.not. owned_array_exact_acquisition(arena, &
-                       query%select_type_node_index, query%selector_declaration_index, &
-                                                query%dynamic_type_name)) then
-            query%dynamic_type_index = 0
-            query%dynamic_type_name = ''
-            call refuse_owned_array(query, &
-                                   'CLASS IS guard lacks an exact concrete acquisition')
-            return
-        end if
-
-        query%is_owned_array = .true.
-        query%is_dynamic_type_concrete = .true.
-        query%is_resolved = .true.
-    end function query_select_type_owned_array
-
-    logical function owned_array_exact_acquisition(arena, select_index, &
-                                            declaration_index, guard_name) result(exact)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: select_index, declaration_index
-        character(len=*), intent(in) :: guard_name
-        type(storage_query_t) :: source_storage, target_storage
-        type(declaration_binding_t) :: source_binding, target_binding, call_binding
-        character(len=:), allocatable :: error_msg, name, category
-        integer, allocatable :: statements(:)
-        integer :: scope_index, position, node_index
-        logical :: harmless_assignment
-
-        exact = .false.
-        scope_index = find_enclosing_scope(arena, select_index)
-        call get_scope_statement_indices(arena, scope_index, statements)
-        do position = 1, size(statements)
-            if (statements(position) == select_index) exit
-        end do
-        if (position > size(statements)) return
-        do position = position - 1, 1, -1
-            node_index = statements(position)
-            ! Intervening calls can change an acquired dynamic type.
-            harmless_assignment = .false.
-            if (.not. arena%has_node_at(node_index)) return
-            select type (node => arena%entries(node_index)%node)
-            type is (assignment_node)
-                call get_identifier_name(arena, node%target_index, name, error_msg)
-                call resolve_name_at_node(arena, node%target_index, name, &
-                                          target_binding, error_msg)
-                if (.not. target_binding%found) return
-                if (target_binding%declaration_node_index == declaration_index) return
-                target_storage = query_storage(arena, &
-                                               target_binding%declaration_node_index)
-                if (.not. target_storage%found) return
-                if (target_storage%rank /= 0) return
-                if (target_storage%is_derived .or. target_storage%is_polymorphic) return
-                if (target_storage%is_pointer) return
-                category = type_category(target_storage%type_name)
-                select case (category)
-                case ('integer', 'real', 'logical')
-                case default
-                    return
-                end select
-                if (.not. arena%has_node_at(node%value_index)) return
-                select type (value => arena%entries(node%value_index)%node)
-                type is (literal_node)
-                    select case (category)
-                    case ('integer')
-                        harmless_assignment = value%literal_kind == LITERAL_INTEGER
-                    case ('real')
-                        harmless_assignment = value%literal_kind == LITERAL_REAL
-                    case ('logical')
-                        harmless_assignment = value%literal_kind == LITERAL_LOGICAL
-                    end select
-                end select
-            type is (subroutine_call_node)
-                if (.not. same_name(node%name, 'move_alloc')) return
-                call resolve_name_at_node(arena, node_index, node%name, &
-                                          call_binding, error_msg)
-                if (call_binding%found) return
-                if (.not. allocated(node%arg_indices)) return
-                if (size(node%arg_indices) /= 2) return
-                call get_identifier_name(arena, node%arg_indices(2), name, error_msg)
-                call resolve_name_at_node(arena, node%arg_indices(2), name, &
-                                          target_binding, error_msg)
-                if (.not. target_binding%found) return
-                if (target_binding%declaration_node_index /= declaration_index) return
-                call get_identifier_name(arena, node%arg_indices(1), name, error_msg)
-                call resolve_name_at_node(arena, node%arg_indices(1), name, &
-                                          source_binding, error_msg)
-                if (.not. source_binding%found) return
-                source_storage = query_storage(arena, &
-                                               source_binding%declaration_node_index)
-                if (.not. source_storage%is_allocatable) return
-                if (.not. source_storage%is_concrete_derived) return
-                if (source_storage%is_pointer .or. source_storage%is_target) return
-                exact = same_name(declared_type_name(source_storage%type_name), &
-                                  guard_name)
-                return
-            end select
-            if (.not. harmless_assignment) return
-        end do
-    end function owned_array_exact_acquisition
-
-    function query_select_type_owned_array_binding(arena, arm_node_index, &
-            binding_name) result(query)
-        !! Resolve one binding from an owned polymorphic CLASS IS array.
-        !!
-        !! This is a storage-to-binding query, not a runtime dispatch query.
-        !! It reports the declared abstract binding separately from the
-        !! effective binding on the concrete CLASS IS guard.  A concrete,
-        !! non-generic implementation is required for IS_RESOLVED.
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: arm_node_index
-        character(len=*), intent(in) :: binding_name
-        type(select_type_owned_array_binding_query_t) :: query
-        type(binding_hierarchy_query_t) :: declared_binding
-        type(binding_hierarchy_query_t) :: dynamic_binding
-
-        call initialize_owned_array_binding_query(query, arm_node_index, &
-            binding_name)
-        query%owned_array = query_select_type_owned_array(arena, arm_node_index)
-        query%found = query%owned_array%found
-        query%is_owned_array = query%owned_array%is_owned_array
-        query%has_global_mutable_state = &
-            query%owned_array%has_global_mutable_state
-        query%has_unresolved_alias = query%owned_array%has_unresolved_alias
-        query%has_control_flow_boundary = &
-            query%owned_array%has_control_flow_boundary
-        query%select_type_node_index = &
-            query%owned_array%select_type_node_index
-        query%arm_node_index = query%owned_array%arm_node_index
-        query%selector_declaration_index = &
-            query%owned_array%selector_declaration_index
-        query%declared_type_index = query%owned_array%declared_type_index
-        query%dynamic_type_index = query%owned_array%dynamic_type_index
-        query%selector_name = query%owned_array%selector_name
-        query%declared_type_name = query%owned_array%declared_type_name
-        query%dynamic_type_name = query%owned_array%dynamic_type_name
-
-        if (.not. query%owned_array%is_resolved) then
-            call refuse_owned_array_binding(query, &
-                query%owned_array%refusal_reason)
-            return
-        end if
-        if (len_trim(binding_name) == 0) then
-            call refuse_owned_array_binding(query, &
-                'owned-array binding name is unresolved')
-            return
-        end if
-
-        declared_binding = query_type_binding_hierarchy(arena, &
-            query%declared_type_index, binding_name)
-        query%declared_binding = declared_binding
-        if (.not. declared_binding%found) then
-            call refuse_owned_array_binding(query, &
-                'declared owned-array binding is unresolved')
-            return
-        end if
-        query%is_declared_binding_deferred = declared_binding%is_deferred
-        if (declared_binding%is_generic .or. declared_binding%is_ambiguous) then
-            call refuse_owned_array_binding(query, &
-                'generic or ambiguous declared binding is not selected')
-            return
-        end if
-
-        dynamic_binding = query_type_binding_hierarchy(arena, &
-            query%dynamic_type_index, binding_name)
-        query%dynamic_binding = dynamic_binding
-        if (.not. dynamic_binding%found) then
-            call refuse_owned_array_binding(query, &
-                'CLASS IS dynamic binding is unresolved')
-            return
-        end if
-
-        query%is_inherited = dynamic_binding%is_inherited
-        query%is_deferred_binding = dynamic_binding%is_deferred
-        query%is_generic_binding = dynamic_binding%is_generic
-        query%is_ambiguous_binding = dynamic_binding%is_ambiguous
-        query%declaring_type_index = dynamic_binding%declaring_type_index
-        query%binding_node_index = dynamic_binding%binding_node_index
-        query%implementation_node_index = &
-            dynamic_binding%implementation_node_index
-        query%binding_name = dynamic_binding%binding_name
-        query%declaring_type_name = dynamic_binding%declaring_type_name
-        query%implementation = dynamic_binding%implementation
-
-        if (query%is_generic_binding .or. query%is_ambiguous_binding) then
-            call refuse_owned_array_binding(query, &
-                'generic or ambiguous owned-array binding is not selected')
-            return
-        end if
-        if (query%is_deferred_binding) then
-            call refuse_owned_array_binding(query, &
-                'deferred CLASS IS binding has no implementation target')
-            return
-        end if
-        if (.not. dynamic_binding%is_resolved .or. &
-            query%implementation_node_index <= 0 .or. &
-            len_trim(query%implementation) == 0) then
-            call refuse_owned_array_binding(query, &
-                'CLASS IS binding implementation is unresolved')
-            return
-        end if
-
-        query%is_implementation_concrete = .true.
-        query%is_resolved = .true.
-    end function query_select_type_owned_array_binding
-
-    function query_select_type_owned_array_generic_dispatch(arena, &
-            arm_node_index, call_node_index) result(query)
-        !! Resolve one exact generic call on an owned-array element.
-        !!
-        !! The existing narrowed generic query deliberately rejects
-        !! allocatable and array-valued receivers.  This bounded variant
-        !! composes the owned-array CLASS IS proof with the same exact
-        !! specific matcher, and maps ``values(i)`` back to ``values`` for
-        !! storage identity without inventing an AST node.
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: arm_node_index
-        integer, intent(in) :: call_node_index
-        type(select_type_owned_array_generic_dispatch_query_t) :: query
-        type(type_bound_call_query_t) :: call_facts
-        type(binding_hierarchy_query_t) :: hierarchy
-        type(type_binding_query_t) :: binding
-        type(control_statement_query_t) :: control
-        type(select_type_arm_query_t) :: arm
-        integer :: i, arm_position
-        logical :: arm_found, direct_call
-
-        call initialize_owned_array_generic_query(query, arm_node_index, &
-            call_node_index)
-        query%owned_array = query_select_type_owned_array(arena, arm_node_index)
-        call copy_owned_array_generic_identity(query)
-        if (.not. query%owned_array%is_resolved) then
-            call refuse_owned_array_generic(query, &
-                query%owned_array%refusal_reason)
-            return
-        end if
-        if (.not. arena%has_node_at(call_node_index)) then
-            call refuse_owned_array_generic(query, 'type-bound generic call is absent')
-            return
-        end if
-
-        control = query_control_statement(arena, &
-            query%owned_array%select_type_node_index)
-        arm_found = .false.
-        arm_position = 0
-        if (allocated(control%type_arms)) then
-            do i = 1, size(control%type_arms)
-                if (control%type_arms(i)%arm_node_index /= arm_node_index) cycle
-                arm = control%type_arms(i)
-                arm_found = .true.
-                arm_position = i
-                exit
-            end do
-        end if
-        if (.not. arm_found .or. arm_position <= 0) then
-            call refuse_owned_array_generic(query, &
-                'owned-array CLASS IS arm facts are absent')
-            return
-        end if
-        direct_call = allocated(arm%body_node_indices) .and. &
-            size(arm%body_node_indices) == 1 .and. &
-            arm%body_node_indices(1) == call_node_index .and. &
-            arena%entries(call_node_index)%parent_index == arm_node_index
-        if (.not. direct_call) then
-            call refuse_owned_array_generic(query, &
-                'owned-array generic call is not a direct arm statement')
-            return
-        end if
-
-        call_facts = query_type_bound_call(arena, call_node_index)
-        if (.not. call_facts%found .or. len_trim(call_facts%binding_name) == 0) then
-            call refuse_owned_array_generic(query, &
-                'owned-array generic receiver or binding is unresolved')
-            return
-        end if
-        query%receiver_node_index = call_facts%receiver_node_index
-        query%receiver_name = call_facts%receiver_name
-        query%receiver_declaration_index = &
-            query%owned_array%selector_declaration_index
-        query%receiver_storage = query%owned_array%selector_storage
-        if (owned_array_receiver_is_section(query%receiver_name)) then
-            query%is_array_section_receiver = .true.
-            call refuse_owned_array_generic(query, &
-                'owned-array generic receiver is an array section')
-            return
-        end if
-        if (.not. owned_array_element_receiver(query%receiver_name, &
-            query%selector_name)) then
-            call refuse_owned_array_generic(query, &
-                'owned-array generic receiver is not a single array element')
-            return
-        end if
-        query%is_array_element_receiver = .true.
-
-        hierarchy = query_type_binding_hierarchy(arena, &
-            query%dynamic_type_index, call_facts%binding_name)
-        if (.not. hierarchy%found) then
-            call refuse_owned_array_generic(query, &
-                'owned-array generic binding hierarchy is unresolved')
-            return
-        end if
-        binding = query_type_binding(arena, hierarchy%binding_node_index)
-        if (.not. binding%found) then
-            call refuse_owned_array_generic(query, &
-                'owned-array generic binding declaration is unresolved')
-            return
-        end if
-        query%binding_node_index = hierarchy%binding_node_index
-        query%generic_name = call_facts%binding_name
-        query%is_generic_binding = binding%is_generic
-        query%is_deferred_binding = binding%is_deferred .or. hierarchy%is_deferred
-        query%pass_arg = binding%pass_arg
-        query%is_nopass = .not. binding%pass_arg
-        query%pass_name = binding%pass_name
-        if (.not. query%pass_arg) then
-            query%pass_position = 0
-        else if (len_trim(query%pass_name) == 0) then
-            query%pass_position = 1
-        end if
-        if (query%is_deferred_binding) then
-            call refuse_owned_array_generic(query, &
-                'deferred owned-array generic binding has no callable target')
-            return
-        end if
-        if (.not. query%is_generic_binding) then
-            call refuse_owned_array_generic(query, &
-                'owned-array binding is not a generic interface')
-            return
-        end if
-        call resolve_owned_array_generic_candidates(arena, call_node_index, &
-            binding, query)
-        if (query%selected_candidate_index > 0 .and. &
-            len_trim(query%pass_name) > 0) then
-            query%pass_position = find_signature_dummy( &
-                query%candidates(query%selected_candidate_index)%signature, &
-                query%pass_name)
-        end if
-    end function query_select_type_owned_array_generic_dispatch
-
-    function query_select_type_owned_array_dispatch(arena, arm_node_index, &
-            call_node_index) result(query)
-        !! Resolve one direct non-generic binding call on an owned-array element.
-        !!
-        !! This composes the owned-array CLASS IS proof with the effective
-        !! binding hierarchy.  It deliberately does not perform generic
-        !! argument matching: callers needing that fact use the generic
-        !! dispatch query above.
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: arm_node_index
-        integer, intent(in) :: call_node_index
-        type(select_type_owned_array_dispatch_query_t) :: query
-        type(type_bound_call_query_t) :: call_facts
-        type(binding_hierarchy_query_t) :: hierarchy
-        type(control_statement_query_t) :: control
-        type(select_type_arm_query_t) :: arm
-        integer :: i
-        logical :: arm_found, direct_call
-
-        call initialize_owned_array_dispatch_query(query, arm_node_index, &
-            call_node_index)
-        query%owned_array = query_select_type_owned_array(arena, arm_node_index)
-        call copy_owned_array_dispatch_identity(query)
-        if (.not. query%owned_array%is_resolved) then
-            call refuse_owned_array_dispatch(query, &
-                query%owned_array%refusal_reason)
-            return
-        end if
-        if (.not. arena%has_node_at(call_node_index)) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array type-bound call is absent')
-            return
-        end if
-
-        control = query_control_statement(arena, &
-            query%owned_array%select_type_node_index)
-        arm_found = .false.
-        if (allocated(control%type_arms)) then
-            do i = 1, size(control%type_arms)
-                if (control%type_arms(i)%arm_node_index /= arm_node_index) cycle
-                arm = control%type_arms(i)
-                arm_found = .true.
-                exit
-            end do
-        end if
-        if (.not. arm_found) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array CLASS IS arm facts are absent')
-            return
-        end if
-        direct_call = allocated(arm%body_node_indices) .and. &
-            size(arm%body_node_indices) == 1 .and. &
-            arm%body_node_indices(1) == call_node_index .and. &
-            arena%entries(call_node_index)%parent_index == arm_node_index
-        if (.not. direct_call) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array type-bound call is not a direct arm statement')
-            return
-        end if
-
-        call_facts = query_type_bound_call(arena, call_node_index)
-        if (.not. call_facts%found .or. len_trim(call_facts%binding_name) == 0) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array receiver or binding is unresolved')
-            return
-        end if
-        query%receiver_node_index = call_facts%receiver_node_index
-        query%receiver_name = call_facts%receiver_name
-        query%receiver_declaration_index = query%selector_declaration_index
-        query%receiver_storage = query%owned_array%selector_storage
-        query%binding_name = call_facts%binding_name
-        if (owned_array_receiver_is_section(query%receiver_name)) then
-            query%is_array_section_receiver = .true.
-            call refuse_owned_array_dispatch(query, &
-                'owned-array receiver is an array section')
-            return
-        end if
-        if (.not. owned_array_element_receiver(query%receiver_name, &
-            query%selector_name)) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array receiver is not a single array element')
-            return
-        end if
-        query%is_array_element_receiver = .true.
-
-        hierarchy = query_type_binding_hierarchy(arena, query%dynamic_type_index, &
-            query%binding_name)
-        if (.not. hierarchy%found) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array binding hierarchy is unresolved')
-            return
-        end if
-        query%declaring_type_index = hierarchy%declaring_type_index
-        query%binding_node_index = hierarchy%binding_node_index
-        query%implementation_node_index = hierarchy%implementation_node_index
-        query%declaring_type_name = hierarchy%declaring_type_name
-        query%implementation = hierarchy%implementation
-        query%pass_name = hierarchy%pass_name
-        query%implementation_pass_name = hierarchy%implementation_pass_name
-        query%implementation_pass_position = &
-            hierarchy%implementation_pass_position
-        query%implementation_passed_object_type = &
-            hierarchy%implementation_passed_object_type
-        query%is_inherited = hierarchy%is_inherited
-        query%is_generic_binding = hierarchy%is_generic
-        query%is_deferred_binding = hierarchy%is_deferred
-        query%is_ambiguous_target = hierarchy%is_ambiguous
-        query%pass_arg = hierarchy%pass_arg
-        query%is_nopass = .not. query%pass_arg
-        if (query%is_generic_binding) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array binding is a generic interface')
-            return
-        end if
-        if (query%is_deferred_binding) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array binding is deferred')
-            return
-        end if
-        if (query%is_ambiguous_target) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array binding target is ambiguous')
-            return
-        end if
-        if (.not. hierarchy%is_resolved .or. &
-            query%implementation_node_index <= 0 .or. &
-            len_trim(query%implementation) == 0) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array binding implementation is unresolved')
-            return
-        end if
-
-        query%signature = query_procedure_signature(arena, &
-            query%implementation_node_index)
-        if (.not. query%signature%found) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array implementation signature is unresolved')
-            return
-        end if
-        query%pass_metadata_resolved = hierarchy%implementation_signature_resolved
-        if (.not. query%pass_arg) then
-            query%pass_position = 0
-        else if (len_trim(query%pass_name) == 0) then
-            query%pass_position = 1
-        else
-            query%pass_position = find_signature_dummy(query%signature, &
-                query%pass_name)
-        end if
-        if (query%pass_arg .and. query%pass_position <= 0) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array binding PASS dummy is unresolved')
-            return
-        end if
-        if (.not. query%pass_metadata_resolved) then
-            call refuse_owned_array_dispatch(query, &
-                'owned-array binding PASS metadata is unresolved')
-            return
-        end if
-        query%found = .true.
-        query%is_resolved = .true.
-    end function query_select_type_owned_array_dispatch
 
     function query_select_type_branch(arena, arm_node_index) result(query)
         !! Return the semantic type predicate represented by one SELECT TYPE arm.
@@ -1255,7 +331,7 @@ contains
         select_index = enclosing_select_type(arena, arm_node_index)
         if (select_index <= 0) then
             call refuse_branch(query, &
-                'node is not a SELECT TYPE arm of an enclosing construct')
+                              'node is not a SELECT TYPE arm of an enclosing construct')
             return
         end if
         control = query_control_statement(arena, select_index)
@@ -1274,11 +350,11 @@ contains
         end do
 
         call refuse_branch(query, &
-            'node is not a SELECT TYPE arm of an enclosing construct')
+                           'node is not a SELECT TYPE arm of an enclosing construct')
     end function query_select_type_branch
 
     function query_select_type_component_path(arena, arm_node_index, &
-            component_node_index) result(query)
+                                              component_node_index) result(query)
         !! Return storage facts for a component path under one SELECT TYPE arm.
         !!
         !! A direct selector uses the ordinary component-path query.  A branch
@@ -1302,7 +378,7 @@ contains
         integer :: select_index, arm_position, current_type, i
 
         call initialize_component_query(query, arm_node_index, &
-            component_node_index)
+                                        component_node_index)
         if (.not. arena%has_node_at(component_node_index)) then
             call refuse_component(query, 'component node is absent')
             return
@@ -1310,7 +386,7 @@ contains
         select_index = enclosing_select_type(arena, arm_node_index)
         if (select_index <= 0) then
             call refuse_component(query, &
-                'arm is not contained in a SELECT TYPE construct')
+                                  'arm is not contained in a SELECT TYPE construct')
             return
         end if
         query%select_type_node_index = select_index
@@ -1333,7 +409,7 @@ contains
         query%concrete_type_index = arm%concrete_type_index
         query%guard_type_name = arm%concrete_type_name
         query%selector_path = query_component_path(arena, &
-            arm%selector_expression_node_index, .true.)
+                                             arm%selector_expression_node_index, .true.)
 
         if (.not. arm%is_selector_resolved .or. arm%is_invalid .or. &
             arm%is_unresolved) then
@@ -1342,18 +418,18 @@ contains
         end if
         if (arm%is_class_default) then
             call refuse_component(query, &
-                'CLASS DEFAULT has no statically narrowed component type')
+                              'CLASS DEFAULT has no statically narrowed component type')
             return
         end if
         if (.not. arm%is_concrete_type_resolved) then
             call refuse_component(query, &
-                'SELECT TYPE guard has no concrete derived identity')
+                                  'SELECT TYPE guard has no concrete derived identity')
             return
         end if
         if (.not. node_is_directly_in_arm(arena, arm_node_index, &
-            component_node_index)) then
+                                          component_node_index)) then
             call refuse_component(query, &
-                'component is outside the direct SELECT TYPE arm body')
+                                 'component is outside the direct SELECT TYPE arm body')
             return
         end if
 
@@ -1363,7 +439,7 @@ contains
             return
         end if
         call collect_component_segments(arena, component_node_index, names, nodes, &
-            root_name)
+                                        root_name)
         if (size(names) == 0) then
             call refuse_component(query, 'component path is empty')
             return
@@ -1372,29 +448,29 @@ contains
         if (.not. arm%is_selector_associate) then
             if (.not. same_name(root_name, arm%selector_name)) then
                 call refuse_component(query, &
-                    'component path root is not the SELECT TYPE selector')
+                                  'component path root is not the SELECT TYPE selector')
                 return
             end if
             direct_path = query_component_path(arena, component_node_index)
             if (.not. direct_path%found) then
                 call refuse_component(query, &
-                    'direct selector component storage is unresolved')
+                                      'direct selector component storage is unresolved')
                 return
             end if
             if (size(direct_path%component_declaration_indices) == 0) then
                 call refuse_component(query, &
-                    'direct selector component declaration is absent')
+                                      'direct selector component declaration is absent')
                 return
             end if
             query%component_path = direct_path
             query%terminal_declaration_index = &
                 direct_path%component_declaration_indices(size( &
-                direct_path%component_declaration_indices))
+                                             direct_path%component_declaration_indices))
             query%terminal_storage = query_storage_for_component(arena, &
-                component_node_index, query%terminal_declaration_index)
+                                 component_node_index, query%terminal_declaration_index)
             if (.not. query%terminal_storage%found) then
                 call refuse_component(query, &
-                    'direct selector terminal storage is unresolved')
+                                      'direct selector terminal storage is unresolved')
                 return
             end if
             query%found = .true.
@@ -1404,17 +480,17 @@ contains
 
         if (.not. same_name(root_name, arm%selector_associate_name)) then
             call refuse_component(query, &
-                'component path root is not the SELECT TYPE associate')
+                                 'component path root is not the SELECT TYPE associate')
             return
         end if
 
         current_type = arm%concrete_type_index
         do i = 1, size(names)
-            query%terminal_declaration_index = find_component_in_hierarchy(&
-                arena, current_type, names(i))
+            query%terminal_declaration_index = find_component_in_hierarchy( &
+                                               arena, current_type, names(i))
             if (query%terminal_declaration_index <= 0) then
                 call refuse_component(query, &
-                    'component is absent from the narrowed type hierarchy')
+                                 'component is absent from the narrowed type hierarchy')
                 return
             end if
             terminal = query_declaration(arena, query%terminal_declaration_index)
@@ -1423,22 +499,22 @@ contains
                 return
             end if
             call append_component_path(query%component_path, names(i), nodes(i), &
-                query%terminal_declaration_index)
+                                       query%terminal_declaration_index)
             query%terminal_storage = query_storage_for_component(arena, nodes(i), &
-                query%terminal_declaration_index)
+                                                       query%terminal_declaration_index)
             if (query%terminal_storage%is_pointer .or. &
                 query%terminal_storage%is_allocatable .or. &
                 query%terminal_storage%is_polymorphic) then
                 call refuse_component(query, &
-                    'pointer, allocatable, or polymorphic component is a storage boundary')
+                 'pointer, allocatable, or polymorphic component is a storage boundary')
                 return
             end if
             if (i < size(names)) then
                 current_type = find_derived_type_by_name_local(arena, &
-                    declared_type_name(terminal%type_name))
+                                                 declared_type_name(terminal%type_name))
                 if (current_type <= 0) then
                     call refuse_component(query, &
-                        'intermediate component type is not a resolved derived type')
+                           'intermediate component type is not a resolved derived type')
                     return
                 end if
             end if
@@ -1447,134 +523,8 @@ contains
         call finalize_component_path(query, arm, component_node_index)
     end function query_select_type_component_path
 
-    function query_select_type_component_binding(arena, arm_node_index, &
-            component_node_index, binding_name) result(query)
-        !! Resolve one effective binding on a narrowed component path.
-        !!
-        !! This composes the existing component-path facts with the local
-        !! binding hierarchy of the terminal component type.  It deliberately
-        !! does not perform generic argument matching or runtime dispatch.
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: arm_node_index
-        integer, intent(in) :: component_node_index
-        character(len=*), intent(in) :: binding_name
-        type(select_type_component_binding_query_t) :: query
-        type(derived_type_query_t) :: component_type
-        character(len=:), allocatable :: type_name
-
-        call initialize_component_binding_query(query, arm_node_index, &
-            component_node_index, binding_name)
-        query%component = query_select_type_component_path(arena, &
-            arm_node_index, component_node_index)
-        query%select_type_node_index = query%component%select_type_node_index
-        query%arm_node_index = arm_node_index
-        query%component_node_index = component_node_index
-        query%is_pointer_boundary = query%component%terminal_storage%is_pointer
-        query%is_allocatable_boundary = &
-            query%component%terminal_storage%is_allocatable
-        query%is_polymorphic_boundary = &
-            query%component%terminal_storage%is_polymorphic
-
-        if (query%component%is_refused .or. &
-            .not. query%component%is_resolved) then
-            call refuse_component_binding(query, &
-                component_refusal(query%component))
-            return
-        end if
-        if (len_trim(binding_name) == 0) then
-            call refuse_component_binding(query, &
-                'component binding name is unresolved')
-            return
-        end if
-        if (query%is_pointer_boundary) then
-            call refuse_component_binding(query, &
-                'pointer component is a dynamic storage boundary')
-            return
-        end if
-        if (query%is_allocatable_boundary) then
-            call refuse_component_binding(query, &
-                'allocatable component is an ownership boundary')
-            return
-        end if
-        if (query%is_polymorphic_boundary) then
-            call refuse_component_binding(query, &
-                'polymorphic component has no static binding target')
-            return
-        end if
-        if (.not. query%component%terminal_storage%is_derived .or. &
-            .not. query%component%terminal_storage%is_concrete_derived) then
-            call refuse_component_binding(query, &
-                'component terminal type is not a concrete derived type')
-            return
-        end if
-
-        type_name = declared_type_name(query%component%terminal_storage%type_name)
-        query%component_type_name = type_name
-        query%component_type_index = find_derived_type_by_name_local(arena, &
-            type_name)
-        if (query%component_type_index <= 0) then
-            call refuse_component_binding(query, &
-                'component terminal derived type is unresolved')
-            return
-        end if
-
-        component_type = query_derived_type(arena, query%component_type_index)
-        if (.not. component_type%found) then
-            call refuse_component_binding(query, &
-                'component terminal derived declaration is unresolved')
-            return
-        end if
-        query%is_abstract_type = contains_word(component_type%attribute_clause, &
-            'abstract')
-        if (query%is_abstract_type) then
-            call refuse_component_binding(query, &
-                'abstract component type has no concrete binding storage')
-            return
-        end if
-        query%hierarchy = query_type_binding_hierarchy(arena, &
-            query%component_type_index, binding_name)
-        if (.not. query%hierarchy%found) then
-            call refuse_component_binding(query, &
-                'component binding is unresolved')
-            return
-        end if
-
-        query%is_inherited = query%hierarchy%is_inherited
-        query%is_deferred = query%hierarchy%is_deferred
-        query%is_generic = query%hierarchy%is_generic
-        query%is_ambiguous = query%hierarchy%is_ambiguous
-        query%declaring_type_index = query%hierarchy%declaring_type_index
-        query%binding_node_index = query%hierarchy%binding_node_index
-        query%implementation_node_index = &
-            query%hierarchy%implementation_node_index
-        query%declaring_type_name = query%hierarchy%declaring_type_name
-        query%binding_name = query%hierarchy%binding_name
-        query%implementation = query%hierarchy%implementation
-
-        if (query%is_generic .or. query%is_ambiguous) then
-            call refuse_component_binding(query, &
-                'generic or ambiguous component binding is not selected')
-            return
-        end if
-        if (query%is_deferred) then
-            call refuse_component_binding(query, &
-                'deferred component binding has no implementation')
-            return
-        end if
-        if (.not. query%hierarchy%is_resolved .or. &
-            query%implementation_node_index <= 0 .or. &
-            len_trim(query%implementation) == 0) then
-            call refuse_component_binding(query, &
-                'component binding implementation is unresolved')
-            return
-        end if
-
-        query%found = .true.
-        query%is_resolved = .true.
-    end function query_select_type_component_binding
-
     function query_select_type_component_dispatch(arena, arm_node_index, &
-            call_node_index) result(query)
+                                                  call_node_index) result(query)
         !! Resolve one direct non-generic CALL through a narrowed component.
         !!
         !! The receiver is source-backed (for example ``typed%leaf``) because
@@ -1598,21 +548,21 @@ contains
         character(len=:), allocatable :: selector_error
 
         call initialize_component_dispatch_query(query, arm_node_index, &
-            call_node_index)
+                                                 call_node_index)
         if (.not. arena%has_node_at(arm_node_index)) then
             call refuse_component_dispatch(query, 'SELECT TYPE arm node is absent')
             return
         end if
         if (.not. arena%has_node_at(call_node_index)) then
             call refuse_component_dispatch(query, &
-                'type-bound component call node is absent')
+                                           'type-bound component call node is absent')
             return
         end if
 
         select_index = enclosing_select_type(arena, arm_node_index)
         if (select_index <= 0) then
             call refuse_component_dispatch(query, &
-                'arm is not contained in a SELECT TYPE construct')
+                                      'arm is not contained in a SELECT TYPE construct')
             return
         end if
         query%select_type_node_index = select_index
@@ -1625,7 +575,7 @@ contains
         end if
         if (.not. arm_found) then
             call refuse_component_dispatch(query, &
-                'node is not a SELECT TYPE arm')
+                                           'node is not a SELECT TYPE arm')
             return
         end if
 
@@ -1644,16 +594,16 @@ contains
 
         if (arm%is_class_default) then
             call refuse_component_dispatch(query, &
-                'CLASS DEFAULT has no narrowed component type')
+                                         'CLASS DEFAULT has no narrowed component type')
             return
         end if
         if (arm%is_selector_associate) then
             call resolve_name_at_node(arena, arm%selector_expression_node_index, &
-                arm%selector_name, selector_binding, selector_error)
+                                    arm%selector_name, selector_binding, selector_error)
             if (selector_binding%binding_kind == BINDING_ASSOCIATE_NAME) then
                 query%has_unresolved_alias = .true.
                 call refuse_component_dispatch(query, &
-                    'SELECT TYPE selector is an unresolved alias boundary')
+                                 'SELECT TYPE selector is an unresolved alias boundary')
                 return
             end if
         end if
@@ -1661,18 +611,18 @@ contains
             .not. arm%is_selector_resolved .or. &
             .not. arm%is_concrete_type_resolved) then
             call refuse_component_dispatch(query, &
-                'SELECT TYPE selector or guard is unresolved')
+                                          'SELECT TYPE selector or guard is unresolved')
             return
         end if
 
         direct_call = allocated(arm%body_node_indices) .and. &
-            size(arm%body_node_indices) == 1 .and. &
-            arm%body_node_indices(1) == call_node_index .and. &
-            arena%entries(call_node_index)%parent_index == arm_node_index
+                      size(arm%body_node_indices) == 1 .and. &
+                      arm%body_node_indices(1) == call_node_index .and. &
+                      arena%entries(call_node_index)%parent_index == arm_node_index
         if (.not. direct_call) then
             query%is_nested = .true.
             call refuse_component_dispatch(query, &
-                'component call is not the single direct arm statement')
+                                'component call is not the single direct arm statement')
             return
         end if
         query%call_source_line = arena%entries(call_node_index)%node%line
@@ -1680,15 +630,15 @@ contains
 
         if (.not. is_explicit_call(arena, call_node_index)) then
             call refuse_component_dispatch(query, &
-                'component dispatch requires an explicit CALL statement')
+                               'component dispatch requires an explicit CALL statement')
             return
         end if
         call component_call_parts(arena, call_node_index, receiver_name, &
-            binding_name, is_call)
+                                  binding_name, is_call)
         if (.not. is_call .or. index(trim(receiver_name), '%') <= 0 .or. &
             len_trim(binding_name) == 0) then
             call refuse_component_dispatch(query, &
-                'component receiver or binding identity is unresolved')
+                                 'component receiver or binding identity is unresolved')
             return
         end if
         query%receiver_name = receiver_name
@@ -1700,21 +650,21 @@ contains
             query%has_global_mutable_state = .true.
             query%is_ownership_changing = .true.
             call refuse_component_dispatch(query, &
-                'mutable global selector storage is outside the bounded query')
+                         'mutable global selector storage is outside the bounded query')
             return
         end if
         if (arm%selector_storage%is_pointer .or. &
             arm%selector_storage%is_target) then
             query%has_unresolved_alias = .true.
             call refuse_component_dispatch(query, &
-                'pointer or TARGET selector is an alias boundary')
+                                      'pointer or TARGET selector is an alias boundary')
             return
         end if
         if (arm%selector_storage%is_allocatable .or. &
             arm%selector_storage%is_component) then
             query%is_ownership_changing = .true.
             call refuse_component_dispatch(query, &
-                'selector storage has an ownership-changing component edge')
+                            'selector storage has an ownership-changing component edge')
             return
         end if
         if (arm%selector_storage%rank > 0 .or. &
@@ -1722,27 +672,27 @@ contains
             arm%selector_storage%is_array_section) then
             query%is_array_receiver = .true.
             call refuse_component_dispatch(query, &
-                'narrowed component receiver is array-valued')
+                                          'narrowed component receiver is array-valued')
             return
         end if
 
         if (receiver_has_subscript(receiver_name)) then
             query%is_array_receiver = .true.
             call resolve_narrowed_component_section_receiver(arena, arm, &
-                receiver_name, query%receiver_path, query%component_type_index, &
-                query%component_type_name, query, reason)
+                       receiver_name, query%receiver_path, query%component_type_index, &
+                                               query%component_type_name, query, reason)
         else
             call resolve_narrowed_component_receiver(arena, arm, receiver_name, &
-                query%receiver_path, query%component_type_index, &
-                query%component_type_name, query%is_pointer_boundary, &
-                query%is_allocatable_boundary, query%is_polymorphic_boundary, &
-                query%is_array_receiver, reason)
+                                      query%receiver_path, query%component_type_index, &
+                                 query%component_type_name, query%is_pointer_boundary, &
+                         query%is_allocatable_boundary, query%is_polymorphic_boundary, &
+                                                     query%is_array_receiver, reason)
         end if
         if (query%is_pointer_boundary) query%has_unresolved_alias = .true.
         if (query%is_pointer_boundary .or. query%is_allocatable_boundary .or. &
             query%is_polymorphic_boundary .or. &
             (query%is_array_receiver .and. &
-            .not. query%is_array_section_receiver)) then
+             .not. query%is_array_section_receiver)) then
             if (query%is_pointer_boundary .or. query%is_allocatable_boundary .or. &
                 query%is_polymorphic_boundary) query%is_ownership_changing = &
                 query%is_allocatable_boundary .or. query%is_polymorphic_boundary
@@ -1763,11 +713,11 @@ contains
 
         query%found = .true.
         hierarchy = query_type_binding_hierarchy(arena, &
-            query%component_type_index, binding_name)
+                                               query%component_type_index, binding_name)
         query%hierarchy = hierarchy
         if (.not. hierarchy%found) then
             call refuse_component_dispatch(query, &
-                'component binding hierarchy is unresolved')
+                                           'component binding hierarchy is unresolved')
             return
         end if
         query%declaring_type_index = hierarchy%declaring_type_index
@@ -1790,28 +740,28 @@ contains
 
         if (query%is_generic_binding .or. query%is_ambiguous_target) then
             call refuse_component_dispatch(query, &
-                'generic or ambiguous component binding is not selected')
+                               'generic or ambiguous component binding is not selected')
             return
         end if
         if (query%is_deferred_binding) then
             call refuse_component_dispatch(query, &
-                'deferred component binding has no implementation')
+                                     'deferred component binding has no implementation')
             return
         end if
         if (.not. hierarchy%is_resolved .or. &
             query%implementation_node_index <= 0 .or. &
             len_trim(query%implementation) == 0) then
             call refuse_component_dispatch(query, &
-                'component binding implementation is unresolved')
+                                       'component binding implementation is unresolved')
             return
         end if
 
         query%signature = query_procedure_signature(arena, &
-            query%implementation_node_index)
+                                                    query%implementation_node_index)
         query%is_signature_resolved = query%signature%found
         if (.not. query%is_signature_resolved) then
             call refuse_component_dispatch(query, &
-                'component implementation signature is unresolved')
+                                     'component implementation signature is unresolved')
             return
         end if
         if (query%pass_arg) then
@@ -1819,24 +769,24 @@ contains
                 query%implementation_pass_position <= 0) then
                 query%is_incompatible_pass = .true.
                 call refuse_component_dispatch(query, &
-                    'component implementation PASS metadata is unresolved')
+                                 'component implementation PASS metadata is unresolved')
                 return
             end if
             passed_type = normalized_pass_type( &
-                query%implementation_passed_object_type)
+                          query%implementation_passed_object_type)
             passed_type_index = find_derived_type_by_name_local(arena, &
-                passed_type)
+                                                                passed_type)
             compatible = same_name(passed_type, query%component_type_name)
             if (.not. compatible .and. passed_type_index > 0) then
                 compatible = type_extends(arena, query%component_type_index, &
-                    passed_type_index)
+                                          passed_type_index)
             end if
             if (len_trim(passed_type) == 0 .or. .not. compatible .or. &
                 query%implementation_pass_position > &
                 query%signature%dummy_count) then
                 query%is_incompatible_pass = .true.
                 call refuse_component_dispatch(query, &
-                    'component implementation PASS type is incompatible')
+                                   'component implementation PASS type is incompatible')
                 return
             end if
         end if
@@ -1858,28 +808,28 @@ contains
             storage = query_storage(arena, declaration_index)
             if (.not. storage%found) then
                 call refuse_component_dispatch(query, &
-                    'component path storage is unresolved')
+                                               'component path storage is unresolved')
                 return
             end if
             if (storage%is_module_state .or. storage%is_save_state .or. &
                 storage%is_common_state) then
                 query%has_global_mutable_state = .true.
                 call refuse_component_dispatch(query, &
-                    'mutable global component storage is outside the bounded query')
+                        'mutable global component storage is outside the bounded query')
                 return
             end if
             if (storage%is_pointer .or. storage%is_target) then
                 query%has_unresolved_alias = .true.
                 call refuse_component_dispatch(query, &
-                    'pointer or TARGET component is an alias boundary')
+                                     'pointer or TARGET component is an alias boundary')
                 return
             end if
             if (storage%is_allocatable .or. storage%is_polymorphic .or. &
                 storage%is_unlimited_polymorphic) then
                 query%is_ownership_changing = storage%is_allocatable .or. &
-                    storage%is_polymorphic .or. storage%is_unlimited_polymorphic
+                            storage%is_polymorphic .or. storage%is_unlimited_polymorphic
                 call refuse_component_dispatch(query, &
-                    'component path crosses a dynamic ownership boundary')
+                                  'component path crosses a dynamic ownership boundary')
                 return
             end if
         end do
@@ -1900,24 +850,8 @@ contains
         call initialize_storage(query%terminal_storage)
     end subroutine initialize_component_query
 
-    subroutine initialize_component_binding_query(query, arm_node_index, &
-            component_node_index, binding_name)
-        type(select_type_component_binding_query_t), intent(out) :: query
-        integer, intent(in) :: arm_node_index, component_node_index
-        character(len=*), intent(in) :: binding_name
-
-        query%arm_node_index = arm_node_index
-        query%component_node_index = component_node_index
-        call set_empty(query%component_type_name)
-        call set_empty(query%binding_name)
-        query%binding_name = trim(binding_name)
-        call set_empty(query%declaring_type_name)
-        call set_empty(query%implementation)
-        call set_empty(query%refusal_reason)
-    end subroutine initialize_component_binding_query
-
     subroutine initialize_component_dispatch_query(query, arm_node_index, &
-            call_node_index)
+                                                   call_node_index)
         type(select_type_component_dispatch_query_t), intent(out) :: query
         integer, intent(in) :: arm_node_index, call_node_index
 
@@ -1974,29 +908,6 @@ contains
         end if
     end subroutine refuse_component
 
-    subroutine refuse_component_binding(query, reason)
-        type(select_type_component_binding_query_t), intent(inout) :: query
-        character(len=*), intent(in) :: reason
-
-        query%is_refused = .true.
-        query%is_unresolved = .true.
-        if (len_trim(query%refusal_reason) == 0) then
-            query%refusal_reason = trim(reason)
-        end if
-    end subroutine refuse_component_binding
-
-    function component_refusal(component) result(reason)
-        type(select_type_component_query_t), intent(in) :: component
-        character(len=:), allocatable :: reason
-
-        if (allocated(component%refusal_reason) .and. &
-            len_trim(component%refusal_reason) > 0) then
-            reason = component%refusal_reason
-        else
-            reason = 'SELECT TYPE component path is unresolved'
-        end if
-    end function component_refusal
-
     integer function find_select_type_arm(control, arm_node_index) result(position)
         type(control_statement_query_t), intent(in) :: control
         integer, intent(in) :: arm_node_index
@@ -2027,7 +938,7 @@ contains
                 return
             end if
             select type (node => arena%entries(current)%node)
-                type is (type_guard_block_node)
+            type is (type_guard_block_node)
                 if (current /= arm_node_index) return
             class default
             end select
@@ -2038,7 +949,7 @@ contains
     end function node_is_directly_in_arm
 
     recursive subroutine collect_component_segments(arena, node_index, names, &
-            nodes, root_name)
+                                                    nodes, root_name)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: node_index
         character(len=:), allocatable, intent(out) :: names(:)
@@ -2058,7 +969,7 @@ contains
             return
         end if
         call collect_component_segments(arena, access%base_node_index, &
-            prefix_names, prefix_nodes, root_name)
+                                        prefix_names, prefix_nodes, root_name)
         count = size(prefix_names) + 1
         width = max(1, len_trim(access%component_name))
         if (size(prefix_names) > 0) width = max(width, len(prefix_names))
@@ -2073,7 +984,7 @@ contains
     end subroutine collect_component_segments
 
     integer function find_component_in_hierarchy(arena, type_index, name) &
-            result(component_index)
+        result(component_index)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: type_index
         character(len=*), intent(in) :: name
@@ -2090,7 +1001,7 @@ contains
             if (allocated(derived%component_indices)) then
                 do i = 1, size(derived%component_indices)
                     declaration = query_declaration(arena, &
-                        derived%component_indices(i))
+                                                    derived%component_indices(i))
                     if (declaration%found .and. &
                         same_name(declaration%name, name)) then
                         component_index = declaration%node_index
@@ -2171,7 +1082,7 @@ contains
     end subroutine append_component_path
 
     function query_storage_for_component(arena, node_index, declaration_index) &
-            result(storage)
+        result(storage)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: node_index, declaration_index
         type(storage_query_t) :: storage
@@ -2263,7 +1174,7 @@ contains
         if (query%is_class_default) then
             query%match_kind = SELECT_TYPE_MATCH_DEFAULT
             query%is_resolved = query%found .and. arm%is_selector_resolved .and. &
-                .not. query%is_refused
+                                .not. query%is_refused
             return
         end if
         if (.not. arm%is_concrete_type_resolved) then
@@ -2285,7 +1196,7 @@ contains
         guard_type = query_derived_type(arena, query%concrete_type_index)
         if (guard_type%found) then
             query%is_guard_type_abstract = contains_word( &
-                guard_type%attribute_clause, 'abstract')
+                                           guard_type%attribute_clause, 'abstract')
         end if
         query%is_declared_type_relation_known = &
             arm%is_declared_type_resolved .and. query%declared_type_index > 0
@@ -2293,16 +1204,16 @@ contains
             if (same_name(query%guard_type_name, query%declared_type_name)) then
                 query%is_guard_same_as_declared = .true.
             else if (type_extends(arena, query%concrete_type_index, &
-                    query%declared_type_index)) then
+                                  query%declared_type_index)) then
                 query%is_guard_extension_of_declared = .true.
             else if (type_extends(arena, query%declared_type_index, &
-                    query%concrete_type_index)) then
+                                  query%concrete_type_index)) then
                 query%is_guard_base_of_declared = .true.
             end if
         end if
 
         query%is_resolved = query%found .and. arm%is_selector_resolved .and. &
-            .not. query%is_refused
+                            .not. query%is_refused
         if (.not. query%is_resolved .and. len_trim(query%refusal_reason) == 0) then
             call refuse_branch(query, 'SELECT TYPE branch facts are unresolved')
         end if
@@ -2330,7 +1241,7 @@ contains
             do parent_index = 1, arena%size
                 parent = query_derived_type(arena, parent_index)
                 if (parent%found .and. same_name(parent%name, &
-                    candidate%extends_parent)) exit
+                                                 candidate%extends_parent)) exit
             end do
             if (parent_index > arena%size) return
             if (parent_index == base_index) then
@@ -2357,7 +1268,7 @@ contains
     end subroutine refuse_branch
 
     function query_select_type_dispatch(arena, arm_node_index, call_node_index) &
-            result(query)
+        result(query)
         !! Compose SELECT TYPE arm, concrete binding, and implementation facts.
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: arm_node_index
@@ -2384,7 +1295,7 @@ contains
         select_index = enclosing_select_type(arena, arm_node_index)
         if (select_index <= 0) then
             call refuse_unresolved(query, &
-                'arm is not contained in a SELECT TYPE construct')
+                                   'arm is not contained in a SELECT TYPE construct')
             return
         end if
         query%select_type_node_index = select_index
@@ -2408,7 +1319,7 @@ contains
         end if
         if (.not. arm_found) then
             call refuse_unresolved(query, &
-                'arm is not a SELECT TYPE guard of its enclosing construct')
+                            'arm is not a SELECT TYPE guard of its enclosing construct')
             return
         end if
         call copy_arm_facts(query, arm)
@@ -2425,7 +1336,7 @@ contains
         end if
         if (.not. arm%is_concrete_type_resolved) then
             call refuse_unresolved(query, &
-                'SELECT TYPE guard concrete type is unresolved')
+                                   'SELECT TYPE guard concrete type is unresolved')
         end if
 
         if (arm%is_concrete_type_resolved) then
@@ -2434,7 +1345,7 @@ contains
                 if (index(to_lower(concrete%attribute_clause), 'abstract') > 0) then
                     query%is_abstract_guard = .true.
                     call refuse_unresolved(query, &
-                        'abstract SELECT TYPE guard has unresolved runtime type')
+                               'abstract SELECT TYPE guard has unresolved runtime type')
                 end if
             end if
         end if
@@ -2447,7 +1358,7 @@ contains
             .not. query%is_function_reference) then
             query%is_dynamic_receiver = .true.
             call refuse(query, &
-                'invocation is not an explicit CALL or direct function reference')
+                      'invocation is not an explicit CALL or direct function reference')
         end if
 
         call_facts = query_type_bound_call(arena, call_node_index)
@@ -2486,7 +1397,7 @@ contains
             len_trim(query%binding_name) == 0) return
 
         hierarchy = query_type_binding_hierarchy(arena, &
-            arm%concrete_type_index, query%binding_name)
+                                            arm%concrete_type_index, query%binding_name)
         if (.not. hierarchy%found) then
             call refuse_unresolved(query, 'concrete type-bound target is unresolved')
             return
@@ -2519,16 +1430,16 @@ contains
             len_trim(hierarchy%implementation) == 0 .or. &
             hierarchy%implementation_node_index <= 0) then
             call refuse_unresolved(query, &
-                'concrete type-bound implementation is unresolved')
+                                   'concrete type-bound implementation is unresolved')
             return
         end if
 
         query%signature = query_procedure_signature(arena, &
-            hierarchy%implementation_node_index)
+                                                    hierarchy%implementation_node_index)
         query%is_signature_resolved = query%signature%found
         if (.not. query%is_signature_resolved) then
             call refuse_unresolved(query, &
-                'implementation procedure signature is unresolved')
+                                   'implementation procedure signature is unresolved')
         end if
         call check_pass_compatibility(arena, query, hierarchy)
         if (.not. query%is_signature_resolved) return
@@ -2540,7 +1451,7 @@ contains
     end function query_select_type_dispatch
 
     function query_select_type_generic_dispatch(arena, arm_node_index, &
-            call_node_index) result(query)
+                                                call_node_index) result(query)
         !! Resolve one type-bound generic call after SELECT TYPE narrowing.
         !!
         !! This is intentionally a call-site query rather than an extension
@@ -2558,9 +1469,9 @@ contains
         type(storage_query_t) :: selector_storage
 
         call initialize_generic_dispatch_query(query, arm_node_index, &
-            call_node_index)
+                                               call_node_index)
         dispatch = query_select_type_dispatch(arena, arm_node_index, &
-            call_node_index)
+                                              call_node_index)
         query%select_type_node_index = dispatch%select_type_node_index
         query%concrete_type_index = dispatch%concrete_type_index
         query%selector_name = dispatch%selector_name
@@ -2572,33 +1483,33 @@ contains
         if (selector_storage%is_pointer) then
             query%is_pointer_boundary = .true.
             call refuse_generic_dispatch(query, &
-                'pointer SELECT TYPE selector is a dynamic storage boundary')
+                           'pointer SELECT TYPE selector is a dynamic storage boundary')
             return
         end if
         if (selector_storage%is_allocatable) then
             query%is_allocatable_boundary = .true.
             call refuse_generic_dispatch(query, &
-                'allocatable SELECT TYPE selector is an ownership boundary')
+                            'allocatable SELECT TYPE selector is an ownership boundary')
             return
         end if
         if (.not. dispatch%found) then
             call refuse_generic_dispatch(query, &
-                'SELECT TYPE call is not a direct resolved arm call')
+                                   'SELECT TYPE call is not a direct resolved arm call')
             return
         end if
         if (dispatch%is_class_default) then
             call refuse_generic_dispatch(query, &
-                'CLASS DEFAULT arm has no concrete generic target')
+                                     'CLASS DEFAULT arm has no concrete generic target')
             return
         end if
         if (dispatch%is_abstract_guard) then
             call refuse_generic_dispatch(query, &
-                'abstract SELECT TYPE guard has no concrete generic target')
+                            'abstract SELECT TYPE guard has no concrete generic target')
             return
         end if
         if (dispatch%is_dynamic_receiver .or. dispatch%is_array_receiver) then
             call refuse_generic_dispatch(query, &
-                'generic receiver is dynamic or array-valued')
+                                         'generic receiver is dynamic or array-valued')
             return
         end if
 
@@ -2606,7 +1517,7 @@ contains
         if (len_trim(dispatch%binding_name) == 0 .and. &
             .not. call_facts%found) then
             call refuse_generic_dispatch(query, &
-                'type-bound generic receiver or binding is unresolved')
+                                 'type-bound generic receiver or binding is unresolved')
             return
         end if
         if (len_trim(dispatch%binding_name) > 0) then
@@ -2615,277 +1526,43 @@ contains
             query%generic_name = call_facts%binding_name
         end if
         hierarchy = query_type_binding_hierarchy(arena, &
-            dispatch%concrete_type_index, query%generic_name)
+                                       dispatch%concrete_type_index, query%generic_name)
         if (.not. hierarchy%found) then
             call refuse_generic_dispatch(query, &
-                'narrowed type-bound generic hierarchy is unresolved')
+                                  'narrowed type-bound generic hierarchy is unresolved')
             return
         end if
         query%binding_node_index = hierarchy%binding_node_index
         binding = query_type_binding(arena, hierarchy%binding_node_index)
         if (.not. binding%found) then
             call refuse_generic_dispatch(query, &
-                'type-bound generic interface declaration is unresolved')
+                               'type-bound generic interface declaration is unresolved')
             return
         end if
         query%is_generic_binding = binding%is_generic
         if (binding%is_deferred .or. hierarchy%is_deferred) then
             query%is_deferred_binding = .true.
             call refuse_generic_dispatch(query, &
-                'deferred type-bound generic has no callable implementation')
+                           'deferred type-bound generic has no callable implementation')
             return
         end if
         if (.not. query%is_generic_binding) then
             call refuse_generic_dispatch(query, &
-                'narrowed binding is not a generic interface')
+                                         'narrowed binding is not a generic interface')
             return
         end if
 
         if (dispatch%is_ownership_changing) then
             call refuse_generic_dispatch(query, &
-                'SELECT TYPE selector has an ownership-changing storage edge')
+                          'SELECT TYPE selector has an ownership-changing storage edge')
             return
         end if
 
         call resolve_generic_candidates(arena, call_node_index, binding, query)
     end function query_select_type_generic_dispatch
 
-    function query_type_bound_generic_dispatch(arena, call_node_index) &
-            result(query)
-        !! Resolve one type-bound generic call on a static scalar receiver.
-        !!
-        !! This is the ordinary-receiver counterpart to the narrowed
-        !! SELECT TYPE generic query.  A CLASS, pointer, allocatable, target,
-        !! component, array, global, or otherwise owned receiver remains an
-        !! explicit boundary because its runtime target is not one static
-        !! generic-specific fact.
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: call_node_index
-        type(type_bound_generic_dispatch_query_t) :: query
-        type(type_bound_call_query_t) :: call_facts
-        type(type_binding_query_t) :: binding
-        type(binding_hierarchy_query_t) :: hierarchy
-        integer :: receiver_storage_node
-
-        call initialize_type_bound_generic_dispatch_query(query, &
-            call_node_index)
-        if (.not. arena%has_node_at(call_node_index)) return
-
-        call_facts = query_type_bound_call(arena, call_node_index)
-        if (.not. call_facts%found .or. .not. call_facts%is_generic) return
-
-        query%found = .true.
-        query%receiver_node_index = call_facts%receiver_node_index
-        query%receiver_declaration_index = &
-            call_facts%receiver_declaration_index
-        query%receiver_name = call_facts%receiver_name
-        query%declared_type_index = call_facts%declared_type_index
-        query%declared_type_name = call_facts%declared_type_name
-        query%generic_name = call_facts%binding_name
-        query%binding_node_index = call_facts%binding_node_index
-
-        receiver_storage_node = query%receiver_node_index
-        if (receiver_storage_node <= 0) then
-            receiver_storage_node = query%receiver_declaration_index
-        end if
-        if (receiver_storage_node <= 0) then
-            call refuse_type_bound_generic(query, &
-                'type-bound generic receiver storage is unresolved')
-            return
-        end if
-        query%receiver_storage = query_storage(arena, receiver_storage_node)
-        if (.not. query%receiver_storage%found) then
-            call refuse_type_bound_generic(query, &
-                'type-bound generic receiver storage is unresolved')
-            return
-        end if
-
-        if (call_facts%receiver_path%found .or. &
-            query%receiver_storage%is_component .or. &
-            query%receiver_storage%is_target) then
-            query%has_unresolved_alias = .true.
-        end if
-        if (query%receiver_storage%is_pointer) then
-            query%has_pointer_boundary = .true.
-            query%has_unresolved_alias = .true.
-        end if
-        if (query%receiver_storage%is_allocatable) then
-            query%has_allocatable_boundary = .true.
-        end if
-        query%has_dynamic_receiver = query%receiver_storage%is_polymorphic .or. &
-            query%receiver_storage%is_unlimited_polymorphic
-        query%has_array_receiver = query%receiver_storage%rank > 0 .or. &
-            query%receiver_storage%is_array_element .or. &
-            query%receiver_storage%is_array_section
-        query%has_global_mutable_state = &
-            query%receiver_storage%is_module_state .or. &
-            query%receiver_storage%is_save_state .or. &
-            query%receiver_storage%is_common_state
-        query%has_unsupported_ownership = &
-            query%receiver_storage%is_component .or. &
-            query%receiver_storage%is_allocatable .or. &
-            query%receiver_storage%is_pointer
-
-        if (query%has_unresolved_alias .or. query%has_dynamic_receiver .or. &
-            query%has_pointer_boundary .or. &
-            query%has_allocatable_boundary .or. query%has_array_receiver .or. &
-            query%has_global_mutable_state .or. &
-            query%has_unsupported_ownership) then
-            call refuse_type_bound_generic(query, &
-                'type-bound generic receiver has an unsupported boundary')
-            return
-        end if
-
-        hierarchy = query_type_binding_hierarchy(arena, &
-            query%declared_type_index, query%generic_name)
-        if (.not. hierarchy%found) then
-            call refuse_type_bound_generic(query, &
-                'type-bound generic hierarchy is unresolved')
-            return
-        end if
-        query%binding_node_index = hierarchy%binding_node_index
-        binding = query_type_binding(arena, hierarchy%binding_node_index)
-        if (.not. binding%found) then
-            call refuse_type_bound_generic(query, &
-                'type-bound generic declaration is unresolved')
-            return
-        end if
-        query%is_generic_binding = binding%is_generic
-        query%is_deferred_binding = binding%is_deferred .or. hierarchy%is_deferred
-        query%pass_arg = binding%pass_arg
-        query%is_nopass = .not. query%pass_arg
-        query%pass_name = binding%pass_name
-        if (.not. query%pass_arg) then
-            query%pass_position = 0
-        else if (len_trim(query%pass_name) == 0) then
-            query%pass_position = 1
-        end if
-        if (query%is_deferred_binding) then
-            call refuse_type_bound_generic(query, &
-                'deferred type-bound generic has no callable target')
-            return
-        end if
-        if (.not. query%is_generic_binding) then
-            call refuse_type_bound_generic(query, &
-                'type-bound binding is not a generic interface')
-            return
-        end if
-
-        if (generic_call_has_alias_boundary(arena, call_node_index)) then
-            query%has_unresolved_alias = .true.
-            call refuse_type_bound_generic(query, &
-                'type-bound generic actual has an alias boundary')
-            return
-        end if
-
-        call resolve_type_bound_generic_candidates(arena, call_node_index, &
-            query%declared_type_index, binding, query)
-    end function query_type_bound_generic_dispatch
-
-    subroutine resolve_type_bound_generic_candidates(arena, call_node_index, &
-            declared_type_index, binding, query)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: call_node_index, declared_type_index
-        type(type_binding_query_t), intent(in) :: binding
-        type(type_bound_generic_dispatch_query_t), intent(inout) :: query
-        type(declaration_binding_t) :: candidate_binding
-        character(len=:), allocatable :: error_msg
-        integer, allocatable :: actual_indices(:)
-        integer :: i, match_count, selected
-        logical :: pass_metadata_found
-
-        if (.not. allocated(binding%generic_names) .or. &
-            size(binding%generic_names) == 0) then
-            call refuse_type_bound_generic(query, &
-                'type-bound generic has no concrete specific names')
-            return
-        end if
-
-        call generic_call_actuals(arena, call_node_index, actual_indices)
-        deallocate (query%candidates)
-        allocate (query%candidates(size(binding%generic_names)))
-        match_count = 0
-        selected = 0
-        do i = 1, size(binding%generic_names)
-            query%candidates(i)%procedure_name = binding%generic_names(i)
-            call resolve_name_at_node(arena, call_node_index, &
-                binding%generic_names(i), candidate_binding, error_msg)
-            if (.not. candidate_binding%found .or. &
-                (candidate_binding%binding_kind /= BINDING_FUNCTION .and. &
-                candidate_binding%binding_kind /= BINDING_SUBROUTINE)) then
-                query%candidates(i)%has_unknown_types = .true.
-                cycle
-            end if
-            query%candidates(i)%procedure_node_index = candidate_binding%node_index
-            query%candidates(i)%implementation_node_index = candidate_binding%node_index
-            query%candidates(i)%implementation = binding%generic_names(i)
-            query%candidates(i)%signature = query_procedure_signature(arena, &
-                candidate_binding%node_index)
-            query%candidates(i)%found = query%candidates(i)%signature%found
-            if (.not. query%candidates(i)%found) then
-                query%candidates(i)%has_unknown_types = .true.
-                cycle
-            end if
-
-            call resolve_specific_pass_metadata(arena, declared_type_index, &
-                binding%generic_names(i), query%candidates(i)%pass_arg, &
-                query%candidates(i)%pass_name, pass_metadata_found)
-            if (.not. pass_metadata_found) then
-                query%candidates(i)%has_unknown_types = .true.
-                cycle
-            end if
-            query%candidates(i)%is_nopass = .not. query%candidates(i)%pass_arg
-            query%candidates(i)%pass_metadata_resolved = .true.
-            if (.not. query%candidates(i)%pass_arg) then
-                query%candidates(i)%pass_position = 0
-            else if (len_trim(query%candidates(i)%pass_name) == 0) then
-                query%candidates(i)%pass_position = 1
-            else
-                query%candidates(i)%pass_position = find_signature_dummy( &
-                    query%candidates(i)%signature, &
-                    query%candidates(i)%pass_name)
-            end if
-            if (query%candidates(i)%pass_arg .and. &
-                query%candidates(i)%pass_position <= 0) then
-                query%candidates(i)%has_unknown_types = .true.
-                cycle
-            end if
-
-            call match_generic_candidate(arena, actual_indices, &
-                query%candidates(i), query%candidates(i)%pass_arg, &
-                query%candidates(i)%pass_name)
-            if (.not. query%candidates(i)%is_match) cycle
-            query%candidates(i)%has_global_mutable_state = &
-                procedure_has_global_mutable_state(arena, &
-                candidate_binding%node_index)
-            match_count = match_count + 1
-            selected = i
-        end do
-
-        if (match_count > 1) then
-            query%is_ambiguous = .true.
-            call refuse_type_bound_generic(query, &
-                'more than one type-bound generic specific matches exactly')
-        else if (match_count == 0) then
-            call refuse_type_bound_generic(query, &
-                'no type-bound generic specific matches exactly')
-        else if (query%candidates(selected)%has_global_mutable_state) then
-            query%has_global_mutable_state = .true.
-            call refuse_type_bound_generic(query, &
-                'selected type-bound generic has active global state')
-        else
-            query%selected_candidate_index = selected
-            query%selected_procedure_node_index = &
-                query%candidates(selected)%procedure_node_index
-            query%signature = query%candidates(selected)%signature
-            query%selected_pass_position = query%candidates(selected)%pass_position
-            query%selected_pass_name = query%candidates(selected)%pass_name
-            query%is_resolved = .true.
-        end if
-    end subroutine resolve_type_bound_generic_candidates
-
     subroutine resolve_specific_pass_metadata(arena, derived_type_index, &
-            specific_name, pass_arg, pass_name, found)
+                                              specific_name, pass_arg, pass_name, found)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: derived_type_index
         character(len=*), intent(in) :: specific_name
@@ -2914,59 +1591,13 @@ contains
                 return
             end do
             parent_index = find_derived_type_by_name_local(arena, &
-                derived%extends_parent)
+                                                           derived%extends_parent)
             if (parent_index <= 0) return
             current_index = parent_index
             guard = guard + 1
             if (guard > arena%size) return
         end do
     end subroutine resolve_specific_pass_metadata
-
-    logical function generic_call_has_alias_boundary(arena, call_node_index) &
-            result(has_alias)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: call_node_index
-        integer, allocatable :: actual_indices(:)
-        type(storage_query_t) :: storage
-        character(len=:), allocatable :: keyword
-        integer :: i, actual_value
-        logical :: is_keyword
-
-        has_alias = .false.
-        call generic_call_actuals(arena, call_node_index, actual_indices)
-        do i = 1, size(actual_indices)
-            call generic_actual_info(arena, actual_indices(i), keyword, &
-                actual_value, is_keyword)
-            if (actual_value <= 0) cycle
-            storage = query_storage(arena, actual_value)
-            if (.not. storage%found) cycle
-            if (storage%is_pointer .or. storage%is_target .or. &
-                storage%is_allocatable .or. storage%is_component) then
-                has_alias = .true.
-                return
-            end if
-        end do
-    end function generic_call_has_alias_boundary
-
-    logical function procedure_has_global_mutable_state(arena, procedure_index) &
-            result(has_global)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: procedure_index
-        type(global_reference_query_t), allocatable :: references(:)
-        type(declaration_query_t) :: declaration
-        integer :: i
-
-        has_global = .false.
-        references = query_active_global_references(arena, procedure_index)
-        do i = 1, size(references)
-            declaration = query_declaration(arena, &
-                references(i)%declaration_node_index)
-            if (declaration%found .and. .not. declaration%is_parameter) then
-                has_global = .true.
-                return
-            end if
-        end do
-    end function procedure_has_global_mutable_state
 
     subroutine resolve_generic_candidates(arena, call_node_index, binding, query)
         !! Fill the exact candidate set shared by selector and component calls.
@@ -2984,7 +1615,7 @@ contains
         if (.not. allocated(binding%generic_names) .or. &
             size(binding%generic_names) == 0) then
             call refuse_generic_dispatch(query, &
-                'type-bound generic has no concrete specific names')
+                                    'type-bound generic has no concrete specific names')
             return
         end if
 
@@ -2996,10 +1627,10 @@ contains
         do i = 1, size(binding%generic_names)
             query%candidates(i)%procedure_name = binding%generic_names(i)
             call resolve_name_at_node(arena, call_node_index, &
-                binding%generic_names(i), candidate_binding, error_msg)
+                                 binding%generic_names(i), candidate_binding, error_msg)
             if (.not. candidate_binding%found .or. &
                 (candidate_binding%binding_kind /= BINDING_FUNCTION .and. &
-                candidate_binding%binding_kind /= BINDING_SUBROUTINE)) then
+                 candidate_binding%binding_kind /= BINDING_SUBROUTINE)) then
                 query%candidates(i)%has_unknown_types = .true.
                 cycle
             end if
@@ -3007,15 +1638,15 @@ contains
             query%candidates(i)%implementation_node_index = candidate_binding%node_index
             query%candidates(i)%implementation = binding%generic_names(i)
             query%candidates(i)%signature = query_procedure_signature(arena, &
-                candidate_binding%node_index)
+                                                           candidate_binding%node_index)
             query%candidates(i)%found = query%candidates(i)%signature%found
             if (.not. query%candidates(i)%found) then
                 query%candidates(i)%has_unknown_types = .true.
                 cycle
             end if
             call resolve_specific_pass_metadata(arena, query%concrete_type_index, &
-                binding%generic_names(i), specific_pass_arg, specific_pass_name, &
-                specific_pass_found)
+                      binding%generic_names(i), specific_pass_arg, specific_pass_name, &
+                                                specific_pass_found)
             if (specific_pass_found) then
                 query%candidates(i)%pass_metadata_resolved = .true.
                 query%candidates(i)%pass_arg = specific_pass_arg
@@ -3033,7 +1664,7 @@ contains
                 specific_pass_position = 1
             else
                 specific_pass_position = find_signature_dummy( &
-                    query%candidates(i)%signature, query%candidates(i)%pass_name)
+                           query%candidates(i)%signature, query%candidates(i)%pass_name)
             end if
             query%candidates(i)%pass_position = specific_pass_position
             if (query%candidates(i)%pass_arg .and. specific_pass_position <= 0) then
@@ -3041,8 +1672,8 @@ contains
                 cycle
             end if
             call match_generic_candidate(arena, actual_indices, &
-                query%candidates(i), query%candidates(i)%pass_arg, &
-                query%candidates(i)%pass_name)
+                                    query%candidates(i), query%candidates(i)%pass_arg, &
+                                         query%candidates(i)%pass_name)
             if (query%candidates(i)%is_match) then
                 match_count = match_count + 1
                 selected = i
@@ -3053,10 +1684,10 @@ contains
         if (match_count > 1) then
             query%is_ambiguous = .true.
             call refuse_generic_dispatch(query, &
-                'more than one type-bound generic specific matches exactly')
+                            'more than one type-bound generic specific matches exactly')
         else if (match_count == 0) then
             call refuse_generic_dispatch(query, &
-                'no type-bound generic specific matches exactly')
+                                       'no type-bound generic specific matches exactly')
         else
             query%selected_candidate_index = selected
             query%selected_procedure_node_index = &
@@ -3066,168 +1697,8 @@ contains
         end if
     end subroutine resolve_generic_candidates
 
-    function query_select_type_component_generic_dispatch(arena, &
-            arm_node_index, call_node_index) result(query)
-        !! Resolve one type-bound generic call through a narrowed component.
-        !!
-        !! Unlike query_select_type_generic_dispatch, the receiver is a
-        !! component designator rooted in the narrowed SELECT TYPE selector.
-        !! The component path is source-backed for explicit CALL syntax, so no
-        !! synthetic AST receiver is created.
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: arm_node_index
-        integer, intent(in) :: call_node_index
-        type(select_type_component_generic_dispatch_query_t) :: query
-        type(control_statement_query_t) :: control
-        type(select_type_arm_query_t) :: arm
-        type(select_type_dispatch_query_t) :: direct_query
-        type(binding_hierarchy_query_t) :: hierarchy
-        type(type_binding_query_t) :: binding
-        type(select_type_generic_dispatch_query_t) :: generic_query
-        character(len=:), allocatable :: receiver_name, binding_name, reason
-        logical :: is_call
-        integer :: select_index, arm_position
-
-        call initialize_component_generic_dispatch_query(query, &
-            arm_node_index, call_node_index)
-        if (.not. arena%has_node_at(arm_node_index)) then
-            call refuse_component_generic_dispatch(query, &
-                'SELECT TYPE arm node is absent')
-            return
-        end if
-        if (.not. arena%has_node_at(call_node_index)) then
-            call refuse_component_generic_dispatch(query, &
-                'type-bound generic call node is absent')
-            return
-        end if
-
-        select_index = enclosing_select_type(arena, arm_node_index)
-        if (select_index <= 0) then
-            call refuse_component_generic_dispatch(query, &
-                'arm is not contained in a SELECT TYPE construct')
-            return
-        end if
-        query%select_type_node_index = select_index
-        control = query_control_statement(arena, select_index)
-        arm_position = find_select_type_arm(control, arm_node_index)
-        if (arm_position <= 0) then
-            call refuse_component_generic_dispatch(query, &
-                'node is not a SELECT TYPE arm')
-            return
-        end if
-        arm = control%type_arms(arm_position)
-        if (arm%is_selector_associate) then
-            query%selector_name = arm%selector_associate_name
-        else
-            query%selector_name = arm%selector_name
-        end if
-        if (arm%is_class_default) then
-            call refuse_component_generic_dispatch(query, &
-                'CLASS DEFAULT arm has no narrowed component type')
-            return
-        end if
-        if (arm%is_unresolved .or. arm%is_invalid .or. &
-            .not. arm%is_selector_resolved .or. &
-            .not. arm%is_concrete_type_resolved) then
-            call refuse_component_generic_dispatch(query, &
-                'SELECT TYPE selector or guard is unresolved')
-            return
-        end if
-
-        call initialize_query(direct_query, arm_node_index, call_node_index)
-        if (.not. direct_call_in_arm(arena, arm, call_node_index, direct_query)) then
-            call refuse_component_generic_dispatch(query, &
-                'generic component call is not the single direct arm statement')
-            return
-        end if
-        if (.not. is_explicit_call(arena, call_node_index)) then
-            query%is_dynamic_receiver = .true.
-            call refuse_component_generic_dispatch(query, &
-                'generic component call is not an explicit CALL statement')
-            return
-        end if
-
-        call component_call_parts(arena, call_node_index, receiver_name, &
-            binding_name, is_call)
-        if (.not. is_call) then
-            call refuse_component_generic_dispatch(query, &
-                'call receiver is not a component designator')
-            return
-        end if
-        query%receiver_name = receiver_name
-        query%generic_name = binding_name
-
-        call resolve_narrowed_component_receiver(arena, arm, receiver_name, &
-            query%receiver_path, query%component_type_index, &
-            query%component_type_name, query%is_pointer_boundary, &
-            query%is_allocatable_boundary, query%is_polymorphic_boundary, &
-            query%is_array_receiver, reason)
-        if (query%is_pointer_boundary .or. query%is_allocatable_boundary .or. &
-            query%is_polymorphic_boundary .or. query%is_array_receiver) then
-            call refuse_component_generic_dispatch(query, reason)
-            return
-        end if
-        if (.not. query%receiver_path%found .or. &
-            query%component_type_index <= 0) then
-            call refuse_component_generic_dispatch(query, reason)
-            return
-        end if
-
-        hierarchy = query_type_binding_hierarchy(arena, &
-            query%component_type_index, binding_name)
-        if (.not. hierarchy%found) then
-            call refuse_component_generic_dispatch(query, &
-                'narrowed component generic hierarchy is unresolved')
-            return
-        end if
-        query%binding_node_index = hierarchy%binding_node_index
-        binding = query_type_binding(arena, hierarchy%binding_node_index)
-        if (.not. binding%found) then
-            call refuse_component_generic_dispatch(query, &
-                'component generic interface declaration is unresolved')
-            return
-        end if
-        if (binding%is_deferred .or. hierarchy%is_deferred) then
-            query%is_deferred_binding = .true.
-            call refuse_component_generic_dispatch(query, &
-                'deferred component generic has no callable implementation')
-            return
-        end if
-        if (.not. binding%is_generic) then
-            call refuse_component_generic_dispatch(query, &
-                'narrowed component binding is not a generic interface')
-            return
-        end if
-        query%is_generic_binding = .true.
-
-        call initialize_generic_dispatch_query(generic_query, arm_node_index, &
-            call_node_index)
-        generic_query%select_type_node_index = select_index
-        generic_query%concrete_type_index = query%component_type_index
-        generic_query%generic_name = binding_name
-        generic_query%is_generic_binding = .true.
-        generic_query%is_pointer_boundary = query%is_pointer_boundary
-        generic_query%is_allocatable_boundary = query%is_allocatable_boundary
-        call resolve_generic_candidates(arena, call_node_index, binding, &
-            generic_query)
-
-        query%found = generic_query%found
-        query%is_resolved = generic_query%is_resolved
-        query%is_unresolved = generic_query%is_unresolved
-        query%is_refused = generic_query%is_refused
-        query%is_ambiguous = generic_query%is_ambiguous
-        query%selected_candidate_index = generic_query%selected_candidate_index
-        query%selected_procedure_node_index = &
-            generic_query%selected_procedure_node_index
-        query%candidates = generic_query%candidates
-        query%signature = generic_query%signature
-        if (allocated(generic_query%refusal_reason)) then
-            query%refusal_reason = generic_query%refusal_reason
-        end if
-    end function query_select_type_component_generic_dispatch
-
     subroutine component_call_parts(arena, call_node_index, receiver_name, &
-            binding_name, is_call)
+                                    binding_name, is_call)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: call_node_index
         character(len=:), allocatable, intent(out) :: receiver_name
@@ -3241,7 +1712,7 @@ contains
         is_call = .false.
         if (.not. arena%has_node_at(call_node_index)) return
         select type (node => arena%entries(call_node_index)%node)
-            type is (subroutine_call_node)
+        type is (subroutine_call_node)
             if (.not. allocated(node%name)) return
             designator = trim(node%name)
             separator = index(designator, '%', back=.true.)
@@ -3266,8 +1737,8 @@ contains
     end function receiver_has_subscript
 
     subroutine resolve_narrowed_component_section_receiver(arena, arm, &
-            receiver_name, path, component_type_index, component_type_name, &
-            query, refusal_reason)
+                       receiver_name, path, component_type_index, component_type_name, &
+                                                           query, refusal_reason)
         type(ast_arena_t), intent(in) :: arena
         type(select_type_arm_query_t), intent(in) :: arm
         character(len=*), intent(in) :: receiver_name
@@ -3354,9 +1825,9 @@ contains
             end if
 
             component_index = find_component_in_hierarchy(arena, current_type, &
-                segment)
+                                                          segment)
             if (component_index <= 0) then
-                refusal_reason = 'component receiver is absent from the narrowed type hierarchy'
+        refusal_reason = 'component receiver is absent from the narrowed type hierarchy'
                 return
             end if
             declaration = query_declaration(arena, component_index)
@@ -3393,19 +1864,19 @@ contains
             if (last_segment) then
                 if (storage%rank /= 1 .or. storage%is_array_element .or. &
                     storage%is_array_section) then
-                    refusal_reason = 'component array section requires a rank-one array component'
+          refusal_reason = 'component array section requires a rank-one array component'
                     return
                 end if
                 if (.not. storage%is_derived .or. &
                     .not. storage%is_concrete_derived) then
-                    refusal_reason = 'component array section element type is not concrete'
+                 refusal_reason = 'component array section element type is not concrete'
                     return
                 end if
                 component_type_name = type_name
                 component_type_index = find_derived_type_by_name_local(arena, &
-                    type_name)
+                                                                       type_name)
                 if (component_type_index <= 0) then
-                    refusal_reason = 'component array section element type is unresolved'
+                   refusal_reason = 'component array section element type is unresolved'
                     return
                 end if
                 exit
@@ -3551,8 +2022,8 @@ contains
     end function parse_integer_literal_text
 
     subroutine resolve_narrowed_component_receiver(arena, arm, receiver_name, &
-            path, component_type_index, component_type_name, is_pointer, &
-            is_allocatable, is_polymorphic, is_array, refusal_reason)
+                          path, component_type_index, component_type_name, is_pointer, &
+                               is_allocatable, is_polymorphic, is_array, refusal_reason)
         type(ast_arena_t), intent(in) :: arena
         type(select_type_arm_query_t), intent(in) :: arm
         character(len=*), intent(in) :: receiver_name
@@ -3634,9 +2105,9 @@ contains
             end if
 
             component_index = find_component_in_hierarchy(arena, current_type, &
-                segment)
+                                                          segment)
             if (component_index <= 0) then
-                refusal_reason = 'component receiver is absent from the narrowed type hierarchy'
+        refusal_reason = 'component receiver is absent from the narrowed type hierarchy'
                 return
             end if
             declaration = query_declaration(arena, component_index)
@@ -3676,7 +2147,7 @@ contains
             end if
             if (.not. storage%is_derived .or. &
                 .not. storage%is_concrete_derived) then
-                refusal_reason = 'component receiver type is not a concrete derived type'
+               refusal_reason = 'component receiver type is not a concrete derived type'
                 return
             end if
 
@@ -3684,7 +2155,7 @@ contains
             if (last_segment) then
                 component_type_name = type_name
                 component_type_index = find_derived_type_by_name_local(arena, &
-                    type_name)
+                                                                       type_name)
                 if (component_type_index <= 0) then
                     refusal_reason = 'component receiver type is unresolved'
                     return
@@ -3715,35 +2186,8 @@ contains
         path%is_unlimited_polymorphic = storage%is_unlimited_polymorphic
     end subroutine resolve_narrowed_component_receiver
 
-    subroutine initialize_component_generic_dispatch_query(query, &
-            arm_node_index, call_node_index)
-        type(select_type_component_generic_dispatch_query_t), intent(out) :: query
-        integer, intent(in) :: arm_node_index, call_node_index
-
-        query%arm_node_index = arm_node_index
-        query%call_node_index = call_node_index
-        call set_empty(query%selector_name)
-        call set_empty(query%receiver_name)
-        call set_empty(query%component_type_name)
-        call set_empty(query%generic_name)
-        call set_empty(query%refusal_reason)
-        call initialize_component_path(query%receiver_path)
-        allocate (query%candidates(0))
-    end subroutine initialize_component_generic_dispatch_query
-
-    subroutine refuse_component_generic_dispatch(query, reason)
-        type(select_type_component_generic_dispatch_query_t), intent(inout) :: query
-        character(len=*), intent(in) :: reason
-
-        query%is_refused = .true.
-        query%is_unresolved = .true.
-        if (len_trim(query%refusal_reason) == 0) then
-            query%refusal_reason = trim(reason)
-        end if
-    end subroutine refuse_component_generic_dispatch
-
     subroutine initialize_generic_dispatch_query(query, arm_node_index, &
-            call_node_index)
+                                                 call_node_index)
         type(select_type_generic_dispatch_query_t), intent(out) :: query
         integer, intent(in) :: arm_node_index, call_node_index
 
@@ -3755,264 +2199,6 @@ contains
         call set_empty(query%refusal_reason)
         allocate (query%candidates(0))
     end subroutine initialize_generic_dispatch_query
-
-    subroutine initialize_type_bound_generic_dispatch_query(query, &
-            call_node_index)
-        type(type_bound_generic_dispatch_query_t), intent(out) :: query
-        integer, intent(in) :: call_node_index
-
-        query%call_node_index = call_node_index
-        call set_empty(query%receiver_name)
-        call set_empty(query%declared_type_name)
-        call set_empty(query%generic_name)
-        call set_empty(query%pass_name)
-        call set_empty(query%selected_pass_name)
-        call set_empty(query%refusal_reason)
-        call initialize_storage(query%receiver_storage)
-        allocate (query%candidates(0))
-    end subroutine initialize_type_bound_generic_dispatch_query
-
-    subroutine refuse_type_bound_generic(query, reason)
-        type(type_bound_generic_dispatch_query_t), intent(inout) :: query
-        character(len=*), intent(in) :: reason
-
-        query%is_refused = .true.
-        query%is_unresolved = .true.
-        if (len_trim(query%refusal_reason) == 0) then
-            query%refusal_reason = trim(reason)
-        end if
-    end subroutine refuse_type_bound_generic
-
-    subroutine initialize_owned_array_generic_query(query, arm_node_index, &
-            call_node_index)
-        type(select_type_owned_array_generic_dispatch_query_t), intent(out) :: query
-        integer, intent(in) :: arm_node_index, call_node_index
-
-        query%arm_node_index = arm_node_index
-        query%call_node_index = call_node_index
-        call set_empty(query%selector_name)
-        call set_empty(query%receiver_name)
-        call set_empty(query%declared_type_name)
-        call set_empty(query%dynamic_type_name)
-        call set_empty(query%generic_name)
-        call set_empty(query%pass_name)
-        call set_empty(query%selected_pass_name)
-        call set_empty(query%refusal_reason)
-        call initialize_storage(query%receiver_storage)
-        allocate (query%candidates(0))
-    end subroutine initialize_owned_array_generic_query
-
-    subroutine initialize_owned_array_dispatch_query(query, arm_node_index, &
-            call_node_index)
-        type(select_type_owned_array_dispatch_query_t), intent(out) :: query
-        integer, intent(in) :: arm_node_index, call_node_index
-
-        query%arm_node_index = arm_node_index
-        query%call_node_index = call_node_index
-        call set_empty(query%selector_name)
-        call set_empty(query%receiver_name)
-        call set_empty(query%declared_type_name)
-        call set_empty(query%dynamic_type_name)
-        call set_empty(query%binding_name)
-        call set_empty(query%declaring_type_name)
-        call set_empty(query%implementation)
-        call set_empty(query%pass_name)
-        call set_empty(query%implementation_pass_name)
-        call set_empty(query%implementation_passed_object_type)
-        call set_empty(query%refusal_reason)
-        call initialize_storage(query%receiver_storage)
-    end subroutine initialize_owned_array_dispatch_query
-
-    subroutine copy_owned_array_dispatch_identity(query)
-        type(select_type_owned_array_dispatch_query_t), intent(inout) :: query
-
-        query%found = query%owned_array%found
-        query%is_owned_array = query%owned_array%is_owned_array
-        query%has_global_mutable_state = &
-            query%owned_array%has_global_mutable_state
-        query%has_unresolved_alias = query%owned_array%has_unresolved_alias
-        query%has_control_flow_boundary = &
-            query%owned_array%has_control_flow_boundary
-        query%select_type_node_index = &
-            query%owned_array%select_type_node_index
-        query%selector_declaration_index = &
-            query%owned_array%selector_declaration_index
-        query%declared_type_index = query%owned_array%declared_type_index
-        query%dynamic_type_index = query%owned_array%dynamic_type_index
-        query%selector_name = query%owned_array%selector_name
-        query%declared_type_name = query%owned_array%declared_type_name
-        query%dynamic_type_name = query%owned_array%dynamic_type_name
-    end subroutine copy_owned_array_dispatch_identity
-
-    subroutine refuse_owned_array_dispatch(query, reason)
-        type(select_type_owned_array_dispatch_query_t), intent(inout) :: query
-        character(len=*), intent(in) :: reason
-
-        query%is_refused = .true.
-        query%is_unresolved = .true.
-        if (len_trim(query%refusal_reason) == 0) then
-            query%refusal_reason = trim(reason)
-        end if
-    end subroutine refuse_owned_array_dispatch
-
-    subroutine copy_owned_array_generic_identity(query)
-        type(select_type_owned_array_generic_dispatch_query_t), intent(inout) :: query
-
-        query%found = query%owned_array%found
-        query%is_owned_array = query%owned_array%is_owned_array
-        query%has_global_mutable_state = &
-            query%owned_array%has_global_mutable_state
-        query%has_unresolved_alias = query%owned_array%has_unresolved_alias
-        query%has_control_flow_boundary = &
-            query%owned_array%has_control_flow_boundary
-        query%select_type_node_index = &
-            query%owned_array%select_type_node_index
-        query%selector_declaration_index = &
-            query%owned_array%selector_declaration_index
-        query%declared_type_index = query%owned_array%declared_type_index
-        query%dynamic_type_index = query%owned_array%dynamic_type_index
-        query%selector_name = query%owned_array%selector_name
-        query%declared_type_name = query%owned_array%declared_type_name
-        query%dynamic_type_name = query%owned_array%dynamic_type_name
-    end subroutine copy_owned_array_generic_identity
-
-    subroutine resolve_owned_array_generic_candidates(arena, call_node_index, &
-            binding, query)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: call_node_index
-        type(type_binding_query_t), intent(in) :: binding
-        type(select_type_owned_array_generic_dispatch_query_t), intent(inout) :: query
-        type(declaration_binding_t) :: candidate_binding
-        character(len=:), allocatable :: error_msg
-        integer, allocatable :: actual_indices(:)
-        type(binding_hierarchy_query_t) :: specific_hierarchy
-        integer :: i, match_count, selected
-
-        if (.not. allocated(binding%generic_names) .or. &
-            size(binding%generic_names) == 0) then
-            call refuse_owned_array_generic(query, &
-                'owned-array generic has no concrete specific names')
-            return
-        end if
-
-        call generic_call_actuals(arena, call_node_index, actual_indices)
-        deallocate (query%candidates)
-        allocate (query%candidates(size(binding%generic_names)))
-        match_count = 0
-        selected = 0
-        do i = 1, size(binding%generic_names)
-            query%candidates(i)%procedure_name = binding%generic_names(i)
-            call resolve_name_at_node(arena, call_node_index, &
-                binding%generic_names(i), candidate_binding, error_msg)
-            if (.not. candidate_binding%found .or. &
-                (candidate_binding%binding_kind /= BINDING_FUNCTION .and. &
-                candidate_binding%binding_kind /= BINDING_SUBROUTINE)) then
-                query%candidates(i)%has_unknown_types = .true.
-                cycle
-            end if
-            query%candidates(i)%procedure_node_index = candidate_binding%node_index
-            query%candidates(i)%implementation_node_index = candidate_binding%node_index
-            query%candidates(i)%implementation = binding%generic_names(i)
-            query%candidates(i)%signature = query_procedure_signature(arena, &
-                candidate_binding%node_index)
-            query%candidates(i)%found = query%candidates(i)%signature%found
-            if (.not. query%candidates(i)%found) then
-                query%candidates(i)%has_unknown_types = .true.
-                cycle
-            end if
-            specific_hierarchy = query_type_binding_hierarchy(arena, &
-                query%dynamic_type_index, binding%generic_names(i))
-            if (.not. specific_hierarchy%found) then
-                query%candidates(i)%has_unknown_types = .true.
-                cycle
-            end if
-            query%candidates(i)%pass_metadata_resolved = .true.
-            query%candidates(i)%pass_arg = specific_hierarchy%pass_arg
-            query%candidates(i)%is_nopass = .not. specific_hierarchy%pass_arg
-            query%candidates(i)%pass_name = specific_hierarchy%pass_name
-            if (.not. query%candidates(i)%pass_arg) then
-                query%candidates(i)%pass_position = 0
-            else if (len_trim(query%candidates(i)%pass_name) == 0) then
-                query%candidates(i)%pass_position = 1
-            else
-                query%candidates(i)%pass_position = find_signature_dummy( &
-                    query%candidates(i)%signature, &
-                    query%candidates(i)%pass_name)
-            end if
-            if (query%candidates(i)%pass_arg .and. &
-                query%candidates(i)%pass_position <= 0) then
-                query%candidates(i)%has_unknown_types = .true.
-                cycle
-            end if
-            call match_generic_candidate(arena, actual_indices, &
-                query%candidates(i), query%candidates(i)%pass_arg, &
-                query%candidates(i)%pass_name)
-            if (query%candidates(i)%is_match) then
-                match_count = match_count + 1
-                selected = i
-            end if
-        end do
-
-        query%found = .true.
-        if (match_count > 1) then
-            query%is_ambiguous = .true.
-            call refuse_owned_array_generic(query, &
-                'more than one owned-array generic specific matches exactly')
-        else if (match_count == 0) then
-            call refuse_owned_array_generic(query, &
-                'no owned-array generic specific matches exactly')
-        else
-            query%selected_candidate_index = selected
-            query%selected_procedure_node_index = &
-                query%candidates(selected)%procedure_node_index
-            query%signature = query%candidates(selected)%signature
-            query%selected_pass_metadata_resolved = &
-                query%candidates(selected)%pass_metadata_resolved
-            query%selected_pass_arg = query%candidates(selected)%pass_arg
-            query%selected_is_nopass = query%candidates(selected)%is_nopass
-            query%selected_pass_position = &
-                query%candidates(selected)%pass_position
-            query%selected_pass_name = query%candidates(selected)%pass_name
-            query%is_resolved = .true.
-        end if
-    end subroutine resolve_owned_array_generic_candidates
-
-    logical function owned_array_element_receiver(receiver, selector) result(is_element)
-        character(len=*), intent(in) :: receiver, selector
-        character(len=:), allocatable :: prefix
-        integer :: open_paren
-
-        is_element = .false.
-        if (len_trim(receiver) <= len_trim(selector)) return
-        prefix = trim(receiver)
-        open_paren = index(prefix, '(')
-        if (open_paren /= len_trim(selector) + 1) return
-        if (.not. same_name(prefix(:open_paren - 1), selector)) return
-        is_element = len_trim(prefix(open_paren + 1:)) > 1 .and. &
-            prefix(len_trim(prefix):len_trim(prefix)) == ')'
-    end function owned_array_element_receiver
-
-    logical function owned_array_receiver_is_section(receiver) result(is_section)
-        character(len=*), intent(in) :: receiver
-        integer :: open_paren, close_paren
-
-        is_section = .false.
-        open_paren = index(trim(receiver), '(')
-        close_paren = index(trim(receiver), ')', back=.true.)
-        if (open_paren <= 0 .or. close_paren <= open_paren) return
-        is_section = index(receiver(open_paren + 1:close_paren - 1), ':') > 0
-    end function owned_array_receiver_is_section
-
-    subroutine refuse_owned_array_generic(query, reason)
-        type(select_type_owned_array_generic_dispatch_query_t), intent(inout) :: query
-        character(len=*), intent(in) :: reason
-
-        query%is_refused = .true.
-        query%is_unresolved = .true.
-        if (len_trim(query%refusal_reason) == 0) then
-            query%refusal_reason = trim(reason)
-        end if
-    end subroutine refuse_owned_array_generic
 
     subroutine refuse_generic_dispatch(query, reason)
         type(select_type_generic_dispatch_query_t), intent(inout) :: query
@@ -4036,16 +2222,16 @@ contains
         allocate (actual_indices(0))
         if (.not. arena%has_node_at(call_node_index)) return
         select type (node => arena%entries(call_node_index)%node)
-            type is (subroutine_call_node)
+        type is (subroutine_call_node)
             if (allocated(node%arg_indices)) actual_indices = node%arg_indices
-            type is (call_or_subscript_node)
+        type is (call_or_subscript_node)
             if (allocated(node%arg_indices)) actual_indices = node%arg_indices
         class default
         end select
     end subroutine generic_call_actuals
 
     subroutine match_generic_candidate(arena, actual_indices, candidate, &
-            pass_arg, pass_name)
+                                       pass_arg, pass_name)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: actual_indices(:)
         type(select_type_generic_candidate_query_t), intent(inout) :: candidate
@@ -4071,7 +2257,7 @@ contains
                 pass_position = 1
             else
                 pass_position = find_signature_dummy(candidate%signature, &
-                    pass_name)
+                                                     pass_name)
             end if
             if (pass_position <= 0) return
         end if
@@ -4080,7 +2266,7 @@ contains
         valid = .true.
         do i = 1, size(actual_indices)
             call generic_actual_info(arena, actual_indices(i), keyword, &
-                actual_value, is_keyword)
+                                     actual_value, is_keyword)
             if (actual_value <= 0) then
                 valid = .false.
                 exit
@@ -4090,7 +2276,7 @@ contains
                 if (dummy == pass_position) dummy = 0
             else
                 do while (next_dummy <= candidate%signature%dummy_count .and. &
-                        (next_dummy == pass_position .or. supplied(next_dummy)))
+                          (next_dummy == pass_position .or. supplied(next_dummy)))
                     next_dummy = next_dummy + 1
                 end do
                 dummy = next_dummy
@@ -4131,7 +2317,7 @@ contains
                 actual_type%kind_value .or. &
                 candidate%signature%dummies(i)%rank /= actual_type%rank) return
             formal_declaration = query_declaration(arena, &
-                candidate%signature%dummies(i)%node_index)
+                                              candidate%signature%dummies(i)%node_index)
             formal_type = ''
             if (formal_declaration%found) then
                 if (is_derived_type_spec(formal_declaration%type_name)) then
@@ -4153,7 +2339,7 @@ contains
 
         lowered = to_lower(trim(type_spec))
         is_derived = index(lowered, 'type(') == 1 .or. &
-            index(lowered, 'class(') == 1
+                     index(lowered, 'class(') == 1
     end function is_derived_type_spec
 
     integer function find_signature_dummy(signature, name) result(position)
@@ -4171,7 +2357,7 @@ contains
     end function find_signature_dummy
 
     subroutine generic_actual_info(arena, actual_index, keyword, value_index, &
-            is_keyword)
+                                   is_keyword)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: actual_index
         character(len=:), allocatable, intent(out) :: keyword
@@ -4183,11 +2369,11 @@ contains
         is_keyword = .false.
         if (.not. arena%has_node_at(actual_index)) return
         select type (actual => arena%entries(actual_index)%node)
-            type is (assignment_node)
+        type is (assignment_node)
             if (actual%target_index <= 0 .or. actual%value_index <= 0) return
             if (.not. arena%has_node_at(actual%target_index)) return
             select type (target => arena%entries(actual%target_index)%node)
-                type is (identifier_node)
+            type is (identifier_node)
                 if (.not. allocated(target%name)) return
                 keyword = target%name
                 value_index = actual%value_index
@@ -4285,7 +2471,7 @@ contains
             storage%is_save_state .or. storage%is_common_state) then
             query%is_ownership_changing = .true.
             call refuse(query, &
-                'SELECT TYPE selector has an ownership-changing storage edge')
+                        'SELECT TYPE selector has an ownership-changing storage edge')
         end if
     end subroutine classify_receiver_storage
 
@@ -4305,19 +2491,19 @@ contains
             return
         end if
         passed_type = normalized_pass_type( &
-            hierarchy%implementation_passed_object_type)
+                      hierarchy%implementation_passed_object_type)
         concrete_name = to_lower(trim(query%concrete_type_name))
         passed_type_index = find_derived_type_by_name_local(arena, passed_type)
         passed_type_compatible = same_name(passed_type, concrete_name)
         if (.not. passed_type_compatible .and. passed_type_index > 0 .and. &
             query%concrete_type_index > 0) then
             passed_type_compatible = type_extends(arena, &
-                query%concrete_type_index, passed_type_index)
+                                           query%concrete_type_index, passed_type_index)
         end if
         if (len_trim(passed_type) == 0 .or. .not. passed_type_compatible) then
             query%is_incompatible_pass = .true.
             call refuse(query, &
-                'implementation PASS type is outside guard hierarchy')
+                        'implementation PASS type is outside guard hierarchy')
         end if
         if (query%implementation_pass_position > query%signature%dummy_count) then
             query%is_incompatible_pass = .true.
@@ -4339,7 +2525,7 @@ contains
     end function normalized_pass_type
 
     logical function direct_call_in_arm(arena, arm, call_node_index, query) &
-            result(is_direct)
+        result(is_direct)
         type(ast_arena_t), intent(in) :: arena
         type(select_type_arm_query_t), intent(in) :: arm
         integer, intent(in) :: call_node_index
@@ -4366,11 +2552,11 @@ contains
             ! through arithmetic, nested calls, or an array subscript.
             if (.not. arena%has_node_at(body_index)) return
             select type (body => arena%entries(body_index)%node)
-                type is (assignment_node)
+            type is (assignment_node)
                 if (body%value_index /= call_node_index) return
                 if (.not. arena%has_node_at(call_node_index)) return
                 select type (call => arena%entries(call_node_index)%node)
-                    type is (call_or_subscript_node)
+                type is (call_or_subscript_node)
                     if (call%is_array_access) return
                     parent_index = arena%entries(call_node_index)%parent_index
                     if (parent_index /= body_index) then
@@ -4402,7 +2588,7 @@ contains
         is_call = .false.
         if (.not. arena%has_node_at(node_index)) return
         select type (node => arena%entries(node_index)%node)
-            type is (subroutine_call_node)
+        type is (subroutine_call_node)
             is_call = .true.
         end select
     end function is_explicit_call
@@ -4418,7 +2604,7 @@ contains
         do while (current > 0)
             if (.not. arena%has_node_at(current)) exit
             select type (node => arena%entries(current)%node)
-                type is (select_type_node)
+            type is (select_type_node)
                 select_index = current
                 return
             class default
@@ -4444,124 +2630,6 @@ contains
         query%is_unresolved = .true.
         call refuse(query, reason)
     end subroutine refuse_unresolved
-
-    subroutine initialize_owned_array_query(query, arm_node_index)
-        type(select_type_owned_array_query_t), intent(out) :: query
-        integer, intent(in) :: arm_node_index
-
-        query%arm_node_index = arm_node_index
-        call set_empty(query%selector_name)
-        call set_empty(query%selector_associate_name)
-        call set_empty(query%declared_type_name)
-        call set_empty(query%dynamic_type_name)
-        call set_empty(query%refusal_reason)
-        call initialize_storage(query%selector_storage)
-    end subroutine initialize_owned_array_query
-
-    subroutine initialize_owned_array_binding_query(query, arm_node_index, &
-            binding_name)
-        type(select_type_owned_array_binding_query_t), intent(out) :: query
-        integer, intent(in) :: arm_node_index
-        character(len=*), intent(in) :: binding_name
-
-        query%arm_node_index = arm_node_index
-        call set_empty(query%selector_name)
-        call set_empty(query%declared_type_name)
-        call set_empty(query%dynamic_type_name)
-        call set_empty(query%binding_name)
-        query%binding_name = trim(binding_name)
-        call set_empty(query%declaring_type_name)
-        call set_empty(query%implementation)
-        call set_empty(query%refusal_reason)
-    end subroutine initialize_owned_array_binding_query
-
-    subroutine refuse_owned_array(query, reason)
-        type(select_type_owned_array_query_t), intent(inout) :: query
-        character(len=*), intent(in) :: reason
-
-        query%is_refused = .true.
-        query%is_unresolved = .true.
-        if (len_trim(query%refusal_reason) == 0) then
-            query%refusal_reason = trim(reason)
-        end if
-    end subroutine refuse_owned_array
-
-    subroutine refuse_owned_array_binding(query, reason)
-        type(select_type_owned_array_binding_query_t), intent(inout) :: query
-        character(len=*), intent(in) :: reason
-
-        query%is_refused = .true.
-        query%is_unresolved = .true.
-        if (len_trim(query%refusal_reason) == 0) then
-            query%refusal_reason = trim(reason)
-        end if
-    end subroutine refuse_owned_array_binding
-
-    logical function owned_array_has_control_flow_boundary(arena, arm_index) &
-            result(has_boundary)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: arm_index
-        integer :: current, guard
-
-        has_boundary = .false.
-        if (.not. arena%has_node_at(arm_index)) return
-        current = arena%entries(arm_index)%parent_index
-        guard = 0
-        do while (current > 0)
-            if (.not. arena%has_node_at(current)) exit
-            if (owned_array_is_control_flow_node(arena, current)) then
-                has_boundary = .true.
-                return
-            end if
-            current = arena%entries(current)%parent_index
-            guard = guard + 1
-            if (guard > arena%size) exit
-        end do
-    end function owned_array_has_control_flow_boundary
-
-    logical function owned_array_body_has_control_flow(arena, arm) &
-            result(has_boundary)
-        type(ast_arena_t), intent(in) :: arena
-        type(select_type_arm_query_t), intent(in) :: arm
-        integer :: i
-
-        has_boundary = .false.
-        if (.not. allocated(arm%body_node_indices)) return
-        do i = 1, size(arm%body_node_indices)
-            if (.not. arena%has_node_at(arm%body_node_indices(i))) cycle
-            if (owned_array_is_control_flow_node(arena, &
-                arm%body_node_indices(i))) then
-                has_boundary = .true.
-                return
-            end if
-        end do
-    end function owned_array_body_has_control_flow
-
-    logical function owned_array_is_control_flow_node(arena, node_index) &
-            result(is_control_flow)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: node_index
-
-        is_control_flow = .false.
-        if (.not. arena%has_node_at(node_index)) return
-        select type (node => arena%entries(node_index)%node)
-            type is (if_node)
-            is_control_flow = .true.
-            type is (do_loop_node)
-            is_control_flow = .true.
-            type is (do_while_node)
-            is_control_flow = .true.
-            type is (forall_node)
-            is_control_flow = .true.
-            type is (where_node)
-            is_control_flow = .true.
-            type is (select_case_node)
-            is_control_flow = .true.
-            type is (select_rank_node)
-            is_control_flow = .true.
-        class default
-        end select
-    end function owned_array_is_control_flow_node
 
     subroutine set_empty(value)
         character(len=:), allocatable, intent(out) :: value

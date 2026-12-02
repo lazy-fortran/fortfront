@@ -346,83 +346,6 @@ binding as a guessed runtime target. The focused GNU runtime/API oracle is
 `examples/f90/abstract_dispatch_runtime_boundary.f90` with
 `test/api/test_abstract_dispatch_runtime_boundary.f90`.
 
-## Owned-array CLASS IS dynamic identity
-
-`query_select_type_owned_array(arena, arm_node_index)` exposes exact dynamic
-identity for a bounded owned-array acquisition. It requires a non-polymorphic
-`MOVE_ALLOC` source, such as `TYPE(guard_t)`, whose declared type matches the
-`CLASS IS` guard. Intervening statements are limited to intrinsic scalar
-assignments of an integer, real or logical literal to another variable of the
-same intrinsic type category. Defined assignment is refused. A guard alone also
-matches extensions and cannot establish exact identity. Unknown or mismatched
-acquisitions and intervening calls are refused, so the query cannot select a
-parent implementation for an extended dynamic value.
-
-The query resolves only a direct `CLASS IS` arm over a local, allocatable,
-rank-positive `class(abstract_type)` array with `STORAGE_OWNED` storage and a
-concrete guard type. `TYPE IS`, `CLASS DEFAULT`, abstract guards, associate or
-pointer/TARGET aliases, borrowed dummies, module/SAVE/COMMON state, and arms
-containing or nested in control flow remain explicit refusals through
-`is_refused`, `is_unresolved`, and the corresponding alias, global-state, or
-control-flow flags. A guard name retained in a refused result is not
-evidence of exact dynamic identity.
-
-See `examples/f90/owned_array_class_is_dynamic_identity.f90` and
-`test/api/test_owned_array_class_is_identity.f90` for the GNU syntax and
-independent expected-facts oracle.
-
-`query_select_type_owned_array_binding(arena, arm_node_index, binding_name)`
-extends that proof to one type-bound binding. The result keeps
-`declared_binding` (which can be the abstract type's deferred binding) and
-`dynamic_binding` (the concrete guard type's local or inherited implementation)
-separate. `is_resolved` is true only when the dynamic binding is non-generic,
-non-ambiguous, non-deferred, and has a source-resolved implementation procedure;
-`implementation_node_index`, `declaring_type_name`, and `is_inherited` identify
-that target for downstream compiler consumers. The owned-array refusal flags and
-storage boundaries are propagated unchanged, so aliases, globals, and
-control-flow-nested arms never receive a guessed binding target.
-
-See `examples/f90/owned_array_class_is_binding_identity.f90` and
-`test/api/test_owned_array_class_is_binding.f90` for an independent oracle
-covering a deferred abstract binding, a direct implementation, an inherited
-implementation, and refusal boundaries.
-
-`query_select_type_owned_array_generic_dispatch(arena, arm_node_index,
-call_node_index)` resolves a type-bound generic called on an owned-array
-element such as `values(i)%choose(value)`. It maps the source receiver back to
-the selector's storage declaration, retains the array-element designator, and
-exposes candidates, the unique selected procedure, ordered signature, and
-default or named PASS position only for one exact type/kind/rank match.
-Ambiguous, zero-match, deferred, unresolved, non-element, global, alias, and
-control-flow cases remain explicit refusals. See
-`examples/f90/owned_array_class_is_generic_dispatch.f90` and
-`test/api/test_owned_array_class_is_generic_dispatch.f90` for the independent
-oracle.
-
-For an owned-array generic, PASS metadata is resolved per specific rather than
-copied from the generic binding. Each candidate reports
-`pass_metadata_resolved`, `pass_arg`, `pass_name`, and `pass_position`; the
-selected candidate's facts are repeated as `selected_pass_*`. This preserves a
-valid binding such as `PASS(self)` when the passed-object dummy is not the
-first procedure dummy. The existing top-level `pass_*` fields continue to
-describe the generic binding; consumers needing the callable specific should
-use `selected_pass_*`. Missing specific PASS metadata remains an unresolved
-candidate, and no target is selected through that boundary.
-
-`query_select_type_owned_array_dispatch(arena, arm_node_index,
-call_node_index)` is the direct-binding counterpart for an explicit call such
-as `values(i)%run(value)`. It maps the indexed receiver to the owned selector's
-storage declaration, then reports the concrete or inherited implementation,
-ordered implementation signature, and effective PASS dummy/position. The
-`receiver_storage` record intentionally remains the array owner; consumers use
-`is_array_element_receiver` to distinguish the scalar element designator from
-that owner. Generic bindings stay refused and must use the generic dispatch
-query. Global, alias, and control-flow-nested arms retain their refusal flags
-and never receive a guessed target.
-
-See `examples/f90/owned_array_class_is_dispatch.f90` and
-`test/api/test_owned_array_class_is_dispatch.f90` for the independent oracle.
-
 ## SELECT TYPE component paths
 
 `query_select_type_component_path(arena, arm_node_index, component_node_index)`
@@ -435,18 +358,6 @@ whose intermediate components are scalar, non-polymorphic, non-pointer, and
 non-allocatable. `CLASS DEFAULT`, accesses from a different or nested
 `SELECT TYPE` arm, unknown components, and ownership or dynamic-type
 boundaries are explicit refusals.
-
-## SELECT TYPE component bindings
-
-`query_select_type_component_binding(arena, arm_node_index,
-component_node_index, binding_name)` resolves the effective type-bound binding
-of the terminal type in a previously resolved narrowed component path. For
-example, a `typed%leaf` path whose `leaf_t` extends an implementation type can
-report the inherited concrete implementation and its declaring type. The
-query refuses unresolved, generic, ambiguous, or deferred bindings and
-pointer, allocatable, polymorphic, non-derived, or abstract component
-boundaries; it never guesses a runtime target or performs generic argument
-matching.
 
 ## SELECT TYPE component direct dispatch
 
@@ -522,33 +433,6 @@ implementations, deferred or unresolved bindings, dynamic or array receivers,
 and pointer or allocatable selector storage. Generic bindings are therefore
 supported only through an independently provable specific selection; no
 runtime target or implicit conversion is guessed.
-
-## SELECT TYPE component type-bound generic dispatch
-
-`query_select_type_component_generic_dispatch(arena, arm_node_index,
-call_node_index)` is the downstream bridge from a narrowed component path to a
-generic call. For an explicit call such as
-`CALL typed%leaf%choose(value)` in a concrete `SELECT TYPE (typed => object)`
-arm, `receiver_path` preserves the source-backed component names and
-declaration identities, while `component_type_name` identifies the terminal
-static type. `candidates` contains every same-arena specific with its
-implementation node/name, exact-match flag, and ordered `signature`; the
-selected candidate and signature are copied to the top-level result only when
-exactly one candidate matches the actual arguments by semantic type, kind, and
-rank.
-
-Each candidate also reports `pass_metadata_resolved`, `pass_arg`, `pass_name`,
-and `pass_position` from its effective inherited specific binding. This keeps
-`PASS(self)` at its actual dummy position rather than inheriting the enclosing
-generic's default. If the source publishes only a legacy generic procedure
-name, the candidate remains matchable for compatibility but its per-specific
-PASS fact stays false; consumers must not use that target as a callback without
-the flag.
-
-The query refuses ambiguous or zero-match generics, deferred or unresolved
-bindings, and component paths crossing pointer, allocatable, polymorphic,
-array, or dynamic storage boundaries. `is_refused` and `is_unresolved` remain
-set with a reason, and no runtime implementation is selected in those cases.
 
 ## Resolved Expression Type Query
 
