@@ -9,6 +9,7 @@ module semantic_call_signature_collector
         TLOGICAL, TCHAR, TCOMPLEX, TDOUBLE, TARRAY
     use type_string_utils, only: mono_type_to_string
     use string_utils_mod, only: to_lower
+    use intrinsic_registry, only: intrinsic_result_kind
     use semantic_validation_utils, only: int_to_str
     implicit none
     private
@@ -65,6 +66,11 @@ contains
             end if
         end if
         if (deduced_kind <= 0) deduced_kind = type_string_to_kind(return_type_tmp)
+        ! A specific intrinsic name has a fixed result type, unlike a generic.
+        if (call_node%is_intrinsic) then
+            if (intrinsic_result_kind(call_node%name) > 0) &
+                deduced_kind = return_type%kind
+        end if
         ! Only update return_type if it's NOT already an array type (Issue #2153)
         ! Array return types should be preserved from earlier inference
         if (return_type%kind /= TARRAY) then

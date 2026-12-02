@@ -11,6 +11,7 @@ module frontend_compiler_type_queries
     use frontend_compiler_resolution, only: declaration_binding_t, &
         resolve_name_at_node, resolve_identifier_binding, BINDING_DERIVED_TYPE
     use string_utils_mod, only: to_lower
+    use intrinsic_registry, only: intrinsic_result_kind
     use type_system_unified, only: mono_type_t, TINT, TREAL, TCHAR, &
         TLOGICAL, TARRAY, TCOMPLEX, TDOUBLE, TDERIVED
     use semantic_input_mode, only: INPUT_MODE_LAZY
@@ -413,6 +414,12 @@ contains
             call resolve_unary_same_kind_intrinsic(arena, node, visiting, name, &
                 result_rank)
         case default
+            kind_value = intrinsic_result_kind(name)
+            if (kind_value > 0) then
+                if (result_type > 0) call set_intrinsic_metadata(node, &
+                                                   result_type, kind_value, result_rank)
+                return
+            end if
             if (.not. allocated(node%arg_indices)) return
             if (size(node%arg_indices) <= 0) return
             call resolve_node_metadata(arena, node%arg_indices(1), visiting)

@@ -11,6 +11,7 @@ module intrinsic_registry
     public :: is_intrinsic_subroutine
     public :: get_intrinsic_signature
     public :: get_intrinsic_info
+    public :: intrinsic_result_kind
     public :: initialize_intrinsic_registry
 
     ! Intrinsic function signature type
@@ -19,6 +20,8 @@ module intrinsic_registry
         character(len=:), allocatable :: return_type
         character(len=:), allocatable :: arg_types
         character(len=:), allocatable :: description
+        ! Kind of a specific name's result, 0 when it follows the arguments.
+        integer :: result_kind = 0
     end type intrinsic_signature_t
 
     ! Registry storage
@@ -159,9 +162,25 @@ contains
         if (.not. is_intrinsic) signature = ""
     end function get_intrinsic_signature
 
+    integer function intrinsic_result_kind(name) result(kind_value)
+        character(len=*), intent(in) :: name
+        character(len=:), allocatable :: lowered_name
+        integer :: i
+
+        if (.not. registry_initialized) call initialize_intrinsic_registry()
+        kind_value = 0
+        lowered_name = to_lower(trim(name))
+        do i = 1, size(intrinsic_functions)
+            if (intrinsic_functions(i)%name == lowered_name) then
+                kind_value = intrinsic_functions(i)%result_kind
+                return
+            end if
+        end do
+    end function intrinsic_result_kind
+
     ! Initialize the intrinsic function registry
     subroutine initialize_intrinsic_registry()
-        integer, parameter :: NUM_INTRINSICS = 100
+        integer, parameter :: NUM_INTRINSICS = 163
         integer :: i
 
         if (registry_initialized) return
@@ -178,6 +197,7 @@ contains
         call register_c_interop_intrinsics(i)
         call register_image_intrinsics(i)
         call register_bit_intrinsics(i)
+        call register_specific_intrinsics(i)
 
         if (i /= NUM_INTRINSICS) then
             write (error_unit, '(A)') &
@@ -204,7 +224,7 @@ contains
         i = i + 1
         intrinsic_functions(i) = intrinsic_signature_t( &
             name="dcos", return_type="real", arg_types="real", &
-            description="Double precision cosine function")
+     description="Double precision cosine function", result_kind=8)
 
         i = i + 1
         intrinsic_functions(i) = intrinsic_signature_t( &
@@ -790,5 +810,86 @@ contains
                        name="blt", return_type="logical", arg_types="integer,integer", &
                                  description="Bit model intrinsic")
     end subroutine register_bit_intrinsics
+
+    ! Specific names of Fortran 2018 Table 16.3 and the DFLOAT extension.
+    subroutine register_specific_intrinsics(i)
+        integer, intent(inout) :: i
+
+        call add_specific(i, "aint", "real", "real", 0)
+        call add_specific(i, "anint", "real", "real", 0)
+        call add_specific(i, "alog", "real", "real", 4)
+        call add_specific(i, "alog10", "real", "real", 4)
+        call add_specific(i, "amod", "real", "real,real", 4)
+        call add_specific(i, "atan2", "real", "real,real", 0)
+        call add_specific(i, "cabs", "real", "complex", 4)
+        call add_specific(i, "ccos", "complex", "complex", 4)
+        call add_specific(i, "cexp", "complex", "complex", 4)
+        call add_specific(i, "clog", "complex", "complex", 4)
+        call add_specific(i, "csin", "complex", "complex", 4)
+        call add_specific(i, "csqrt", "complex", "complex", 4)
+        call add_specific(i, "conjg", "complex", "complex", 0)
+        call add_specific(i, "cosh", "numeric", "numeric", 0)
+        call add_specific(i, "sinh", "numeric", "numeric", 0)
+        call add_specific(i, "tanh", "numeric", "numeric", 0)
+        call add_specific(i, "dabs", "real", "real", 8)
+        call add_specific(i, "dacos", "real", "real", 8)
+        call add_specific(i, "dasin", "real", "real", 8)
+        call add_specific(i, "datan", "real", "real", 8)
+        call add_specific(i, "datan2", "real", "real,real", 8)
+        call add_specific(i, "dcosh", "real", "real", 8)
+        call add_specific(i, "ddim", "real", "real,real", 8)
+        call add_specific(i, "dexp", "real", "real", 8)
+        call add_specific(i, "dim", "numeric", "numeric,numeric", 0)
+        call add_specific(i, "dint", "real", "real", 8)
+        call add_specific(i, "dlog", "real", "real", 8)
+        call add_specific(i, "dlog10", "real", "real", 8)
+        call add_specific(i, "dmod", "real", "real,real", 8)
+        call add_specific(i, "dnint", "real", "real", 8)
+        call add_specific(i, "dprod", "real", "real,real", 8)
+        call add_specific(i, "dsign", "real", "real,real", 8)
+        call add_specific(i, "dsin", "real", "real", 8)
+        call add_specific(i, "dsinh", "real", "real", 8)
+        call add_specific(i, "dsqrt", "real", "real", 8)
+        call add_specific(i, "dtan", "real", "real", 8)
+        call add_specific(i, "dtanh", "real", "real", 8)
+        call add_specific(i, "iabs", "integer", "integer", 4)
+        call add_specific(i, "idim", "integer", "integer,integer", 4)
+        call add_specific(i, "idnint", "integer", "real", 4)
+        call add_specific(i, "isign", "integer", "integer,integer", 4)
+        call add_specific(i, "amax0", "real", "integer,integer,...", 4)
+        call add_specific(i, "amax1", "real", "real,real,...", 4)
+        call add_specific(i, "amin0", "real", "integer,integer,...", 4)
+        call add_specific(i, "amin1", "real", "real,real,...", 4)
+        call add_specific(i, "char", "character", "integer", 1)
+        call add_specific(i, "dble", "real", "numeric", 8)
+        call add_specific(i, "dmax1", "real", "real,real,...", 8)
+        call add_specific(i, "dmin1", "real", "real,real,...", 8)
+        call add_specific(i, "float", "real", "integer", 4)
+        call add_specific(i, "ichar", "integer", "character", 4)
+        call add_specific(i, "idint", "integer", "real", 4)
+        call add_specific(i, "ifix", "integer", "real", 4)
+        call add_specific(i, "lge", "logical", "character,character", 4)
+        call add_specific(i, "lgt", "logical", "character,character", 4)
+        call add_specific(i, "lle", "logical", "character,character", 4)
+        call add_specific(i, "llt", "logical", "character,character", 4)
+        call add_specific(i, "max0", "integer", "integer,integer,...", 4)
+        call add_specific(i, "max1", "integer", "real,real,...", 4)
+        call add_specific(i, "min0", "integer", "integer,integer,...", 4)
+        call add_specific(i, "min1", "integer", "real,real,...", 4)
+        call add_specific(i, "sngl", "real", "real", 4)
+        call add_specific(i, "dfloat", "real", "integer", 8)
+    end subroutine register_specific_intrinsics
+
+    subroutine add_specific(i, name, return_type, arg_types, result_kind)
+        integer, intent(inout) :: i
+        character(len=*), intent(in) :: name, return_type, arg_types
+        integer, intent(in) :: result_kind
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t(name=name, &
+                                         return_type=return_type, arg_types=arg_types, &
+                                            description="Specific intrinsic function", &
+                                                       result_kind=result_kind)
+    end subroutine add_specific
 
 end module intrinsic_registry
