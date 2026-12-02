@@ -1,6 +1,6 @@
 module semantic_array_intrinsics
     use type_system_unified, only: mono_type_t, create_mono_type, TINT, TREAL, &
-        TLOGICAL, TARRAY
+                                   TLOGICAL, TARRAY, TDERIVED
     use type_array_safe, only: safe_extract_array_rank, safe_peel_array_to_base
     use ast_arena_modern, only: ast_arena_t
     use ast_nodes_core, only: call_or_subscript_node, array_literal_node
@@ -56,8 +56,11 @@ contains
             typ = handle_pack_intrinsic(arena, call_node, get_type_fn)
         case ("size")
             typ = create_mono_type(TINT)
-        case ("lbound", "ubound")
+        case ("lbound", "ubound", "lcobound", "ucobound")
             typ = handle_bound_intrinsic(num_args)
+        case ("this_image")
+            typ = handle_this_image_intrinsic(arena, call_node, get_type_fn, &
+                                              num_args)
         case default
             typ = handle_generic_array_intrinsic(lowered_name)
         end select
@@ -268,13 +271,39 @@ contains
         end if
     end function handle_bound_intrinsic
 
+    ! THIS_IMAGE() and THIS_IMAGE(TEAM) give an image index and
+    ! THIS_IMAGE(COARRAY, DIM) one cosubscript. THIS_IMAGE(COARRAY) and
+    ! THIS_IMAGE(COARRAY, TEAM) give all cosubscripts (Fortran 2023 16.9.204).
+    function handle_this_image_intrinsic(arena, call_node, get_type_fn, &
+                                         num_args) result(typ)
+        type(ast_arena_t), intent(inout) :: arena
+        type(call_or_subscript_node), intent(in) :: call_node
+        procedure(get_type_lookup) :: get_type_fn
+        integer, intent(in) :: num_args
+        type(mono_type_t) :: typ
+        type(mono_type_t), allocatable :: arg_types(:)
+        logical :: cosubscript_array
+
+        typ = create_mono_type(TINT)
+        if (num_args == 0) return
+        call gather_call_argument_types(arena, call_node, get_type_fn, arg_types)
+        if (size(arg_types) < num_args) return
+        if (num_args == 1) then
+            cosubscript_array = arg_types(1)%kind /= TDERIVED
+        else
+            cosubscript_array = arg_types(2)%kind == TDERIVED
+        end if
+        if (cosubscript_array) typ = build_deferred_shape_array(typ, 1)
+    end function handle_this_image_intrinsic
+
     function handle_generic_array_intrinsic(lowered_name) result(typ)
         character(len=*), intent(in) :: lowered_name
         type(mono_type_t) :: typ
         type(mono_type_t) :: element_type
 
         select case (lowered_name)
-        case ("shape", "maxloc", "minloc")
+        case ("shape", "maxloc", "minloc", "coshape", "failed_images", &
+              "stopped_images")
             element_type = create_mono_type(TINT)
         case ("any", "all")
             element_type = create_mono_type(TLOGICAL)
