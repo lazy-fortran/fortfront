@@ -161,7 +161,7 @@ contains
 
     ! Initialize the intrinsic function registry
     subroutine initialize_intrinsic_registry()
-        integer, parameter :: NUM_INTRINSICS = 63
+        integer, parameter :: NUM_INTRINSICS = 73
         integer :: i
 
         if (registry_initialized) return
@@ -176,6 +176,7 @@ contains
         call register_variadic_intrinsics(i)
         call register_inquiry_intrinsics(i)
         call register_c_interop_intrinsics(i)
+        call register_image_intrinsics(i)
 
         if (i /= NUM_INTRINSICS) then
             write (error_unit, '(A)') &
@@ -560,6 +561,70 @@ contains
             description="Disassociated pointer or unallocated "// &
             "allocatable")
     end subroutine register_inquiry_intrinsics
+
+    subroutine register_image_intrinsics(i)
+        integer, intent(inout) :: i
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="num_images", return_type="integer", &
+                                 arg_types="team", &
+                                 description="Number of images in a team")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="this_image", return_type="array", &
+                                 arg_types="coarray", &
+                             description="Index or cosubscripts of the executing image")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="image_index", return_type="integer", &
+                                 arg_types="coarray", &
+                                 description="Image index of cosubscripts")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="team_number", return_type="integer", &
+                                 arg_types="team", &
+                                 description="Team number of a team")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="image_status", return_type="integer", &
+                                 arg_types="integer", &
+                                 description="Execution status of an image")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="lcobound", return_type="array", &
+                                 arg_types="coarray", &
+                                 description="Lower cobounds of a coarray")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="ucobound", return_type="array", &
+                                 arg_types="coarray", &
+                                 description="Upper cobounds of a coarray")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="coshape", return_type="array", &
+                                 arg_types="coarray", &
+                                 description="Coextents of a coarray")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="failed_images", return_type="array", &
+                                 arg_types="team", &
+                                 description="Indices of failed images")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+                                 name="stopped_images", return_type="array", &
+                                 arg_types="team", &
+                                 description="Indices of stopped images")
+    end subroutine register_image_intrinsics
 
     subroutine register_c_interop_intrinsics(i)
         integer, intent(inout) :: i
