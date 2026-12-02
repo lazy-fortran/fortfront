@@ -1,7 +1,7 @@
 module parser_statement_core_module
     use fortfront_constants, only: MAX_DIAGNOSTIC_MESSAGE_LEN
     use lexer_core, only: token_t, TK_EOF, TK_IDENTIFIER, TK_OPERATOR, TK_KEYWORD, &
-        TK_NEWLINE, TK_COMMENT, TK_WHITESPACE, to_lower
+                          TK_NEWLINE, TK_COMMENT, TK_WHITESPACE, TK_NUMBER, to_lower
     use parser_state_module, only: parser_state_t, create_parser_state, &
         reject_unconsumed_tokens
     use parser_expressions_module, only: parse_expression
@@ -45,6 +45,7 @@ module parser_statement_core_module
     use parser_statement_utilities_module, only: parse_if_from_definition, &
         parse_associate_from_definition
     use parser_trailing_comment_module, only: capture_trailing_comment_from_tokens
+    use parser_label_validation_module, only: validate_label_context
     implicit none
     private
 
@@ -74,6 +75,30 @@ contains
         type(statement_callbacks_t) :: local_callbacks
         integer :: stmt_index
         logical :: handled
+
+        ! Construct bodies hand over whole statements, so a leading digit
+        ! string is the statement label, as in `10 continue` inside a DO.
+        if (size(tokens) >= 2) then
+            if (tokens(1)%kind == TK_NUMBER .and. tokens(2)%kind /= TK_EOF .and. &
+                tokens(2)%kind /= TK_NEWLINE) then
+                call validate_label_context(tokens(1)%text, .true., &
+                            tokens(2)%kind == TK_OPERATOR .and. tokens(2)%text == ':', &
+                                            tokens(1)%line, tokens(1)%column)
+                stmt_indices = parse_basic_statement_core(tokens(2:), arena, &
+                                 parent_index, callbacks, consumed_count, parent_parser)
+                if (present(consumed_count)) consumed_count = consumed_count + 1
+                if (size(stmt_indices) > 0) then
+                    stmt_index = stmt_indices(1)
+                    if (stmt_index > 0 .and. stmt_index <= arena%size) then
+                        if (allocated(arena%entries(stmt_index)%node)) then
+                            arena%entries(stmt_index)%node%stmt_label = &
+                                trim(tokens(1)%text)
+                        end if
+                    end if
+                end if
+                return
+            end if
+        end if
 
         if (present(callbacks)) then
             local_callbacks = callbacks
