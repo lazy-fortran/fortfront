@@ -97,7 +97,7 @@ contains
                                 id_token%column)
                         end if
                     end if
-                case ("(", "%", ".")
+                case ("(", "[", "%", ".")
                     block
                         integer :: start_pos, pos, paren_depth, left_end, lhs_len
                         type(token_t), allocatable, target :: lhs_tokens(:)
@@ -109,9 +109,9 @@ contains
                         do pos = parser%current_token, size(parser%tokens)
                             if (parser%tokens(pos)%kind == TK_EOF) exit
                             select case (parser%tokens(pos)%text)
-                            case ("(")
+                            case ("(", "[")
                                 paren_depth = paren_depth + 1
-                            case (")")
+                            case (")", "]")
                                 if (paren_depth > 0) paren_depth = paren_depth - 1
                             case ("=", "=>")
                                 if (paren_depth == 0) then
@@ -139,6 +139,10 @@ contains
                             lhs_parser%diagnostic_sink => parser%diagnostic_sink
                         end if
                         target_index = parse_range(lhs_parser, arena)
+                        call parser%absorb_errors(lhs_parser)
+                        ! Resume at the assignment operator, not at a keyword
+                        ! "=" inside the target such as x[1, stat=s].
+                        parser%current_token = left_end + 1
                     end block
 
                     do while (.not. parser%is_at_end())

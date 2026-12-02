@@ -36,7 +36,8 @@ module ast_subtree_clone
         interface_block_node, statement_function_node
     use ast_nodes_procedure, only: function_def_node, subroutine_call_node, &
         subroutine_def_node
-    use ast_nodes_parallel, only: image_control_node, image_control_children
+    use ast_nodes_parallel, only: image_control_node, image_control_children, &
+       image_selector_node, image_selector_children
     use ast_nodes_transfer, only: entry_node, error_stop_node, &
         goto_node, nullify_node, &
         pause_node, return_node, &
@@ -57,6 +58,7 @@ contains
         integer :: new_index
         class(ast_node), allocatable :: work
         character(len=:), allocatable :: node_type
+        integer :: selector_index
 
         new_index = node_index
         if (node_index < 1) return
@@ -66,7 +68,15 @@ contains
         allocate (work, source=arena%entries(node_index)%node)
         node_type = trim(arena%entries(node_index)%node_type)
         new_index = clone_work_node(arena, work, node_type)
-        if (new_index <= 0) new_index = node_index
+        if (new_index <= 0) then
+            new_index = node_index
+            return
+        end if
+        if (work%image_selector_index > 0) then
+            selector_index = clone_ast_subtree(arena, work%image_selector_index)
+            arena%entries(new_index)%node%image_selector_index = selector_index
+            call link_child(arena, new_index, selector_index)
+        end if
     end function clone_ast_subtree
 
     recursive function clone_child_list(arena, indices) result(new_indices)
@@ -1080,6 +1090,26 @@ contains
                 call arena%push(copy, node_type)
                 new_index = arena%size
                 call link_child(arena, new_index, copy%body_expr_index)
+            end block
+        type is (image_selector_node)
+            block
+                type(image_selector_node) :: copy
+
+                copy = src
+                copy%uid = generate_uid()
+                if (allocated(copy%cosubscript_indices)) then
+                    copy%cosubscript_indices = &
+                        clone_child_list(arena, copy%cosubscript_indices)
+                end if
+                copy%team_index = clone_ast_subtree(arena, copy%team_index)
+                copy%team_number_index = &
+                    clone_ast_subtree(arena, copy%team_number_index)
+                copy%stat_index = clone_ast_subtree(arena, copy%stat_index)
+                copy%notify_index = clone_ast_subtree(arena, copy%notify_index)
+                call arena%push(copy, node_type)
+                new_index = arena%size
+                call link_children_to_parent(arena, new_index, &
+                                             image_selector_children(copy))
             end block
         type is (image_control_node)
             block
