@@ -201,7 +201,7 @@ end subroutine
   matches. Conversions, extension-type compatibility, elemental expansion,
   and procedure-pointer dispatch remain explicit boundaries, so ambiguous or
   unsupported generic calls are never guessed.
-- **Defined-operator query**: `query_defined_operator(arena, operator_node)
+- **Defined-operator query**: `query_defined_operator_into(arena, operator_node, query)`
   resolves a user-defined unary or binary `binary_op_node` through visible,
   same-arena `INTERFACE OPERATOR(...)` blocks. Each
   `defined_operator_candidate_query_t` records the actual/formal operand
@@ -218,34 +218,8 @@ end subroutine
   derived-type identity for an analyzed expression. The compiler pipeline
   resolves numeric and named kind selectors once after semantic analysis.
   backend callers do not inspect literal or declaration spelling.
-- **Ownership and dispatch queries**: `query_storage` reports allocatable,
+- **Storage and dispatch queries**: `query_storage` reports allocatable,
   pointer, target, contiguous, SAVE, module, and COMMON storage facts.
-  `query_ownership_events` reports `ALLOCATE`, `DEALLOCATE`, `MOVE_ALLOC`,
-  pointer-assignment, `NULLIFY`, and whole-allocatable assignment nodes with
-  their operand indices. Allocation events expose explicit shape-expression
-  indices, rank when resolved, and the existing `SOURCE=`/`MOLD=` expression
-  indices. Assignment events expose `lhs_owner_path` and `rhs_owner_path`,
-  resolved `lhs_rank`/`rhs_rank`, and the
-  `OWNERSHIP_ASSIGNMENT_WHOLE_ALLOCATABLE` /
-  `OWNERSHIP_REALLOCATION_POTENTIAL` classifications. The older
-  `owner_path`, `source_path`, and `destination_path` fields remain aliases
-  for compatibility. Unresolved ranks are `-1` and absent expression lists
-  are empty.
-  Events are returned in source order within the queried scope and carry a
-  one-based `sequence_index`. `ALLOCATE` and `DEALLOCATE` expose owner
-  pre/post allocation states. An allocatable assignment exposes an allocated
-  owner post-state plus `has_potential_implicit_reallocation`. `MOVE_ALLOC`
-  exposes an unallocated source post-state, a destination state equal to the
-  source state, and `has_implicit_destination_deallocation` for the required
-  destination-before-transfer step. These facts do not infer runtime state,
-  aliases, or mutable global ownership.
-  Ownership events additionally expose direct whole-allocatable source and
-  destination declaration identities, storage classes, and bounded dynamic
-  type names before/after `MOVE_ALLOC` or allocatable reallocation. A concrete
-  array moved into `class(base_t)` retains its known dynamic type through a
-  straight-line sequence. Module/SAVE/COMMON state, pointer/TARGET,
-  component, array-element/section, ASSOCIATE, control-flow, and unresolved
-  paths remain explicit refusal or dynamic-type-boundary facts.
   `query_component_path` returns the ordered component names and AST indices
   for chained `%` access, plus the resolved component declaration indices,
   base and result rank, terminal storage class, and explicit
@@ -266,29 +240,7 @@ end subroutine
   declaration node per entity, including compound declarations and legacy
   `TYPE name` headers, so `component_declaration_indices` and terminal
   storage facts remain available for every component name.
-  For a directly resolved polymorphic allocatable target,
-  `polymorphic_allocation` (or `query_polymorphic_allocation`) bundles the
-  owner node/path, owner declaration index and declared `class(...)` type,
-  source expression index/path, and the resolved concrete source type. Its
-  `is_bounded` flag is true only for one scalar `SOURCE=` data designator
-  whose declared type is concrete. `source_classification` is one of
-  `POLYMORPHIC_SOURCE_CONCRETE`, `POLYMORPHIC_SOURCE_POLYMORPHIC`, or
-  `POLYMORPHIC_SOURCE_UNKNOWN`. Factories, dynamic sources, repeated
-  acquisition, and alias paths remain unbounded and retain their explicit
-  refusal flags. `query_polymorphic_assignment_into` and the
-  `ownership_event_query_t%polymorphic_assignment` record cover one
-  intrinsic assignment to a polymorphic allocatable derived object,
-  including a component such as `holder%item`. Exact source/destination
-  paths and declaration identities are retained. `is_replayable` and
-  `dynamic_type` are populated only when a concrete source is compatible with
-  the declared destination and no global state, alias, control-flow,
-  polymorphic-source, or type-mismatch boundary is present. The
-  `has_owned_components` fact follows nested and inherited derived types.
-  A polymorphic source remains visible but refused without a guessed dynamic
-  type. See `examples/f90/polymorphic_assignment_replay_facts.f90` and
-  `test/api/test_polymorphic_assignment_replay.f90` for the runtime-backed
-  semantic oracle; ownership events use the out-argument form for compiler
-  boundary safety. `query_type_binding_resolution` resolves a binding
+  `query_type_binding_resolution` resolves a binding
   through `EXTENDS`, records inherited/deferred/generic/PASS facts, and
   includes concrete dynamic target type indices, implementation names, and
   implementation procedure node indices.
@@ -533,8 +485,7 @@ end subroutine
   for two or more assignments. Multi-line counted, concurrent, and `DO WHILE`
   constructs inside either arm are retained by the procedure parser and set
   `has_loop`/`is_refused` before any callback target is exposed. No callback
-  target is guessed. The alias
-  `query_procedure_pointer_callback_flow` exposes the same contract.
+  target is guessed.
 
 ## Dependencies
 

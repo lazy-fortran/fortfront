@@ -92,29 +92,11 @@ module fortfront_compiler
         STORAGE_MODULE, &
         STORAGE_SAVE, &
         STORAGE_COMMON, &
-        OWNERSHIP_EVENT_ALLOCATE, &
-        OWNERSHIP_EVENT_DEALLOCATE, &
-        OWNERSHIP_EVENT_POINTER_ASSIGN, &
-        OWNERSHIP_EVENT_MOVE_ALLOC, &
-        OWNERSHIP_EVENT_NULLIFY, &
-        OWNERSHIP_EVENT_ASSIGNMENT, &
-        OWNERSHIP_ASSIGNMENT_NONE, &
-        OWNERSHIP_ASSIGNMENT_WHOLE_ALLOCATABLE, &
-        OWNERSHIP_ASSIGNMENT_DEEP_DERIVED, &
-        OWNERSHIP_REALLOCATION_NONE, &
-        OWNERSHIP_REALLOCATION_POTENTIAL, &
-        OWNERSHIP_STATE_UNKNOWN, &
-        OWNERSHIP_STATE_UNALLOCATED, &
-        OWNERSHIP_STATE_ALLOCATED, &
-        OWNERSHIP_STATE_SAME_AS_SOURCE, &
         ACCESS_READ, &
         ACCESS_WRITE, &
         ACCESS_READ_WRITE, &
         storage_query_t, &
-        ownership_event_query_t, &
         component_path_query_t, &
-        polymorphic_allocation_query_t, &
-        polymorphic_assignment_query_t, &
         associate_selector_query_t, &
         query_associate_selectors, &
         binding_resolution_query_t, &
@@ -122,10 +104,7 @@ module fortfront_compiler
         binding_hierarchy_entry_t, &
         binding_hierarchy_query_t, &
         query_storage, &
-        query_ownership_events, &
         query_component_path, &
-        query_polymorphic_allocation, &
-        query_polymorphic_assignment_into, &
         query_type_binding_resolution, &
         query_active_global_references, &
         query_type_binding_hierarchy, &
@@ -146,7 +125,6 @@ module fortfront_compiler
         defined_operator_operand_query_t, &
         defined_operator_candidate_query_t, &
         defined_operator_query_t, &
-        query_defined_operator, &
         query_defined_operator_into
     use frontend_compiler_diagnostics, only: compiler_diagnostic_t, &
         get_compiler_diagnostics, &
