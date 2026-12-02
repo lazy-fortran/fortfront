@@ -2,6 +2,8 @@ module parser_statement_core_module
     use fortfront_constants, only: MAX_DIAGNOSTIC_MESSAGE_LEN
     use lexer_core, only: token_t, TK_EOF, TK_IDENTIFIER, TK_OPERATOR, TK_KEYWORD, &
                           TK_NEWLINE, TK_COMMENT, TK_WHITESPACE, TK_NUMBER, to_lower
+    use parser_image_control_module, only: image_control_statement_keyword, &
+                                           parse_image_control_statement
     use parser_state_module, only: parser_state_t, create_parser_state, &
         reject_unconsumed_tokens
     use parser_expressions_module, only: parse_expression
@@ -155,8 +157,12 @@ contains
                     parent_index, local_callbacks)
             end if
         case (TK_IDENTIFIER)
-            stmt_index = parse_identifier_statement(parser, arena, parent_index, &
-                tokens, local_callbacks)
+            if (len(image_control_statement_keyword(parser)) > 0) then
+                stmt_index = parse_image_control_statement(parser, arena)
+            else
+                stmt_index = parse_identifier_statement(parser, arena, &
+                                                  parent_index, tokens, local_callbacks)
+            end if
         end select
 
         if (stmt_index == STATEMENT_NO_NODE) then

@@ -667,6 +667,8 @@
             stmt_index = parse_type_or_declaration(parser, arena, prefix_buffer)
         else if (lowered_keyword == "goto") then
             stmt_index = parse_goto_statement(parser, arena)
+        else if (len(image_control_statement_keyword(parser)) > 0) then
+            stmt_index = parse_image_control_statement(parser, arena)
         else
             if (.not. try_handle_prefix_sequence(parser, arena, prefix_buffer, &
                                                  stmt_index)) then

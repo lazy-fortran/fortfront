@@ -25,7 +25,7 @@ module intrinsic_registry
     type(intrinsic_signature_t), allocatable :: intrinsic_functions(:)
     logical :: registry_initialized = .false.
     integer, parameter :: MAX_INTRINSIC_SUBROUTINE_NAME_LEN = 32
-    integer, parameter :: NUM_INTRINSIC_SUBROUTINES = 43
+    integer, parameter :: NUM_INTRINSIC_SUBROUTINES = 33
     character(len=MAX_INTRINSIC_SUBROUTINE_NAME_LEN), parameter :: &
         intrinsic_subroutine_names(NUM_INTRINSIC_SUBROUTINES) = &
         [character(len=MAX_INTRINSIC_SUBROUTINE_NAME_LEN) :: &
@@ -36,11 +36,7 @@ module intrinsic_registry
         "get_environment_variable", "move_alloc", &
         "random_init", "random_number", &
         "random_seed", "system_clock", &
-        "sync_all", "sync_images", &
-        "sync_memory", "lock", "unlock", &
-        "event_post", "event_wait", &
-        "event_query", "form_team", &
-        "change_team", "end_team", &
+        "event_query", &
         "co_broadcast", "co_sum", &
         "co_max", "co_min", "co_reduce", &
         "co_allgather", "co_gather", &

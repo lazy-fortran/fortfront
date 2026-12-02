@@ -7,6 +7,7 @@ module codegen_statements
     use ast_nodes_transfer, only: stop_node, return_node, alt_return_spec_node, &
         entry_node, continue_node, goto_node, error_stop_node, cycle_node, &
         exit_node, pause_node, nullify_node
+    use ast_nodes_parallel, only: image_control_node
     use ast_nodes_legacy, only: common_block_node, enum_node
     use type_system_unified
     use string_types, only: string_t
@@ -34,6 +35,7 @@ module codegen_statements
     public :: generate_code_error_termination
     public :: generate_code_cycle
     public :: generate_code_exit
+    public :: generate_code_image_control
     public :: generate_code_use_statement
     public :: generate_code_intrinsic_statement
     public :: generate_code_import_statement

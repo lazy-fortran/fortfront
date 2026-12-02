@@ -198,6 +198,21 @@
             end if
         end subroutine schedule_nullify_node
 
+        subroutine schedule_image_control_node(current, expr)
+            type(infer_frame_t), intent(in) :: current
+            type(image_control_node), intent(in) :: expr
+            type(infer_frame_t) :: post_frame
+            integer, allocatable :: children(:)
+            integer :: i
+
+            call init_post_frame(current, post_frame)
+            call push_frame_local(post_frame)
+            children = image_control_children(expr)
+            do i = size(children), 1, -1
+                call push_child(children(i))
+            end do
+        end subroutine schedule_image_control_node
+
         subroutine schedule_read_statement_node(current, expr)
             type(infer_frame_t), intent(in) :: current
             type(read_statement_node), intent(in) :: expr

@@ -5,6 +5,8 @@ module parser_execution_statements_module
         TK_COMMENT, TK_WHITESPACE, to_lower
     use lexer_token_types, only: TK_IDENTIFIER, TK_OPERATOR, TK_NUMBER, &
         TK_STRING, TK_NEWLINE, TK_KEYWORD
+    use parser_image_control_module, only: image_control_statement_keyword, &
+                  parse_image_control_statement
     use parser_state_module, only: parser_state_t
     use parser_label_validation_module, only: validate_label_context
     use parser_declarations, only: parse_declaration, parse_multi_declaration, &
