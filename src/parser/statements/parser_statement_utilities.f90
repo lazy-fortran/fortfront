@@ -3,6 +3,8 @@ module parser_statement_utilities_module
     use lexer_core, only: token_t, TK_IDENTIFIER, &
         TK_OPERATOR, TK_KEYWORD, TK_NEWLINE, TK_COMMENT, &
         TK_WHITESPACE, to_lower
+    use parser_image_control_module, only: image_control_statement_keyword, &
+                         parse_image_control_statement
     use parser_state_module, only: parser_state_t
     use parser_declarations, only: parse_declaration, parse_multi_declaration, &
         parse_derived_type_def, parser_is_at_type_definition, parse_save_statement
@@ -224,7 +226,11 @@ contains
                 end if
             end select
         case default
-            stmt_index = parse_assignment_simple(parser, arena)
+            if (len(image_control_statement_keyword(parser)) > 0) then
+                stmt_index = parse_image_control_statement(parser, arena)
+            else
+                stmt_index = parse_assignment_simple(parser, arena)
+            end if
         end select
     end function parse_statement_in_if_block
 

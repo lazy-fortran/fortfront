@@ -169,3 +169,35 @@
 
         call prepend_stmt_label(code, node%stmt_label)
     end function generate_code_nullify_statement
+
+    function generate_code_image_control(arena, node) result(code)
+        type(ast_arena_t), intent(in) :: arena
+        type(image_control_node), intent(in) :: node
+        character(len=:), allocatable :: code
+        character(len=:), allocatable :: specs
+
+        specs = ""
+        if (node%all_images) then
+            specs = "*"
+        else
+            call add("", node%operand_index)
+        end if
+        call add("", node%team_variable_index)
+        call add("stat=", node%stat_index)
+        call add("errmsg=", node%errmsg_index)
+        call add("acquired_lock=", node%acquired_lock_index)
+        call add("until_count=", node%until_count_index)
+        call add("new_index=", node%new_index_index)
+        code = node%statement
+        if (len(specs) > 0) code = code//" ("//specs//")"
+        call prepend_stmt_label(code, node%stmt_label)
+    contains
+        subroutine add(prefix, child)
+            character(len=*), intent(in) :: prefix
+            integer, intent(in) :: child
+
+            if (child <= 0 .or. child > arena%size) return
+            if (len(specs) > 0) specs = specs//", "
+            specs = specs//prefix//generate_code_from_arena(arena, child)
+        end subroutine add
+    end function generate_code_image_control

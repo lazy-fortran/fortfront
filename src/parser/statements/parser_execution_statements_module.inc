@@ -892,6 +892,8 @@
                 end if
             else if (lowered_identifier == "continue") then
                 stmt_index = parse_continue_statement(parser_ref, arena_ref)
+            else if (len(image_control_statement_keyword(parser_ref)) > 0) then
+                stmt_index = parse_image_control_statement(parser_ref, arena_ref)
             else
                 stmt_index = parse_identifier_assignment(parser_ref, arena_ref)
             end if

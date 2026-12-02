@@ -55,6 +55,7 @@ module semantic_analyzer
     use ast_nodes_array, only: where_node, where_stmt_node, elsewhere_clause_t
     use ast_nodes_transfer, only: cycle_node, exit_node, stop_node, return_node, &
         entry_node, continue_node, pause_node, nullify_node
+    use ast_nodes_parallel, only: image_control_node, image_control_children
     use ast_nodes_associate, only: associate_node, association_t
     use ast_nodes_data, only: declaration_node, &
         module_node, derived_type_node, &
