@@ -345,6 +345,23 @@ contains
         end if
 
         token = parser%peek()
+        if ((spec%type_name == "type" .or. spec%type_name == "class") .and. &
+            token%kind == TK_OPERATOR .and. token%text == "(") then
+            ! TYPE(name) and CLASS(name) carry the type name in parentheses,
+            ! before the letter ranges.
+            token = parser%consume()
+            token = parser%peek()
+            if (token%kind == TK_IDENTIFIER .or. token%kind == TK_KEYWORD) then
+                spec%type_name = spec%type_name//"("//to_lower(token%text)//")"
+                token = parser%consume()
+            end if
+            token = parser%peek()
+            if (token%kind == TK_OPERATOR .and. token%text == ")") then
+                token = parser%consume()
+            end if
+        end if
+
+        token = parser%peek()
         if (token%kind == TK_OPERATOR .and. token%text == "(") then
             saved_pos = parser%current_token
             if (is_type_parameter_specification(parser, spec%type_name)) then

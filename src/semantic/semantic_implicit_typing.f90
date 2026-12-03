@@ -10,9 +10,11 @@ module semantic_implicit_typing
                               parameter_declaration_node
     use ast_nodes_procedure, only: function_def_node, subroutine_def_node
     use ast_nodes_misc, only: implicit_statement_node, use_statement_node
+    use ast_nodes_legacy, only: enum_node
     use type_system_unified, only: mono_type_t, create_mono_type, TINT, TREAL, &
                                    TCHAR, TLOGICAL, TCOMPLEX, TDOUBLE
     use string_utils_mod, only: to_lower
+    use semantic_literal_form_validation, only: is_iso_fortran_env_entity
     implicit none
     private
 
@@ -65,6 +67,8 @@ contains
                     if (declares(stmt, name)) return
                 type is (use_statement_node)
                     if (may_import(arena, stmt, name)) return
+                type is (enum_node)
+                    if (enumerates(stmt, name)) return
                 end select
             end do
         end do
@@ -235,6 +239,18 @@ contains
         end do
     end function declares
 
+    logical function enumerates(enum, name)
+        type(enum_node), intent(in) :: enum
+        character(len=*), intent(in) :: name
+        integer :: i
+
+        enumerates = .false.
+        if (.not. allocated(enum%enumerator_names)) return
+        do i = 1, size(enum%enumerator_names)
+            if (same_name(enum%enumerator_names(i)%s, name)) enumerates = .true.
+        end do
+    end function enumerates
+
     logical function untyped(decl)
         type(declaration_node), intent(in) :: decl
 
@@ -306,23 +322,16 @@ contains
     end function type_name_of
 
     ! True unless name is known not to come from the module: an intrinsic
-    ! module, an ONLY list without it, or a module of this source that
-    ! neither declares it nor uses another module.
+    ! module that does not export it, an ONLY list without it, or a module
+    ! of this source that neither declares it nor uses another module.
     logical function may_import(arena, stmt, name)
         type(ast_arena_t), intent(in) :: arena
         type(use_statement_node), intent(in) :: stmt
         character(len=*), intent(in) :: name
+        character(len=:), allocatable :: module_name
         integer :: i
 
         may_import = .false.
-        if (stmt%is_intrinsic) return
-        if (allocated(stmt%module_name)) then
-            select case (to_lower(trim(stmt%module_name)))
-            case ('iso_fortran_env', 'iso_c_binding', 'ieee_arithmetic', &
-                  'ieee_exceptions', 'ieee_features')
-                return
-            end select
-        end if
         if (stmt%has_only) then
             if (allocated(stmt%only_list)) then
                 do i = 1, size(stmt%only_list)
@@ -338,12 +347,26 @@ contains
         end if
         may_import = .true.
         if (.not. allocated(stmt%module_name)) return
+        module_name = to_lower(trim(stmt%module_name))
+        ! Intrinsic modules export only the entities of F2023 16.10 and 17.
+        select case (module_name)
+        case ('iso_c_binding')
+            may_import = index(to_lower(adjustl(name)), 'c_') == 1
+            return
+        case ('iso_fortran_env')
+            may_import = is_iso_fortran_env_entity(name)
+            return
+        case ('ieee_arithmetic', 'ieee_exceptions', 'ieee_features')
+            may_import = index(to_lower(adjustl(name)), 'ieee_') == 1
+            return
+        end select
+        if (stmt%is_intrinsic) return
         do i = 1, arena%size
             if (.not. arena%has_node_at(i)) cycle
             select type (node => arena%entries(i)%node)
             type is (module_node)
                 if (.not. allocated(node%name)) cycle
-                if (.not. same_name(node%name, stmt%module_name)) cycle
+                if (.not. same_name(node%name, module_name)) cycle
                 may_import = module_may_export(arena, node, name)
                 return
             end select

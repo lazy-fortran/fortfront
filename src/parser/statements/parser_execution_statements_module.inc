@@ -818,6 +818,17 @@
                 end if
             end if
 
+            ! Other prefixes may follow the type spec (F2023 R1526).
+            do while (parser%current_token + offset <= size(parser%tokens))
+                lookahead = parser%tokens(parser%current_token + offset)
+                select case (to_lower(trim(lookahead%text)))
+                case ("elemental", "pure", "impure", "recursive")
+                    offset = offset + 1
+                case default
+                    exit
+                end select
+            end do
+
             ! Now check if function or subroutine follows
             if (parser%current_token + offset <= size(parser%tokens)) then
                 lookahead = parser%tokens(parser%current_token + offset)

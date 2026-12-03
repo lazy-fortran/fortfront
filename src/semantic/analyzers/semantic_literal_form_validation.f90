@@ -25,7 +25,7 @@ module semantic_literal_form_validation
     implicit none
     private
 
-    public :: validate_literal_forms
+    public :: validate_literal_forms, is_iso_fortran_env_entity
 
 contains
 

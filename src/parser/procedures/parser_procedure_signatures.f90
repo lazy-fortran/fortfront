@@ -60,7 +60,48 @@ contains
         end if
         call consume_function_prefix_tokens(parser, prefix_keywords, &
             has_recursive_keyword)
+        if (present(return_type_from_prefix)) then
+            if (len_trim(return_type_from_prefix) == 0) &
+                call consume_type_before_prefixes(parser, prefix_keywords, &
+         has_recursive_keyword, return_type_from_prefix)
+        end if
     end subroutine parse_function_prefix_keywords
+
+    ! A type spec may precede other prefixes, as in INTEGER ELEMENTAL
+    ! FUNCTION F (F2023 R1526). Keep the stream unchanged unless the type
+    ! is followed by prefixes and FUNCTION.
+    subroutine consume_type_before_prefixes(parser, prefix_keywords, &
+                                            has_recursive_keyword, return_type)
+        type(parser_state_t), intent(inout) :: parser
+        character(len=16), allocatable, intent(inout) :: prefix_keywords(:)
+        logical, intent(inout) :: has_recursive_keyword
+        character(len=:), allocatable, intent(inout) :: return_type
+        character(len=:), allocatable :: type_str
+        character(len=16), allocatable :: saved_prefixes(:)
+        logical :: saved_recursive
+        integer :: start
+        type(token_t) :: token
+
+        start = parser%current_token
+        saved_prefixes = prefix_keywords
+        saved_recursive = has_recursive_keyword
+        call consume_optional_return_type(parser, type_str)
+        if (len_trim(type_str) > 0) then
+            call consume_function_prefix_tokens(parser, prefix_keywords, &
+                                                has_recursive_keyword)
+            token = parser%peek()
+            if (size(prefix_keywords) > size(saved_prefixes) .and. &
+                token%kind == TK_KEYWORD) then
+                if (to_lower(token%text) == "function") then
+                    return_type = type_str
+                    return
+                end if
+            end if
+        end if
+        parser%current_token = start
+        prefix_keywords = saved_prefixes
+        has_recursive_keyword = saved_recursive
+    end subroutine consume_type_before_prefixes
 
     subroutine initialise_function_prefix_sources(prefix_buffer, prefix_list, &
             pending_prefixes)
