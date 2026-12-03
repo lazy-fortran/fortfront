@@ -585,7 +585,6 @@ contains
             integer, intent(in) :: value_index
             integer, allocatable, intent(inout) :: indices(:)
             integer :: repeat_count
-            integer :: loop_index
             integer :: read_status
             integer :: underscore_pos
             character(len=:), allocatable :: literal_text
@@ -667,9 +666,7 @@ contains
                         return
                     end if
 
-                    do loop_index = 1, repeat_count
-                        call append_index(indices, node%right_index)
-                    end do
+                    indices = [indices, spread(node%right_index, 1, repeat_count)]
                     return
                 class default
                     call append_index(indices, value_index)
