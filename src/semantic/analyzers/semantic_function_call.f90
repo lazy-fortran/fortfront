@@ -60,8 +60,10 @@ contains
         call apply_array_access_rules(call_node, has_function_scheme, &
             is_intrinsic_func, typ)
 
-        call refine_type_from_arguments(arg_types, typ, return_type_locked, &
-            is_intrinsic_func)
+        ! An array element takes the type of its array, never of its subscripts.
+        if (.not. call_node%is_array_access) &
+            call refine_type_from_arguments(arg_types, typ, return_type_locked, &
+                  is_intrinsic_func)
 
         if (is_intrinsic_func) then
             select case (lowered_name)
