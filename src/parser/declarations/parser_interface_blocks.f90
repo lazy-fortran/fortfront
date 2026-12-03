@@ -49,7 +49,7 @@ contains
         integer :: line, column
         integer, allocatable :: body_indices(:)
         type(token_t) :: token
-        integer :: stmt_index
+        integer :: stmt_index, start
         logical :: is_abstract_interface
 
         is_abstract_interface = .false.
@@ -62,6 +62,7 @@ contains
         allocate (body_indices(0))
 
         do while (.not. parser%is_at_end())
+            start = parser%current_token
             token = parser%peek()
             if (handle_interface_end(parser, token, interface_name, &
                 interface_kind, operator_symbol)) exit
@@ -72,11 +73,15 @@ contains
                 if (stmt_index > 0) then
                     body_indices = [body_indices, stmt_index]
                 end if
+                call ensure_progress(parser, start, token)
                 cycle
             end if
 
             if (process_interface_body_token(parser, arena, token, body_indices, &
-                prefix_buffer)) cycle
+                                             prefix_buffer)) then
+                call ensure_progress(parser, start, token)
+                cycle
+            end if
 
             call parser%error("Unexpected token '"//trim(token%text)// &
                 "' in interface block.")
@@ -88,6 +93,19 @@ contains
             is_abstract=is_abstract_interface, kind=interface_kind, &
             operator_symbol=operator_symbol)
     end function parse_interface_block
+
+    ! A body statement that consumed no token would be parsed again forever.
+    subroutine ensure_progress(parser, start, token)
+        type(parser_state_t), intent(inout) :: parser
+        integer, intent(in) :: start
+        type(token_t), intent(in) :: token
+        type(token_t) :: skipped
+
+        if (parser%current_token /= start) return
+        call parser%error("Unexpected token '"//trim(token%text)// &
+                          "' in interface block.")
+        skipped = parser%consume()
+    end subroutine ensure_progress
 
     logical function try_parse_interface_procedure(parser, arena, prefix_buffer, &
             token, is_abstract, stmt_index) result(handled)
