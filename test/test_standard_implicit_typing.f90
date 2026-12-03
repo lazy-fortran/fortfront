@@ -21,20 +21,48 @@ program test_standard_implicit_typing
     call compile_frontend_from_string( &
         "program main"//nl// &
         "  implicit integer (z), double precision (d)"//nl// &
+        "  enum, bind(c)"//nl// &
+        "    enumerator :: red = 1"//nl// &
+        "  end enum"//nl// &
         "  k = 2.7"//nl// &
         "  x = 3"//nl// &
         "  z = 7.9"//nl// &
         "  d = 1.0"//nl// &
-        "  print *, k, x, z, d"//nl// &
+        "  print *, k, x, z, d, red"//nl// &
+        "contains"//nl// &
+        "  integer elemental function h(c) result(q)"//nl// &
+        "    character(len=*), intent(in) :: c"//nl// &
+        "    q = len(c)"//nl// &
+        "  end function h"//nl// &
         "end program main"//nl// &
         "subroutine s(n)"//nl// &
         "  dimension v(2)"//nl// &
         "  y = n / 3"//nl// &
         "  v = y"//nl// &
         "end subroutine s"//nl// &
+        "subroutine t()"//nl// &
+        "  use, intrinsic :: iso_c_binding"//nl// &
+        "  implicit double precision (e), integer (w)"//nl// &
+        "  dimension w(2)"//nl// &
+        "  e = 1"//nl// &
+        "  w = 2.5"//nl// &
+        "  u = c_intptr_t"//nl// &
+        "end subroutine t"//nl// &
         "function g(m, a)"//nl// &
         "  g = m / 2 + a"//nl// &
-        "end function g"//nl, fe, options)
+        "end function g"//nl// &
+        "subroutine r()"//nl// &
+        "  implicit type(pair) (p)"//nl// &
+        "  type pair"//nl// &
+        "    integer i"//nl// &
+        "  end type"//nl// &
+        "  p = pair(1)"//nl// &
+        "  b = 2"//nl// &
+        "end subroutine r"//nl// &
+        "integer pure function v(n)"//nl// &
+        "  integer, intent(in) :: n"//nl// &
+        "  v = n"//nl// &
+        "end function v"//nl, fe, options)
     if (.not. fe%success()) then
         print *, 'FAIL: ', trim(fe%diagnostic_text)
         error stop 1
@@ -47,9 +75,19 @@ program test_standard_implicit_typing
     call expect_type('d', TDOUBLE)
     call expect_type('y', TREAL)
     call expect_declared('v', 'real')
+    call expect_type('e', TDOUBLE)
+    call expect_declared('w', 'integer')
     call expect_dummy('a', 'real')
     call expect_dummy('m', 'integer')
     call expect_result('g', 'real')
+    call expect_untyped('red')
+    call expect_untyped('p')
+    call expect_type('b', TREAL)
+    call expect_untyped('c_intptr_t')
+    call expect_type('u', TREAL)
+    call expect_type('q', TINT)
+    call expect_result('h', 'integer')
+    call expect_result('v', 'integer')
     if (.not. passed) error stop 1
     print *, 'PASS: standard implicit typing follows the letter map'
 
@@ -78,6 +116,23 @@ contains
         print *, 'FAIL: no reference to ', name
         passed = .false.
     end subroutine expect_type
+
+    ! Enumerators and entities of intrinsic modules are not implicitly typed.
+    subroutine expect_untyped(name)
+        character(len=*), intent(in) :: name
+        integer :: i
+
+        do i = 1, fe%arena%size
+            if (.not. allocated(fe%arena%entries(i)%node)) cycle
+            select type (n => fe%arena%entries(i)%node)
+            type is (identifier_node)
+                if (n%name /= name) cycle
+                if (n%inferred_type%kind /= TREAL) cycle
+                print *, 'FAIL: ', name, ' has an implicit type'
+                passed = .false.
+            end select
+        end do
+    end subroutine expect_untyped
 
     subroutine expect_declared(name, type_name)
         character(len=*), intent(in) :: name, type_name
