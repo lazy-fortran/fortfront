@@ -222,11 +222,19 @@ contains
                 end do
             end if
 
+            ! Other prefixes may follow the type spec (F2023 R1526).
             do while (idx <= size(tokens))
                 select case (tokens(idx)%kind)
                 case (TK_WHITESPACE, TK_NEWLINE, TK_COMMENT)
                     idx = idx + 1
                     cycle
+                case (TK_KEYWORD, TK_IDENTIFIER)
+                    select case (to_lower(trim(tokens(idx)%text)))
+                    case ("elemental", "pure", "impure", "recursive")
+                        idx = idx + 1
+                        cycle
+                    end select
+                    exit
                 case default
                     exit
                 end select

@@ -46,6 +46,8 @@ module parser_statement_utilities_module
     use parser_common_statement_module, only: parse_common_statement
     use parser_external_statements_module, only: parse_external_statement
     use parser_intrinsic_statements_module, only: parse_intrinsic_statement
+    use parser_type_specifications_module, only: parse_implicit_statement, &
+                                                 take_implicit_additional_indices
     use uid_generator, only: generate_uid
     implicit none
     private
@@ -221,6 +223,10 @@ contains
                 stmt_index = parse_external_statement(parser, arena)
             case ("intrinsic")
                 stmt_index = parse_intrinsic_statement(parser, arena)
+            case ("implicit")
+                stmt_index = parse_implicit_statement(parser, arena)
+                call clear_stmt_util_additional_indices()
+                stmt_util_additional_indices = take_implicit_additional_indices()
             case default
                 ! Check if this might be an assignment with a keyword as target
                 ! (e.g., "double = 5" where "double" is both a keyword and a variable)
