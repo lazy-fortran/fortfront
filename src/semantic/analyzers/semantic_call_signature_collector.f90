@@ -9,8 +9,8 @@ module semantic_call_signature_collector
         TLOGICAL, TCHAR, TCOMPLEX, TDOUBLE, TARRAY
     use type_string_utils, only: mono_type_to_string
     use string_utils_mod, only: to_lower
-    use intrinsic_registry, only: intrinsic_result_kind
     use semantic_validation_utils, only: int_to_str
+    use intrinsic_registry, only: intrinsic_result_kind, get_intrinsic_signature
     implicit none
     private
 
@@ -35,6 +35,9 @@ contains
         type(mono_type_t) :: return_type_copy
 
         if (.not. allocated(call_node%name)) return
+        ! An array element reference is not a call and its subscripts are no
+        ! arguments.
+        if (call_node%is_array_access) return
 
         call extract_parameter_info(arena, call_node%arg_indices, param_kinds, &
             param_type_strings, n_args)
@@ -66,9 +69,11 @@ contains
             end if
         end if
         if (deduced_kind <= 0) deduced_kind = type_string_to_kind(return_type_tmp)
-        ! A specific intrinsic name has a fixed result type, unlike a generic.
+        ! A specific intrinsic name, or an intrinsic whose result is not a
+        ! generic numeric type, has its result type resolved already.
         if (call_node%is_intrinsic) then
-            if (intrinsic_result_kind(call_node%name) > 0) &
+            if (intrinsic_result_kind(call_node%name) > 0 .or. &
+                has_typed_intrinsic_result(call_node%name)) &
                 deduced_kind = return_type%kind
         end if
         ! Only update return_type if it's NOT already an array type (Issue #2153)
@@ -101,6 +106,21 @@ contains
             end if
         end if
     end subroutine collect_call_signature
+
+    logical function has_typed_intrinsic_result(name) result(typed)
+        character(len=*), intent(in) :: name
+        character(len=:), allocatable :: signature
+        integer :: paren
+
+        typed = .false.
+        signature = get_intrinsic_signature(to_lower(trim(name)))
+        paren = index(signature, '(')
+        if (paren <= 1) return
+        select case (signature(:paren - 1))
+        case ('real', 'integer', 'logical', 'character', 'complex')
+            typed = .true.
+        end select
+    end function has_typed_intrinsic_result
 
     subroutine collect_subroutine_signature(signatures, arena, call_node, &
             node_index)
