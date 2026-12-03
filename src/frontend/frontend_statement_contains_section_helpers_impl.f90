@@ -8,6 +8,7 @@ module frontend_statement_contains_section_helpers
     use parser_definition_statements_module, only: parse_function_definition, &
         parse_subroutine_definition
     use parser_prefix_buffer_module, only: parser_prefix_buffer_t
+    use parser_procedure_definitions_module, only: init_interface_procedure_parser
     use parser_state_module, only: create_parser_state, parser_state_t
     use ast_arena_modern, only: ast_arena_t
     use ast_nodes_misc, only: contains_node
@@ -247,6 +248,7 @@ contains
         proc_tokens(proc_end - span_start + 2)%kind = TK_EOF
         proc_tokens(proc_end - span_start + 2)%text = ""
         call prefix_buffer%clear()
+        call init_interface_procedure_parser()
         parser = create_parser_state(proc_tokens, diagnostic_sink)
 
         if (size(prefix_list) > 0) then
@@ -281,6 +283,7 @@ contains
         proc_tokens(proc_end - proc_start + 2)%kind = TK_EOF
         proc_tokens(proc_end - proc_start + 2)%text = ""
         call prefix_buffer%clear()
+        call init_interface_procedure_parser()
         parser = create_parser_state(proc_tokens, diagnostic_sink)
 
         if (size(prefix_list) > 0) then
