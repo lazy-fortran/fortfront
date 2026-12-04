@@ -9,7 +9,7 @@ program test_issue_2974_compound_declaration
     use, intrinsic :: iso_fortran_env, only: error_unit, output_unit
     use fortfront_ast, only: declaration_node
     use fortfront_compiler, only: compile_frontend_from_string, &
-        compiler_frontend_options_t, compiler_frontend_result_t
+                                 compiler_frontend_options_t, compiler_frontend_result_t
     use fortfront_semantic, only: INPUT_MODE_STANDARD
     use lexer_core, only: to_lower
     implicit none
@@ -21,21 +21,28 @@ program test_issue_2974_compound_declaration
     logical :: is_windows, has_gfortran
 
     source_code = 'SUBROUTINE s(n, a)'//new_line('a')// &
-        '  INTEGER n'//new_line('a')// &
-        '  DOUBLE PRECISION a(n+1), res'//new_line('a')// &
-        '  res = 2.0d0'//new_line('a')// &
-        '  print *, res'//new_line('a')// &
-        'END SUBROUTINE s'//new_line('a')// &
-        'PROGRAM p'//new_line('a')// &
-        '  DOUBLE PRECISION b(5)'//new_line('a')// &
-        '  call s(4, b)'//new_line('a')// &
-        'END PROGRAM p'//new_line('a')
+                  '  INTEGER n'//new_line('a')// &
+                  '  DOUBLE PRECISION a(n+1), res'//new_line('a')// &
+                  '  res = 2.0d0'//new_line('a')// &
+                  '  print *, res'//new_line('a')// &
+                  'END SUBROUTINE s'//new_line('a')// &
+                  'PROGRAM p'//new_line('a')// &
+                  '  DOUBLE PRECISION b(5)'//new_line('a')// &
+                  '  call s(4, b)'//new_line('a')// &
+                  'END PROGRAM p'//new_line('a')
 
     is_windows = check_if_windows()
     if (is_windows) then
         scratch_dir = 'build'
     else
-        scratch_dir = '/var/tmp/ert/fortfront_issue_2974'
+        block
+            character(len=4096) :: tmp_dir
+            integer :: tmp_len, tmp_status
+
+            call get_environment_variable('TMPDIR', tmp_dir, tmp_len, tmp_status)
+            if (tmp_status /= 0 .or. tmp_len == 0) tmp_dir = '/tmp'
+            scratch_dir = trim(tmp_dir)//'/fortfront_issue_2974'
+        end block
     end if
     source_path = scratch_dir//'/compound_declaration.f90'
     if (.not. is_windows) then
@@ -43,7 +50,7 @@ program test_issue_2974_compound_declaration
         call require_zero(exit_code, 'create scratch directory')
     end if
     open (newunit=source_unit, file=source_path, status='replace', &
-        action='write', iostat=exit_code)
+          action='write', iostat=exit_code)
     call require_zero(exit_code, 'open source oracle')
     write (source_unit, '(a)') source_code
     close (source_unit)
@@ -85,7 +92,7 @@ program test_issue_2974_compound_declaration
 contains
 
     subroutine require_declaration(frontend, wanted_name, wanted_array, &
-            wanted_type)
+                                   wanted_type)
         type(compiler_frontend_result_t), intent(in) :: frontend
         character(len=*), intent(in) :: wanted_name, wanted_type
         logical, intent(in) :: wanted_array
@@ -96,7 +103,7 @@ contains
         do i = 1, frontend%arena%size
             if (.not. allocated(frontend%arena%entries(i)%node)) cycle
             select type (node => frontend%arena%entries(i)%node)
-                type is (declaration_node)
+            type is (declaration_node)
                 if (.not. allocated(node%var_name)) cycle
                 if (trim(node%var_name) /= wanted_name) cycle
                 if (node%is_array .neqv. wanted_array) then

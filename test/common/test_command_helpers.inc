@@ -2,6 +2,8 @@
         character(len=*), intent(in) :: stem
         character(len=:), allocatable :: path
         character(len=24) :: process_id
+        character(len=4096) :: tmp_dir
+        integer :: tmp_len, tmp_status
 
         write (process_id, '(I0)') getpid()
         if (is_windows()) then
@@ -11,7 +13,10 @@
             ! Windows separators explicit for execute_command_line.
             path = '.\build\'//trim(stem)//'_'//trim(process_id)//'.exe'
         else
-            path = '/tmp/'//trim(stem)//'_'//trim(process_id)
+            call get_environment_variable('TMPDIR', tmp_dir, tmp_len, &
+                                          tmp_status)
+            if (tmp_status /= 0 .or. tmp_len == 0) tmp_dir = '/tmp'
+            path = trim(tmp_dir)//'/'//trim(stem)//'_'//trim(process_id)
         end if
     end function test_executable_path
 

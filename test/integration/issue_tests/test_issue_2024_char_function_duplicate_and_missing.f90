@@ -2,8 +2,8 @@ program test_issue_2024_char_function_duplicate_and_missing
     use transformation_api, only: transform_lazy_fortran_string
     implicit none
 
-    character(len=*), parameter :: example_path = 'examples/f90/' // &
-        'issue_2024_char_function_duplicate_and_missing.f90'
+    character(len=*), parameter :: example_path = 'examples/f90/'// &
+                                   'issue_2024_char_function_duplicate_and_missing.f90'
     character(len=:), allocatable :: source, output, error_msg
     character(len=512) :: line_buffer
     integer :: unit, ios
@@ -13,7 +13,7 @@ program test_issue_2024_char_function_duplicate_and_missing
     first_line = .true.
     open (newunit=unit, file=example_path, status='old', action='read', iostat=ios)
     if (ios /= 0) then
-        print *, 'FAIL: could not open ' // example_path
+        print *, 'FAIL: could not open '//example_path
         stop 1
     end if
 
@@ -24,7 +24,7 @@ program test_issue_2024_char_function_duplicate_and_missing
             source = trim(line_buffer)
             first_line = .false.
         else
-            source = source // new_line('a') // trim(line_buffer)
+            source = source//new_line('a')//trim(line_buffer)
         end if
     end do
     close (unit)
@@ -34,7 +34,7 @@ program test_issue_2024_char_function_duplicate_and_missing
         stop 1
     end if
 
-    source = source // new_line('a')
+    source = source//new_line('a')
 
     call transform_lazy_fortran_string(source, output, error_msg)
 
@@ -71,7 +71,7 @@ contains
         integer :: count, pos
         character(len=:), allocatable :: pattern
 
-        pattern = 'integer :: ' // trim(var_name)
+        pattern = 'integer :: '//trim(var_name)
         count = 0
         pos = 1
 
@@ -84,7 +84,7 @@ contains
         end do
 
         if (count > 1) then
-            print *, 'ERROR: Variable ' // trim(var_name) // ' declared', &
+            print *, 'ERROR: Variable '//trim(var_name)//' declared', &
                 count, 'times'
             error stop 'Duplicate declaration detected'
         end if
@@ -94,7 +94,7 @@ contains
         character(len=*), intent(in) :: text, substring
 
         if (index(text, substring) == 0) then
-            print *, 'ERROR: Expected substring not found: ' // trim(substring)
+            print *, 'ERROR: Expected substring not found: '//trim(substring)
             error stop 'Assertion failed'
         end if
     end subroutine assert_contains
@@ -111,14 +111,15 @@ contains
             call get_environment_variable('TEMP', temp_dir, status=ios)
             if (ios /= 0) temp_dir = '.'
         else
-            temp_dir = '/tmp'
+            call get_environment_variable('TMPDIR', temp_dir, status=ios)
+            if (ios /= 0 .or. len_trim(temp_dir) == 0) temp_dir = '/tmp'
         end if
 
-        filename = trim(temp_dir) // '/' // trim(basename) // '.f90'
-        obj_file = trim(temp_dir) // '/' // trim(basename) // '.o'
+        filename = trim(temp_dir)//'/'//trim(basename)//'.f90'
+        obj_file = trim(temp_dir)//'/'//trim(basename)//'.o'
 
         open (newunit=unit, file=filename, status='replace', action='write', &
-            iostat=ios)
+              iostat=ios)
         if (ios /= 0) error stop 'Failed to create temporary file'
 
         write (unit, '(A)') source_text
