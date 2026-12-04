@@ -4,15 +4,15 @@ module standardizer_declarations_insertion
     use ast_nodes_core, only: literal_node, program_node
     use ast_nodes_data, only: declaration_node, parameter_declaration_node
     use ast_nodes_misc, only: blank_line_node, comment_node, directive_node, &
-        implicit_statement_node, intrinsic_statement_node, &
-        use_statement_node, allocate_statement_node, &
-        namelist_statement_node
+                              implicit_statement_node, intrinsic_statement_node, &
+                              use_statement_node, allocate_statement_node, &
+                              namelist_statement_node
     use ast_nodes_procedure, only: function_def_node
     use ast_base, only: LITERAL_STRING
     use lexer_core, only: to_lower
     use standardizer_declarations_collection, only: collect_statement_vars
     use standardizer_declarations_parsing, only: apply_type_string_to_decl, &
-        update_existing_declaration_type
+                                                 update_existing_declaration_type
     use standardizer_declarations_state, only: get_standardizer_type_standardization
     use uid_generator, only: generate_uid
     implicit none
@@ -21,6 +21,7 @@ module standardizer_declarations_insertion
     public :: insert_variable_declarations
     public :: insert_procedure_variable_declarations
     public :: has_implicit_none
+    public :: prepend_implicit_none
     public :: program_has_variable_declarations
     public :: find_declaration_insertion_point
     public :: find_declaration_header_end
@@ -55,14 +56,14 @@ contains
 
         if (.not. has_implicit_none(arena, prog)) then
             implicit_none_index = push_implicit_statement(arena, .true., &
-                line=1, column=1, &
-                parent_index=prog_index)
+                                                          line=1, column=1, &
+                                                          parent_index=prog_index)
         else
             implicit_none_index = 0
         end if
 
         call generate_and_insert_declarations(arena, prog, prog_index, &
-            declaration_indices)
+                                              declaration_indices)
         n_declarations = 0
         if (allocated(declaration_indices)) n_declarations = size(declaration_indices)
 
@@ -126,6 +127,27 @@ contains
         arena%entries(prog_index)%node = prog
     end subroutine insert_variable_declarations
 
+    ! Prepend IMPLICIT NONE to a procedure body that has no IMPLICIT statement.
+    subroutine prepend_implicit_none(arena, body_indices, parent_index)
+        type(ast_arena_t), intent(inout) :: arena
+        integer, allocatable, intent(inout) :: body_indices(:)
+        integer, intent(in) :: parent_index
+        integer :: i
+
+        if (.not. allocated(body_indices)) return
+        do i = 1, size(body_indices)
+            if (.not. arena%has_node_at(body_indices(i))) cycle
+            select type (stmt => arena%entries(body_indices(i))%node)
+            type is (implicit_statement_node)
+                return
+            end select
+        end do
+        body_indices = [push_implicit_statement(arena, .true., line=1, &
+                                                column=1, &
+                                                parent_index=parent_index), &
+                        body_indices]
+    end subroutine prepend_implicit_none
+
     logical function has_implicit_none(arena, prog) result(found)
         type(ast_arena_t), intent(in) :: arena
         type(program_node), intent(in) :: prog
@@ -138,13 +160,13 @@ contains
             if (prog%body_indices(i) > 0 .and. prog%body_indices(i) <= arena%size) then
                 if (allocated(arena%entries(prog%body_indices(i))%node)) then
                     select type (stmt => arena%entries(prog%body_indices(i))%node)
-                        type is (literal_node)
+                    type is (literal_node)
                         if (stmt%literal_kind == LITERAL_STRING .and. &
                             index(stmt%value, "implicit none") > 0) then
                             found = .true.
                             return
                         end if
-                        type is (implicit_statement_node)
+                    type is (implicit_statement_node)
                         found = .true.
                         return
                     end select
@@ -164,10 +186,10 @@ contains
             if (prog%body_indices(i) > 0 .and. prog%body_indices(i) <= arena%size) then
                 if (allocated(arena%entries(prog%body_indices(i))%node)) then
                     select type (stmt => arena%entries(prog%body_indices(i))%node)
-                        type is (declaration_node)
+                    type is (declaration_node)
                         program_has_variable_declarations = .true.
                         return
-                        type is (parameter_declaration_node)
+                    type is (parameter_declaration_node)
                         program_has_variable_declarations = .true.
                         return
                     end select
@@ -219,21 +241,21 @@ contains
         if (.not. arena%has_node_at(node_index)) return
 
         select type (stmt => arena%entries(node_index)%node)
-            type is (comment_node)
+        type is (comment_node)
             if (allocated(stmt%text)) then
                 comment_text = stmt%text
             else
                 comment_text = ""
             end if
             is_header_separator = .not. is_legacy_statement_text(comment_text)
-            type is (directive_node)
+        type is (directive_node)
             if (allocated(stmt%text)) then
                 comment_text = stmt%text
             else
                 comment_text = ""
             end if
             is_header_separator = .not. is_legacy_statement_text(comment_text)
-            type is (blank_line_node)
+        type is (blank_line_node)
             is_header_separator = .true.
         class default
             is_header_separator = .false.
@@ -265,11 +287,11 @@ contains
                 if (allocated(arena%entries(body_indices(i))%node)) then
                     keep_scanning = .false.
                     select type (stmt => arena%entries(body_indices(i))%node)
-                        type is (use_statement_node)
+                    type is (use_statement_node)
                         keep_scanning = .true.
-                        type is (intrinsic_statement_node)
+                    type is (intrinsic_statement_node)
                         keep_scanning = .true.
-                        type is (comment_node)
+                    type is (comment_node)
                         if (allocated(stmt%text)) then
                             comment_text = stmt%text
                         else
@@ -280,7 +302,7 @@ contains
                         else
                             keep_scanning = (mode >= 1)
                         end if
-                        type is (directive_node)
+                    type is (directive_node)
                         if (allocated(stmt%text)) then
                             comment_text = stmt%text
                         else
@@ -291,15 +313,15 @@ contains
                         else
                             keep_scanning = (mode >= 1)
                         end if
-                        type is (blank_line_node)
+                    type is (blank_line_node)
                         keep_scanning = (mode >= 1)
-                        type is (implicit_statement_node)
+                    type is (implicit_statement_node)
                         keep_scanning = (mode >= 2)
-                        type is (declaration_node)
+                    type is (declaration_node)
                         keep_scanning = (mode >= 2)
-                        type is (parameter_declaration_node)
+                    type is (parameter_declaration_node)
                         keep_scanning = (mode >= 2)
-                        type is (namelist_statement_node)
+                    type is (namelist_statement_node)
                         keep_scanning = (mode >= 2)
                     class default
                         keep_scanning = .false.
@@ -345,7 +367,7 @@ contains
             if (prog%body_indices(i) > 0 .and. prog%body_indices(i) <= arena%size) then
                 if (allocated(arena%entries(prog%body_indices(i))%node)) then
                     select type (stmt => arena%entries(prog%body_indices(i))%node)
-                        type is (declaration_node)
+                    type is (declaration_node)
                         if (stmt%type_name == "real" .and. &
                             type_standardization_enabled) then
                             stmt%type_name = "real"
@@ -360,7 +382,7 @@ contains
     end subroutine standardize_declarations
 
     subroutine generate_and_insert_declarations(arena, prog, prog_index, &
-            declaration_indices)
+                                                declaration_indices)
         type(ast_arena_t), intent(inout) :: arena
         type(program_node), intent(in) :: prog
         integer, intent(in) :: prog_index
@@ -376,13 +398,13 @@ contains
         end if
 
         call collect_body_declarations(arena, prog%body_indices, var_names, &
-            var_types, var_declared, var_count)
+                                       var_types, var_declared, var_count)
 
         do i = 1, var_count
             if (len_trim(var_names(i)) == 0) cycle
             if (len_trim(var_types(i)) == 0) cycle
             if (.not. has_explicit_declaration_in_body(arena, prog%body_indices, &
-                var_names(i))) cycle
+                                                       var_names(i))) cycle
             ! If variable is already explicitly declared, mark it as not needing
             ! a generated declaration (fixes nested implied-do duplicate issue)
             var_declared(i) = .false.
@@ -391,20 +413,20 @@ contains
                 lowered_type = to_lower(var_types(i))
                 if (index(lowered_type, 'dimension(') > 0) then
                     call update_existing_declaration_type(arena, prog_index, &
-                        var_names(i), var_types(i))
+                                                          var_names(i), var_types(i))
                 end if
             end block
         end do
 
         call create_declaration_nodes(arena, prog%body_indices, prog_index, &
-            var_names, var_types, var_declared, var_count, declaration_indices)
+                     var_names, var_types, var_declared, var_count, declaration_indices)
     end subroutine generate_and_insert_declarations
 
     ! Synthesize declaration_nodes for implicitly typed locals in a procedure
     ! body and splice them in after the declaration header, mirroring what
     ! insert_variable_declarations does for the implicit main program.
     subroutine insert_procedure_variable_declarations(arena, body_indices, &
-            parent_index, exclude_names)
+                                                      parent_index, exclude_names)
         type(ast_arena_t), intent(inout) :: arena
         integer, allocatable, intent(inout) :: body_indices(:)
         integer, intent(in) :: parent_index
@@ -420,13 +442,13 @@ contains
         if (.not. allocated(body_indices)) return
 
         call collect_body_declarations(arena, body_indices, var_names, &
-            var_types, var_declared, var_count)
+                                       var_types, var_declared, var_count)
 
         do i = 1, var_count
             if (len_trim(var_names(i)) == 0) cycle
             if (len_trim(var_types(i)) == 0) cycle
             if (has_explicit_declaration_in_body(arena, body_indices, &
-                var_names(i))) var_declared(i) = .false.
+                                                var_names(i))) var_declared(i) = .false.
             if (present(exclude_names)) then
                 lowered_name = to_lower(trim(var_names(i)))
                 do k = 1, size(exclude_names)
@@ -439,7 +461,7 @@ contains
         end do
 
         call create_declaration_nodes(arena, body_indices, parent_index, &
-            var_names, var_types, var_declared, var_count, declaration_indices)
+                     var_names, var_types, var_declared, var_count, declaration_indices)
 
         n_decls = 0
         if (allocated(declaration_indices)) n_decls = size(declaration_indices)
@@ -468,7 +490,7 @@ contains
     end subroutine insert_procedure_variable_declarations
 
     subroutine collect_body_declarations(arena, body_indices, var_names, &
-            var_types, var_declared, var_count)
+                                         var_types, var_declared, var_count)
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: body_indices(:)
         character(len=64), allocatable, intent(out) :: var_names(:)
@@ -492,7 +514,7 @@ contains
         do i = 1, size(body_indices)
             if (.not. arena%has_node_at(body_indices(i))) cycle
             select type (stmt => arena%entries(body_indices(i))%node)
-                type is (function_def_node)
+            type is (function_def_node)
                 if (func_count < size(function_names)) then
                     func_count = func_count + 1
                     function_names(func_count) = to_lower(trim(stmt%name))
@@ -505,12 +527,12 @@ contains
         do i = 1, size(body_indices)
             if (.not. arena%has_node_at(body_indices(i))) cycle
             select type (stmt => arena%entries(body_indices(i))%node)
-                type is (declaration_node)
+            type is (declaration_node)
                 call collect_statement_vars(arena, body_indices(i), var_names, &
-                    var_types, var_declared, var_count, function_names, func_count)
-                type is (allocate_statement_node)
+                         var_types, var_declared, var_count, function_names, func_count)
+            type is (allocate_statement_node)
                 call collect_statement_vars(arena, body_indices(i), var_names, &
-                    var_types, var_declared, var_count, function_names, func_count)
+                         var_types, var_declared, var_count, function_names, func_count)
             end select
         end do
 
@@ -518,20 +540,20 @@ contains
         do i = 1, size(body_indices)
             if (.not. arena%has_node_at(body_indices(i))) cycle
             select type (stmt => arena%entries(body_indices(i))%node)
-                type is (declaration_node)
+            type is (declaration_node)
                 ! Skip: already processed in first pass
-                type is (allocate_statement_node)
+            type is (allocate_statement_node)
                 ! Skip: already processed in first pass
             class default
                 call collect_statement_vars(arena, body_indices(i), var_names, &
-                    var_types, var_declared, var_count, function_names, func_count)
+                         var_types, var_declared, var_count, function_names, func_count)
             end select
         end do
     end subroutine collect_body_declarations
 
     subroutine create_declaration_nodes(arena, body_indices, parent_index, &
-            var_names, var_types, var_declared, var_count, &
-            declaration_indices)
+                                        var_names, var_types, var_declared, var_count, &
+                                        declaration_indices)
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: body_indices(:)
         integer, intent(in) :: parent_index
@@ -547,7 +569,7 @@ contains
         do i = 1, var_count
             if (var_declared(i)) then
                 if (.not. has_explicit_declaration_in_body(arena, body_indices, &
-                    var_names(i))) then
+                                                           var_names(i))) then
                     actual_count = actual_count + 1
                 end if
             end if
@@ -564,10 +586,10 @@ contains
         do i = 1, var_count
             if (var_declared(i)) then
                 if (.not. has_explicit_declaration_in_body(arena, body_indices, &
-                    var_names(i))) then
+                                                           var_names(i))) then
                     decl_idx = decl_idx + 1
                     call create_single_declaration(arena, parent_index, &
-                        var_names(i), var_types(i), decl_node)
+                                                  var_names(i), var_types(i), decl_node)
                     call arena%push(decl_node, "declaration", parent_index)
                     declaration_indices(decl_idx) = arena%size
                 end if
@@ -576,7 +598,7 @@ contains
     end subroutine create_declaration_nodes
 
     subroutine create_single_declaration(arena, prog_index, var_name, &
-            var_type, decl_node)
+                                         var_type, decl_node)
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: prog_index
         character(len=*), intent(in) :: var_name, var_type
@@ -594,7 +616,7 @@ contains
         decl_node%disable_grouping = .false.
 
         call apply_type_string_to_decl(arena, prog_index, var_name, var_type, &
-            decl_node)
+                                       decl_node)
     end subroutine create_single_declaration
 
     logical function has_explicit_declaration(arena, prog, var_name)
@@ -609,7 +631,7 @@ contains
     end function has_explicit_declaration
 
     logical function has_explicit_declaration_in_body(arena, body_indices, &
-            var_name) result(found)
+                                                      var_name) result(found)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_indices(:)
         character(len=*), intent(in) :: var_name
@@ -623,7 +645,7 @@ contains
         do i = 1, size(body_indices)
             if (.not. arena%has_node_at(body_indices(i))) cycle
             select type (stmt => arena%entries(body_indices(i))%node)
-                type is (declaration_node)
+            type is (declaration_node)
                 candidate_name = to_lower(trim(stmt%var_name))
                 if (trim(candidate_name) == trim(target_name)) then
                     found = .true.
