@@ -1,29 +1,29 @@
 module parser_do_constructs_module
     ! Parser module for DO constructs (do loops, do while)
     use lexer_core, only: token_t, TK_EOF, TK_IDENTIFIER, TK_OPERATOR, TK_KEYWORD, &
-        TK_NEWLINE, TK_COMMENT, TK_WHITESPACE, to_lower
+                          TK_NEWLINE, TK_COMMENT, TK_WHITESPACE, to_lower
     use parser_state_module, only: parser_state_t
     use parser_expressions_module, only: parse_logical_or
-    use ast_arena_modern, only: ast_arena_t
+    use ast_arena_modern, only: ast_arena_t, link_children_to_parent
     use ast_nodes_loops, only: do_loop_node, do_while_node
     use ast_factory_control, only: push_do_loop, push_do_while
     use parser_if_constructs_module, only: parse_if, register_parse_do_loop
     use parser_statement_callbacks_module, only: register_fallback_do_parser, &
-        register_fallback_if_parser, register_fallback_block_parser, &
-        register_fallback_select_parsers
+                          register_fallback_if_parser, register_fallback_block_parser, &
+                                                 register_fallback_select_parsers
     use parser_select_constructs_module, only: parse_select_case, parse_select_type, &
-        parse_select_rank
+                                               parse_select_rank
     use parser_array_constructs_module, only: parse_where_construct, parse_associate, &
-        parse_block_construct
+                                              parse_block_construct
     use parser_forall_module, only: parse_forall
     use parser_do_concurrent_locality_module, only: &
         parse_do_concurrent_locality_specs
     use parser_statement_core_module, only: parse_basic_statement_core, &
-        statement_callbacks_t, &
-        null_statement_callbacks, &
-        find_statement_end, extend_block_statement_end
+                                            statement_callbacks_t, &
+                                            null_statement_callbacks, &
+                                          find_statement_end, extend_block_statement_end
     use parser_block_statement_utils_module, only: block_construct_start, &
-        include_end_construct_name
+                                                   include_end_construct_name
     use parser_trailing_comment_module, only: capture_trailing_comment
     implicit none
     private
@@ -78,7 +78,7 @@ contains
             if (present(loop_label)) then
                 if (to_lower(trim(token%text)) == to_lower(trim(loop_label))) return
                 call parser%error_at_token('END DO name "'//trim(token%text)// &
-                    '" does not match construct "'//trim(loop_label)//'"', token)
+                           '" does not match construct "'//trim(loop_label)//'"', token)
             else
                 call parser%error_at_token( &
                     'END DO name requires a named DO construct', token)
