@@ -237,6 +237,8 @@
                         node%body_indices = body_indices
                     end if
                 end select
+                if (allocated(body_indices)) &
+                    call link_children_to_parent(arena, loop_index, body_indices)
             end if
         end if
 
