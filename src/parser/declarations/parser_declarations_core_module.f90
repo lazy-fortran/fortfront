@@ -1,5 +1,5 @@
 module parser_declarations_core_module
-    use lexer_core, only: token_t, TK_IDENTIFIER, TK_KEYWORD, TK_NEWLINE, &
+    use lexer_core, only: token_t, TK_IDENTIFIER, TK_KEYWORD, TK_NEWLINE, TK_NUMBER, &
                           TK_WHITESPACE, TK_COMMENT, TK_OPERATOR, to_lower
     use parser_state_module, only: parser_state_t
     use ast_arena_modern, only: ast_arena_t
@@ -21,6 +21,7 @@ module parser_declarations_core_module
     private
 
     public :: parse_declaration
+    public :: entity_char_length
     public :: parse_save_statement
     public :: parse_array_dimensions
     public :: skip_declaration_separator
@@ -160,6 +161,15 @@ contains
         var_name = identifier_token%text
         call parse_variable_dimensions(parser, arena, local_dimension_indices, &
                                        has_local_dimensions)
+        ! character line*80 gives this entity its own length.
+        block
+            character(len=64) :: own_length
+
+            own_length = entity_char_length(parser)
+            if (len_trim(own_length) > 0 .and. &
+                to_lower(trim(type_spec%base_keyword)) == "character") &
+                type_spec%type_name = "character(len="//trim(own_length)//")"
+        end block
         call parse_coarray_spec(parser, arena, local_codimension_indices)
         ! A list whose first entity has its own coarray-spec is parsed by
         ! parse_multi_declaration, which keeps each entity's cobounds.
@@ -549,5 +559,39 @@ contains
         token%kind = TK_IDENTIFIER
         promoted = .true.
     end function try_promote_keyword_identifier
+
+    ! The *char-length of one entity-decl (F2023 R803): a number, (expr), (*)
+    ! or (:). Empty when the entity has none.
+    function entity_char_length(parser) result(length_text)
+        type(parser_state_t), intent(inout) :: parser
+        character(len=64) :: length_text
+        type(token_t) :: token
+        integer :: depth
+
+        length_text = ''
+        if (parser%is_at_end()) return
+        token = parser%peek()
+        if (token%text /= "*") return
+        token = parser%get_token_at_index(parser%current_token + 1)
+        if (token%kind == TK_NUMBER) then
+            token = parser%consume()
+            token = parser%consume()
+            length_text = trim(token%text)
+            return
+        end if
+        if (token%text /= "(") return
+        token = parser%consume()
+        token = parser%consume()
+        depth = 1
+        do while (.not. parser%is_at_end())
+            token = parser%consume()
+            if (token%text == "(") depth = depth + 1
+            if (token%text == ")") then
+                depth = depth - 1
+                if (depth == 0) exit
+            end if
+            length_text = trim(length_text)//trim(token%text)
+        end do
+    end function entity_char_length
 
 end module parser_declarations_core_module

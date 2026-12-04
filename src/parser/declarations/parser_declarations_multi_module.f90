@@ -1,11 +1,13 @@
 module parser_declarations_multi_module
-    use lexer_core, only: token_t, TK_IDENTIFIER, TK_KEYWORD
+    use lexer_core, only: token_t, TK_IDENTIFIER, TK_KEYWORD, to_lower
     use parser_state_module, only: parser_state_t
     use ast_arena_modern, only: ast_arena_t
+    use ast_nodes_data, only: declaration_node
     use parser_declarations_core_module, only: skip_declaration_separator, &
-        procedure_decl_has_attributes
+                                               entity_char_length, &
+                                               procedure_decl_has_attributes
     use parser_declarations_construction_module, only: handle_complex_initializer, &
-        add_single_declaration, &
+                                                       add_single_declaration, &
                                               emit_multi_declaration, apply_codimensions
     use parser_declarations_type_spec_support_module, only: type_specifier_t
     use parser_declarations_type_spec_module, only: parse_type_specifier
@@ -25,7 +27,7 @@ module parser_declarations_multi_module
 
 contains
 
-    function parse_multi_declaration(parser, arena, force_individual) result(decl_indices)
+  function parse_multi_declaration(parser, arena, force_individual) result(decl_indices)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         logical, intent(in), optional :: force_individual
@@ -38,6 +40,7 @@ contains
         logical, allocatable :: has_dims(:)
         integer, allocatable :: init_indices(:)
         type(entity_codims_t), allocatable :: codims(:)
+        character(len=64), allocatable :: entity_lengths(:)
         integer :: var_count
         logical :: has_any_initializer
         logical :: split_individual
@@ -65,15 +68,18 @@ contains
         end block
 
         call initialize_multi_state(var_names, per_var_dims, has_dims, &
-            init_indices)
+                                    init_indices)
         allocate (codims(0))
+        allocate (entity_lengths(0))
         call collect_multi_variable_data(parser, arena, type_spec, var_names, &
-            per_var_dims, has_dims, init_indices, &
-            var_count, has_any_initializer, codims)
-        ! Entities with their own cobounds need their own declaration nodes.
+                                         per_var_dims, has_dims, init_indices, &
+                                 var_count, has_any_initializer, codims, entity_lengths)
+        ! Entities with their own cobounds or character length need their own
+        ! declaration nodes.
         do idx_i = 1, size(codims)
             if (allocated(codims(idx_i)%indices)) split_individual = .true.
         end do
+        if (any(len_trim(entity_lengths) > 0)) split_individual = .true.
         call finalize_multi_declaration( &
             arena, type_spec, attr_info, var_names, per_var_dims, has_dims, &
             init_indices, var_count, has_any_initializer, decl_indices, &
@@ -82,6 +88,8 @@ contains
             do idx_i = 1, var_count
                 call apply_codimensions(arena, decl_indices(idx_i), attr_info, &
                                         codims(idx_i)%indices)
+                call apply_entity_length(arena, decl_indices(idx_i), type_spec, &
+                                         entity_lengths(idx_i))
             end do
         else
             do idx_i = 1, size(decl_indices)
@@ -106,7 +114,7 @@ contains
     end function parse_multi_declaration
 
     subroutine initialize_multi_state(var_names, per_var_dims, has_dims, &
-            init_indices)
+                                      init_indices)
         character(len=64), allocatable, intent(out) :: var_names(:)
         integer, allocatable, intent(out) :: per_var_dims(:, :)
         logical, allocatable, intent(out) :: has_dims(:)
@@ -125,9 +133,9 @@ contains
     end subroutine initialize_multi_state
 
     subroutine collect_multi_variable_data(parser, arena, type_spec, var_names, &
-            per_var_dims, has_dims, &
-            init_indices, var_count, &
-            has_any_initializer, codims)
+                                           per_var_dims, has_dims, &
+                                           init_indices, var_count, &
+                                           has_any_initializer, codims, entity_lengths)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(type_specifier_t), intent(in) :: type_spec
@@ -138,6 +146,8 @@ contains
         integer, intent(out) :: var_count
         logical, intent(out) :: has_any_initializer
         type(entity_codims_t), allocatable, intent(inout) :: codims(:)
+        ! The character length of each entity's own *len, empty without one.
+        character(len=64), allocatable, intent(inout) :: entity_lengths(:)
         integer :: capacity
         type(token_t) :: token
 
@@ -159,7 +169,7 @@ contains
             var_count = var_count + 1
             if (var_count > capacity) then
                 call expand_multi_state(var_names, per_var_dims, has_dims, &
-                    init_indices, capacity)
+                                        init_indices, capacity)
             end if
 
             var_names(var_count) = token%text
@@ -168,12 +178,13 @@ contains
             per_var_dims(var_count, :) = 0
 
             call parse_multi_variable_dimensions(parser, arena, per_var_dims, &
-                has_dims, var_count)
+                                                 has_dims, var_count)
+            entity_lengths = [entity_lengths, entity_char_length(parser)]
             codims = [codims, entity_codims_t()]
             call parse_coarray_spec(parser, arena, codims(var_count)%indices)
             call parse_multi_variable_initializer(parser, arena, type_spec, &
-                init_indices(var_count), &
-                has_any_initializer)
+                                                  init_indices(var_count), &
+                                                  has_any_initializer)
             if (.not. continue_multi_variable(parser)) then
                 exit
             end if
@@ -181,7 +192,7 @@ contains
     end subroutine collect_multi_variable_data
 
     subroutine expand_multi_state(var_names, per_var_dims, has_dims, &
-            init_indices, capacity)
+                                  init_indices, capacity)
         character(len=64), allocatable, intent(inout) :: var_names(:)
         integer, allocatable, intent(inout) :: per_var_dims(:, :)
         logical, allocatable, intent(inout) :: has_dims(:)
@@ -221,7 +232,7 @@ contains
     end subroutine expand_multi_state
 
     subroutine parse_multi_variable_dimensions(parser, arena, per_var_dims, &
-            has_dims, index)
+                                               has_dims, index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer, allocatable, intent(inout) :: per_var_dims(:, :)
@@ -271,7 +282,7 @@ contains
     end subroutine parse_multi_variable_dimensions
 
     subroutine parse_multi_variable_initializer(parser, arena, type_spec, &
-            init_index, has_any_initializer)
+                                                init_index, has_any_initializer)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(type_specifier_t), intent(in) :: type_spec
@@ -288,7 +299,7 @@ contains
             token = parser%consume()
             if (type_spec%base_keyword == "complex") then
                 init_index = handle_complex_initializer( &
-                    parser, arena, type_spec%base_keyword)
+                             parser, arena, type_spec%base_keyword)
             else
                 init_index = parse_comparison(parser, arena)
             end if
@@ -297,6 +308,21 @@ contains
             end if
         end if
     end subroutine parse_multi_variable_initializer
+
+    subroutine apply_entity_length(arena, decl_index, type_spec, length_text)
+        type(ast_arena_t), intent(inout) :: arena
+        integer, intent(in) :: decl_index
+        type(type_specifier_t), intent(in) :: type_spec
+        character(len=*), intent(in) :: length_text
+
+        if (len_trim(length_text) == 0) return
+        if (to_lower(trim(type_spec%base_keyword)) /= "character") return
+        if (.not. arena%has_node_at(decl_index)) return
+        select type (decl => arena%entries(decl_index)%node)
+        type is (declaration_node)
+            decl%type_name = "character(len="//trim(length_text)//")"
+        end select
+    end subroutine apply_entity_length
 
     logical function continue_multi_variable(parser) result(should_continue)
         type(parser_state_t), intent(inout) :: parser
@@ -315,9 +341,9 @@ contains
     end function continue_multi_variable
 
     subroutine finalize_multi_declaration(arena, type_spec, attr_info, &
-            var_names, per_var_dims, has_dims, &
-            init_indices, var_count, &
-            has_any_initializer, decl_indices, force_individual)
+                                          var_names, per_var_dims, has_dims, &
+                                          init_indices, var_count, &
+                                    has_any_initializer, decl_indices, force_individual)
         type(ast_arena_t), intent(inout) :: arena
         type(type_specifier_t), intent(in) :: type_spec
         type(declaration_attribute_info_t), intent(in) :: attr_info
@@ -343,7 +369,7 @@ contains
                 init_indices, var_count, decl_indices)
         else
             decl_index = emit_multi_declaration( &
-                arena, type_spec, attr_info, var_names(1:var_count))
+                         arena, type_spec, attr_info, var_names(1:var_count))
             if (decl_index > 0) then
                 allocate (decl_indices(1))
                 decl_indices(1) = decl_index
@@ -354,8 +380,8 @@ contains
     end subroutine finalize_multi_declaration
 
     subroutine emit_individual_declarations(arena, type_spec, attr_info, &
-            var_names, per_var_dims, has_dims, &
-            init_indices, var_count, decl_indices)
+                                            var_names, per_var_dims, has_dims, &
+                                            init_indices, var_count, decl_indices)
         type(ast_arena_t), intent(inout) :: arena
         type(type_specifier_t), intent(in) :: type_spec
         type(declaration_attribute_info_t), intent(in) :: attr_info
@@ -374,8 +400,8 @@ contains
             if (has_dims(i)) then
                 call extract_variable_dimensions(per_var_dims, i, var_dims)
                 decl_indices(i) = add_single_declaration( &
-                    arena, type_spec, attr_info, var_names(i), &
-                    init_indices(i), .true., var_dims)
+                                  arena, type_spec, attr_info, var_names(i), &
+                                  init_indices(i), .true., var_dims)
                 if (allocated(var_dims)) then
                     block
                         integer, allocatable :: temp(:)
@@ -384,14 +410,14 @@ contains
                 end if
             else
                 decl_indices(i) = add_single_declaration( &
-                    arena, type_spec, attr_info, var_names(i), &
-                    init_indices(i), .false.)
+                                  arena, type_spec, attr_info, var_names(i), &
+                                  init_indices(i), .false.)
             end if
         end do
     end subroutine emit_individual_declarations
 
     logical function requires_individual_declarations( &
-            has_dims, has_any_initializer, var_count) result(needs_split)
+        has_dims, has_any_initializer, var_count) result(needs_split)
         logical, intent(in) :: has_dims(:)
         logical, intent(in) :: has_any_initializer
         integer, intent(in) :: var_count
