@@ -1,6 +1,6 @@
 program test_compiler_implicit_type_query
     ! implicit_type_of through the compiler facade: the default map, an
-    ! IMPLICIT statement and IMPLICIT NONE inherited by a contained procedure.
+    ! IMPLICIT statement and IMPLICIT NONE in a contained procedure.
     use fortfront_compiler, only: compiler_frontend_options_t, &
                              compiler_frontend_result_t, compile_frontend_from_string, &
                       INPUT_MODE_STANDARD, implicit_type_of, mono_type_t, TINT, TREAL, &
