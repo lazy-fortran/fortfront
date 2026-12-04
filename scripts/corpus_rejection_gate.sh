@@ -86,7 +86,7 @@ if ((${#corpora[@]} == 0)); then
     fi
 fi
 
-work_dir=$(mktemp -d)
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/corpus_gate.XXXXXX")
 trap 'rm -rf "$work_dir"' EXIT
 file_list="$work_dir/files.txt"
 : >"$file_list"
@@ -105,7 +105,7 @@ probe_one() {
     local file=$1
     local rel line status rc err
     rel=${file#"$project_root"/}
-    err=$(mktemp)
+    err=$(mktemp "${TMPDIR:-/tmp}/corpus_gate_err.XXXXXX")
     line=$("$project_root/scripts/with_timeout.sh" "$FF_GATE_TIMEOUT_S" \
         "$FF_GATE_PROBE" "$file" 2>"$err")
     rc=$?
