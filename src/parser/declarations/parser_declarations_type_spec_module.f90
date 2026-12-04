@@ -1,7 +1,7 @@
 module parser_declarations_type_spec_module
     use lexer_core, only: token_t, TK_IDENTIFIER, TK_NUMBER, &
-        TK_KEYWORD, TK_NEWLINE, TK_WHITESPACE, TK_COMMENT, &
-        TK_STRING, to_lower
+                          TK_KEYWORD, TK_NEWLINE, TK_WHITESPACE, TK_COMMENT, &
+                          TK_STRING, to_lower
     use parser_state_module, only: parser_state_t
     use ast_arena_modern, only: ast_arena_t
     use string_utils_mod, only: int_to_string
@@ -132,7 +132,7 @@ contains
 
         if (allocated(collected_tokens)) then
             call analyze_derived_type_tokens(type_spec, collected_tokens, arena, &
-                parser)
+                                             parser)
             derived_text = tokens_to_text(collected_tokens)
             call move_alloc(collected_tokens, type_spec%derived_type_tokens)
         else
@@ -363,7 +363,7 @@ contains
                 call trim_token_sequence(value_tokens, cleaned)
                 if (allocated(cleaned)) then
                     associate (selector => arena%entries( &
-                        type_spec%kind_selector_index)%node)
+                               type_spec%kind_selector_index)%node)
                         selector%line = cleaned(1)%line
                         selector%column = cleaned(1)%column
                     end associate
@@ -522,7 +522,7 @@ contains
             if (allocated(type_spec%derived_parameter_nodes)) then
                 type_spec%kind_selector_index = &
                     type_spec%derived_parameter_nodes(size( &
-                    type_spec%derived_parameter_nodes))
+                                                     type_spec%derived_parameter_nodes))
                 deallocate (type_spec%derived_parameter_nodes)
             end if
             type_spec%type_name = trim(type_spec%base_keyword)//"("// &
@@ -535,6 +535,43 @@ contains
             type_spec%type_name = trim(type_spec%base_keyword)//"()"
         end if
     end subroutine capture_parenthesized_content
+
+    ! The legacy kind selector real*8, integer*4, logical*1, complex*16: the
+    ! number is the storage size in bytes, which is the kind for integer,
+    ! real and logical and twice the kind for complex. It reads as the
+    ! parenthesized kind spec, real(8), so later passes see one spelling.
+    subroutine maybe_consume_kind_star(parser, type_spec, base_lower)
+        type(parser_state_t), intent(inout) :: parser
+        type(type_specifier_t), intent(inout) :: type_spec
+        character(len=*), intent(in) :: base_lower
+        type(token_t) :: star, size_token
+        integer :: bytes, kind_value, ios
+        character(len=16) :: kind_text
+
+        select case (base_lower)
+        case ("integer", "real", "logical", "complex")
+        case default
+            return
+        end select
+        if (parser%is_at_end()) return
+        star = parser%peek()
+        if (star%text /= "*") return
+        size_token = parser%get_token_at_index(parser%current_token + 1)
+        if (size_token%kind /= TK_NUMBER) return
+        read (size_token%text, *, iostat=ios) bytes
+        if (ios /= 0 .or. bytes <= 0) return
+        kind_value = bytes
+        if (base_lower == "complex") then
+            if (mod(bytes, 2) /= 0) return
+            kind_value = bytes / 2
+        end if
+        star = parser%consume()
+        size_token = parser%consume()
+        type_spec%has_kind = .true.
+        type_spec%kind_value = kind_value
+        write (kind_text, '(I0)') kind_value
+        type_spec%type_name = trim(base_lower)//"("//trim(kind_text)//")"
+    end subroutine maybe_consume_kind_star
 
     ! Parse type specifier (e.g., "integer(kind=8)", "character(len=*)")
     function parse_type_specifier(parser, arena) result(type_spec)
@@ -554,6 +591,8 @@ contains
 
         if (base_lower == "character") then
             call maybe_consume_character_star(parser, type_spec)
+        else
+            call maybe_consume_kind_star(parser, type_spec, base_lower)
         end if
 
         if (.not. parser%is_at_end()) then
