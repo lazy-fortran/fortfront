@@ -1,6 +1,5 @@
 module standardizer_function
     use ast_arena_modern, only: ast_arena_t
-    use ast_factory_statements, only: push_implicit_statement
     use ast_nodes_procedure, only: function_def_node
     use standardizer_parameter, only: get_standardizer_type_standardization
     use standardizer_function_parameters, only: standardize_function_parameters
@@ -10,7 +9,7 @@ module standardizer_function
     use standardizer_interface_utils, only: function_in_interface_block
     use standardizer_parameter, only: get_standardizer_input_mode
     use standardizer_declarations_insertion, only: &
-        insert_procedure_variable_declarations
+        prepend_implicit_none, insert_procedure_variable_declarations
     use semantic_input_mode, only: INPUT_MODE_STANDARD
     implicit none
     private
@@ -23,8 +22,6 @@ contains
         type(ast_arena_t), intent(inout) :: arena
         type(function_def_node), intent(inout) :: func_def
         integer, intent(in) :: func_index
-        integer, allocatable :: new_body_indices(:)
-        integer :: implicit_none_index, i
         character(len=:), allocatable :: return_type_str
         logical :: standardizer_type_standardization_enabled
         logical :: skip_result_standardization
@@ -43,7 +40,7 @@ contains
         call get_standardizer_type_standardization( &
             standardizer_type_standardization_enabled)
         skip_result_standardization = function_in_interface_block(arena, &
-            func_index)
+                                                                  func_index)
         if (skip_result_standardization) then
             arena%entries(func_index)%node = local_def
             return
@@ -60,23 +57,10 @@ contains
             end if
         end if
 
-        ! Add implicit none at the beginning of function body.
-        ! push_implicit_statement may reallocate arena%entries; local_def is
-        ! already a safe copy so nothing here can corrupt it.
-        if (allocated(local_def%body_indices)) then
-            ! Create implicit none statement node
-            implicit_none_index = push_implicit_statement(arena, .true., &
-                line=1, column=1, &
-                parent_index=func_index)
-
-            ! Create new body with implicit none at the beginning
-            allocate (new_body_indices(size(local_def%body_indices) + 1))
-            new_body_indices(1) = implicit_none_index
-            do i = 1, size(local_def%body_indices)
-                new_body_indices(i + 1) = local_def%body_indices(i)
-            end do
-            local_def%body_indices = new_body_indices
-        end if
+        ! Lazy Fortran declares every name. Standard Fortran keeps the
+        ! implicit typing rules of the source and its host.
+        if (get_standardizer_input_mode() /= INPUT_MODE_STANDARD) &
+            call prepend_implicit_none(arena, local_def%body_indices, func_index)
 
         ! Standardize parameter declarations
         call standardize_function_parameters(arena, local_def, func_index)
@@ -89,8 +73,8 @@ contains
         ! its result variable, which are declared via the function return type.
         if (get_standardizer_input_mode() /= INPUT_MODE_STANDARD) then
             call insert_procedure_variable_declarations(arena, &
-                local_def%body_indices, func_index, &
-                function_result_exclusions(local_def))
+                                                   local_def%body_indices, func_index, &
+                                                  function_result_exclusions(local_def))
         end if
 
         ! Write back to arena and propagate to caller.
@@ -126,7 +110,7 @@ contains
 
         call get_standardizer_type_standardization(type_std_enabled)
         call determine_preferred_result_name(arena, func_def, func_index, &
-            preferred_name)
+                                             preferred_name)
         call apply_result_variable(arena, func_def, func_index, preferred_name)
 
         if (.not. allocated(func_def%result_variable)) return
