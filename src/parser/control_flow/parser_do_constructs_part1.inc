@@ -1056,6 +1056,9 @@
                         node%body_indices = body_indices
                     end if
                 end select
+                ! Scope queries walk parent links up from a body statement.
+                if (allocated(body_indices)) &
+                    call link_children_to_parent(arena, loop_index, body_indices)
             end if
 
             call consume_end_do(parser, loop_label)
