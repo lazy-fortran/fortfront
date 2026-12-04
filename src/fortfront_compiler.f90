@@ -1,8 +1,8 @@
 module fortfront_compiler
     use frontend_compiler_api, only: compiler_frontend_options_t, &
-        compiler_frontend_result_t, &
-        compile_frontend_from_string, &
-        compile_frontend_from_file
+                                     compiler_frontend_result_t, &
+                                     compile_frontend_from_string, &
+                                     compile_frontend_from_file
     use frontend_compiler_queries, only: &
         is_subroutine_call_statement, &
         get_subroutine_call_name, &
@@ -127,43 +127,46 @@ module fortfront_compiler
         defined_operator_query_t, &
         query_defined_operator_into
     use frontend_compiler_diagnostics, only: compiler_diagnostic_t, &
-        get_compiler_diagnostics, &
-        DIAGNOSTIC_PHASE_PARSER, DIAGNOSTIC_PHASE_SEMANTIC, &
-        DIAGNOSTIC_CODE_PARSER, DIAGNOSTIC_CODE_SEMANTIC
+                                             get_compiler_diagnostics, &
+                                   DIAGNOSTIC_PHASE_PARSER, DIAGNOSTIC_PHASE_SEMANTIC, &
+                                        DIAGNOSTIC_CODE_PARSER, DIAGNOSTIC_CODE_SEMANTIC
     use frontend_compiler_io_queries
     use frontend_compiler_control_queries
     use frontend_compiler_select_type_queries
     use frontend_compiler_branch_queries
     use frontend_compiler_node_queries, only: is_declaration_node, &
-        is_derived_type_node, &
-        get_declaration_var_name, get_declaration_type_name, &
-        get_declaration_has_initializer, &
-        get_declaration_initializer_index, &
-        get_declaration_initializer_was_overridden, &
-        get_declaration_shape_was_overridden, &
-        get_derived_type_name, &
-        get_node_stmt_label, get_goto_label, goto_is_computed, &
-        get_goto_label_list, get_goto_selector_index
+                                              is_derived_type_node, &
+                                  get_declaration_var_name, get_declaration_type_name, &
+                                              get_declaration_has_initializer, &
+                                              get_declaration_initializer_index, &
+                                           get_declaration_initializer_was_overridden, &
+                                              get_declaration_shape_was_overridden, &
+                                              get_derived_type_name, &
+                                get_node_stmt_label, get_goto_label, goto_is_computed, &
+                                            get_goto_label_list, get_goto_selector_index
     use frontend_compiler_resolution, only: declaration_binding_t, &
-        get_scope_bindings, resolve_name_in_scope, &
-        resolve_name_at_node, resolve_identifier_binding, &
-        BINDING_NONE, BINDING_DECLARATION, BINDING_NAMED_CONSTANT, &
-        BINDING_DUMMY_ARGUMENT, BINDING_DERIVED_TYPE, BINDING_FUNCTION, &
-        BINDING_SUBROUTINE, BINDING_FUNCTION_RESULT, &
-        BINDING_STATEMENT_FUNCTION, BINDING_GENERIC_INTERFACE, &
-        BINDING_ASSOCIATE_NAME, ASSOCIATION_NONE, ASSOCIATION_DIRECT, &
-        ASSOCIATION_HOST, ASSOCIATION_USE
+                                            get_scope_bindings, resolve_name_in_scope, &
+                                     resolve_name_at_node, resolve_identifier_binding, &
+                            BINDING_NONE, BINDING_DECLARATION, BINDING_NAMED_CONSTANT, &
+                       BINDING_DUMMY_ARGUMENT, BINDING_DERIVED_TYPE, BINDING_FUNCTION, &
+                                          BINDING_SUBROUTINE, BINDING_FUNCTION_RESULT, &
+                                BINDING_STATEMENT_FUNCTION, BINDING_GENERIC_INTERFACE, &
+                         BINDING_ASSOCIATE_NAME, ASSOCIATION_NONE, ASSOCIATION_DIRECT, &
+                                            ASSOCIATION_HOST, ASSOCIATION_USE
     use frontend_compiler_type_queries, only: resolved_type_query_t, &
-        query_resolved_type
+                                              query_resolved_type
+    ! The implicit type a name has at a node (F2023 8.7), for names the AST
+    ! keeps as text, such as DO variables and COMMON members.
+    use semantic_implicit_typing, only: implicit_type_of
     use fortfront_semantic, only: INPUT_MODE_LAZY, INPUT_MODE_STANDARD, &
-        OPERATING_MODE_INFER, OPERATING_MODE_STRICT
+                                  OPERATING_MODE_INFER, OPERATING_MODE_STRICT
     use fortfront_ast, only: ast_arena_t
     use fortfront_types, only: DIAGNOSTIC_ERROR, DIAGNOSTIC_WARNING, &
-        DIAGNOSTIC_INFO
+                               DIAGNOSTIC_INFO
     use fortfront_utils, only: node_exists, get_node_type_at, get_type_for_node
     use fortfront_lexer, only: token_t
     use type_system_unified, only: mono_type_t, &
-        TINT, TREAL, TCHAR, TLOGICAL, TARRAY, TCOMPLEX, TDOUBLE, TDERIVED
+                       TINT, TREAL, TCHAR, TLOGICAL, TARRAY, TCOMPLEX, TDOUBLE, TDERIVED
     implicit none
     public
 end module fortfront_compiler
