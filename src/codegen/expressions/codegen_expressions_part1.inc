@@ -24,6 +24,7 @@
         else
             code = "0"
         end if
+        if (allocated(node%kind_prefix)) code = node%kind_prefix//"_"//code
     end function generate_code_literal
 
     pure logical function literal_has_kind_suffix(val) result(has_suffix)
