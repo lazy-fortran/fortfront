@@ -9,6 +9,8 @@ module semantic_elemental_validation
     use ast_nodes_misc, only: interface_block_node, module_procedure_node
     use error_handling, only: error_collection_t, ERROR_SEMANTIC
     use string_utils_mod, only: int_to_string, to_lower
+    use semantic_dummy_lookup, only: declaration_declares, &
+                                     param_name => dummy_name
     implicit none
     private
 
@@ -144,25 +146,6 @@ contains
         end select
     end function param_has_intent
 
-    ! Extract the dummy argument name from a parameter node.
-    function param_name(arena, param_index) result(name)
-        type(ast_arena_t), intent(in) :: arena
-        integer, intent(in) :: param_index
-        character(len=:), allocatable :: name
-
-        name = ''
-        if (.not. arena%has_node_at(param_index)) return
-
-        select type (node => arena%entries(param_index)%node)
-            type is (identifier_node)
-            if (allocated(node%name)) name = trim(node%name)
-            type is (declaration_node)
-            if (allocated(node%var_name)) name = trim(node%var_name)
-            type is (parameter_declaration_node)
-            if (allocated(node%name)) name = trim(node%name)
-        end select
-    end function param_name
-
     ! Whether a body declaration declares dummy_name as an array.
     function body_declares_array(arena, body_indices, dummy_name) result(is_array)
         type(ast_arena_t), intent(in) :: arena
@@ -177,39 +160,13 @@ contains
             select type (node => arena%entries(body_indices(i))%node)
                 type is (declaration_node)
                 if (.not. node%is_array) cycle
-                if (declaration_names_dummy(node, dummy_name)) then
+                if (declaration_declares(node, dummy_name)) then
                     is_array = .true.
                     return
                 end if
             end select
         end do
     end function body_declares_array
-
-    ! Whether a declaration node names dummy_name among its declared variables.
-    function declaration_names_dummy(node, dummy_name) result(matches)
-        type(declaration_node), intent(in) :: node
-        character(len=*), intent(in) :: dummy_name
-        logical :: matches
-        integer :: i
-        character(len=:), allocatable :: lowered_dummy
-
-        matches = .false.
-        lowered_dummy = to_lower(trim(dummy_name))
-        if (allocated(node%var_name)) then
-            if (to_lower(trim(node%var_name)) == lowered_dummy) then
-                matches = .true.
-                return
-            end if
-        end if
-        if (allocated(node%var_names)) then
-            do i = 1, size(node%var_names)
-                if (to_lower(trim(node%var_names(i))) == lowered_dummy) then
-                    matches = .true.
-                    return
-                end if
-            end do
-        end if
-    end function declaration_names_dummy
 
     function dummy_has_intent_or_value(arena, param_index, body_indices, &
             dummy_name) result(has_attr)
@@ -244,7 +201,7 @@ contains
             if (.not. arena%has_node_at(body_indices(i))) cycle
             select type (node => arena%entries(body_indices(i))%node)
                 type is (declaration_node)
-                if (declaration_names_dummy(node, name)) then
+                if (declaration_declares(node, name)) then
                     decl_index = body_indices(i)
                     return
                 end if
@@ -281,7 +238,7 @@ contains
         is_procedure = .false.
         select type (node => arena%entries(node_index)%node)
             type is (declaration_node)
-            if (declaration_names_dummy(node, dummy_name)) then
+            if (declaration_declares(node, dummy_name)) then
                 is_procedure = declaration_is_procedure(node)
             end if
             type is (interface_block_node)
