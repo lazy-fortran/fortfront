@@ -33,7 +33,7 @@ module parser_statement_utilities_module
         parse_deallocate_statement
     use parser_assignment_module, only: parse_assignment_statement
     use parser_call_module, only: parse_call_statement
-    use parser_statement_data_module, only: parse_data_statement
+  use parser_statement_data_module, only: parse_data_statement, parse_namelist_statement
     use parser_import_resolution_module, only: parse_use_statement, &
         parse_include_statement
     use parser_keyword_disambiguation_module, only: keyword_should_parse_as_identifier
@@ -102,6 +102,17 @@ contains
                 stmt_index = parse_goto_statement(parser, arena)
             end if
             return
+        end if
+
+        ! NAMELIST is not a lexer keyword: NAMELIST /group/ reaches here as
+        ! a name in procedure bodies.
+        if (lowered_text == "namelist") then
+            next_token = parser%get_token_at_index(parser%current_token + 1)
+            if (next_token%kind == TK_OPERATOR .and. trim(next_token%text) == "/") &
+                then
+                stmt_index = parse_namelist_statement(parser, arena)
+                return
+            end if
         end if
 
         ! Simplified statement parsing for if blocks
