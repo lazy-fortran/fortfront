@@ -14,26 +14,13 @@ contains
         type(parser_state_t), intent(inout) :: parser
         logical, intent(out) :: has_initializer, has_comma
         integer :: lookahead_pos
-        type(token_t), allocatable, target :: tokens(:)
 
         has_initializer = .false.
         has_comma = .false.
         lookahead_pos = parser%current_token
-
-        ! Get tokens directly from parser
-        if (associated(parser%tokens)) then
-            allocate (tokens(size(parser%tokens)))
-            tokens = parser%tokens
-        else
-            allocate (tokens(0))
-        end if
-
-        ! Defensive check for empty token array
-        if (size(tokens) == 0) then
-            return ! Safe defaults: no initializer, no comma
-        end if
-
-        call scan_tokens(tokens, lookahead_pos, has_initializer, has_comma)
+        if (.not. associated(parser%tokens)) return
+        if (size(parser%tokens) == 0) return
+        call scan_tokens(parser%tokens, lookahead_pos, has_initializer, has_comma)
     end subroutine analyze_declaration_structure
 
     ! Core token scanning logic (kept under 50 lines per CLAUDE.md)

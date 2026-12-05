@@ -432,8 +432,7 @@ contains
         type(token_t), intent(in) :: first_token
         character(len=*), intent(in) :: end_keyword
         character(len=*), intent(in) :: procedure_name
-        type(token_t), allocatable, target :: all_tokens(:)
-        integer :: next_idx
+        integer :: next_idx, n_tokens
         type(token_t) :: token_local
         character(len=:), allocatable :: lowered_token
         character(len=:), allocatable :: combined_keyword
@@ -453,30 +452,26 @@ contains
 
         if (lowered_token /= "end") return
 
-        if (associated(parser%tokens)) then
-            allocate (all_tokens(size(parser%tokens)))
-            all_tokens = parser%tokens
-        else
-            allocate (all_tokens(0))
-        end if
+        n_tokens = 0
+        if (associated(parser%tokens)) n_tokens = size(parser%tokens)
 
         next_idx = parser%current_token + 1
-        do while (next_idx <= size(all_tokens))
-            if (all_tokens(next_idx)%kind == TK_WHITESPACE) then
+        do while (next_idx <= n_tokens)
+            if (parser%tokens(next_idx)%kind == TK_WHITESPACE) then
                 next_idx = next_idx + 1
             else
                 exit
             end if
         end do
-        if (next_idx > size(all_tokens)) then
+        if (next_idx > n_tokens) then
             token_local = parser%consume()
             is_end = .true.
             return
         end if
 
-        select case (all_tokens(next_idx)%kind)
+        select case (parser%tokens(next_idx)%kind)
         case (TK_KEYWORD)
-            if (to_lower(trim(all_tokens(next_idx)%text)) == trim(end_keyword)) then
+            if (to_lower(trim(parser%tokens(next_idx)%text)) == trim(end_keyword)) then
                 token_local = parser%consume()
                 token_local = parser%consume()
                 if (.not. parser%is_at_end()) then
