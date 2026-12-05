@@ -22,8 +22,11 @@ contains
     ! Consume every locality-spec that follows the concurrent-header. Returns
     ! .false. after recording a parser diagnostic when the list is malformed or
     ! violates a locality constraint.
-    logical function parse_do_concurrent_locality_specs(parser) result(valid)
+    logical function parse_do_concurrent_locality_specs(parser, name_tokens) &
+        result(valid)
         type(parser_state_t), intent(inout) :: parser
+        ! Every variable named in a locality-spec, for name resolution.
+        type(token_t), allocatable, intent(out) :: name_tokens(:)
         character(len=MAX_LOCALITY_NAME), allocatable :: seen(:)
         type(token_t) :: tok
         character(len=:), allocatable :: spec
@@ -32,6 +35,7 @@ contains
         valid = .true.
         default_none_count = 0
         allocate (seen(0))
+        allocate (name_tokens(0))
 
         do
             call skip_blanks(parser)
@@ -48,7 +52,8 @@ contains
             select case (spec)
             case ("local", "local_init", "shared")
                 tok = parser%consume()
-                if (.not. parse_name_list_spec(parser, spec, seen)) then
+                if (.not. parse_name_list_spec(parser, spec, seen, name_tokens)) &
+                    then
                     valid = .false.
                     return
                 end if
@@ -60,7 +65,7 @@ contains
                 end if
             case ("reduce")
                 tok = parser%consume()
-                if (.not. parse_reduce_spec(parser, seen)) then
+                if (.not. parse_reduce_spec(parser, seen, name_tokens)) then
                     valid = .false.
                     return
                 end if
@@ -77,14 +82,16 @@ contains
     end function parse_do_concurrent_locality_specs
 
     ! LOCAL / LOCAL_INIT / SHARED ( variable-name-list )
-    logical function parse_name_list_spec(parser, spec, seen) result(valid)
+    logical function parse_name_list_spec(parser, spec, seen, name_tokens) &
+        result(valid)
         type(parser_state_t), intent(inout) :: parser
         character(len=*), intent(in) :: spec
         character(len=MAX_LOCALITY_NAME), allocatable, intent(inout) :: seen(:)
+        type(token_t), allocatable, intent(inout) :: name_tokens(:)
 
         valid = expect_open_paren(parser, spec)
         if (.not. valid) return
-        valid = parse_variable_name_list(parser, spec, seen)
+        valid = parse_variable_name_list(parser, spec, seen, name_tokens)
         if (.not. valid) return
         valid = expect_close_paren(parser, spec)
     end function parse_name_list_spec
@@ -125,9 +132,10 @@ contains
     end function parse_default_spec
 
     ! REDUCE ( reduce-operation : variable-name-list )
-    logical function parse_reduce_spec(parser, seen) result(valid)
+    logical function parse_reduce_spec(parser, seen, name_tokens) result(valid)
         type(parser_state_t), intent(inout) :: parser
         character(len=MAX_LOCALITY_NAME), allocatable, intent(inout) :: seen(:)
+        type(token_t), allocatable, intent(inout) :: name_tokens(:)
         type(token_t) :: tok
 
         valid = expect_open_paren(parser, "reduce")
@@ -154,16 +162,18 @@ contains
         end if
         tok = parser%consume()
 
-        valid = parse_variable_name_list(parser, "reduce", seen)
+        valid = parse_variable_name_list(parser, "reduce", seen, name_tokens)
         if (.not. valid) return
         valid = expect_close_paren(parser, "reduce")
     end function parse_reduce_spec
 
     ! variable-name-list with the C1130 single-appearance check.
-    logical function parse_variable_name_list(parser, spec, seen) result(valid)
+    logical function parse_variable_name_list(parser, spec, seen, name_tokens) &
+        result(valid)
         type(parser_state_t), intent(inout) :: parser
         character(len=*), intent(in) :: spec
         character(len=MAX_LOCALITY_NAME), allocatable, intent(inout) :: seen(:)
+        type(token_t), allocatable, intent(inout) :: name_tokens(:)
         type(token_t) :: tok
         character(len=:), allocatable :: name
 
@@ -186,6 +196,7 @@ contains
                 return
             end if
             call remember_name(name, seen)
+            name_tokens = [name_tokens, tok]
             tok = parser%consume()
 
             call skip_blanks(parser)

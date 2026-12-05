@@ -24,6 +24,9 @@ module ast_nodes_loops
         ! index (optional)
         integer, allocatable :: body_indices(:) ! Loop body arena indices
         logical :: is_concurrent = .false. ! Is this a DO CONCURRENT loop?
+        ! Identifier nodes of the variables named in DO CONCURRENT
+        ! locality-specs, so name resolution checks them.
+        integer, allocatable :: locality_name_indices(:)
     contains
         procedure :: accept => do_loop_accept
         procedure :: assign => do_loop_assign
@@ -103,6 +106,11 @@ contains
             if (allocated(lhs%body_indices)) deallocate (lhs%body_indices)
             allocate (lhs%body_indices(size(rhs%body_indices)))
             lhs%body_indices = rhs%body_indices
+        end if
+        if (allocated(rhs%locality_name_indices)) then
+            lhs%locality_name_indices = rhs%locality_name_indices
+        else if (allocated(lhs%locality_name_indices)) then
+            deallocate (lhs%locality_name_indices)
         end if
     end subroutine do_loop_assign
 

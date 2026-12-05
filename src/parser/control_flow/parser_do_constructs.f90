@@ -7,6 +7,7 @@ module parser_do_constructs_module
     use ast_arena_modern, only: ast_arena_t, link_children_to_parent
     use ast_nodes_loops, only: do_loop_node, do_while_node
     use ast_factory_control, only: push_do_loop, push_do_while
+    use ast_factory_core, only: push_identifier
     use parser_if_constructs_module, only: parse_if, register_parse_do_loop
     use parser_statement_callbacks_module, only: register_fallback_do_parser, &
                           register_fallback_if_parser, register_fallback_block_parser, &
