@@ -173,6 +173,13 @@ contains
             stop 1
         end if
 
+        ! TINY was missing, so its result was typed as an unknown function.
+        signature = get_intrinsic_signature("tiny")
+        if (signature /= "real(real)") then
+            print *, "tiny signature incorrect:", trim(signature)
+            stop 1
+        end if
+
         signature = get_intrinsic_signature("shape")
         if (signature /= "array(array)") then
             print *, "shape signature incorrect:", trim(signature)
