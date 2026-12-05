@@ -3,9 +3,9 @@ module parser_expressions_module
         TK_OPERATOR, TK_KEYWORD, TK_WHITESPACE, TK_COMMENT, &
         TK_NEWLINE, to_lower
     use ast_arena_modern, only: ast_arena_t
-    use ast_nodes_core, only: component_access_node, identifier_node, &
+    use ast_nodes_core, only: component_access_node, identifier_node, literal_node, &
         range_subscript_node
-    use ast_types, only: LITERAL_INTEGER, LITERAL_LOGICAL
+    use ast_types, only: LITERAL_INTEGER, LITERAL_LOGICAL, LITERAL_STRING
     use ast_factory_arrays, only: push_assumed_rank_bounds, push_assumed_size_bounds, &
         push_range_expression
     use ast_factory_core, only: push_binary_op, push_complex_literal, push_identifier, &
@@ -193,6 +193,8 @@ contains
 
         select case (token%kind)
         case (TK_NUMBER)
+            expr_index = try_parse_kind_prefixed_string(parser, arena, view)
+            if (expr_index > 0) return
             token = view_consume_token(view, parser)
             expr_index = parse_number_literal(token, arena)
 
@@ -204,6 +206,8 @@ contains
 
         case (TK_IDENTIFIER)
             expr_index = try_parse_prefix_boz_literal(parser, arena, view)
+            if (expr_index > 0) return
+            expr_index = try_parse_kind_prefixed_string(parser, arena, view)
             if (expr_index > 0) return
             token = view_consume_token(view, parser)
             lowered = to_lower(token%text)
@@ -301,6 +305,36 @@ contains
         expr_index = push_literal(arena, literal_text, LITERAL_INTEGER, &
             literal_token%line, literal_token%column)
     end function try_parse_postfix_boz_literal
+
+    integer function try_parse_kind_prefixed_string(parser, arena, view) &
+        result(expr_index)
+        ! kind_'text' (F2018 R724): a kind parameter, an underscore and the
+        ! string with no blank between them; the lexer delivers the name or
+        ! number with its trailing underscore and then the string.
+        type(parser_state_t), intent(inout) :: parser
+        type(ast_arena_t), intent(inout) :: arena
+        type(token_view_t), intent(in) :: view
+        type(token_t) :: prefix_token, literal_token
+        integer :: n
+
+        expr_index = 0
+        prefix_token = view_peek_token(view, parser)
+        n = len(prefix_token%text)
+        if (n < 2) return
+        if (prefix_token%text(n:n) /= '_') return
+        literal_token = view_lookahead_token(view, parser, 1)
+        if (literal_token%kind /= TK_STRING) return
+        if (literal_token%line /= prefix_token%line) return
+        if (literal_token%column /= prefix_token%column + n) return
+        prefix_token = view_consume_token(view, parser)
+        literal_token = view_consume_token(view, parser)
+        expr_index = push_literal(arena, literal_token%text, LITERAL_STRING, &
+                                  prefix_token%line, prefix_token%column)
+        select type (literal => arena%entries(expr_index)%node)
+        type is (literal_node)
+            literal%kind_prefix = prefix_token%text(1:n - 1)
+        end select
+    end function try_parse_kind_prefixed_string
 
     logical function is_boz_designator_token(token) result(is_boz)
         type(token_t), intent(in) :: token

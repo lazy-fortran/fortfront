@@ -69,6 +69,9 @@ module ast_nodes_core
         character(len=:), allocatable :: literal_type ! "integer", "real",
         ! "character", etc.
         integer :: literal_kind = 0 ! INTEGER_LITERAL, REAL_LITERAL, etc.
+        ! Kind parameter written before a character literal (ucs4_'x');
+        ! unallocated for the default kind.
+        character(len=:), allocatable :: kind_prefix
     contains
         procedure :: accept => literal_accept
         procedure :: assign => literal_assign
@@ -264,6 +267,11 @@ contains
             deallocate (lhs%literal_type)
         end if
         lhs%literal_kind = rhs%literal_kind
+        if (allocated(rhs%kind_prefix)) then
+            lhs%kind_prefix = rhs%kind_prefix
+        else if (allocated(lhs%kind_prefix)) then
+            deallocate (lhs%kind_prefix)
+        end if
     end subroutine literal_assign
 
     ! Stub implementations for binary_op_node
