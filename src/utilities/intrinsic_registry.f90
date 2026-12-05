@@ -1,5 +1,4 @@
 module intrinsic_registry
-    use, intrinsic :: iso_fortran_env, only: error_unit
     use string_utils_mod, only: to_lower
     use ieee_intrinsic_module, only: is_ieee_function, is_ieee_subroutine, &
         ieee_function_return_type
@@ -180,7 +179,7 @@ contains
 
     ! Initialize the intrinsic function registry
     subroutine initialize_intrinsic_registry()
-        integer, parameter :: NUM_INTRINSICS = 163
+        integer, parameter :: NUM_INTRINSICS = 256
         integer :: i
 
         if (registry_initialized) return
@@ -199,11 +198,8 @@ contains
         call register_bit_intrinsics(i)
         call register_specific_intrinsics(i)
 
-        if (i /= NUM_INTRINSICS) then
-            write (error_unit, '(A)') &
-                "ERROR [intrinsic_registry]: Intrinsic function count mismatch"
-            write (error_unit, '(A)') "in initialization - registry may be incomplete"
-        end if
+        ! Keep only the registered entries; the capacity is an upper bound.
+        intrinsic_functions = intrinsic_functions(1:i)
 
         registry_initialized = .true.
     end subroutine initialize_intrinsic_registry
@@ -550,6 +546,12 @@ contains
             name="epsilon", return_type="real", &
             arg_types="real", &
             description="Machine epsilon")
+
+        i = i + 1
+        intrinsic_functions(i) = intrinsic_signature_t( &
+            name="tiny", return_type="real", &
+            arg_types="real", &
+          description="Smallest positive model number of the kind")
 
         i = i + 1
         intrinsic_functions(i) = intrinsic_signature_t( &
