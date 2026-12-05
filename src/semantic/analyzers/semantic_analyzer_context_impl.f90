@@ -26,6 +26,7 @@ use semantic_use_export_validation, only: validate_use_only_exports
 use semantic_local_name_collision_validation, only: &
     validate_local_name_collisions
 use semantic_definition_context_validation, only: validate_definition_contexts
+use semantic_dummy_initializer_validation, only: validate_dummy_initializers
 use semantic_derived_type_reference_validation, only: &
     validate_derived_type_references
 use semantic_submodule_validation, only: validate_submodule_interfaces
@@ -140,6 +141,7 @@ contains
         call validate_local_name_collisions(arena, ctx%errors)
         call validate_definition_contexts(arena, ctx%errors)
         call validate_derived_type_references(arena, ctx%errors)
+        call validate_dummy_initializers(arena, ctx%errors)
 
         ! Separate module subprograms are checked against the interface bodies
         ! of their ancestor module, which only the whole arena exposes.
