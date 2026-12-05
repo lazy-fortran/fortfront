@@ -12,6 +12,7 @@ use semantic_inference_helpers, only: check_implicit_none, &
     process_declaration_variables
 use semantic_undefined_variable_checker, only: check_undefined_variables_generic, &
     check_external_implicit_none, check_implicit_none_references
+    use semantic_private_binding_checker, only: check_private_type_bindings
 use semantic_walrus_checker, only: check_walrus_redeclaration
 use constant_transformation, only: fold_constants_in_arena
 use error_handling, only: create_error_collection
@@ -359,6 +360,7 @@ contains
                 ctx%input_mode == INPUT_MODE_STANDARD) then
             call check_implicit_none_references(arena, ctx%errors)
         end if
+        call check_private_type_bindings(arena, ctx%errors)
     end subroutine analyze_multi_unit_container_arena
 
     module subroutine infer_and_store_type(ctx, arena, node_index)
