@@ -623,6 +623,7 @@
         integer :: control_count
         logical :: has_open_paren
         logical :: is_concurrent
+        type(token_t), allocatable :: locality_tokens(:)
 
         call initialize_if_hooks()
 
@@ -707,7 +708,8 @@
             end if
 
             ! Everything left on the DO CONCURRENT statement is a locality-spec.
-            if (.not. parse_do_concurrent_locality_specs(parser)) then
+            if (.not. parse_do_concurrent_locality_specs(parser, &
+                                                         locality_tokens)) then
                 loop_index = 0
                 return
             end if
@@ -802,6 +804,8 @@
 
             if (loop_index > 0) then
                 call capture_trailing_comment(parser, arena, loop_index)
+                if (allocated(locality_tokens)) &
+                    call attach_locality_names(arena, loop_index, locality_tokens)
             end if
 
             do while (parser%current_token <= size(parser%tokens))
@@ -1151,3 +1155,24 @@
 
         loop_index = parse_do_while_from_do(parser, arena, line, column)
     end function parse_do_while
+
+    subroutine attach_locality_names(arena, loop_index, name_tokens)
+        ! The variables of a DO CONCURRENT locality-spec become identifier
+        ! nodes under the loop, so the IMPLICIT NONE check resolves them.
+        type(ast_arena_t), intent(inout) :: arena
+        integer, intent(in) :: loop_index
+        type(token_t), intent(in) :: name_tokens(:)
+        integer, allocatable :: indices(:)
+        integer :: k
+
+        allocate (indices(size(name_tokens)))
+        do k = 1, size(name_tokens)
+            indices(k) = push_identifier(arena, trim(name_tokens(k)%text), &
+                name_tokens(k)%line, name_tokens(k)%column)
+            arena%entries(indices(k))%parent_index = loop_index
+        end do
+        select type (loop => arena%entries(loop_index)%node)
+        type is (do_loop_node)
+            loop%locality_name_indices = indices
+        end select
+    end subroutine attach_locality_names
