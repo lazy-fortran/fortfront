@@ -269,8 +269,17 @@ contains
 
                         first_word = to_lower(trim(tokens(start_pos)%text))
                         select case (first_word)
-                        case ("program", "module", "subroutine", "function")
+                        case ("program", "submodule", "subroutine", "function")
                             is_program_unit = .true.
+                            return
+                        case ("module")
+                            ! MODULE PROCEDURE, MODULE SUBROUTINE and MODULE
+                            ! FUNCTION are separate module procedures inside a
+                            ! (sub)module, not the start of a module.
+                            next_word = next_word_after(tokens, start_pos)
+                            is_program_unit = next_word /= "procedure" .and. &
+                                              next_word /= "subroutine" .and. &
+                                              next_word /= "function"
                             return
                         case ("integer", "real", "character", "logical", "complex", &
                                 "procedure", "type", "class", "double")
@@ -465,6 +474,8 @@ contains
                 select case (start_keyword)
                 case ("program")
                     end_keyword = "program"
+                case ("submodule")
+                    end_keyword = "submodule"
                 case ("module")
                     end_keyword = "module"
                 case ("subroutine")
@@ -619,4 +630,26 @@ contains
                 end do
             end subroutine find_block_data_end
 
-        end module mixed_construct_detector
+            function next_word_after(tokens, start_pos) result(word)
+        !! Lower-case text of the next keyword or identifier on the same
+        !! statement, or empty.
+        type(token_t), intent(in) :: tokens(:)
+        integer, intent(in) :: start_pos
+        character(len=:), allocatable :: word
+        integer :: k
+
+        word = ''
+        do k = start_pos + 1, size(tokens)
+            select case (tokens(k)%kind)
+            case (TK_WHITESPACE, TK_COMMENT)
+                cycle
+            case (TK_KEYWORD, TK_IDENTIFIER)
+                word = to_lower(trim(tokens(k)%text))
+                return
+            case default
+                return
+            end select
+        end do
+    end function next_word_after
+
+end module mixed_construct_detector
