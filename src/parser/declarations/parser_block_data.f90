@@ -8,7 +8,9 @@ module parser_block_data_module
     use ast_factory_procedures, only: push_block_data
     use parser_declarations, only: parse_declaration
     use parser_common_statement_module, only: parse_common_statement
-    use parser_statement_data_module, only: parse_data_statement
+    use parser_statement_data_module, only: parse_data_statement, &
+                                            get_data_additional_indices
+    use ast_nodes_misc, only: data_statement_node
     implicit none
     private
 
@@ -215,6 +217,7 @@ contains
             stmt_index = parse_body_statement(parser, arena)
             if (stmt_index > 0) then
                 statement_indices = [statement_indices, stmt_index]
+                call append_further_data_sets(statement_indices)
             end if
             ! Guard against a parser that did not advance: drain the line.
             if (parser%current_token <= stmt_start_pos) then
@@ -229,6 +232,25 @@ contains
         block_data_index = push_block_data(arena, block_name, statement_indices, &
             line, column, header_label=header_label, &
             end_label=end_label)
+
+    contains
+
+        subroutine append_further_data_sets(indices)
+            ! DATA a /1/, b /2/ parses into one node per object-value set;
+            ! the sets after the first are handed over separately.
+            integer, allocatable, intent(inout) :: indices(:)
+            integer, allocatable :: extra(:)
+            integer :: k
+
+            extra = get_data_additional_indices()
+            do k = 1, size(extra)
+                if (.not. arena%has_node_at(extra(k))) cycle
+                select type (node => arena%entries(extra(k))%node)
+                type is (data_statement_node)
+                    indices = [indices, extra(k)]
+                end select
+            end do
+        end subroutine append_further_data_sets
     end function parse_block_data
 
     ! Parse a single BLOCK DATA body statement into a structured node, routing on
