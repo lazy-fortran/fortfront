@@ -20,7 +20,7 @@ program test_procedure_callback_missing_assignment
     call compile_frontend_from_string(source, result, options)
     call require(result%success(), 'missing-assignment fixture was rejected')
 
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
         '-fsyntax-only examples/f90/procedure_callback_flow_missing_assignment.f90', &
         wait=.true., exitstat=status)
     call require(status == 0, 'GNU Fortran rejected the missing-assignment fixture')

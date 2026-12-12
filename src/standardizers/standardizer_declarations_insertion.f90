@@ -25,6 +25,7 @@ module standardizer_declarations_insertion
     public :: program_has_variable_declarations
     public :: find_declaration_insertion_point
     public :: find_declaration_header_end
+    public :: find_prefix_end_body
     public :: generate_and_insert_declarations
     public :: standardize_declarations
     public :: create_single_declaration

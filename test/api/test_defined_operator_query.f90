@@ -17,7 +17,7 @@ program test_defined_operator_query
     logical :: saw_untyped
 
     call read_example('examples/f90/defined_operator_query.f90', source)
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
                               '-fsyntax-only examples/f90/defined_operator_query.f90', &
                               wait=.true., exitstat=status)
     call require(status == 0, 'GNU Fortran rejected the valid operator fixture')
@@ -142,7 +142,7 @@ contains
         logical :: observed
 
         call read_example(path, invalid_source)
-        command = 'gfortran -std=f2018 -pedantic -Wall -Wextra -fsyntax-only '// &
+        command = 'gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra -fsyntax-only '// &
                   trim(path)
         call execute_command_line(command, wait=.true., exitstat=syntax_status)
         call require(syntax_status /= 0, &

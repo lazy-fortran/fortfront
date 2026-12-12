@@ -27,13 +27,13 @@ program test_abstract_dispatch_provenance_query
     call read_example('examples/f90/abstract_dispatch_provenance_query.f90', &
         source)
     executable = test_executable_path('fortfront_abstract_dispatch_provenance')
-    syntax_command = 'gfortran -fsyntax-only examples/f90/'// &
+    syntax_command = 'gfortran -J "${TMPDIR:-/tmp}" -fsyntax-only examples/f90/'// &
         'abstract_dispatch_provenance_query.f90'
     call execute_command_line(syntax_command, wait=.true., &
         exitstat=syntax_exitstat, cmdstat=syntax_status)
     call require(syntax_status == 0 .and. syntax_exitstat == 0, &
         'GNU Fortran rejected the abstract dispatch fixture')
-    runtime_command = 'gfortran -std=f2018 -pedantic -Wall -Wextra -o '// &
+    runtime_command = 'gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra -o '// &
         executable//' '// &
         'examples/f90/abstract_dispatch_provenance_query.f90'
     call execute_command_line(runtime_command, wait=.true., &

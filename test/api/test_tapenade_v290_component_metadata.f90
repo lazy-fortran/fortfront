@@ -55,7 +55,7 @@ contains
         character(len=*), intent(in) :: path, description
         character(len=:), allocatable :: command
 
-        command = 'gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+       command = 'gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
             '-fsyntax-only '//trim(path)
         call execute_command_line(command, wait=.true., exitstat=status)
         call require(status == 0, 'gfortran rejected '//trim(description))
