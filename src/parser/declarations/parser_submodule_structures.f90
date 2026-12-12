@@ -70,7 +70,9 @@ contains
         parent_id = parse_parent_identifier(parser)
 
         token = parser%peek()
-        if (token%kind == TK_IDENTIFIER) then
+        ! Fortran has no reserved words: a submodule may be called allocatable.
+        if (token%kind == TK_IDENTIFIER .or. &
+            (token%kind == TK_KEYWORD .and. token%line == line)) then
             token = parser%consume()
             submod_name = token%text
         else

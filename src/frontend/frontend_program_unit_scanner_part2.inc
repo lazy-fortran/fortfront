@@ -256,12 +256,22 @@
                     unit_end = i
                     i = i + 1
                     cycle
+                else if (token_is_word_at(tokens, i, "endinterface")) then
+                    if (interface_depth > 0) interface_depth = interface_depth - 1
+                    unit_end = i
+                    i = i + 1
+                    cycle
                 end if
             end if
 
             if (in_module_contains .or. interface_depth == 0) then
                 if (token_starts_bare_end_statement(tokens, i)) then
                     unit_end = i
+                    exit
+                end if
+                if (token_is_word_at(tokens, i, "endmodule")) then
+                    unit_end = i
+                    if (end_name_index(tokens, i) > 0) unit_end = end_name_index(tokens, i)
                     exit
                 end if
                 if (token_is_word_at(tokens, i, "end")) then
@@ -424,6 +434,12 @@
                 end if
                 if (opens_interface) then
                     interface_nesting = interface_nesting + 1
+                else if (lowered == "endinterface") then
+                    if (interface_nesting > 0) interface_nesting = interface_nesting - 1
+                else if (lowered == "end"//unit_type .and. interface_nesting == 0) then
+                    unit_end = i
+                    if (end_name_index(tokens, i) > 0) unit_end = end_name_index(tokens, i)
+                    exit
                 else if (lowered == "end") then
                     if (i + 1 <= size(tokens)) then
                         ! Check both TK_KEYWORD and TK_IDENTIFIER
@@ -483,6 +499,13 @@
                 select case (keyword_text)
                 case ("program")
                     nesting_level = nesting_level + 1
+                case ("endprogram")
+                    nesting_level = nesting_level - 1
+                    if (nesting_level == 0) then
+                        unit_end = i
+                        if (end_name_index(tokens, i) > 0) unit_end = end_name_index(tokens, i)
+                        exit
+                    end if
                 case ("end")
                     next_pos = i + 1
                     do while (next_pos <= size(tokens))
