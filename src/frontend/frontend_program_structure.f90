@@ -217,6 +217,9 @@ contains
             type is (program_node)
             if (prog_node%name == "main" .or. &
                 prog_node%name == "__IMPLICIT_MAIN__") then
+                ! A synthetic main starts at 1:1. An explicit PROGRAM main
+                ! after another unit is a unit of the source, even when empty.
+                if (prog_node%line /= 1 .or. prog_node%column /= 1) return
                 if (.not. allocated(prog_node%body_indices) .or. &
                     size(prog_node%body_indices) == 0) then
                     is_empty = .true.
