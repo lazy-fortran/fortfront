@@ -23,7 +23,7 @@ program test_abstract_dispatch_runtime_boundary
 
     call read_example(fixture, source)
     executable = test_executable_path('fortfront_abstract_dispatch_runtime_boundary')
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
         '-o ' // executable // ' ' // fixture, wait=.true., exitstat=status)
     call require(status == 0, 'GNU rejected abstract dispatch fixture')
     call execute_command_line(executable, wait=.true., exitstat=status)

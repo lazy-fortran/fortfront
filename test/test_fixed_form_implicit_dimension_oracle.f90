@@ -35,7 +35,7 @@ contains
         character(len=*), intent(in) :: source_path, executable_path, description
         integer :: cmdstat, exitstat
 
-        call execute_command_line("gfortran "//source_path//" -o "// &
+   call execute_command_line("gfortran -J ""${TMPDIR:-/tmp}"" "//source_path//" -o "// &
             executable_path, wait=.true., exitstat=exitstat, cmdstat=cmdstat)
         if (cmdstat /= 0 .or. exitstat /= 0) then
             call fail(trim(description)//" did not compile")

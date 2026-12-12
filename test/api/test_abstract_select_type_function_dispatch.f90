@@ -23,7 +23,7 @@ program test_abstract_select_type_function_dispatch
 
     call read_example( &
         'examples/f90/abstract_select_type_function_dispatch.f90', source)
-    syntax_command = 'gfortran -fsyntax-only examples/f90/'// &
+    syntax_command = 'gfortran -J "${TMPDIR:-/tmp}" -fsyntax-only examples/f90/'// &
         'abstract_select_type_function_dispatch.f90'
     call execute_command_line(syntax_command, wait=.true., &
         exitstat=syntax_exitstat, cmdstat=syntax_status)

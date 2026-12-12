@@ -24,7 +24,7 @@ program test_procedure_pointer_state_query
     call require(result%success(), &
         'procedure-pointer association fixture was rejected')
 
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
         '-o '//executable//' '// &
         'examples/f90/procedure_pointer_association_query.f90', &
         wait=.true., exitstat=status)

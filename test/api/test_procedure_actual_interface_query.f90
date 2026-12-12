@@ -22,7 +22,7 @@ program test_procedure_actual_interface_query
     call require(result%success(), 'procedure interface fixture was rejected: '// &
         trim(result%diagnostic_text))
 
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
         '-o '//executable//' '// &
         'examples/f90/procedure_actual_interface_query.f90', &
         wait=.true., exitstat=status)
@@ -59,7 +59,7 @@ program test_procedure_actual_interface_query
     options%run_semantics = .false.
     call compile_frontend_from_string(mismatch_source, result, options)
     call require(result%parse_ok, 'mismatch fixture did not parse')
-    call execute_command_line('gfortran -std=f2018 -pedantic -fsyntax-only '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -fsyntax-only '// &
         'examples/f90/procedure_actual_interface_mismatch.f90', &
         wait=.true., exitstat=status)
     call require(status /= 0, 'GNU Fortran accepted the incompatible callback')

@@ -9,6 +9,7 @@ module standardizer_function_result_utils
         reset_declaration_node
     use standardizer_declarations_array, only: set_array_properties_from_type
     use standardizer_declarations_collection, only: infer_assignment_type
+    use standardizer_declarations_insertion, only: find_prefix_end_body
     use type_string_utils, only: is_character_type_string, mono_type_to_string
     implicit none
     private
@@ -422,7 +423,7 @@ contains
         end if
 
         call arena%push(decl, "declaration", func_index)
-        call insert_result_declaration_into_body(func_def, arena%size)
+        call insert_result_declaration_into_body(arena, func_def, arena%size)
         arena%entries(func_index)%node = func_def
 
     end subroutine create_result_declaration
@@ -547,11 +548,15 @@ contains
         end if
 
     end subroutine ensure_function_return_type
-    subroutine insert_result_declaration_into_body(func_def, new_decl_index)
+    subroutine insert_result_declaration_into_body(arena, func_def, new_decl_index)
+        !! After the leading USE, IMPLICIT and declaration statements, where
+        !! the other inserted declarations go; the body need not start with
+        !! an IMPLICIT statement.
+        type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(inout) :: func_def
         integer, intent(in) :: new_decl_index
         integer, allocatable :: new_body_indices(:)
-        integer :: original_size
+        integer :: n, pos
 
         if (.not. allocated(func_def%body_indices)) then
             allocate (func_def%body_indices(1))
@@ -559,17 +564,12 @@ contains
             return
         end if
 
-        original_size = size(func_def%body_indices)
-        allocate (new_body_indices(original_size + 1))
-        if (original_size == 0) then
-            new_body_indices(1) = new_decl_index
-        else
-            new_body_indices(1) = func_def%body_indices(1)
-            new_body_indices(2) = new_decl_index
-            if (original_size > 1) then
-                new_body_indices(3:) = func_def%body_indices(2:)
-            end if
-        end if
+        n = size(func_def%body_indices)
+        pos = min(max(find_prefix_end_body(arena, func_def%body_indices, 2), 1), n + 1)
+        allocate (new_body_indices(n + 1))
+        new_body_indices(1:pos - 1) = func_def%body_indices(1:pos - 1)
+        new_body_indices(pos) = new_decl_index
+        new_body_indices(pos + 1:) = func_def%body_indices(pos:)
         func_def%body_indices = new_body_indices
 
     end subroutine insert_result_declaration_into_body

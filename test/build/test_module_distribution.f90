@@ -217,7 +217,7 @@ contains
             exitstat=exit_code, wait=.true.)
         if (exit_code == 0) then
             call execute_command_line( &
-                'gfortran -I build/fortfront_modules/ -c /tmp/test_mod.f90 -o '// &
+'gfortran -J "${TMPDIR:-/tmp}" -I build/fortfront_modules/ -c /tmp/test_mod.f90 -o '// &
                 '/tmp/test_mod.o 2>/dev/null', &
                 exitstat=exit_code, wait=.true.)
         end if

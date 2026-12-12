@@ -23,7 +23,7 @@ program test_select_rank_bounds
     call compile_frontend_from_string(source, result, options)
     call require(result%success(), 'SELECT RANK bounds fixture was rejected')
 
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
         '-o '//executable//' '// &
         'examples/f90/select_rank_bounds.f90', wait=.true., exitstat=status)
     call require(status == 0, 'GNU Fortran rejected SELECT RANK bounds fixture')

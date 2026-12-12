@@ -43,7 +43,7 @@ contains
         character(len=:), allocatable :: object_path
 
         object_path = trim(source_path)//'.o'
-        call execute_command_line('gfortran -std=f2018 -c '//trim(source_path)// &
+        call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -c '//trim(source_path)// &
             ' -o '//trim(object_path), wait=.true., &
             exitstat=exitstat, cmdstat=cmdstat)
         if (cmdstat /= 0 .or. exitstat /= 0) then

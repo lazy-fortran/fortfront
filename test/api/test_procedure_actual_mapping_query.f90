@@ -26,7 +26,7 @@ program test_procedure_actual_mapping_query
     reassigned_count = 0
     branch_count = 0
     null_count = 0
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
         '-fsyntax-only examples/f90/procedure_actual_mapping_query.f90', &
         wait=.true., exitstat=status)
     call require(status == 0, 'GNU Fortran rejected the procedure mapping fixture')
