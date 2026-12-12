@@ -497,7 +497,9 @@ contains
         column = token%column
 
         token = parser%peek()
-        if (token%kind == TK_IDENTIFIER) then
+        ! Fortran has no reserved words: a module may be called common.
+        if (token%kind == TK_IDENTIFIER .or. &
+            (token%kind == TK_KEYWORD .and. token%line == line)) then
             token = parser%consume()
             module_name = token%text
         else
