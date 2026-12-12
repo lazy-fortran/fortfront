@@ -8,6 +8,12 @@ module parser_state_module
     ! Tokens are held as a pointer: either a view into a caller-owned buffer
     ! (create_parser_state) or an owned allocation; owns_tokens distinguishes
     ! the two for cleanup and assignment.
+    !! Set by a dependency scan, which needs program units, interfaces and USE
+    !! statements only: assignments and CALL statements are then consumed to
+    !! the end of their line without building expression nodes.
+    logical, public, save :: skip_simple_statements = .false.
+    public :: skip_to_statement_end
+
     type, public :: parser_state_t
         ! Token storage - either view into external buffer or owned allocation
         type(token_t), pointer :: tokens(:) => null()
@@ -304,5 +310,17 @@ contains
             lhs%owns_tokens = .false.
         end if
     end subroutine parser_state_assign
+
+    subroutine skip_to_statement_end(parser)
+        !! Consume the tokens of the current statement up to its newline.
+        type(parser_state_t), intent(inout) :: parser
+        type(token_t) :: token
+
+        do while (.not. parser%is_at_end())
+            token = parser%peek()
+            if (token%kind == TK_NEWLINE) exit
+            token = parser%consume()
+        end do
+    end subroutine skip_to_statement_end
 
 end module parser_state_module
