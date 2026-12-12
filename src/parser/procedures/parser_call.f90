@@ -4,7 +4,8 @@ module parser_call_module
     use lexer_token_types, only: TK_IDENTIFIER, TK_OPERATOR, TK_KEYWORD, &
         TK_NUMBER
     use parser_inline_instantiation_module, only: consume_inline_instantiation
-    use parser_state_module, only: parser_state_t
+    use parser_state_module, only: parser_state_t, skip_simple_statements, &
+                                   skip_to_statement_end
     use parser_expressions_module, only: parse_range
     use ast_arena_modern, only: ast_arena_t
     use ast_factory_core, only: push_literal
@@ -110,6 +111,10 @@ contains
         integer :: line, column
 
         stmt_index = 0
+        if (skip_simple_statements) then
+            call skip_to_statement_end(parser)
+            return
+        end if
 
         token = parser%consume()
         line = token%line
