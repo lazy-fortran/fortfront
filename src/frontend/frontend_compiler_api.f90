@@ -5,6 +5,7 @@ module frontend_compiler_api
     use ast_arena_source_text, only: set_source_text
     use frontend_core, only: lex_source
     use frontend_parsing, only: parse_tokens
+    use parser_state_module, only: skip_simple_statements
     use error_reporting, only: error_record_t, format_error_message
     use frontend_tooling_api, only: read_file_contents, message_has_error
     use frontend_transformation_semantics, only: get_detailed_semantic_errors
@@ -32,6 +33,9 @@ module frontend_compiler_api
         ! Backends that lower from declared AST set this; off preserves the
         ! raw analyzed arena for tooling that walks inferred-type nodes.
         logical :: standardize = .false.
+        ! Dependency scans read program units, interfaces and USE statements
+        ! only; assignments and CALL statements are skipped unparsed.
+        logical :: skip_simple_statements = .false.
     end type compiler_frontend_options_t
 
     type :: compiler_frontend_result_t
@@ -88,8 +92,10 @@ contains
 
         parse_error = ''
         call set_statement_placement_input_mode(opts%input_mode)
+        skip_simple_statements = opts%skip_simple_statements
         call parse_tokens(local_tokens, result%arena, result%root_index, &
                           parse_error, result%parser_errors)
+        skip_simple_statements = .false.
         if (len_trim(parse_error) > 0) then
             call set_result_error(result, parse_error)
             if (allocated(local_tokens)) deallocate (local_tokens)

@@ -2,7 +2,7 @@ module parser_assignment_module
     use lexer_core, only: token_t, TK_OPERATOR, TK_EOF, &
         TK_STRING, &
         TK_KEYWORD, TK_NEWLINE
-    use parser_state_module, only: parser_state_t, create_parser_state
+    use parser_state_module, only: parser_state_t, create_parser_state, skip_simple_statements, skip_to_statement_end
     use parser_expressions_module, only: parse_range, parse_logical_eqv
     use parser_utilities, only: peek_next_nontrivial_token
     use ast_arena_modern, only: ast_arena_t
@@ -29,6 +29,10 @@ contains
         logical :: is_multi_assignment
 
         stmt_index = 0
+        if (skip_simple_statements) then
+            call skip_to_statement_end(parser)
+            return
+        end if
 
         is_multi_assignment = is_multi_var_assignment(parser)
 
