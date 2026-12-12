@@ -103,7 +103,7 @@ contains
         call require(nested_count == 3 .and. outer_count == 1, &
             'nested SELECT RANK tree is incomplete')
         executable = test_executable_path('fortfront_select_rank_nested')
-        call execute_command_line('gfortran -std=f2018 -pedantic -o '// &
+  call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -o '// &
             executable//' examples/f90/select_rank_nested.f90', &
             wait=.true., exitstat=status)
         call require(status == 0, 'GNU Fortran rejected nested SELECT RANK fixture')

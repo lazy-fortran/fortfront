@@ -20,7 +20,7 @@ program test_type_bound_call_base_oracle
         error stop 1
     end if
 
-    call execute_command_line("gfortran "//output_path//" -o "// &
+   call execute_command_line("gfortran -J ""${TMPDIR:-/tmp}"" "//output_path//" -o "// &
         executable_path, wait=.true., exitstat=exitstat, cmdstat=cmdstat)
     if (cmdstat /= 0 .or. exitstat /= 0) then
         print *, "FAIL emitted type-bound call did not compile"

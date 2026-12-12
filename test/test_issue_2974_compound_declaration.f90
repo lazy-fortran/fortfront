@@ -63,7 +63,7 @@ program test_issue_2974_compound_declaration
     end if
     if (has_gfortran) then
         call execute_command_line( &
-            'gfortran -fsyntax-only '//source_path, exitstat=exit_code)
+        'gfortran -J "${TMPDIR:-/tmp}" -fsyntax-only '//source_path, exitstat=exit_code)
         call require_zero(exit_code, 'gfortran accepts compound declaration')
     else
         write (output_unit, '(a)') &

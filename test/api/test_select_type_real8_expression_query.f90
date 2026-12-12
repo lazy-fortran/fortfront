@@ -21,7 +21,7 @@ program test_select_type_real8_expression_query
     call read_example( &
         'examples/f90/select_type_real8_expression_query.f90', source)
     executable = test_executable_path('fortfront_select_type_real8_expression_query')
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
         '-o '//executable//' '// &
         'examples/f90/select_type_real8_expression_query.f90', wait=.true., &
         exitstat=i)

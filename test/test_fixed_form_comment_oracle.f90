@@ -31,7 +31,7 @@ program test_fixed_form_comment_oracle
         error stop 1
     end if
 
-    call execute_command_line("gfortran "//output_path//" -o "// &
+   call execute_command_line("gfortran -J ""${TMPDIR:-/tmp}"" "//output_path//" -o "// &
         executable_path, wait=.true., exitstat=exitstat, cmdstat=cmdstat)
     if (cmdstat /= 0 .or. exitstat /= 0) then
         print *, "FAIL generated fixed-form program did not compile"

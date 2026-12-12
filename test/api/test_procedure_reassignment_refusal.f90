@@ -19,7 +19,7 @@ program test_procedure_reassignment_refusal
     call compile_frontend_from_string(source, result, options)
     call require(result%success(), 'procedure-pointer refusal fixture was rejected')
 
-    call execute_command_line('gfortran -std=f2018 -pedantic -Wall -Wextra '// &
+    call execute_command_line('gfortran -J "${TMPDIR:-/tmp}" -std=f2018 -pedantic -Wall -Wextra '// &
         '-fsyntax-only examples/f90/procedure_call_target_query.f90', &
         wait=.true., exitstat=status)
     call require(status == 0, 'GNU Fortran rejected the refusal fixture')
