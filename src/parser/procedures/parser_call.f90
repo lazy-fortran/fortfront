@@ -5,12 +5,12 @@ module parser_call_module
         TK_NUMBER
     use parser_inline_instantiation_module, only: consume_inline_instantiation
     use parser_state_module, only: parser_state_t, skip_simple_statements, &
-                                   skip_to_statement_end
+                                   skip_to_statement_end, at_statement_start
     use parser_expressions_module, only: parse_range
     use ast_arena_modern, only: ast_arena_t
     use ast_factory_core, only: push_literal
     use ast_factory_expressions, only: push_subroutine_call
-    use ast_factory_statements, only: push_alt_return_spec
+    use ast_factory_statements, only: push_alt_return_spec, push_continue
     use ast_types, only: LITERAL_STRING
     implicit none
     private
@@ -111,8 +111,12 @@ contains
         integer :: line, column
 
         stmt_index = 0
-        if (skip_simple_statements) then
+        if (skip_simple_statements .and. at_statement_start(parser)) then
+            ! A CONTINUE stands in: constructs such as a one-line IF need
+            ! a statement node for their action.
+            token = parser%peek()
             call skip_to_statement_end(parser)
+            stmt_index = push_continue(arena, line=token%line, column=token%column)
             return
         end if
 

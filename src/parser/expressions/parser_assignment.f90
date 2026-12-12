@@ -2,10 +2,11 @@ module parser_assignment_module
     use lexer_core, only: token_t, TK_OPERATOR, TK_EOF, &
         TK_STRING, &
         TK_KEYWORD, TK_NEWLINE
-    use parser_state_module, only: parser_state_t, create_parser_state, skip_simple_statements, skip_to_statement_end
+    use parser_state_module, only: parser_state_t, create_parser_state, skip_simple_statements, skip_to_statement_end, at_statement_start
     use parser_expressions_module, only: parse_range, parse_logical_eqv
     use parser_utilities, only: peek_next_nontrivial_token
     use ast_arena_modern, only: ast_arena_t
+    use ast_factory_statements, only: push_continue
     use ast_factory_core, only: push_assignment, push_complex_literal, &
         push_identifier, &
         push_literal, push_pointer_assignment
@@ -29,8 +30,12 @@ contains
         logical :: is_multi_assignment
 
         stmt_index = 0
-        if (skip_simple_statements) then
+        if (skip_simple_statements .and. at_statement_start(parser)) then
+            ! A CONTINUE stands in: constructs such as a one-line IF need
+            ! a statement node for their action.
+            id_token = parser%peek()
             call skip_to_statement_end(parser)
+           stmt_index = push_continue(arena, line=id_token%line, column=id_token%column)
             return
         end if
 

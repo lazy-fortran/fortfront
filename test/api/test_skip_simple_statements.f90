@@ -59,6 +59,19 @@ program test_skip_simple_statements
     call require(scanned%arena%size < full%arena%size, &
                  'scan mode builds no nodes for assignments and calls')
 
+    ! A one-line IF needs its skipped action as a statement node, also when
+    ! the action continues on the next line.
+    call parse('program q'//nl//'integer :: i'//nl//'i = 1'//nl// &
+               'if (i > 0) i = 2'//nl//'if (i > 1) &'//nl//'call f(i)'//nl// &
+               'end program q'//nl, .true., scanned)
+    call require(scanned%parse_ok, 'scan mode parses one-line IF actions')
+
+    ! Construct headers that look like assignments are parsed, not skipped.
+    call parse('program a'//nl//'integer :: t(3), s'//nl//'s = 1'//nl// &
+               'if (s > 0) then'//nl//'associate (e => t(s))'//nl//'e = 2'//nl// &
+               'end associate'//nl//'end if'//nl//'end program a'//nl, .true., scanned)
+    call require(scanned%parse_ok, 'scan mode parses an ASSOCIATE header')
+
     write (output_unit, '(a)') 'PASS: skip simple statements'
 
 contains
