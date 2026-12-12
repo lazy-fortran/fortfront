@@ -4,6 +4,9 @@ module parser_token_views_module
     implicit none
     private
 
+    !! Tokens a view holds; see initialize_token_view_state.
+    integer, parameter :: VIEW_WINDOW = 256
+
     type :: token_view_t
         character(len=:), allocatable :: text(:)
         character(len=:), allocatable :: lower(:)
@@ -59,7 +62,10 @@ contains
         end if
 
         start_idx = max(parser%current_token, 1)
-        end_idx = size(parser%tokens)
+        ! A window, not the rest of the file: one view per expression over all
+        ! remaining tokens made parsing quadratic in the file length. Tokens
+        ! past the window are read from the parser (token_at).
+        end_idx = min(size(parser%tokens), start_idx + VIEW_WINDOW - 1)
         count = end_idx - start_idx + 1
 
         if (count <= 0) then
@@ -205,7 +211,7 @@ contains
         if (idx < 1 .or. idx > view%count) then
             block
                 type(token_t) :: fallback_token
-                fallback_token = view_peek_token(view, parser)
+                fallback_token = token_at(parser, off)
                 lowered = to_lower(fallback_token%text)
             end block
             return
@@ -237,7 +243,7 @@ contains
 
         idx = parser%current_token - view%base_index + 1 + offset
         if (idx < 1 .or. idx > view%count) then
-            token = parser%peek()
+            token = token_at(parser, offset)
             return
         end if
 
@@ -246,5 +252,23 @@ contains
         token%line = view%line(idx)
         token%column = view%column(idx)
     end function view_lookahead_token
+
+    function token_at(parser, offset) result(token)
+        !! The token `offset` places after the current one, read from the
+        !! parser; past either end, what peek returns there.
+        type(parser_state_t), intent(in) :: parser
+        integer, intent(in) :: offset
+        type(token_t) :: token
+        integer :: idx
+
+        idx = parser%current_token + offset
+        if (offset /= 0 .and. associated(parser%tokens)) then
+            if (idx >= 1 .and. idx <= size(parser%tokens)) then
+                token = parser%tokens(idx)
+                return
+            end if
+        end if
+        token = parser%peek()
+    end function token_at
 
 end module parser_token_views_module
