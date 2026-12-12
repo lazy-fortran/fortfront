@@ -1,5 +1,6 @@
 module parser_state_module
     use lexer_core, only: token_t, TK_EOF, TK_NEWLINE, TK_COMMENT, TK_WHITESPACE
+    use lexer_token_types, only: TK_NUMBER, TK_OPERATOR
     use error_reporting, only: error_collection_t
     implicit none
     private
@@ -12,7 +13,7 @@ module parser_state_module
     !! statements only: assignments and CALL statements are then consumed to
     !! the end of their line without building expression nodes.
     logical, public, save :: skip_simple_statements = .false.
-    public :: skip_to_statement_end
+    public :: skip_to_statement_end, at_statement_start
 
     type, public :: parser_state_t
         ! Token storage - either view into external buffer or owned allocation
@@ -310,6 +311,24 @@ contains
             lhs%owns_tokens = .false.
         end if
     end subroutine parser_state_assign
+
+    logical function at_statement_start(parser) result(starts)
+        !! The current token opens a statement: it follows a newline, a ';'
+        !! or a statement label that opens its line. A construct header or a
+        !! one-line IF action does not.
+        type(parser_state_t), intent(in) :: parser
+        integer :: before
+
+        before = parser%current_token - 1
+        if (before >= 1) then
+            if (parser%tokens(before)%kind == TK_NUMBER) before = before - 1
+        end if
+        starts = before < 1
+        if (starts) return
+        starts = parser%tokens(before)%kind == TK_NEWLINE .or. &
+                 (parser%tokens(before)%kind == TK_OPERATOR .and. &
+                  parser%tokens(before)%text == ';')
+    end function at_statement_start
 
     subroutine skip_to_statement_end(parser)
         !! Consume the tokens of the current statement up to its newline.
