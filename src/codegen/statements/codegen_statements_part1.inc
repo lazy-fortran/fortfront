@@ -231,7 +231,8 @@
         else if (allocated(node%format_spec)) then
             format_code = node%format_spec
         else
-            format_code = "*"
+            ! No format in the source: unformatted transfer.
+            format_code = ""
         end if
 
         ! Generate argument list using recursive code generation
@@ -249,7 +250,8 @@
         end if
 
         ! Assemble write statement: write(unit, format[, io_controls]) args
-        code = "write(" // unit_code // ", " // format_code
+        code = "write(" // unit_code
+        if (len(format_code) > 0) code = code // ", " // format_code
         if (allocated(node%io_control_list)) then
             if (len(node%io_control_list) > 0) then
                 code = code // ", " // node%io_control_list
@@ -284,7 +286,8 @@
         else if (allocated(node%format_spec)) then
             format_code = node%format_spec
         else
-            format_code = "*"
+            ! No format in the source: unformatted transfer.
+            format_code = ""
         end if
 
         ! Generate variable list using recursive code generation
@@ -301,7 +304,8 @@
         end if
 
         ! Assemble read statement: read(unit, format[, io_controls]) vars
-        code = "read(" // unit_code // ", " // format_code
+        code = "read(" // unit_code
+        if (len(format_code) > 0) code = code // ", " // format_code
         if (allocated(node%io_control_list)) then
             if (len(node%io_control_list) > 0) then
                 code = code // ", " // node%io_control_list
