@@ -462,11 +462,18 @@
                             end if
                         end if
                     end if
+                    ! A bare END ends the statement; END followed by '=' is
+                    ! the end= specifier of a data transfer.
                     if (interface_nesting == 0) then
-                        if (i == size(tokens) .or. &
-                            (i + 1 <= size(tokens) .and. &
-                             tokens(i + 1)%kind /= TK_KEYWORD .and. &
-                             tokens(i + 1)%kind /= TK_IDENTIFIER)) then
+                        if (i == size(tokens)) then
+                            unit_end = i
+                            exit
+                        end if
+                        if (tokens(i + 1)%kind == TK_NEWLINE .or. &
+                            tokens(i + 1)%kind == TK_COMMENT .or. &
+                            tokens(i + 1)%kind == TK_EOF .or. &
+                            (tokens(i + 1)%kind == TK_OPERATOR .and. &
+                             trim(tokens(i + 1)%text) == ";")) then
                             unit_end = i
                             exit
                         end if
