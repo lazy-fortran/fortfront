@@ -25,7 +25,7 @@ module codegen_declarations_core
 
 contains
 
-    function generate_code_declaration(arena, node, node_index) result(code)
+    recursive function generate_code_declaration(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(declaration_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -258,7 +258,7 @@ contains
         end if
     end subroutine populate_declaration_attributes
 
-    function build_declaration_entity_list(arena, node, has_dimension_attr) &
+    recursive function build_declaration_entity_list(arena, node, has_dimension_attr) &
             result(entities)
         type(ast_arena_t), intent(in) :: arena
         type(declaration_node), intent(in) :: node
@@ -295,7 +295,7 @@ contains
         end if
     end function build_declaration_entity_list
 
-    function build_codimension_clause(arena, node) result(clause)
+    recursive function build_codimension_clause(arena, node) result(clause)
         type(ast_arena_t), intent(in) :: arena
         type(declaration_node), intent(in) :: node
         character(len=:), allocatable :: clause
@@ -311,7 +311,8 @@ contains
         clause = "["//clause//"]"
     end function build_codimension_clause
 
-    function build_dimension_clause(arena, dimension_indices, is_allocatable) &
+    recursive function build_dimension_clause(arena, dimension_indices, &
+                                              is_allocatable) &
             result(clause)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: dimension_indices(:)
@@ -344,7 +345,7 @@ contains
         clause = clause // ")"
     end function build_dimension_clause
 
-    function build_declaration_initializer(arena, node) result(initializer)
+    recursive function build_declaration_initializer(arena, node) result(initializer)
         type(ast_arena_t), intent(in) :: arena
         type(declaration_node), intent(in) :: node
         character(len=:), allocatable :: initializer
@@ -366,7 +367,7 @@ contains
         end if
     end function build_declaration_initializer
 
-    function generate_code_parameter_declaration(arena, node, node_index) &
+    recursive function generate_code_parameter_declaration(arena, node, node_index) &
             result(code)
         type(ast_arena_t), intent(in) :: arena
         type(parameter_declaration_node), intent(in) :: node
@@ -388,7 +389,7 @@ contains
         required = len_trim(node%type_name) > 0
     end function parameter_requires_full_declaration
 
-    function build_parameter_declaration(arena, node) result(decl_code)
+    recursive function build_parameter_declaration(arena, node) result(decl_code)
         type(ast_arena_t), intent(in) :: arena
         type(parameter_declaration_node), intent(in) :: node
         character(len=:), allocatable :: decl_code
@@ -443,7 +444,7 @@ contains
         attr_info%is_unsigned = node%is_unsigned
     end subroutine populate_parameter_attributes
 
-    function build_parameter_dimensions(arena, node) result(dim_clause)
+    recursive function build_parameter_dimensions(arena, node) result(dim_clause)
         type(ast_arena_t), intent(in) :: arena
         type(parameter_declaration_node), intent(in) :: node
         character(len=:), allocatable :: dim_clause
@@ -468,7 +469,7 @@ contains
         dim_clause = dim_clause // ")"
     end function build_parameter_dimensions
 
-    function generate_code_derived_type(arena, node, node_index) result(code)
+    recursive function generate_code_derived_type(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(derived_type_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -539,7 +540,7 @@ contains
         end if
     end function derived_type_attribute_clause
 
-    function collect_derived_components(arena, node) result(component_block)
+    recursive function collect_derived_components(arena, node) result(component_block)
         type(ast_arena_t), intent(in) :: arena
         type(derived_type_node), intent(in) :: node
         character(len=:), allocatable :: component_block

@@ -47,7 +47,7 @@ contains
     end function build_associate_callbacks
 
     ! Parse WHERE construct (enhanced version)
-    function parse_where_construct(parser, arena) result(where_index)
+    recursive function parse_where_construct(parser, arena) result(where_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer :: where_index
@@ -158,7 +158,7 @@ contains
         end select
     end function remaining_where_is_single_line
 
-    function create_where_with_elsewhere_clauses(arena, parser, &
+    recursive function create_where_with_elsewhere_clauses(arena, parser, &
             mask_expr_index, &
             where_body_indices, &
             callbacks, &
@@ -256,7 +256,8 @@ contains
         end if
     end function create_where_with_elsewhere_clauses
 
-    subroutine parse_single_line_where_body(parser, arena, callbacks, body_indices)
+    recursive subroutine parse_single_line_where_body(parser, arena, callbacks, &
+                                                      body_indices)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(statement_callbacks_t), intent(in) :: callbacks
@@ -603,7 +604,7 @@ contains
 
     end function parse_associate
 
-    function parse_block_construct(parser, arena) result(block_index)
+    recursive function parse_block_construct(parser, arena) result(block_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer :: block_index

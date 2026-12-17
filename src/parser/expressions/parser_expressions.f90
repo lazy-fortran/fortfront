@@ -945,7 +945,7 @@ contains
         end if
     end function parse_range
     ! Helper function to parse stride (third component of range expression)
-    function parse_stride_component(parser, arena) result(stride_index)
+    recursive function parse_stride_component(parser, arena) result(stride_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer :: stride_index

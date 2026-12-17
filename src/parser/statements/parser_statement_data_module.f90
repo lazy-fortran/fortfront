@@ -122,7 +122,7 @@ contains
         end subroutine store_pending_assignments
 
         ! Parse DATA implied-do: (object-list, var = start, end [, step])
-        function try_parse_data_implied_do() result(expr_index)
+        recursive function try_parse_data_implied_do() result(expr_index)
             integer :: expr_index
             type(token_t) :: token
             integer :: saved_pos
@@ -280,7 +280,8 @@ contains
             end if
         end function create_implied_do_node_helper
 
-        logical function parse_implied_do_object_list(object_exprs) result(success)
+        recursive logical function parse_implied_do_object_list(object_exprs) &
+            result(success)
             integer, allocatable, intent(out) :: object_exprs(:)
             integer :: object_index
             type(token_t) :: local_token

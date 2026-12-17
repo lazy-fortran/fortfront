@@ -23,7 +23,7 @@ module codegen_module_generation
 
 contains
 
-    function generate_code_module(arena, node, node_index) result(code)
+    recursive function generate_code_module(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(module_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -56,7 +56,7 @@ contains
         in_module_context = .false.
     end function generate_code_module
 
-    function generate_code_submodule(arena, node, node_index) result(code)
+    recursive function generate_code_submodule(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(submodule_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -129,7 +129,7 @@ contains
         end do
     end function submodule_has_implicit_statement
 
-    function collect_submodule_declarations(arena, node, start_idx, end_idx) &
+    recursive function collect_submodule_declarations(arena, node, start_idx, end_idx) &
             result(body_code)
         type(ast_arena_t), intent(in) :: arena
         type(submodule_node), intent(in) :: node
@@ -178,7 +178,8 @@ contains
         end do
     end function count_leading_use_entries_submodule
 
-    function build_contains_section_submodule(arena, node) result(section_code)
+    recursive function build_contains_section_submodule(arena, node) &
+        result(section_code)
         type(ast_arena_t), intent(in) :: arena
         type(submodule_node), intent(in) :: node
         character(len=:), allocatable :: section_code
@@ -208,7 +209,7 @@ contains
         if (.not. has_entries) section_code = ""
     end function build_contains_section_submodule
 
-    function generate_code_block_data(arena, node, node_index) result(code)
+    recursive function generate_code_block_data(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(block_data_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -293,7 +294,7 @@ contains
         end do
     end function module_has_implicit_statement
 
-    function collect_module_declarations(arena, node, start_idx, end_idx) &
+    recursive function collect_module_declarations(arena, node, start_idx, end_idx) &
             result(body_code)
         type(ast_arena_t), intent(in) :: arena
         type(module_node), intent(in) :: node
@@ -369,7 +370,7 @@ contains
         end select
     end function is_use_prefix_entry
 
-    function build_contains_section(arena, node) result(section_code)
+    recursive function build_contains_section(arena, node) result(section_code)
         type(ast_arena_t), intent(in) :: arena
         type(module_node), intent(in) :: node
         character(len=:), allocatable :: section_code
@@ -399,7 +400,8 @@ contains
         if (.not. has_entries) section_code = ""
     end function build_contains_section
 
-    function collect_contained_procedure(arena, procedure_index) result(proc_code)
+    recursive function collect_contained_procedure(arena, procedure_index) &
+        result(proc_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: procedure_index
         character(len=:), allocatable :: proc_code
@@ -423,7 +425,8 @@ contains
         end if
     end function format_contained_procedure
 
-    function generate_code_interface_block(arena, node, node_index) result(code)
+    recursive function generate_code_interface_block(arena, node, node_index) &
+        result(code)
         type(ast_arena_t), intent(in) :: arena
         type(interface_block_node), intent(in) :: node
         integer, intent(in) :: node_index

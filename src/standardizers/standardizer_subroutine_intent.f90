@@ -185,7 +185,7 @@ contains
         end select
     end subroutine mark_rhs_read
 
-    subroutine scan_children_generic(arena, node_idx, metadata, &
+    recursive subroutine scan_children_generic(arena, node_idx, metadata, &
             is_read, is_written)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: node_idx
@@ -201,7 +201,7 @@ contains
         end do
     end subroutine scan_children_generic
 
-    subroutine scan_children_for_reads(arena, node_idx, metadata, is_read)
+    recursive subroutine scan_children_for_reads(arena, node_idx, metadata, is_read)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: node_idx
         type(param_metadata_t), intent(in) :: metadata

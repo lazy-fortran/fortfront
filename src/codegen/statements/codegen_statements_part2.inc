@@ -1,6 +1,7 @@
 
     ! Generate code for deallocate statements
-    function generate_code_deallocate_statement(arena, node, node_index) result(code)
+    recursive function generate_code_deallocate_statement(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(deallocate_statement_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -124,7 +125,8 @@
         call prepend_stmt_label(code, node%stmt_label)
     end function generate_code_endfile_statement
 
-    function generate_code_pause_statement(arena, node, node_index) result(code)
+    recursive function generate_code_pause_statement(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(pause_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -144,7 +146,8 @@
         call prepend_stmt_label(code, node%stmt_label)
     end function generate_code_pause_statement
 
-    function generate_code_nullify_statement(arena, node, node_index) result(code)
+    recursive function generate_code_nullify_statement(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(nullify_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -170,7 +173,7 @@
         call prepend_stmt_label(code, node%stmt_label)
     end function generate_code_nullify_statement
 
-    function generate_code_image_control(arena, node) result(code)
+    recursive function generate_code_image_control(arena, node) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(image_control_node), intent(in) :: node
         character(len=:), allocatable :: code
@@ -192,7 +195,7 @@
         if (len(specs) > 0) code = code//" ("//specs//")"
         call prepend_stmt_label(code, node%stmt_label)
     contains
-        subroutine add(prefix, child)
+        recursive subroutine add(prefix, child)
             character(len=*), intent(in) :: prefix
             integer, intent(in) :: child
 

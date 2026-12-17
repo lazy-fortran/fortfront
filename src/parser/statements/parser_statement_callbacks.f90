@@ -87,7 +87,7 @@ contains
         do_parser => proc
     end subroutine register_fallback_do_parser
 
-    integer function call_fallback_do_parser(parser, arena) result(node_index)
+    recursive integer function call_fallback_do_parser(parser, arena) result(node_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
 
@@ -102,7 +102,7 @@ contains
         if_parser => proc
     end subroutine register_fallback_if_parser
 
-    integer function call_fallback_if_parser(parser, arena, parent_index) &
+    recursive integer function call_fallback_if_parser(parser, arena, parent_index) &
         result(node_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -124,7 +124,8 @@ contains
         block_parser => proc
     end subroutine register_fallback_block_parser
 
-    integer function call_fallback_block_parser(parser, arena) result(node_index)
+    recursive integer function call_fallback_block_parser(parser, arena) &
+        result(node_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
 
@@ -143,7 +144,7 @@ contains
         if (present(rank_proc)) select_rank_parser => rank_proc
     end subroutine register_fallback_select_parsers
 
-    integer function call_fallback_select_case_parser(parser, arena) &
+    recursive integer function call_fallback_select_case_parser(parser, arena) &
         result(node_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -154,7 +155,7 @@ contains
         end if
     end function call_fallback_select_case_parser
 
-    integer function call_fallback_select_type_parser(parser, arena) &
+    recursive integer function call_fallback_select_type_parser(parser, arena) &
         result(node_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -165,7 +166,7 @@ contains
         end if
     end function call_fallback_select_type_parser
 
-    integer function call_fallback_select_rank_parser(parser, arena) &
+    recursive integer function call_fallback_select_rank_parser(parser, arena) &
         result(node_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena

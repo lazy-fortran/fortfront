@@ -1,5 +1,5 @@
 
-    function generate_code_function_def(arena, node, node_index) result(code)
+    recursive function generate_code_function_def(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -19,7 +19,7 @@
         code = code // "end function " // node%name
     end function generate_code_function_def
 
-    function compose_function_signature(arena, node) result(signature)
+    recursive function compose_function_signature(arena, node) result(signature)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: node
         character(len=:), allocatable :: signature
@@ -79,7 +79,7 @@
         prefix = gather_prefix(node%prefix_keywords, recursive_in_prefix)
     end function gather_function_prefix
 
-    subroutine derive_function_return_type_and_flags(arena, node, &
+    recursive subroutine derive_function_return_type_and_flags(arena, node, &
                                                      return_type_code, &
                                                      is_deferred_char)
         type(ast_arena_t), intent(in) :: arena
@@ -151,7 +151,7 @@
         return_type_code = ""
     end subroutine derive_function_return_type_and_flags
 
-    function build_function_result_clause(arena, node) result(result_clause)
+    recursive function build_function_result_clause(arena, node) result(result_clause)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: node
         character(len=:), allocatable :: result_clause
@@ -213,7 +213,7 @@
         result_clause = " result(" // result_name // ")"
     end function build_function_result_clause
 
-    function build_function_body_section(arena, node, node_index) result(body)
+    recursive function build_function_body_section(arena, node, node_index) result(body)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -273,7 +273,7 @@
         call rename_result_variable_in_body(node, body, arena)
     end function build_function_body_section
 
-    function build_interface_prototype_body(arena, node) result(body)
+    recursive function build_interface_prototype_body(arena, node) result(body)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: node
         character(len=:), allocatable :: body
@@ -304,7 +304,7 @@
         if (.not. allocated(body)) body = ""
     end function build_interface_prototype_body
 
-    logical function should_omit_return_type(arena, node, return_type_code) &
+    recursive logical function should_omit_return_type(arena, node, return_type_code) &
         result(omit)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: node
@@ -365,7 +365,8 @@
         end do
     end function should_omit_return_type
 
-    function collect_function_parameter_decls(arena, func, param_map) result(decl_code)
+    recursive function collect_function_parameter_decls(arena, func, param_map) &
+            result(decl_code)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: func
         type(parameter_info_t), intent(in) :: param_map(:)
@@ -493,7 +494,7 @@
         end if
     end function is_function_result_identifier
 
-    function get_result_type_string(arena, func, var_name, inferred_type) &
+    recursive function get_result_type_string(arena, func, var_name, inferred_type) &
         result(type_str)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: func
@@ -671,7 +672,7 @@
         array_type%alloc_info%is_allocatable = .true.
     end function wrap_scalar_as_deferred_array
 
-    logical function assignment_value_is_array(arena, stmt) result(is_array)
+    recursive logical function assignment_value_is_array(arena, stmt) result(is_array)
         type(ast_arena_t), intent(in) :: arena
         type(assignment_node), intent(in) :: stmt
         integer :: value_idx
@@ -701,7 +702,7 @@
         end if
     end function assignment_value_is_array
 
-    logical function needs_result_declaration(arena, func, result_type) &
+    recursive logical function needs_result_declaration(arena, func, result_type) &
         result(needed)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: func
@@ -824,7 +825,8 @@
         end do
     end function has_result_variable_declaration
 
-    function collect_local_variable_decls(arena, func, param_map, result_declared) &
+    recursive function collect_local_variable_decls(arena, func, param_map, &
+            result_declared) &
         result(decl_code)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: func
@@ -881,7 +883,8 @@
         end do
     end function collect_local_variable_decls
 
-    subroutine collect_local_var_from_assignment(arena, func, stmt, param_map, &
+    recursive subroutine collect_local_var_from_assignment(arena, func, stmt, &
+            param_map, &
                                                  result_name, skip_result_decl, &
                                                  local_vars, n_locals, capacity, &
                                                  decl_code)
@@ -917,7 +920,8 @@
                                 n_locals, capacity, decl_code)
     end subroutine collect_local_var_from_assignment
 
-    subroutine get_assignment_target_identifier(arena, stmt, var_name, decl_type, &
+    recursive subroutine get_assignment_target_identifier(arena, stmt, var_name, &
+            decl_type, &
                                                 is_array_value, ok)
         type(ast_arena_t), intent(in) :: arena
         type(assignment_node), intent(in) :: stmt
@@ -946,7 +950,7 @@
         end select
     end subroutine get_assignment_target_identifier
 
-    subroutine apply_result_identifier_rules(arena, func, stmt, result_name, &
+    recursive subroutine apply_result_identifier_rules(arena, func, stmt, result_name, &
                                              skip_result_decl, var_name, decl_type, &
                                              is_array_value, ok)
         type(ast_arena_t), intent(in) :: arena
@@ -1022,7 +1026,7 @@
         end if
     end function result_has_fixed_dimension_return
 
-    logical function array_result_decl_is_handled(arena, func) result(handled)
+    recursive logical function array_result_decl_is_handled(arena, func) result(handled)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: func
 
@@ -1037,7 +1041,8 @@
         handled = .true.
     end function array_result_decl_is_handled
 
-    subroutine add_local_var_decl(arena, func, var_name, decl_type, local_vars, &
+    recursive subroutine add_local_var_decl(arena, func, var_name, decl_type, &
+            local_vars, &
                                   n_locals, capacity, decl_code)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: func

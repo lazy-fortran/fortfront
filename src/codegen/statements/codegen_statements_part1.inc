@@ -17,7 +17,8 @@
         end if
     end subroutine prepend_stmt_label
 
-    function generate_transfer_unit_code(arena, unit_spec, specifiers) result(code)
+    recursive function generate_transfer_unit_code(arena, unit_spec, specifiers) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         character(len=:), allocatable, intent(in) :: unit_spec
         type(io_specifier_t), allocatable, intent(in) :: specifiers(:)
@@ -43,7 +44,7 @@
     end function generate_transfer_unit_code
 
     ! Generate code for assignment statements
-    function generate_code_assignment(arena, node, node_index) result(code)
+    recursive function generate_code_assignment(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(assignment_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -80,7 +81,8 @@
     end function generate_code_assignment
 
     ! Generate code for pointer assignment statements (ptr => target)
-    function generate_code_pointer_assignment(arena, node, node_index) result(code)
+    recursive function generate_code_pointer_assignment(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(pointer_assignment_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -108,7 +110,8 @@
     end function generate_code_pointer_assignment
 
     ! Generate code for statement functions
-    function generate_code_statement_function(arena, node, node_index) result(code)
+    recursive function generate_code_statement_function(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(statement_function_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -142,7 +145,8 @@
     end function generate_code_statement_function
 
     ! Generate code for subroutine calls
-    function generate_code_subroutine_call(arena, node, node_index) result(code)
+    recursive function generate_code_subroutine_call(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(subroutine_call_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -172,7 +176,8 @@
     end function generate_code_subroutine_call
 
     ! Generate code for print statements
-    function generate_code_print_statement(arena, node, node_index) result(code)
+    recursive function generate_code_print_statement(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(print_statement_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -210,7 +215,8 @@
     end function generate_code_print_statement
 
     ! Generate code for write statements
-    function generate_code_write_statement(arena, node, node_index) result(code)
+    recursive function generate_code_write_statement(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(write_statement_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -266,7 +272,8 @@
     end function generate_code_write_statement
 
     ! Generate code for read statements
-    function generate_code_read_statement(arena, node, node_index) result(code)
+    recursive function generate_code_read_statement(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(read_statement_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -336,7 +343,7 @@
     end function generate_code_format_statement
 
     ! Generate code for termination statements
-    function generate_code_termination(arena, node, node_index) result(code)
+    recursive function generate_code_termination(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(stop_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -358,7 +365,7 @@
     end function generate_code_termination
 
     ! Generate code for return statements
-    function generate_code_return(arena, node, node_index) result(code)
+    recursive function generate_code_return(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(return_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -410,7 +417,7 @@
     end function generate_code_continue
 
     ! Generate code for goto statements
-    function generate_code_goto(arena, node, node_index) result(code)
+    recursive function generate_code_goto(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(goto_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -432,7 +439,8 @@
     end function generate_code_goto
 
     ! Generate code for error termination statements
-    function generate_code_error_termination(arena, node, node_index) result(code)
+    recursive function generate_code_error_termination(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(error_stop_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -748,7 +756,7 @@
         code = code // "end enum"
     end function generate_code_enum
 
-    function generate_code_data_statement(arena, node) result(code)
+    recursive function generate_code_data_statement(arena, node) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(data_statement_node), intent(in) :: node
         character(len=:), allocatable :: code
@@ -920,7 +928,8 @@
     ! generate_code_from_arena is provided as an interface at the module level
 
     ! Generate code for allocate statements
-    function generate_code_allocate_statement(arena, node, node_index) result(code)
+    recursive function generate_code_allocate_statement(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(allocate_statement_node), intent(in) :: node
         integer, intent(in) :: node_index

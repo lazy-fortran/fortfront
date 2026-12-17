@@ -282,7 +282,8 @@
     end function generate_code_binary_op
 
     ! Generate code for component access
-    function generate_code_component_access(arena, node, node_index) result(code)
+    recursive function generate_code_component_access(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(component_access_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -304,7 +305,8 @@
     end function generate_code_component_access
 
     ! Generate code for range subscripts
-    function generate_code_range_subscript(arena, node, node_index) result(code)
+    recursive function generate_code_range_subscript(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(range_subscript_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -345,7 +347,8 @@
     end function generate_code_range_subscript
 
     ! Generate code for call or subscript nodes
-    function generate_code_call_or_subscript(arena, node, node_index) result(code)
+    recursive function generate_code_call_or_subscript(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(call_or_subscript_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -382,7 +385,7 @@
     end function generate_code_call_or_subscript
 
     ! Helper function to generate comma-separated element code from indices
-    function generate_elements_code_from_indices(arena, element_indices) &
+    recursive function generate_elements_code_from_indices(arena, element_indices) &
         result(elements_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: element_indices(:)
@@ -402,7 +405,8 @@
 
     ! Generate code for real array elements.
     ! Integer literals must become default real so mixed constructors compile.
-    function generate_real_elements_code(arena, element_indices) result(elements_code)
+    recursive function generate_real_elements_code(arena, element_indices) &
+            result(elements_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: element_indices(:)
         character(len=:), allocatable :: elements_code
@@ -429,7 +433,7 @@
 
     ! Generate code for character array elements.
     ! String literals are padded to consistent target_len (max actual length).
-    function generate_char_elements_code(arena, element_indices, target_len) &
+    recursive function generate_char_elements_code(arena, element_indices, target_len) &
         result(elements_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: element_indices(:)
@@ -520,7 +524,8 @@
         is_rectangular = (num_cols > 0)
     end function nested_array_shape
 
-    function generate_reshape_from_nested(arena, node, num_rows, num_cols) result(code)
+    recursive function generate_reshape_from_nested(arena, node, num_rows, num_cols) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(array_literal_node), intent(in) :: node
         integer, intent(in) :: num_rows
@@ -583,7 +588,7 @@
         str = trim(adjustl(buffer))
     end function int_to_string
 
-    function generate_code_array_literal(arena, node, node_index) result(code)
+    recursive function generate_code_array_literal(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(array_literal_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -640,7 +645,8 @@
         end do
     end function is_real_array_literal
 
-    function build_array_elements_code(arena, node, is_real_array) result(elements_code)
+    recursive function build_array_elements_code(arena, node, is_real_array) &
+            result(elements_code)
         type(ast_arena_t), intent(in) :: arena
         type(array_literal_node), intent(in) :: node
         logical, intent(in) :: is_real_array
@@ -710,7 +716,8 @@
         end do
     end subroutine compute_char_element_length
 
-    function format_array_literal_code(arena, node, elements_code) result(code)
+    recursive function format_array_literal_code(arena, node, elements_code) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(array_literal_node), intent(in) :: node
         character(len=*), intent(in) :: elements_code
@@ -812,7 +819,8 @@
     end function promote_integer_literal_to_real
 
     ! Generate code for complex literal nodes (e.g., (1.0, 2.0))
-    function generate_code_complex_literal(arena, node, node_index) result(code)
+    recursive function generate_code_complex_literal(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         type(complex_literal_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -842,7 +850,8 @@
     end function generate_code_complex_literal
 
     ! CRITICAL FIX: Generate proper range expression code (e.g. 1:3, :5, 2:, ::2)
-    function generate_code_range_expression(arena, node, node_index) result(code)
+    recursive function generate_code_range_expression(arena, node, node_index) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         class(*), intent(in) :: node
         integer, intent(in) :: node_index

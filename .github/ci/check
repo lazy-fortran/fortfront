@@ -4,4 +4,6 @@
 # they did on GitHub; they exceed the per-test cap on a cold runner.
 set -eu
 export CI=true
-fo test
+# gfortran does not make procedures recursive by default, so a recursive call
+# into one without the attribute is undefined unless the check traps it.
+fo test --flag "-fcheck=recursion"

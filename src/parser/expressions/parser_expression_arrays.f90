@@ -45,7 +45,7 @@ module parser_expression_arrays_module
 
 contains
 
-    function parse_simple_array_elements(parser, arena, terminator, style, &
+    recursive function parse_simple_array_elements(parser, arena, terminator, style, &
             start_token, helpers, type_spec) &
             result(expr_index)
         type(parser_state_t), intent(inout) :: parser
@@ -118,7 +118,8 @@ contains
         end if
     end function parse_simple_array_elements
 
-    function parse_legacy_array_literal(parser, arena, helpers) result(expr_index)
+    recursive function parse_legacy_array_literal(parser, arena, &
+                                                  helpers) result(expr_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(array_parse_helpers_t), intent(in) :: helpers
@@ -574,7 +575,7 @@ contains
             line=0, column=0)
     end function parse_nested_implied_do
 
-    logical function parse_implied_do_header(parser, arena, expr_elem_index, &
+    recursive logical function parse_implied_do_header(parser, arena, expr_elem_index, &
             var_name, start_index, end_index, &
             step_index, helpers) result(success)
         type(parser_state_t), intent(inout) :: parser
@@ -724,7 +725,8 @@ contains
         end if
     end function build_implied_do_node
 
-    function parse_implied_do_constructor(parser, arena, bracket_token, helpers, &
+    recursive function parse_implied_do_constructor(parser, arena, bracket_token, &
+            helpers, &
             type_spec) result(expr_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -757,7 +759,7 @@ contains
         end if
     end function parse_implied_do_constructor
 
-    function parse_legacy_implied_do_constructor(parser, arena, paren_token, &
+    recursive function parse_legacy_implied_do_constructor(parser, arena, paren_token, &
             helpers, type_spec) result(expr_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -858,7 +860,8 @@ contains
         expr_index = apply_index_postfix(parser, arena, base_expr, helpers, ")")
     end function parse_array_indexing_postfix
 
-    function parse_square_indexing_postfix(parser, arena, base_expr, helpers) &
+    recursive function parse_square_indexing_postfix(parser, arena, base_expr, &
+                                                     helpers) &
             result(expr_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena

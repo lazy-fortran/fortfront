@@ -66,7 +66,7 @@ contains
         end select
     end subroutine scan_node
 
-    subroutine scan_assignment_children(arena, node, metadata)
+    recursive subroutine scan_assignment_children(arena, node, metadata)
         use ast_nodes_core, only: assignment_node
         type(ast_arena_t), intent(in) :: arena
         type(assignment_node), intent(in) :: node
@@ -89,7 +89,7 @@ contains
         end if
     end subroutine scan_assignment_children
 
-    subroutine scan_binary_children(arena, node, metadata)
+    recursive subroutine scan_binary_children(arena, node, metadata)
         use ast_nodes_core, only: binary_op_node
         type(ast_arena_t), intent(in) :: arena
         type(binary_op_node), intent(in) :: node
@@ -99,7 +99,7 @@ contains
         call scan_optional_child(arena, node%right_index, metadata)
     end subroutine scan_binary_children
 
-    subroutine scan_argument_list(arena, node, metadata)
+    recursive subroutine scan_argument_list(arena, node, metadata)
         use ast_nodes_core, only: call_or_subscript_node
         type(ast_arena_t), intent(in) :: arena
         type(call_or_subscript_node), intent(in) :: node
@@ -112,7 +112,7 @@ contains
         end do
     end subroutine scan_argument_list
 
-    subroutine scan_array_slice_children(arena, node, metadata)
+    recursive subroutine scan_array_slice_children(arena, node, metadata)
         use ast_nodes_bounds, only: array_slice_node
         type(ast_arena_t), intent(in) :: arena
         type(array_slice_node), intent(in) :: node
@@ -125,7 +125,7 @@ contains
         end do
     end subroutine scan_array_slice_children
 
-    subroutine scan_array_bounds_children(arena, node, metadata)
+    recursive subroutine scan_array_bounds_children(arena, node, metadata)
         use ast_nodes_bounds, only: array_bounds_node
         type(ast_arena_t), intent(in) :: arena
         type(array_bounds_node), intent(in) :: node
@@ -136,7 +136,7 @@ contains
         call scan_optional_child(arena, node%stride_index, metadata)
     end subroutine scan_array_bounds_children
 
-    subroutine scan_generic_children(arena, node_index, metadata)
+    recursive subroutine scan_generic_children(arena, node_index, metadata)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: node_index
         type(param_metadata_t), intent(inout) :: metadata

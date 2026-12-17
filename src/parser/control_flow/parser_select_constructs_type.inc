@@ -2,7 +2,8 @@
     ! "type"/"class" keyword (passed as guard_token, already consumed) is known.
     ! Appends to guard_indices or sets default_index. ok is .false. only on a
     ! parse error the caller must propagate as select_index = 0.
-    subroutine parse_type_guard_arm(parser, arena, guard_token, guard_keyword, &
+    recursive subroutine parse_type_guard_arm(parser, arena, guard_token, &
+            guard_keyword, &
                                     end_keywords, callbacks, guard_indices, &
                                     default_index, ok)
         type(parser_state_t), intent(inout) :: parser
@@ -101,7 +102,8 @@
     ! name token already positioned (after the opening "(" was consumed). Parses
     ! an optional kind selector, the closing ")", the guard body, and appends the
     ! resulting guard block to guard_indices. ok is .false. on a parse error.
-    subroutine parse_named_type_guard(parser, arena, guard_token, guard_keyword, &
+    recursive subroutine parse_named_type_guard(parser, arena, guard_token, &
+            guard_keyword, &
                                       type_name_token, end_keywords, callbacks, &
                                       guard_indices, ok)
         type(parser_state_t), intent(inout) :: parser

@@ -115,7 +115,7 @@ contains
         end if
     end function handle_contains_keyword_in_module
 
-    function parse_module_declaration_statement(parser, arena, &
+    recursive function parse_module_declaration_statement(parser, arena, &
             prefix_buffer) result(stmt_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -365,7 +365,7 @@ contains
             token = parser%consume()
     end subroutine consume_block_end_name
 
-    subroutine parse_module_body(parser, arena, prefix_buffer, &
+    recursive subroutine parse_module_body(parser, arena, prefix_buffer, &
             has_contains, in_contains_section, &
             declaration_indices, procedure_indices, &
             compact_end_keyword, paired_end_keyword)

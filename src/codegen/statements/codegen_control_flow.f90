@@ -94,7 +94,7 @@ contains
     end subroutine append_do_loop_body_and_end
 
     ! Generate code for if statements
-    function generate_code_if(arena, node, node_index) result(code)
+    recursive function generate_code_if(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(if_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -186,7 +186,7 @@ contains
     end function generate_code_if
 
     ! Try to generate single-line IF statement if conditions are met
-    function try_generate_single_line_if(arena, node, cond_code) result(code)
+    recursive function try_generate_single_line_if(arena, node, cond_code) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(if_node), intent(in) :: node
         character(len=*), intent(in) :: cond_code
@@ -327,7 +327,7 @@ contains
     end function generate_code_do_while
 
     ! Generate code for select case statements
-    function generate_code_select_case(arena, node, node_index) result(code)
+    recursive function generate_code_select_case(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(select_case_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -438,7 +438,7 @@ contains
     end function generate_code_select_case
 
     ! Generate code for select type statements
-    function generate_code_select_type(arena, node, node_index) result(code)
+    recursive function generate_code_select_type(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(select_type_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -518,7 +518,7 @@ contains
     end function generate_code_select_type
 
     ! Generate code for SELECT RANK constructs
-    function generate_code_select_rank(arena, node, node_index) result(code)
+    recursive function generate_code_select_rank(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(select_rank_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -596,7 +596,7 @@ contains
     end function generate_code_select_rank
 
     ! Generate code for where constructs
-    function generate_code_where(arena, node, node_index) result(code)
+    recursive function generate_code_where(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(where_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -649,7 +649,7 @@ contains
     end function generate_code_where
 
     ! Generate code for forall constructs
-    function generate_code_forall(arena, node, node_index) result(code)
+    recursive function generate_code_forall(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(forall_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -707,7 +707,7 @@ contains
     end function generate_code_forall
 
     ! Generate code for associate constructs
-    function generate_code_associate(arena, node, node_index) result(code)
+    recursive function generate_code_associate(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(associate_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -753,7 +753,8 @@ contains
         code = code//"end associate"//construct_suffix(node)
     end function generate_code_associate
 
-    function generate_code_block_construct(arena, node, node_index) result(code)
+    recursive function generate_code_block_construct(arena, node, node_index) &
+        result(code)
         type(ast_arena_t), intent(in) :: arena
         type(block_construct_node), intent(in) :: node
         integer, intent(in) :: node_index

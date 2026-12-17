@@ -1,5 +1,5 @@
 
-    function generate_code_array_bounds(arena, node, node_index) result(code)
+    recursive function generate_code_array_bounds(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         class(*), intent(in) :: node
         integer, intent(in) :: node_index
@@ -80,7 +80,7 @@
         end select
     end function generate_code_array_bounds
 
-    function generate_code_array_slice(arena, node, node_index) result(code)
+    recursive function generate_code_array_slice(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         class(*), intent(in) :: node
         integer, intent(in) :: node_index
@@ -205,7 +205,8 @@
     end function generate_implied_do_inner
 
     ! Generate implied do array constructor from do loop node
-    function generate_implied_do_array(arena, do_index, type_spec) result(code)
+    recursive function generate_implied_do_array(arena, do_index, type_spec) &
+            result(code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: do_index
         character(len=*), intent(in), optional :: type_spec
@@ -296,7 +297,7 @@
         end select
     end function generate_implied_do_array
 
-    function generate_code_io_implied_do(arena, node, node_index) result(code)
+    recursive function generate_code_io_implied_do(arena, node, node_index) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(io_implied_do_node), intent(in) :: node
         integer, intent(in) :: node_index

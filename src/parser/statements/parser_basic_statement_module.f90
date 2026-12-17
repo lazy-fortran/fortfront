@@ -30,7 +30,8 @@ module parser_basic_statement_module
 contains
 
     ! Parse basic statement with support for multi-variable declarations
-    function parse_basic_statement_multi(tokens, arena, parent_index, callbacks, &
+    recursive function parse_basic_statement_multi(tokens, arena, parent_index, &
+                                                   callbacks, &
             consumed_count, parent_parser) result(stmt_indices)
         type(token_t), intent(in) :: tokens(:)
         type(ast_arena_t), intent(inout) :: arena
@@ -72,7 +73,7 @@ contains
 
     ! Unified function for parsing statement bodies (used by if blocks, &
     ! do while loops, etc.)
-    function parse_statement_body(parser, arena, end_keywords, callbacks, &
+    recursive function parse_statement_body(parser, arena, end_keywords, callbacks, &
             parent_index) result(body_indices)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -180,7 +181,7 @@ contains
         end block
     end function parse_statement_body
 
-    integer function parse_nested_block(parser, arena, callbacks) &
+    recursive integer function parse_nested_block(parser, arena, callbacks) &
             result(block_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -324,7 +325,7 @@ contains
         stmt_tokens(token_count + 1)%column = tokens(last)%column + 1
     end subroutine extract_statement_tokens
 
-    subroutine parse_and_add_statement(stmt_tokens, arena, parent_index, &
+    recursive subroutine parse_and_add_statement(stmt_tokens, arena, parent_index, &
             callbacks, body_indices, stmt_count, parent_parser)
         type(token_t), intent(in) :: stmt_tokens(:)
         type(ast_arena_t), intent(inout) :: arena

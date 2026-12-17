@@ -30,7 +30,7 @@ module parser_if_inline_module
 contains
 
     ! Parse inline IF (no THEN keyword)
-    function parse_inline_if(parser, arena, condition_index, if_token, &
+    recursive function parse_inline_if(parser, arena, condition_index, if_token, &
             then_token, parent_index, callbacks) result(if_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -190,7 +190,7 @@ contains
     end function check_newline_continuation
 
     ! Parse the body of an inline IF statement
-    subroutine parse_inline_if_body(parser, arena, inline_has_continuation, &
+    recursive subroutine parse_inline_if_body(parser, arena, inline_has_continuation, &
             then_body_indices, callbacks)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
