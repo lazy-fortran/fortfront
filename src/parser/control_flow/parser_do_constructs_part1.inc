@@ -21,7 +21,7 @@
         end if
     end subroutine initialize_if_hooks
 
-    function parse_any_do(parser, arena) result(loop_index)
+    recursive function parse_any_do(parser, arena) result(loop_index)
         !! Either shape of DO, chosen by what follows the keyword.
         !!
         !! The fallback has to cover `do while` as well as a counted loop:
@@ -1138,7 +1138,7 @@
 
     end function parse_do_loop
 
-    function parse_do_while(parser, arena) result(loop_index)
+    recursive function parse_do_while(parser, arena) result(loop_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer :: loop_index

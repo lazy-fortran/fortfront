@@ -142,8 +142,8 @@ contains
             bind_c_clause=bind_c_clause)
     end function parse_interface_function
 
-    function parse_function_definition(parser, arena, prefix_buffer, prefix_list) &
-            result(func_index)
+    recursive function parse_function_definition(parser, arena, prefix_buffer, &
+                                                 prefix_list) result(func_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(parser_prefix_buffer_t), intent(inout) :: prefix_buffer
@@ -199,8 +199,8 @@ contains
             bind_c_clause=bind_c_clause)
     end function parse_function_definition
 
-    function parse_subroutine_definition(parser, arena, prefix_buffer, prefix_list) &
-            result(sub_index)
+    recursive function parse_subroutine_definition(parser, arena, prefix_buffer, &
+                                                   prefix_list) result(sub_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(parser_prefix_buffer_t), intent(inout) :: prefix_buffer

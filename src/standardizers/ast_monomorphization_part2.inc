@@ -1,5 +1,6 @@
 
-    subroutine process_container_entry(arena, signatures, child_idx, module_indices, &
+    recursive subroutine process_container_entry(arena, signatures, child_idx, &
+            module_indices, &
                                        module_count, module_names, preserved_indices, &
                                        preserved_count, &
                                        program_indices, program_count, updated_idx)

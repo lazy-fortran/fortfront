@@ -214,7 +214,8 @@ contains
         end if
     end subroutine infer_binary_expression_type_impl
 
-    function infer_array_literal_type_from_context_impl(arena, node, param_names, &
+    recursive function infer_array_literal_type_from_context_impl(arena, node, &
+                                                                  param_names, &
             param_types, visiting, depth, &
             max_depth) result(typ)
         type(ast_arena_t), intent(in) :: arena
@@ -256,7 +257,8 @@ contains
         end if
     end function count_array_elements
 
-    function infer_array_element_type_impl(arena, node, param_names, param_types, &
+    recursive function infer_array_element_type_impl(arena, node, param_names, &
+            param_types, &
             visiting, depth, max_depth) &
             result(element_type)
         type(ast_arena_t), intent(in) :: arena

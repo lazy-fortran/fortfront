@@ -27,7 +27,8 @@ module codegen_subroutine_declarations
 
 contains
 
-    function generate_code_subroutine_def(arena, node, node_index) result(code)
+    recursive function generate_code_subroutine_def(arena, node, node_index) &
+        result(code)
         type(ast_arena_t), intent(in) :: arena
         type(subroutine_def_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -82,7 +83,8 @@ contains
         prefix = gather_prefix(node%prefix_keywords, recursive_in_prefix)
     end function gather_subroutine_prefix
 
-    function build_subroutine_body_section(arena, node, node_index) result(body)
+    recursive function build_subroutine_body_section(arena, node, node_index) &
+        result(body)
         type(ast_arena_t), intent(in) :: arena
         type(subroutine_def_node), intent(in) :: node
         integer, intent(in) :: node_index
@@ -120,7 +122,7 @@ contains
         call reorder_import_lines(body)
     end function build_subroutine_body_section
 
-    function collect_subroutine_parameter_decls(arena, sub, param_map) &
+    recursive function collect_subroutine_parameter_decls(arena, sub, param_map) &
             result(decl_code)
         type(ast_arena_t), intent(in) :: arena
         type(subroutine_def_node), intent(in) :: sub
@@ -431,7 +433,8 @@ contains
         end select
     end subroutine collect_vars_from_assignment_sub
 
-    subroutine extract_use_statements(arena, original_indices, remaining_indices, &
+    recursive subroutine extract_use_statements(arena, original_indices, &
+            remaining_indices, &
             use_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: original_indices(:)

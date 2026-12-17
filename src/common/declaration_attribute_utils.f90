@@ -102,7 +102,7 @@ contains
         attr%intent = trim(adjustl(value))
     end subroutine set_declaration_intent
 
-    subroutine append_declaration_attributes(code, attr, arena)
+    recursive subroutine append_declaration_attributes(code, attr, arena)
         character(len=:), allocatable, intent(inout) :: code
         type(declaration_attribute_info_t), intent(in) :: attr
         type(ast_arena_t), intent(in), optional :: arena
@@ -227,7 +227,7 @@ contains
         end if
     end subroutine append_declaration_attributes
 
-    subroutine build_dimension_attribute(arena, dimension_indices, &
+    recursive subroutine build_dimension_attribute(arena, dimension_indices, &
             is_allocatable, clause)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: dimension_indices(:)

@@ -33,7 +33,7 @@ contains
         end do
     end subroutine build_parameter_list
 
-    subroutine append_node_code_lines(arena, indices, code, add_blank_lines)
+    recursive subroutine append_node_code_lines(arena, indices, code, add_blank_lines)
         type(ast_arena_t), intent(in) :: arena
         integer, allocatable, intent(in), optional :: indices(:)
         character(len=:), allocatable, intent(inout) :: code
@@ -55,7 +55,8 @@ contains
         end do
     end subroutine append_node_code_lines
 
-    subroutine generate_code_named_block(arena, keyword, name, parameter_names, &
+    recursive subroutine generate_code_named_block(arena, keyword, name, &
+                                                   parameter_names, &
             declaration_indices, procedure_indices, &
             has_contains, code)
         type(ast_arena_t), intent(in) :: arena
@@ -89,7 +90,7 @@ contains
         code = code // "end " // keyword // " " // name
     end subroutine generate_code_named_block
 
-    function generate_code_template_block(arena, node) result(code)
+    recursive function generate_code_template_block(arena, node) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(template_block_node), intent(in) :: node
         character(len=:), allocatable :: code
@@ -114,7 +115,7 @@ contains
         end if
     end function generate_code_instantiate_statement
 
-    function generate_code_trait_block(arena, node) result(code)
+    recursive function generate_code_trait_block(arena, node) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(trait_block_node), intent(in) :: node
         character(len=:), allocatable :: code
@@ -126,7 +127,7 @@ contains
             code=code)
     end function generate_code_trait_block
 
-    function generate_code_requirement_block(arena, node) result(code)
+    recursive function generate_code_requirement_block(arena, node) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(requirement_block_node), intent(in) :: node
         character(len=:), allocatable :: code
@@ -138,7 +139,7 @@ contains
             code=code)
     end function generate_code_requirement_block
 
-    function generate_code_implements_block(arena, node) result(code)
+    recursive function generate_code_implements_block(arena, node) result(code)
         type(ast_arena_t), intent(in) :: arena
         type(implements_block_node), intent(in) :: node
         character(len=:), allocatable :: code

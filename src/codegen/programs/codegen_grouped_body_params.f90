@@ -63,7 +63,7 @@ contains
         end select
     end subroutine init_result_var_info
 
-    subroutine gen_param_declarations(arena, body_indices, param_map, &
+    recursive subroutine gen_param_declarations(arena, body_indices, param_map, &
             indent_str, preserve_param_intent, code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_indices(:)
@@ -179,7 +179,7 @@ contains
         end do
     end subroutine build_filtered_indices
 
-    function generate_grouped_body_with_params(arena, body_indices, indent, &
+    recursive function generate_grouped_body_with_params(arena, body_indices, indent, &
             param_map, &
             proc_node) result(code)
         type(ast_arena_t), intent(in) :: arena

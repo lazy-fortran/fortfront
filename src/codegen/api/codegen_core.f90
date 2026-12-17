@@ -586,7 +586,8 @@ contains
     end subroutine initialize_codegen
 
     ! Generate code for mixed construct containers
-    function generate_code_mixed_construct_container(arena, node, node_index) &
+    recursive function generate_code_mixed_construct_container(arena, node, &
+                                                               node_index) &
             result(code)
         type(ast_arena_t), intent(in) :: arena
         type(mixed_construct_container_node), intent(in) :: node

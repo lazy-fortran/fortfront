@@ -27,7 +27,8 @@ module parser_if_body_module
 contains
 
     ! Parse if/elseif/else body statements
-    function parse_if_body(parser, arena, parent_index, callbacks) result(body_indices)
+    recursive function parse_if_body(parser, arena, parent_index, &
+                                     callbacks) result(body_indices)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in), optional :: parent_index
@@ -99,7 +100,8 @@ contains
         end if
     end function is_if_body_terminator
 
-    subroutine parse_if_body_statement(parser, arena, parent_index, body_indices, &
+    recursive subroutine parse_if_body_statement(parser, arena, parent_index, &
+            body_indices, &
             stmt_count, callbacks)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena

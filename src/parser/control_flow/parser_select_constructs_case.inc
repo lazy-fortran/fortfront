@@ -1,7 +1,8 @@
     ! Parse a single CASE arm (default or value list) after its "case" keyword has
     ! been consumed. Appends to case_indices / sets default_index. ok is .false.
     ! only on a parse error the caller must propagate as select_index = 0.
-    subroutine parse_case_arm(parser, arena, case_token, end_keywords, callbacks, &
+    recursive subroutine parse_case_arm(parser, arena, case_token, end_keywords, &
+            callbacks, &
                               case_indices, case_count, default_index, ok)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena

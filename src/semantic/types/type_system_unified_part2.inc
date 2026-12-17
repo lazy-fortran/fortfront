@@ -306,7 +306,7 @@
         end if
     end subroutine substitution_ensure_capacity
 
-    subroutine substitution_apply(this, input, output)
+    recursive subroutine substitution_apply(this, input, output)
         class(substitution_t), intent(in) :: this
         type(mono_type_t), intent(in) :: input
         type(mono_type_t), intent(out) :: output

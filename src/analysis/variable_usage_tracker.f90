@@ -424,7 +424,7 @@ contains
         end select
 
     contains
-        subroutine collect_child(child_index)
+        recursive subroutine collect_child(child_index)
             integer, intent(in) :: child_index
 
             if (child_index <= 0) return
@@ -434,7 +434,7 @@ contains
                 usages, count, capacity)
         end subroutine collect_child
 
-        subroutine collect_index_list(indices)
+        recursive subroutine collect_index_list(indices)
             integer, intent(in), optional :: indices(:)
             integer :: i
 

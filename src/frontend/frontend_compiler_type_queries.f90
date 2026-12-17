@@ -185,7 +185,7 @@ contains
         end select
     end subroutine resolve_literal
 
-    subroutine resolve_complex_literal(arena, node, visiting)
+    recursive subroutine resolve_complex_literal(arena, node, visiting)
         type(ast_arena_t), intent(inout) :: arena
         type(complex_literal_node), intent(inout) :: node
         logical, intent(inout) :: visiting(:)
@@ -256,7 +256,7 @@ contains
             node%kind_value, rank, node)
     end subroutine resolve_parameter_declaration
 
-    subroutine resolve_identifier(arena, node_index, node, visiting)
+    recursive subroutine resolve_identifier(arena, node_index, node, visiting)
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: node_index
         type(identifier_node), intent(inout) :: node
@@ -343,7 +343,7 @@ contains
         end if
     end subroutine resolve_binary_operation
 
-    subroutine resolve_call_or_subscript(arena, node_index, node, visiting)
+    recursive subroutine resolve_call_or_subscript(arena, node_index, node, visiting)
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: node_index
         type(call_or_subscript_node), intent(inout) :: node
@@ -370,7 +370,7 @@ contains
         call resolve_from_inferred_type(node)
     end subroutine resolve_call_or_subscript
 
-    subroutine resolve_intrinsic_call(arena, node, visiting)
+    recursive subroutine resolve_intrinsic_call(arena, node, visiting)
         type(ast_arena_t), intent(inout) :: arena
         type(call_or_subscript_node), intent(inout) :: node
         logical, intent(inout) :: visiting(:)
@@ -433,7 +433,8 @@ contains
         end select
     end subroutine resolve_intrinsic_call
 
-    subroutine resolve_unary_same_kind_intrinsic(arena, node, visiting, name, &
+    recursive subroutine resolve_unary_same_kind_intrinsic(arena, node, visiting, &
+            name, &
             result_rank)
         type(ast_arena_t), intent(inout) :: arena
         type(call_or_subscript_node), intent(inout) :: node
@@ -461,7 +462,7 @@ contains
         end select
     end subroutine resolve_unary_same_kind_intrinsic
 
-    subroutine resolve_component_access(arena, node_index, node, visiting)
+    recursive subroutine resolve_component_access(arena, node_index, node, visiting)
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: node_index
         type(component_access_node), intent(inout) :: node
@@ -510,7 +511,7 @@ contains
         end select
     end subroutine resolve_component_in_type
 
-    subroutine resolve_function_result(arena, node_index, node, visiting)
+    recursive subroutine resolve_function_result(arena, node_index, node, visiting)
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: node_index
         type(function_def_node), intent(inout) :: node
@@ -1123,7 +1124,7 @@ contains
         visiting(expr_index) = .false.
     end subroutine evaluate_integer_constant
 
-    subroutine evaluate_selected_real_kind(arena, node, value, visiting)
+    recursive subroutine evaluate_selected_real_kind(arena, node, value, visiting)
         type(ast_arena_t), intent(in) :: arena
         type(call_or_subscript_node), intent(in) :: node
         integer, intent(out) :: value
@@ -1154,7 +1155,7 @@ contains
         end if
     end subroutine evaluate_selected_real_kind
 
-    subroutine evaluate_selected_int_kind(arena, node, value, visiting)
+    recursive subroutine evaluate_selected_int_kind(arena, node, value, visiting)
         type(ast_arena_t), intent(in) :: arena
         type(call_or_subscript_node), intent(in) :: node
         integer, intent(out) :: value
@@ -1179,7 +1180,8 @@ contains
         end if
     end subroutine evaluate_selected_int_kind
 
-    subroutine real_result_kind_from_argument(arena, node, visiting, kind_value)
+    recursive subroutine real_result_kind_from_argument(arena, node, visiting, &
+                                                        kind_value)
         type(ast_arena_t), intent(inout) :: arena
         type(call_or_subscript_node), intent(in) :: node
         logical, intent(inout) :: visiting(:)
@@ -1195,7 +1197,7 @@ contains
         end select
     end subroutine real_result_kind_from_argument
 
-    subroutine first_intrinsic_argument_metadata(arena, node, visiting, &
+    recursive subroutine first_intrinsic_argument_metadata(arena, node, visiting, &
             type_kind, kind_value)
         type(ast_arena_t), intent(inout) :: arena
         type(call_or_subscript_node), intent(in) :: node

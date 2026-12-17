@@ -19,7 +19,7 @@ module codegen_program_header
 
 contains
 
-    subroutine assemble_program_header(arena, node, code, non_use_indices, &
+    recursive subroutine assemble_program_header(arena, node, code, non_use_indices, &
             non_use_count, extra_decl_code)
         type(ast_arena_t), intent(in) :: arena
         type(program_node), intent(in) :: node
@@ -80,7 +80,7 @@ contains
         if (len(interface_blocks_code) > 0) code = code // interface_blocks_code
     end subroutine assemble_program_header
 
-    subroutine gather_program_header_entries(arena, node, has_implicit, &
+    recursive subroutine gather_program_header_entries(arena, node, has_implicit, &
             use_statements_code, &
             intrinsic_statements_code, &
             implicit_statements_code, &
@@ -144,7 +144,8 @@ contains
         end if
     end subroutine gather_program_header_entries
 
-    subroutine categorize_header_entry(arena, prog_node, body_index, has_implicit, &
+    recursive subroutine categorize_header_entry(arena, prog_node, body_index, &
+            has_implicit, &
             use_statements_code, &
             intrinsic_statements_code, &
             implicit_statements_code, &
@@ -189,7 +190,7 @@ contains
         end if
     end subroutine categorize_header_entry
 
-    logical function classify_and_process_header_node(arena, body_index, &
+    recursive logical function classify_and_process_header_node(arena, body_index, &
             has_implicit, &
             use_statements_code, &
             intrinsic_statements_code, &
@@ -269,7 +270,7 @@ contains
         end select
     end function classify_and_process_header_node
 
-    subroutine process_use_statement(arena, body_index, use_statements_code)
+    recursive subroutine process_use_statement(arena, body_index, use_statements_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_index
         character(len=:), allocatable, intent(inout) :: use_statements_code
@@ -280,7 +281,7 @@ contains
             new_line('A')
     end subroutine process_use_statement
 
-    subroutine process_intrinsic_statement(arena, body_index, &
+    recursive subroutine process_intrinsic_statement(arena, body_index, &
             intrinsic_statements_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_index
@@ -292,7 +293,8 @@ contains
             stmt_code // new_line('A')
     end subroutine process_intrinsic_statement
 
-    logical function process_comment_node(arena, body_index, ib, non_use_count, &
+    recursive logical function process_comment_node(arena, body_index, ib, &
+                                                    non_use_count, &
             header_decl_count, use_statements_code, &
             intrinsic_statements_code, &
             implicit_statements_code, &
@@ -326,7 +328,8 @@ contains
             interface_blocks_code)
     end function process_comment_node
 
-    logical function process_directive_node(arena, body_index, ib, non_use_count, &
+    recursive logical function process_directive_node(arena, body_index, ib, &
+                                                      non_use_count, &
             header_decl_count, use_statements_code, &
             intrinsic_statements_code, &
             implicit_statements_code, &
@@ -360,7 +363,8 @@ contains
             interface_blocks_code)
     end function process_directive_node
 
-    logical function process_comment_like_node(arena, body_index, is_legacy_storage, &
+    recursive logical function process_comment_like_node(arena, body_index, &
+                                                         is_legacy_storage, &
             non_use_count, header_decl_count, &
             use_statements_code, &
             intrinsic_statements_code, &
@@ -396,7 +400,7 @@ contains
         end if
     end function process_comment_like_node
 
-    logical function process_blank_line(arena, body_index, non_use_count, &
+    recursive logical function process_blank_line(arena, body_index, non_use_count, &
             header_decl_count, use_statements_code, &
             intrinsic_statements_code, &
             implicit_statements_code, &
@@ -422,7 +426,8 @@ contains
         end if
     end function process_blank_line
 
-    subroutine process_implicit_statement(arena, body_index, ib, has_implicit, &
+    recursive subroutine process_implicit_statement(arena, body_index, ib, &
+            has_implicit, &
             implicit_statements_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_index
@@ -439,7 +444,8 @@ contains
         end if
     end subroutine process_implicit_statement
 
-    subroutine process_derived_type(arena, body_index, implicit_statements_code)
+    recursive subroutine process_derived_type(arena, body_index, &
+                                              implicit_statements_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_index
         character(len=:), allocatable, intent(inout) :: implicit_statements_code
@@ -466,7 +472,8 @@ contains
         end if
     end subroutine process_declaration
 
-    subroutine process_interface_block(arena, body_index, interface_blocks_code)
+    recursive subroutine process_interface_block(arena, body_index, &
+                                                 interface_blocks_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_index
         character(len=:), allocatable, intent(inout) :: interface_blocks_code
@@ -479,7 +486,8 @@ contains
         end if
     end subroutine process_interface_block
 
-    subroutine process_namelist_statement(arena, body_index, legacy_storage_code)
+    recursive subroutine process_namelist_statement(arena, body_index, &
+                                                    legacy_storage_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_index
         character(len=:), allocatable, intent(inout) :: legacy_storage_code

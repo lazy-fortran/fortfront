@@ -99,7 +99,7 @@
         end select
     end subroutine get_lhs_identifier_name
 
-    integer function static_array_literal_size(arena, expr_index) &
+    recursive integer function static_array_literal_size(arena, expr_index) &
         result(arr_size)
         use, intrinsic :: iso_fortran_env, only: int64
         type(ast_arena_t), intent(in) :: arena
@@ -150,7 +150,7 @@
         end select
     end function static_array_literal_size
 
-    integer function static_array_literal_element_size(arena, expr_index) &
+    recursive integer function static_array_literal_element_size(arena, expr_index) &
         result(elem_size)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: expr_index
@@ -168,7 +168,7 @@
         end select
     end function static_array_literal_element_size
 
-    integer function static_implied_do_size(arena, do_index) &
+    recursive integer function static_implied_do_size(arena, do_index) &
         result(implied_size)
         use, intrinsic :: iso_fortran_env, only: int64
         type(ast_arena_t), intent(in) :: arena
