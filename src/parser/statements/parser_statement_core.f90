@@ -323,7 +323,8 @@ contains
         end block
     end function parse_keyword_statement
 
-    integer function handle_control_keyword(keyword, parser, arena, parent_index, &
+    recursive integer function handle_control_keyword(keyword, parser, arena, &
+            parent_index, &
             callbacks) result(stmt_index)
         character(len=*), intent(in) :: keyword
         type(parser_state_t), intent(inout) :: parser
@@ -423,7 +424,8 @@ contains
         end select
     end function handle_control_keyword
 
-    integer function handle_select_keyword(parser, arena, callbacks) result(stmt_index)
+    recursive integer function handle_select_keyword(parser, arena, callbacks) &
+        result(stmt_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(statement_callbacks_t), intent(in) :: callbacks
@@ -600,7 +602,8 @@ contains
         end select
     end function handle_flow_keyword
 
-    integer function parse_identifier_statement(parser, arena, parent_index, tokens, &
+    recursive integer function parse_identifier_statement(parser, arena, &
+            parent_index, tokens, &
             callbacks) &
             result(stmt_index)
         type(parser_state_t), intent(inout) :: parser

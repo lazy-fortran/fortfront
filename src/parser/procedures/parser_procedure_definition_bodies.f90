@@ -61,8 +61,8 @@ module parser_procedure_definition_bodies_module
 
 contains
 
-    subroutine parse_procedure_body(parser, arena, procedure_name, end_keyword, &
-            body_indices, infer_recursive_flag, &
+    recursive subroutine parse_procedure_body(parser, arena, procedure_name, &
+                                      end_keyword, body_indices, infer_recursive_flag, &
             parse_function_proc, parse_subroutine_proc)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -136,7 +136,7 @@ contains
         end do
     end subroutine parse_procedure_body
 
-    logical function handle_structural_contains(parser, arena, token, &
+    recursive logical function handle_structural_contains(parser, arena, token, &
             procedure_name, end_keyword, &
             body_indices, parse_function_proc, &
             parse_subroutine_proc) result(handled)
@@ -998,8 +998,8 @@ contains
         call parent_parser%absorb_errors(select_parser)
     end function parse_select_statement_tokens
 
-    logical function handle_contains_procedure(parser, arena, token, prefix_buffer, &
-            body_indices, parse_function_proc, &
+    recursive logical function handle_contains_procedure(parser, arena, token, &
+                                     prefix_buffer, body_indices, parse_function_proc, &
             parse_subroutine_proc) result(handled)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -1111,8 +1111,8 @@ contains
         end select
     end function handle_contains_prefix
 
-    subroutine parse_contains_section(parser, arena, procedure_name, end_keyword, &
-            body_indices, parse_function_proc, &
+    recursive subroutine parse_contains_section(parser, arena, procedure_name, &
+                                       end_keyword, body_indices, parse_function_proc, &
             parse_subroutine_proc)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena

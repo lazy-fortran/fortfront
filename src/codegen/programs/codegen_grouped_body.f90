@@ -44,7 +44,8 @@ contains
         code = code//indent_lines(stmt_code, indent)//new_line('A')
     end subroutine process_single_statement
 
-    subroutine process_procedure_def(arena, idx, indent, indent_str, in_contains, &
+    recursive subroutine process_procedure_def(arena, idx, indent, indent_str, &
+            in_contains, &
             i, code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: idx
@@ -100,7 +101,8 @@ contains
         i = i + 1
     end subroutine handle_end_statement
 
-    subroutine handle_procedure_entry(arena, body_indices, i, indent, indent_str, &
+    recursive subroutine handle_procedure_entry(arena, body_indices, i, indent, &
+            indent_str, &
             in_contains_section, code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_indices(:)
@@ -115,7 +117,8 @@ contains
         i = i + 1
     end subroutine handle_procedure_entry
 
-    subroutine handle_declaration_entry(node, arena, body_indices, i, indent, &
+    recursive subroutine handle_declaration_entry(node, arena, body_indices, i, &
+            indent, &
             indent_str, in_contains_section, code)
         type(declaration_node), intent(in) :: node
         type(ast_arena_t), intent(in) :: arena
@@ -140,7 +143,7 @@ contains
         end if
     end subroutine handle_declaration_entry
 
-    subroutine handle_comment_entry(arena, idx, code, i)
+    recursive subroutine handle_comment_entry(arena, idx, code, i)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: idx
         character(len=:), allocatable, intent(inout) :: code
@@ -455,7 +458,7 @@ contains
         indices(to_pos) = value
     end subroutine move_index
 
-    subroutine emit_declaration_statement(arena, idx, indent_str, code)
+    recursive subroutine emit_declaration_statement(arena, idx, indent_str, code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: idx
         character(len=*), intent(in) :: indent_str
@@ -640,7 +643,8 @@ contains
         stmt = stmt//" :: "//var_list
     end function build_parameter_statement
 
-    subroutine process_grouped_declarations(arena, body_indices, i, indent_str, code)
+    recursive subroutine process_grouped_declarations(arena, body_indices, i, &
+                                                      indent_str, code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_indices(:)
         integer, intent(inout) :: i

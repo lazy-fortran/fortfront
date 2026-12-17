@@ -6108,7 +6108,7 @@ contains
         end if
     end function is_derived_type_spec
 
-    subroutine query_component_storage(arena, node_index, component, query, &
+    recursive subroutine query_component_storage(arena, node_index, component, query, &
             allow_associate_selector)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: node_index
@@ -6874,7 +6874,7 @@ contains
         end do
     end subroutine associate_reference_access
 
-    function query_designator_storage(arena, node_index, &
+    recursive function query_designator_storage(arena, node_index, &
             allow_associate_selector) result(query)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: node_index

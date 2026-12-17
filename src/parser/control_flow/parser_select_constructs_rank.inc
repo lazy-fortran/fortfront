@@ -2,7 +2,7 @@
     ! "rank" keyword (passed as rank_block_token, already consumed) is known.
     ! Appends to rank_indices or sets default_index. ok is .false. only on a
     ! parse error the caller must propagate as select_index = 0.
-    subroutine parse_rank_arm(parser, arena, rank_block_token, end_keywords, &
+    recursive subroutine parse_rank_arm(parser, arena, rank_block_token, end_keywords, &
                               callbacks, rank_indices, default_index, ok)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena

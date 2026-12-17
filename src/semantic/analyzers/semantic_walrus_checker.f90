@@ -59,7 +59,7 @@ contains
         end select
     end subroutine check_scope_node
 
-    subroutine check_scope_body(errors, arena, body_indices)
+    recursive subroutine check_scope_body(errors, arena, body_indices)
         type(error_collection_t), intent(inout) :: errors
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: body_indices(:)

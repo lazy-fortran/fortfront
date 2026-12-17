@@ -297,7 +297,8 @@ contains
         end if
     end subroutine copy_indices
 
-    subroutine append_parameter_declaration(arena, param_idx, param_info, decl_code)
+    recursive subroutine append_parameter_declaration(arena, param_idx, param_info, &
+                                                      decl_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: param_idx
         type(parameter_info_t), intent(in) :: param_info
@@ -395,7 +396,8 @@ contains
         end if
     end subroutine apply_param_info_attrs
 
-    subroutine append_array_dimensions(arena, param_idx, param_type, decl_line)
+    recursive subroutine append_array_dimensions(arena, param_idx, param_type, &
+                                                 decl_line)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: param_idx
         character(len=*), intent(in) :: param_type

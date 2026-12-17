@@ -1,6 +1,6 @@
 
     ! Helper function for parsing do while from do token
-    function parse_do_while_from_do(parser, arena, line, column, loop_label) &
+    recursive function parse_do_while_from_do(parser, arena, line, column, loop_label) &
         result(loop_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena

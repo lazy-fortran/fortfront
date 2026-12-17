@@ -86,7 +86,7 @@ contains
         end select
     end function program_contains_only_interfaces
 
-    function emit_interface_only_program(arena, prog_index) result(snippet)
+    recursive function emit_interface_only_program(arena, prog_index) result(snippet)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: prog_index
         character(len=:), allocatable :: snippet
@@ -161,7 +161,7 @@ contains
         end do
     end function program_is_module_wrapper
 
-    subroutine append_module_wrapper(arena, node, code)
+    recursive subroutine append_module_wrapper(arena, node, code)
         type(ast_arena_t), intent(in) :: arena
         type(program_node), intent(in) :: node
         character(len=:), allocatable, intent(inout) :: code
@@ -241,7 +241,7 @@ contains
         end if
     end function generate_multi_unit_program
 
-    logical function append_trivial_program(arena, code, program_index, name)
+    recursive logical function append_trivial_program(arena, code, program_index, name)
         type(ast_arena_t), intent(in) :: arena
         character(len=:), allocatable, intent(inout) :: code
         integer, intent(in) :: program_index
@@ -406,7 +406,8 @@ contains
         end select
     end function program_is_trivial_wrapper
 
-    function collect_trivial_program_trivia(arena, prog_index) result(trivia_code)
+    recursive function collect_trivial_program_trivia(arena, prog_index) &
+        result(trivia_code)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: prog_index
         character(len=:), allocatable :: trivia_code

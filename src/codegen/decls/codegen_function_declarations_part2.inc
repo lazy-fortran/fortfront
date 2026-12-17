@@ -1,5 +1,5 @@
 
-    function collect_recursive_result_decl(arena, node) result(decl_code)
+    recursive function collect_recursive_result_decl(arena, node) result(decl_code)
         use ast_nodes_data, only: declaration_node
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: node
@@ -128,7 +128,7 @@
                     trim(result_name) // new_line('A')
     end function collect_recursive_result_decl
 
-    function collect_array_result_decl(arena, node, result_name_out) &
+    recursive function collect_array_result_decl(arena, node, result_name_out) &
         result(decl_code)
         use ast_nodes_data, only: declaration_node
         type(ast_arena_t), intent(in) :: arena
@@ -297,7 +297,7 @@
         end if
     end function strip_allocatable
 
-    function collect_entry_parameter_decls(arena, func) result(decl_code)
+    recursive function collect_entry_parameter_decls(arena, func) result(decl_code)
         type(ast_arena_t), intent(in) :: arena
         type(function_def_node), intent(in) :: func
         character(len=:), allocatable :: decl_code
@@ -339,7 +339,7 @@
     end function collect_entry_parameter_decls
 
 
-    subroutine rename_result_variable_in_body(node, body, arena)
+    recursive subroutine rename_result_variable_in_body(node, body, arena)
         type(function_def_node), intent(in) :: node
         character(len=:), allocatable, intent(inout) :: body
         type(ast_arena_t), intent(in) :: arena
@@ -517,7 +517,8 @@
                         (index(lowered, 'len=:') > 0)
     end function should_rename_deferred_char_result
 
-    logical function should_use_result_for_array(arena, node) result(needs_result)
+    recursive logical function should_use_result_for_array(arena, node) &
+            result(needs_result)
         use ast_nodes_core, only: array_literal_node
         use ast_nodes_data, only: declaration_node
         type(ast_arena_t), intent(in) :: arena

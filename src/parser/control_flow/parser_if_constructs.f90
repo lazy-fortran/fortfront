@@ -61,7 +61,7 @@ contains
         callbacks%parse_forall => parse_forall
     end function build_if_body_callbacks
 
-    integer function parse_do_loop_callback(parser, arena) result(loop_index)
+    recursive integer function parse_do_loop_callback(parser, arena) result(loop_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
 
@@ -215,7 +215,8 @@ contains
     end function is_else_if_construct
 
     ! Parse else body block
-    subroutine parse_else_body(parser, arena, if_index, else_body_indices, callbacks)
+    recursive subroutine parse_else_body(parser, arena, if_index, else_body_indices, &
+                                         callbacks)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer, intent(in) :: if_index
@@ -440,7 +441,7 @@ contains
     end function parse_if_condition_no_paren
 
     ! Parse elseif block
-    function parse_elseif_block(parser, arena) result(elseif_block)
+    recursive function parse_elseif_block(parser, arena) result(elseif_block)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(elseif_wrapper_t) :: elseif_block

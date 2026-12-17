@@ -1,5 +1,5 @@
 
-    subroutine transform_monomorphization(arena, root_index, signatures)
+    recursive subroutine transform_monomorphization(arena, root_index, signatures)
         type(ast_arena_t), target, intent(inout) :: arena
         integer, intent(inout) :: root_index
         type(signatures_map_t), intent(in) :: signatures
@@ -97,7 +97,7 @@
     end subroutine set_root_body
 
     ! Handle root node that is not a program node
-    subroutine handle_non_program_root(arena, root_index, signatures)
+    recursive subroutine handle_non_program_root(arena, root_index, signatures)
         type(ast_arena_t), target, intent(inout) :: arena
         integer, intent(in) :: root_index
         type(signatures_map_t), intent(in) :: signatures
@@ -664,7 +664,8 @@
         implicit_preserved(implicit_preserved_count) = child_idx
     end subroutine add_to_implicit_preserved
 
-    subroutine process_explicit_programs(arena, signatures, explicit_indices, &
+    recursive subroutine process_explicit_programs(arena, signatures, &
+            explicit_indices, &
                                          explicit_count, module_indices, &
                                          module_count, module_names, &
                                          preserved_indices, preserved_count, &
@@ -901,7 +902,7 @@
         end do
     end subroutine finalize_container_indices
 
-    subroutine process_mixed_container(arena, root_index, signatures)
+    recursive subroutine process_mixed_container(arena, root_index, signatures)
         type(ast_arena_t), target, intent(inout) :: arena
         integer, intent(in) :: root_index
         type(signatures_map_t), intent(in) :: signatures

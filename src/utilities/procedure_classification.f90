@@ -102,7 +102,7 @@ contains
         end select
     end function procedure_has_optional_arguments
 
-    logical function procedure_has_special_prefix(arena, proc_idx) &
+    recursive logical function procedure_has_special_prefix(arena, proc_idx) &
             & result(has_prefix)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: proc_idx
@@ -145,7 +145,7 @@ contains
         end select
     end function procedure_has_special_prefix
 
-    logical function body_has_special_prefix(arena, body_indices) &
+    recursive logical function body_has_special_prefix(arena, body_indices) &
             & result(has_prefix)
         type(ast_arena_t), intent(in) :: arena
         integer, intent(in) :: body_indices(:)

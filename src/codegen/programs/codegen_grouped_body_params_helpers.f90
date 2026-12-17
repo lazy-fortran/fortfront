@@ -17,7 +17,7 @@ module codegen_grouped_body_params_helpers
 
 contains
 
-    subroutine process_multi_decl_params(arena, node, param_map, indent_str, &
+    recursive subroutine process_multi_decl_params(arena, node, param_map, indent_str, &
             standardize_types, preserve_intent, &
             code)
         type(ast_arena_t), intent(in) :: arena
@@ -122,7 +122,7 @@ contains
         if (node%is_value) code = code // ", value"
     end subroutine add_intent_optional_target
 
-    subroutine process_nonparam_vars(arena, node, is_param, indent_str, &
+    recursive subroutine process_nonparam_vars(arena, node, is_param, indent_str, &
             standardize_types, code)
         type(ast_arena_t), intent(in) :: arena
         type(declaration_node), intent(in) :: node
@@ -173,7 +173,7 @@ contains
         code = code // " :: " // nonparam_list // new_line('A')
     end subroutine process_nonparam_vars
 
-    subroutine process_single_decl_param(arena, node, param_map, indent_str, &
+    recursive subroutine process_single_decl_param(arena, node, param_map, indent_str, &
             standardize_types, code)
         type(ast_arena_t), intent(in) :: arena
         type(declaration_node), intent(in) :: node
@@ -279,7 +279,7 @@ contains
         code = code // new_line('A')
     end subroutine process_param_decl_node
 
-    function build_inline_dimension_suffix(arena, node) result(suffix)
+    recursive function build_inline_dimension_suffix(arena, node) result(suffix)
         type(ast_arena_t), intent(in) :: arena
         type(declaration_node), intent(in) :: node
         character(len=:), allocatable :: suffix

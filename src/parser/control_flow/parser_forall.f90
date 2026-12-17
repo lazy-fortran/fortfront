@@ -55,7 +55,7 @@ contains
         end if
     end subroutine ensure_array_callbacks_ready
 
-    integer function parse_where_dispatch(parser, arena) result(where_index)
+    recursive integer function parse_where_dispatch(parser, arena) result(where_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
 
@@ -66,7 +66,7 @@ contains
         end if
     end function parse_where_dispatch
 
-    integer function parse_associate_dispatch(parser, arena) &
+    recursive integer function parse_associate_dispatch(parser, arena) &
             result(associate_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -93,7 +93,7 @@ contains
     end function build_forall_callbacks
 
     ! Parse FORALL construct
-    function parse_forall(parser, arena) result(forall_index)
+    recursive function parse_forall(parser, arena) result(forall_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer :: forall_index
@@ -272,7 +272,7 @@ contains
         if (ok) call consume_token(parser)
     end function expect_operator
 
-    subroutine collect_forall_body(parser, arena, callbacks, body_indices)
+    recursive subroutine collect_forall_body(parser, arena, callbacks, body_indices)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(statement_callbacks_t), intent(in) :: callbacks
@@ -319,7 +319,8 @@ contains
         if (parser%current_token > size(parser%tokens)) is_inline = .false.
     end subroutine determine_body_start
 
-    subroutine collect_inline_forall_body(parser, arena, callbacks, stmt_start, &
+    recursive subroutine collect_inline_forall_body(parser, arena, callbacks, &
+            stmt_start, &
             body_indices)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
@@ -337,7 +338,8 @@ contains
         parser%current_token = stmt_end + 1
     end subroutine collect_inline_forall_body
 
-    subroutine collect_block_forall_body(parser, arena, callbacks, body_indices)
+    recursive subroutine collect_block_forall_body(parser, arena, callbacks, &
+                                                   body_indices)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(statement_callbacks_t), intent(in) :: callbacks
@@ -409,7 +411,8 @@ contains
         end if
     end function reached_end_forall
 
-    subroutine append_statement_range(parser, arena, callbacks, start_idx, end_idx, &
+    recursive subroutine append_statement_range(parser, arena, callbacks, start_idx, &
+            end_idx, &
             body_indices)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena

@@ -13,7 +13,7 @@ checks. Python 3, make and a POSIX shell run the maintenance checks.
 
 ```sh
 fpm build
-RUN_SYSTEM_TESTS=1 fpm test
+RUN_SYSTEM_TESTS=1 fpm test --flag "-fcheck=recursion"
 make check-duplication
 make check-duplication-gate
 make check-doc-links

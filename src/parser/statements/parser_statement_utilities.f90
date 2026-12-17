@@ -78,7 +78,8 @@ contains
     end subroutine clear_stmt_util_additional_indices
 
     ! Statement parsing for if blocks - moved here to break circular dependency
-    function parse_statement_in_if_block(parser, arena, token) result(stmt_index)
+    recursive function parse_statement_in_if_block(parser, arena, token) &
+        result(stmt_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         type(token_t), intent(in) :: token
@@ -347,7 +348,7 @@ contains
 
     ! Simple if statement parser for function/subroutine bodies
     ! This avoids circular dependency with parser_control_flow_module
-    function parse_if_from_definition(parser, arena) result(if_index)
+    recursive function parse_if_from_definition(parser, arena) result(if_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer :: if_index
@@ -503,7 +504,8 @@ contains
 
     ! Simple associate statement parser for function/subroutine bodies
     ! This avoids circular dependency with parser_control_flow_module
-    function parse_associate_from_definition(parser, arena) result(assoc_index)
+    recursive function parse_associate_from_definition(parser, arena) &
+        result(assoc_index)
         type(parser_state_t), intent(inout) :: parser
         type(ast_arena_t), intent(inout) :: arena
         integer :: assoc_index

@@ -13,7 +13,7 @@ module codegen_program_body
 
 contains
 
-    subroutine append_program_body(arena, node, code, non_use_indices, &
+    recursive subroutine append_program_body(arena, node, code, non_use_indices, &
             non_use_count, extra_decl_code)
         type(ast_arena_t), intent(in) :: arena
         type(program_node), intent(in) :: node
