@@ -22,6 +22,7 @@ module parser_construct_terminators_module
         character(len=:), allocatable :: spec
         integer :: line = 0
         integer :: column = 0
+        logical :: has_else = .false.
     end type open_construct_t
 
 contains
@@ -121,6 +122,19 @@ contains
         case ("if")
             if (.not. starts_block_if(tokens, j)) return
             call push_construct(stack, depth, "if", "", tokens(j))
+        case ("elseif")
+            call check_else_branch(tokens, j, .true., stack, depth, error_msg)
+        case ("else")
+            k = next_significant(tokens, j + 1)
+            if (continues_statement(tokens, j, k)) then
+                if (to_lower(trim(tokens(k)%text)) == "where") return
+                call check_else_branch(tokens, j, &
+                                 to_lower(trim(tokens(k)%text)) == "if", stack, depth, &
+                                       error_msg)
+            else
+                call check_else_branch(tokens, j, .false., stack, depth, &
+                                       error_msg)
+            end if
         case ("select")
             if (.not. starts_select_construct(tokens, j)) return
             call push_construct(stack, depth, "select", "", tokens(j))
@@ -189,7 +203,64 @@ contains
         stack(depth)%spec = spec
         stack(depth)%line = token%line
         stack(depth)%column = token%column
+        stack(depth)%has_else = .false.
     end subroutine push_construct
+
+    ! The IF node holds its ELSE IF branches before one ELSE branch, so an
+    ! ELSE IF or ELSE after the ELSE, or an ELSE IF without THEN, would be
+    ! parsed into a different construct than the source.
+    subroutine check_else_branch(tokens, j, is_else_if, stack, depth, error_msg)
+        type(token_t), intent(in) :: tokens(:)
+        integer, intent(in) :: j
+        logical, intent(in) :: is_else_if
+        type(open_construct_t), allocatable, intent(inout) :: stack(:)
+        integer, intent(in) :: depth
+        character(len=:), allocatable, intent(inout) :: error_msg
+
+        if (depth == 0) return
+        if (stack(depth)%kind /= "if") return
+
+        if (stack(depth)%has_else) then
+            if (is_else_if) then
+                error_msg = diagnostic("ELSE IF statement after the ELSE "// &
+                                       "statement of its IF construct", tokens(j))
+            else
+                error_msg = diagnostic("Second ELSE statement in one IF "// &
+                                       "construct", tokens(j))
+            end if
+            return
+        end if
+        if (is_else_if) then
+            if (.not. ends_with_then(tokens, j)) then
+                error_msg = diagnostic("Expecting THEN at the end of the "// &
+                                       "ELSE IF statement", tokens(j))
+            end if
+            return
+        end if
+        stack(depth)%has_else = .true.
+    end subroutine check_else_branch
+
+    ! THEN may be followed by the construct name.
+    logical function ends_with_then(tokens, j) result(has_then)
+        type(token_t), intent(in) :: tokens(:)
+        integer, intent(in) :: j
+
+        integer :: k, prev, before
+
+        before = 0
+        prev = j
+        k = next_significant(tokens, j + 1)
+        do while (k > 0)
+            if (.not. continues_statement(tokens, prev, k)) exit
+            before = prev
+            prev = k
+            k = next_significant(tokens, k + 1)
+        end do
+        has_then = to_lower(trim(tokens(prev)%text)) == "then"
+        if (has_then .or. before == 0) return
+        has_then = tokens(prev)%kind == TK_IDENTIFIER .and. &
+                   to_lower(trim(tokens(before)%text)) == "then"
+    end function ends_with_then
 
     subroutine close_construct(stack, depth, kind, spec, token, error_msg)
         type(open_construct_t), allocatable, intent(inout) :: stack(:)
