@@ -81,6 +81,10 @@ module safety_state
         integer, allocatable :: cw(:), cval(:), cain(:), caout(:), cdin(:), cdout(:)
         ! Pointers: the variable they point to (0 unknown) and PT_* bits.
         integer, allocatable :: pt(:), pdg(:)
+        ! Trip guard: the variable is defined whenever a counted loop from
+        ! tg(1:2) to tg(3:4) (affine forms sym + off) runs, as after a loop
+        ! that defines it but may run zero times. tg(1) = NOSYM for none.
+        integer, allocatable :: tg(:, :)
     end type fstate_t
 
     type, public :: safety_diag_t
@@ -131,6 +135,7 @@ contains
         s%cdout(i) = 0
         s%pt(i) = 0
         s%pdg(i) = 0
+        s%tg(:, i) = [NOSYM, 0, NOSYM, 0]
     end subroutine var_init_into
 
     subroutine state_init(s, vars, n, capacity)
@@ -147,7 +152,7 @@ contains
         allocate (s%cw(cap), s%cval(cap), s%cain(cap), s%caout(cap), s%cdin(cap), &
             s%cdout(cap), s%pt(cap), s%pdg(cap))
         allocate (s%elb(MAXDIM, cap), s%elo(MAXDIM, cap), s%eub(MAXDIM, cap), &
-            s%euo(MAXDIM, cap))
+            s%euo(MAXDIM, cap), s%tg(4, cap))
         s%n = n
         s%live = .true.
         do i = 1, n
@@ -192,6 +197,7 @@ contains
             grown%cdout(1:old) = s%cdout(1:old)
             grown%pt(1:old) = s%pt(1:old)
             grown%pdg(1:old) = s%pdg(1:old)
+            grown%tg(:, 1:old) = s%tg(:, 1:old)
             call move_alloc(grown%al, s%al)
             call move_alloc(grown%df, s%df)
             call move_alloc(grown%lo, s%lo)
@@ -211,6 +217,7 @@ contains
             call move_alloc(grown%cdout, s%cdout)
             call move_alloc(grown%pt, s%pt)
             call move_alloc(grown%pdg, s%pdg)
+            call move_alloc(grown%tg, s%tg)
         end if
         do i = old + 1, n
             call var_init_into(vars(i), s, i)
@@ -247,7 +254,15 @@ contains
         a%havoc = a%havoc .or. bb%havoc
         do i = 1, n
             a%al(i) = ior(a%al(i), bb%al(i))
+            ! Defined on one side, defined under a trip guard on the other:
+            ! defined under that guard.
+            if (iand(a%df(i), DF_U) == 0) then
+                a%tg(:, i) = bb%tg(:, i)
+            else if (iand(bb%df(i), DF_U) /= 0) then
+                if (any(a%tg(:, i) /= bb%tg(:, i))) a%tg(1, i) = NOSYM
+            end if
             a%df(i) = ior(a%df(i), bb%df(i))
+            if (iand(a%df(i), DF_U) == 0) a%tg(1, i) = NOSYM
             a%lo(i) = min(a%lo(i), bb%lo(i))
             a%hi(i) = max(a%hi(i), bb%hi(i))
             a%pend(i) = join_pending(a%pend(i), bb%pend(i))
@@ -306,7 +321,7 @@ contains
             all(a%elb(:, 1:n) == b%elb(:, 1:n)) .and. &
             all(a%eub(:, 1:n) == b%eub(:, 1:n)) .and. &
             all(a%elo(:, 1:n) == b%elo(:, 1:n)) .and. &
-            all(a%euo(:, 1:n) == b%euo(:, 1:n))
+            all(a%euo(:, 1:n) == b%euo(:, 1:n)) .and. all(a%tg(:, 1:n) == b%tg(:, 1:n))
     end function state_equal
 
     subroutine diag_add(list, n, code, line, column, message)
