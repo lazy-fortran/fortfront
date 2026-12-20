@@ -1,0 +1,478 @@
+program test_safety_analysis
+    !! Static safety checks: definite allocation, definite initialisation,
+    !! bounds by value ranges, checked error status, no-alias at call sites,
+    !! races on module state and integer overflow, with module summaries for
+    !! separate analysis of each file.
+    use fortfront_safety
+    implicit none
+
+    character(len=1), parameter :: nl = new_line('a')
+    logical :: all_passed
+
+    all_passed = .true.
+    call test_allocation_through_call()
+    call test_allocation_across_files()
+    call test_zero_size_and_bounds()
+    call test_guarded_code_is_clean()
+    call test_definite_initialisation()
+    call test_error_status()
+    call test_aliasing()
+    call test_races()
+    call test_overflow()
+    call test_summary_round_trip()
+    call test_unsafe_directive()
+
+    if (.not. all_passed) then
+        print '(a)', 'Some safety analysis tests failed'
+        stop 1
+    end if
+    print '(a)', 'All safety analysis tests passed'
+
+contains
+
+    function fields_module() result(source)
+        !! Module allocatables allocated only when .not. ideal, through a
+        !! call, but zeroed on both branches.
+        character(len=:), allocatable :: source
+
+        source = &
+            'module fields'//nl// &
+            '    implicit none'//nl// &
+            '    real, allocatable :: m_e(:), m_j(:)'//nl// &
+            'contains'//nl// &
+            '    subroutine alloc_fields(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        allocate (m_e(n), m_j(n))'//nl// &
+            '    end subroutine alloc_fields'//nl// &
+            '    subroutine update(ideal)'//nl// &
+            '        logical, intent(in) :: ideal'//nl// &
+            '        if (.not. ideal) then'//nl// &
+            '            call alloc_fields(8)'//nl// &
+            '            m_e = 0.0'//nl// &
+            '            m_j = 0.0'//nl// &
+            '        else'//nl// &
+            '            m_e = 0.0'//nl// &
+            '            m_j = 0.0'//nl// &
+            '        end if'//nl// &
+            '    end subroutine update'//nl// &
+            'end module fields'//nl
+    end function fields_module
+
+    function main_program() result(source)
+        character(len=:), allocatable :: source
+
+        source = &
+            'program main'//nl// &
+            '    use fields, only: update'//nl// &
+            '    implicit none'//nl// &
+            '    logical :: ideal'//nl// &
+            '    read (*, *) ideal'//nl// &
+            '    call update(ideal)'//nl// &
+            'end program main'//nl
+    end function main_program
+
+    subroutine test_allocation_through_call()
+        type(safety_result_t) :: r
+
+        call safety_check_source(fields_module()//main_program(), 'a.f90', '', r)
+        call expect(r, SAFETY_ALLOC_MAYBE, 26, 'm_e', 'same-file call chain')
+        call expect(r, SAFETY_ALLOC_MAYBE, 26, 'm_j', 'same-file call chain')
+        call expect_none(r, SAFETY_ALLOC_DEFINITE, 'conditional use is not definite')
+    end subroutine test_allocation_through_call
+
+    subroutine test_allocation_across_files()
+        type(safety_result_t) :: lib, prog
+        type(safety_options_t) :: closed
+
+        call safety_check_source(fields_module(), 'fields.f90', '', lib)
+        call expect_count(lib, 0, 'module alone has no diagnostics')
+        if (index(lib%summary, 'requires fields::m_e state=E') == 0 .or. &
+            index(lib%summary, 'effect fields::m_e exit=A') == 0) &
+            call fail('summary lacks the requirement or effect of update')
+        call safety_check_source(main_program(), 'main.f90', '', prog)
+        call expect_count(prog, 0, 'without the module summary nothing is known')
+        closed%closed_world = .true.
+        call safety_check_source(main_program(), 'main.f90', lib%summary, prog, closed)
+        call expect(prog, SAFETY_ALLOC_MAYBE, 6, 'm_e may not be allocated', &
+            'program reads the module summary')
+        call expect(prog, SAFETY_ALLOC_MAYBE, 6, 'main > update', 'call chain')
+    end subroutine test_allocation_across_files
+
+    subroutine test_zero_size_and_bounds()
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module zero_size'//nl// &
+            'contains'//nl// &
+            '    subroutine from_dummy(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable :: t(:)'//nl// &
+            '        allocate (t(n))'//nl// &
+            '        t(n) = 0.0'//nl// &
+            '        print *, t'//nl// &
+            '    end subroutine from_dummy'//nl// &
+            '    subroutine from_input()'//nl// &
+            '        integer :: n'//nl// &
+            '        real, allocatable :: t(:)'//nl// &
+            '        read (*, *) n'//nl// &
+            '        allocate (t(n))'//nl// &
+            '        t(n) = 0.0'//nl// &
+            '        print *, t'//nl// &
+            '    end subroutine from_input'//nl// &
+            '    subroutine empty()'//nl// &
+            '        integer, parameter :: n = 0'//nl// &
+            '        real, allocatable :: t(:)'//nl// &
+            '        allocate (t(n))'//nl// &
+            '        t(n) = 0.0'//nl// &
+            '        print *, t'//nl// &
+            '    end subroutine empty'//nl// &
+            '    subroutine past_end(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real :: t(n)'//nl// &
+            '        integer :: i'//nl// &
+            '        do i = 1, n'//nl// &
+            '            t(i + 1) = 0.0'//nl// &
+            '        end do'//nl// &
+            '        t(n + 1) = 1.0'//nl// &
+            '        print *, t'//nl// &
+            '    end subroutine past_end'//nl// &
+            'end module zero_size'//nl
+        call safety_check_source(source, 'b.f90', '', r)
+        call expect(r, SAFETY_BOUNDS_MAYBE, 7, 'zero size', 'extent from a dummy')
+        call expect(r, SAFETY_BOUNDS_MAYBE, 15, 'zero size', 'extent read from input')
+        call expect(r, SAFETY_BOUNDS_DEFINITE, 22, 'below its lower bound', &
+            'extent zero')
+        call expect(r, SAFETY_BOUNDS_MAYBE, 30, 'exceed', 'last loop iteration')
+        call expect(r, SAFETY_BOUNDS_DEFINITE, 32, 'exceeds', 'index n + 1')
+        call expect_count(r, 5, 'exactly the bounds findings')
+    end subroutine test_zero_size_and_bounds
+
+    subroutine test_guarded_code_is_clean()
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module guarded'//nl// &
+            '    implicit none'//nl// &
+            '    real, allocatable :: a(:)'//nl// &
+            'contains'//nl// &
+            '    subroutine guarded_last(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable :: t(:)'//nl// &
+            '        allocate (t(n))'//nl// &
+            '        if (n > 0) t(n) = 0.0'//nl// &
+            '        print *, t'//nl// &
+            '    end subroutine guarded_last'//nl// &
+            '    subroutine allocate_once(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        if (.not. allocated(a)) allocate (a(n))'//nl// &
+            '        a = 0.0'//nl// &
+            '    end subroutine allocate_once'//nl// &
+            '    subroutine all_branches(flag, n)'//nl// &
+            '        logical, intent(in) :: flag'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable :: t(:)'//nl// &
+            '        if (flag) then'//nl// &
+            '            allocate (t(n))'//nl// &
+            '        else'//nl// &
+            '            allocate (t(2*n))'//nl// &
+            '        end if'//nl// &
+            '        t = 1.0'//nl// &
+            '        print *, t'//nl// &
+            '    end subroutine all_branches'//nl// &
+            '    subroutine early_return(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable :: t(:)'//nl// &
+            '        integer :: i, ios'//nl// &
+            '        if (n < 1) return'//nl// &
+            '        allocate (t(n), stat=ios)'//nl// &
+            '        if (ios /= 0) return'//nl// &
+            '        do i = 1, n'//nl// &
+            '            t(i) = real(i)'//nl// &
+            '        end do'//nl// &
+            '        t(n) = 0.0'//nl// &
+            '        print *, t(1), t(n)'//nl// &
+            '    end subroutine early_return'//nl// &
+            '    subroutine inside_loop(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable :: t(:)'//nl// &
+            '        integer :: i'//nl// &
+            '        allocate (t(n))'//nl// &
+            '        do i = 1, n'//nl// &
+            '            t(n) = real(i)'//nl// &
+            '        end do'//nl// &
+            '        print *, t'//nl// &
+            '    end subroutine inside_loop'//nl// &
+            'end module guarded'//nl
+        call safety_check_source(source, 'c.f90', '', r)
+        call expect_count(r, 0, 'guarded code')
+    end subroutine test_guarded_code_is_clean
+
+    subroutine test_definite_initialisation()
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module init'//nl// &
+            'contains'//nl// &
+            '    subroutine reads(flag, y)'//nl// &
+            '        logical, intent(in) :: flag'//nl// &
+            '        real, intent(out) :: y'//nl// &
+            '        real :: x, z, w'//nl// &
+            '        if (flag) x = 1.0'//nl// &
+            '        y = x'//nl// &
+            '        print *, z'//nl// &
+            '        w = 2.0'//nl// &
+            '        print *, w'//nl// &
+            '    end subroutine reads'//nl// &
+            '    real function f(flag)'//nl// &
+            '        logical, intent(in) :: flag'//nl// &
+            '        if (flag) f = 1.0'//nl// &
+            '    end function f'//nl// &
+            '    subroutine never(y)'//nl// &
+            '        real, intent(out) :: y'//nl// &
+            '        print *, 1'//nl// &
+            '    end subroutine never'//nl// &
+            'end module init'//nl
+        call safety_check_source(source, 'd.f90', '', r)
+        call expect(r, SAFETY_UNDEF_MAYBE, 8, 'x may be used', 'one branch defines x')
+        call expect(r, SAFETY_UNDEF_DEFINITE, 9, 'z is used', 'z never defined')
+        call expect(r, SAFETY_UNDEF_MAYBE, 13, 'result f', 'result on one path')
+        call expect(r, SAFETY_UNDEF_DEFINITE, 17, 'intent(out) y', 'output never set')
+        call expect_count(r, 4, 'defined w is clean')
+    end subroutine test_definite_initialisation
+
+    subroutine test_error_status()
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module status'//nl// &
+            'contains'//nl// &
+            '    subroutine ignored(u)'//nl// &
+            '        integer, intent(in) :: u'//nl// &
+            '        integer :: ios, ierr'//nl// &
+            '        real :: v'//nl// &
+            '        real, allocatable :: t(:)'//nl// &
+            '        read (u, *, iostat=ios) v'//nl// &
+            '        read (u, *, iostat=ios) v'//nl// &
+            '        if (ios /= 0) return'//nl// &
+            '        allocate (t(3), stat=ierr)'//nl// &
+            '        print *, v'//nl// &
+            '    end subroutine ignored'//nl// &
+            '    subroutine checked(u)'//nl// &
+            '        integer, intent(in) :: u'//nl// &
+            '        integer :: ios'//nl// &
+            '        real :: v'//nl// &
+            '        read (u, *, iostat=ios) v'//nl// &
+            '        if (ios /= 0) return'//nl// &
+            '        print *, v'//nl// &
+            '    end subroutine checked'//nl// &
+            '    subroutine solve(info)'//nl// &
+            '        integer, intent(out) :: info'//nl// &
+            '        !$fo must_use(info)'//nl// &
+            '        info = 0'//nl// &
+            '    end subroutine solve'//nl// &
+            '    subroutine caller()'//nl// &
+            '        integer :: info'//nl// &
+            '        call solve(info)'//nl// &
+            '    end subroutine caller'//nl// &
+            'end module status'//nl
+        call safety_check_source(source, 'status.f90', '', r)
+        call expect(r, SAFETY_STATUS_DEFINITE, 9, 'overwritten', 'second read')
+        call expect(r, SAFETY_STATUS_DEFINITE, 11, 'ierr is never checked', 'stat=')
+        call expect(r, SAFETY_STATUS_DEFINITE, 29, 'info is never checked', &
+            'must_use directive')
+        call expect_count(r, 3, 'checked status is clean')
+    end subroutine test_error_status
+
+    subroutine test_aliasing()
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module alias'//nl// &
+            '    implicit none'//nl// &
+            '    real :: field(4)'//nl// &
+            'contains'//nl// &
+            '    subroutine scale(a, b)'//nl// &
+            '        real, intent(inout) :: a(:)'//nl// &
+            '        real, intent(in) :: b(:)'//nl// &
+            '        a = 2.0*b'//nl// &
+            '    end subroutine scale'//nl// &
+            '    subroutine user(k)'//nl// &
+            '        integer, intent(in) :: k'//nl// &
+            '        real :: u(10)'//nl// &
+            '        u = 1.0'//nl// &
+            '        call scale(u, u)'//nl// &
+            '        call scale(u(1:5), u(6:10))'//nl// &
+            '        call scale(u(1:6), u(5:10))'//nl// &
+            '        call scale(u(k:k), u(k + 1:k + 1))'//nl// &
+            '    end subroutine user'//nl// &
+            '    subroutine reads_field(v)'//nl// &
+            '        real, intent(inout) :: v(:)'//nl// &
+            '        v = field'//nl// &
+            '    end subroutine reads_field'//nl// &
+            '    subroutine global_user()'//nl// &
+            '        call reads_field(field)'//nl// &
+            '    end subroutine global_user'//nl// &
+            'end module alias'//nl
+        call safety_check_source(source, 'alias.f90', '', r)
+        call expect(r, SAFETY_ALIAS_DEFINITE, 14, 'u is passed to both', 'same array')
+        call expect(r, SAFETY_ALIAS_DEFINITE, 16, 'u is passed to both', 'overlap')
+        call expect(r, SAFETY_ALIAS_DEFINITE, 24, 'module variable', 'module data')
+        call expect_count(r, 3, 'disjoint sections are clean')
+    end subroutine test_aliasing
+
+    subroutine test_races()
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module races'//nl// &
+            '    implicit none'//nl// &
+            '    integer :: counter = 0, scratch'//nl// &
+            '    real :: table(100)'//nl// &
+            '    !$omp threadprivate(scratch)'//nl// &
+            'contains'//nl// &
+            '    subroutine fill(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        integer :: i'//nl// &
+            '        !$omp parallel do'//nl// &
+            '        do i = 1, n'//nl// &
+            '            table(i) = real(i)'//nl// &
+            '            scratch = i'//nl// &
+            '            counter = counter + 1'//nl// &
+            '            call bump()'//nl// &
+            '            !$omp critical'//nl// &
+            '            counter = counter + 1'//nl// &
+            '            !$omp end critical'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '    end subroutine fill'//nl// &
+            '    subroutine bump()'//nl// &
+            '        counter = counter + 1'//nl// &
+            '    end subroutine bump'//nl// &
+            'end module races'//nl
+        call safety_check_source(source, 'races.f90', '', r)
+        call expect(r, SAFETY_RACE_DEFINITE, 14, 'counter', 'shared write')
+        call expect(r, SAFETY_RACE_MAYBE, 15, 'bump writes', 'write in a callee')
+        call expect_count(r, 2, 'per-iteration, threadprivate and critical writes')
+    end subroutine test_races
+
+    subroutine test_overflow()
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'subroutine overflow()'//nl// &
+            '    integer :: n, m'//nl// &
+            '    n = 50000'//nl// &
+            '    m = n*n'//nl// &
+            '    print *, m'//nl// &
+            'end subroutine overflow'//nl
+        call safety_check_source(source, 'overflow.f90', '', r)
+        call expect(r, SAFETY_OVERFLOW_DEFINITE, 4, '32-bit', '50000**2')
+    end subroutine test_overflow
+
+    subroutine test_summary_round_trip()
+        type(safety_result_t) :: r
+        type(summary_set_t) :: set
+        character(len=:), allocatable :: error, text
+
+        call safety_check_source(fields_module(), 'fields.f90', '', r)
+        call summary_read(r%summary, set, error)
+        if (len(error) > 0) call fail('summary does not read back: '//error)
+        call summary_write(set, text)
+        if (text /= r%summary) call fail('summary changes on a round trip')
+        call summary_read('not a summary', set, error)
+        if (len(error) == 0) call fail('garbage accepted as a summary')
+    end subroutine test_summary_round_trip
+
+    subroutine test_unsafe_directive()
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module marked'//nl// &
+            '    integer :: hits = 0'//nl// &
+            'contains'//nl// &
+            '    subroutine reset()'//nl// &
+            '        !$fo unsafe(global):'//nl// &
+            '        hits = 0'//nl// &
+            '    end subroutine reset'//nl// &
+            '    subroutine reset_marked()'//nl// &
+            '        !$fo unsafe(global): counter shared by design'//nl// &
+            '        hits = 0'//nl// &
+            '    end subroutine reset_marked'//nl// &
+            'end module marked'//nl
+        call safety_check_source(source, 'marked.f90', '', r)
+        call expect(r, SAFETY_UNSAFE_DIRECTIVE, 5, 'reason', 'reason is mandatory')
+        call expect_count(r, 1, 'directive with a reason')
+        if (index(r%summary, 'unsafe global:counter%20shared%20by%20design') == 0) &
+            call fail('summary lacks the unsafe inventory entry')
+    end subroutine test_unsafe_directive
+
+    subroutine expect(r, code, line, text, what)
+        type(safety_result_t), intent(in) :: r
+        integer, intent(in) :: code, line
+        character(len=*), intent(in) :: text, what
+        integer :: k
+
+        if (.not. r%parsed) then
+            call fail(what//': not parsed: '//r%error)
+            return
+        end if
+        do k = 1, size(r%diagnostics)
+            if (r%diagnostics(k)%code /= code) cycle
+            if (r%diagnostics(k)%span%start%line /= line) cycle
+            if (index(r%diagnostics(k)%message, text) == 0) cycle
+            return
+        end do
+        call fail(what//': no diagnostic with the expected code, line and text')
+        call show(r)
+    end subroutine expect
+
+    subroutine expect_none(r, code, what)
+        type(safety_result_t), intent(in) :: r
+        integer, intent(in) :: code
+        character(len=*), intent(in) :: what
+
+        if (any(r%diagnostics%code == code)) then
+            call fail(what)
+            call show(r)
+        end if
+    end subroutine expect_none
+
+    subroutine expect_count(r, n, what)
+        type(safety_result_t), intent(in) :: r
+        integer, intent(in) :: n
+        character(len=*), intent(in) :: what
+
+        if (.not. r%parsed) then
+            call fail(what//': not parsed: '//r%error)
+        else if (size(r%diagnostics) /= n) then
+            call fail(what//': unexpected number of diagnostics')
+            call show(r)
+        end if
+    end subroutine expect_count
+
+    subroutine show(r)
+        type(safety_result_t), intent(in) :: r
+        integer :: k
+
+        do k = 1, size(r%diagnostics)
+            print '(a,i0,a,i0,a,a)', '    ', r%diagnostics(k)%span%start%line, &
+                ' [', r%diagnostics(k)%code, '] ', r%diagnostics(k)%message
+        end do
+    end subroutine show
+
+    subroutine fail(message)
+        character(len=*), intent(in) :: message
+
+        print '(a)', 'FAIL: '//message
+        all_passed = .false.
+    end subroutine fail
+
+end program test_safety_analysis

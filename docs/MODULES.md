@@ -12,6 +12,7 @@ owning arena and must not be reused after it is reset or destroyed.
 | `fortfront_transform` | Source-to-source transformation and options. |
 | `fortfront_tooling` | Load files or strings into an arena with tooling parse options. |
 | `fortfront_compiler` | Owned frontend results and typed source, type, binding and ownership queries for compiler consumers. |
+| `fortfront_safety` | Static safety checks of one file and the module summaries it reads and writes ([design](architecture/SAFETY_ANALYSIS.md)). |
 
 Compiler drivers should start with `compile_frontend_from_string` or
 `compile_frontend_from_file` from `fortfront_compiler`. Tools that need a parsed
