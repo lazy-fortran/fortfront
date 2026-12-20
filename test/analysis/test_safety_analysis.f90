@@ -30,6 +30,7 @@ program test_safety_analysis
     call test_disjoint_iterations()
     call test_deep_use_chain()
     call test_loop_outputs()
+    call test_bounds_from_guards()
     call test_definite_precision()
 
     if (.not. all_passed) then
@@ -954,6 +955,27 @@ contains
         call expect(r, SAFETY_UNDEF_MAYBE, 19, 'other may be used', 'never defined')
         call expect_count(r, 2, 'a second loop over 1..nc reads what the first defined')
     end subroutine test_loop_outputs
+
+    subroutine test_bounds_from_guards()
+        !! A comparison of two variables bounds one by the other.
+        type(safety_result_t) :: r
+
+        call safety_check_source( &
+            'subroutine band(m, tt)'//nl// &
+            '    integer, intent(in) :: m'//nl// &
+            '    real, intent(inout) :: tt(m, m)'//nl// &
+            '    integer :: i, j'//nl// &
+            '    do i = 1, m'//nl// &
+            '        if (i < m) tt(i, i + 1) = 0'//nl// &
+            '        if (i <= m) tt(i, i + 1) = 1'//nl// &
+            '        j = i + 1'//nl// &
+            '        if (m > i) tt(i, j) = 2'//nl// &
+            '    end do'//nl// &
+            'end subroutine band'//nl, 'band.f90', '', r)
+        call expect(r, SAFETY_BOUNDS_MAYBE, 7, 'may exceed its upper bound by 1', &
+            'i <= m allows i + 1 = m + 1')
+        call expect_count(r, 1, 'i < m and m > i keep i + 1 within m')
+    end subroutine test_bounds_from_guards
 
     subroutine test_lifetimes()
         !! Pointers are non-owning references: their target must outlive
