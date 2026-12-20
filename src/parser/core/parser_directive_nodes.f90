@@ -4,7 +4,7 @@ module parser_directive_nodes_module
     use lexer_core, only: token_t
     use string_utils_mod, only: to_lower
     use ast_arena_modern, only: ast_arena_t
-    use ast_nodes_misc, only: directive_node
+    use ast_nodes_misc, only: directive_node, comment_node
     use uid_generator, only: generate_uid
     implicit none
     private
@@ -14,15 +14,27 @@ module parser_directive_nodes_module
 contains
 
     integer function push_body_directive(arena, tok) result(node_index)
-        !! Directive node for a `!$omp` or `!$acc` comment token, else 0.
+        !! Directive node for a `!$omp` or `!$acc` comment token, comment node
+        !! for a `!$fo` contract or marker, else 0.
         type(ast_arena_t), intent(inout) :: arena
         type(token_t), intent(in) :: tok
         type(directive_node) :: directive
+        type(comment_node) :: comment
         character(len=:), allocatable :: lowered
 
         node_index = 0
         if (.not. allocated(tok%text)) return
         lowered = to_lower(adjustl(tok%text))
+        if (len(lowered) < 4) return
+        if (lowered(1:4) == "!$fo") then
+            comment%uid = generate_uid()
+            comment%line = tok%line
+            comment%column = tok%column
+            comment%text = tok%text
+            call arena%push(comment, "comment")
+            node_index = arena%size
+            return
+        end if
         if (len(lowered) < 5) return
         if (lowered(1:5) /= "!$omp" .and. lowered(1:5) /= "!$acc") return
         directive%uid = generate_uid()
