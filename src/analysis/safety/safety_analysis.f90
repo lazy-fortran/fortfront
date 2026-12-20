@@ -5562,6 +5562,13 @@ contains
 
         call designator_subscripts(c, p, s, e)
         call state_ensure(s, p%vars, p%nv)
+        if (iand(q%args(d)%access, ACC_W) /= 0) then
+            ! Writing a component writes the object that holds it.
+            k = tracked(p, base_name_of(c, e))
+            if (k > 0) then
+                call define(c, p, s, k, at, maybe=.true.)
+            end if
+        end if
         if (q%args(d)%is_alloc .or. q%args(d)%is_ptr) then
             if (iand(q%args(d)%access, ACC_W) == 0) return
             bits = AL_T
