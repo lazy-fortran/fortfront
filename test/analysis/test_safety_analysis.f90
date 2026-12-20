@@ -698,6 +698,34 @@ contains
             'end subroutine regions'//nl
         call safety_check_source(source, 'regions.f90', '', r)
         call expect_count(r, 0, 'sections, a BLOCK in a loop, a private allocatable')
+        source = &
+            'module rings'//nl// &
+            '    implicit none'//nl// &
+            '    type :: ring_t'//nl// &
+            '        real, allocatable :: x(:, :), t(:)'//nl// &
+            '    end type ring_t'//nl// &
+            'contains'//nl// &
+            '    subroutine fill(sr, np)'//nl// &
+            '        type(ring_t), intent(inout) :: sr'//nl// &
+            '        integer, intent(in) :: np'//nl// &
+            '        integer :: k'//nl// &
+            '        !$omp parallel do'//nl// &
+            '        do k = 1, np'//nl// &
+            '            sr%x(:, k) = [real(k), 0.0]'//nl// &
+            '            sr%t(k) = sr%x(1, k)'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '        !$omp parallel do'//nl// &
+            '        do k = 1, np - 1'//nl// &
+            '            sr%x(:, k) = sr%x(:, k + 1)'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '    end subroutine fill'//nl// &
+            'end module rings'//nl
+        call safety_check_source(source, 'rings.f90', '', r)
+        call expect(r, SAFETY_RACE_MAYBE, 19, 'shared variable sr', &
+            'iteration k + 1 writes what k reads')
+        call expect_count(r, 1, 'components of one object, each element per iteration')
     end subroutine test_sharing_precision
 
     subroutine test_disjoint_iterations()
