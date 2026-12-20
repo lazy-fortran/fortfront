@@ -139,7 +139,7 @@ endmodule
 | --- | --- |
 | `var` | module variable: type, rank, attributes, integer parameter value |
 | `arg` | dummy: interface, `access` R/W by the procedure and its callees, whether its entry value is read |
-| `effect` | allocation bits at exit; `E` keeps the entry state, `arg:i` a dummy |
+| `effect` | allocation bits at exit; `E` keeps the entry state, `arg:i` a dummy, `*` any module variable (a call into code without summary) |
 | `requires` | a use that needs allocation, with the bits at the use, the call chain below, whether every execution reaches it, and the source location |
 | `access` | module variables read or written, also through callees |
 | `call` | calls in source order |
