@@ -849,22 +849,24 @@ contains
         character(len=*), intent(in) :: answer, what
         integer :: k, unit, ios
         character(len=16) :: got
-        character(len=*), parameter :: script = 'test_disjoint_obligation.smt2'
-        character(len=*), parameter :: output = 'test_disjoint_obligation.out'
+        character(len=64) :: script, output
 
+        ! Concurrent runs in one directory must not read each other's scripts.
+        write (script, '(a,i0,a)') 'test_disjoint_obligation_', getpid(), '.smt2'
+        write (output, '(a,i0,a)') 'test_disjoint_obligation_', getpid(), '.out'
         do k = 1, size(res%obligations)
             if (res%obligations(k)%line /= line) cycle
             if (res%obligations(k)%code /= SAFETY_RACE_MAYBE) cycle
-            open (newunit=unit, file=script, status='replace', action='write')
+            open (newunit=unit, file=trim(script), status='replace', action='write')
             write (unit, '(a)') res%obligations(k)%smt
             close (unit)
-            call execute_command_line('z3 -T:20 -smt2 '//script// &
-                ' > '//output, cmdstat=ios)
-            open (newunit=unit, file=output, status='old', action='read', iostat=ios)
+            call execute_command_line('z3 -T:20 -smt2 '//trim(script)// &
+                ' > '//trim(output), cmdstat=ios)
+            open (newunit=unit, file=trim(output), status='old', action='read', iostat=ios)
             got = ''
             if (ios == 0) read (unit, '(a)', iostat=ios) got
             if (ios == 0) close (unit, status='delete')
-            open (newunit=unit, file=script, status='old')
+            open (newunit=unit, file=trim(script), status='old')
             close (unit, status='delete')
             if (trim(got) /= answer) call fail(what//': z3 answers '//trim(got))
             return
