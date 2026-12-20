@@ -5409,7 +5409,7 @@ contains
         integer, intent(in) :: head, after_cond
         character(len=*), intent(in) :: label
         type(fstate_t), intent(in) :: entry_fix
-        integer, intent(in), optional :: empty
+        integer, intent(in), optional :: empty(:)
         type(fstate_t) :: top, iter, previous, out, zero
         logical :: saved
         integer :: round, k
@@ -5445,9 +5445,11 @@ contains
         if (present(empty)) then
             ! Zero trips over the extent of an array: the array is empty and
             ! so has nothing left undefined.
-            if (empty > 0 .and. zero%live) then
+            if (zero%live) then
                 call state_ensure(zero, p%vars, p%nv)
-                zero%df(empty) = DF_D
+                do k = 1, size(empty)
+                    zero%df(empty(k)) = DF_D
+                end do
             end if
         end if
         if (after_cond > 0) then
@@ -5637,27 +5639,29 @@ contains
         end function i_of
     end subroutine stmt_do
 
-    integer function empty_over(c, p, s, n) result(x)
-        !! Array whose extent the counted loop runs over: `do i = 1, size(x)`
-        !! or bounds equal to an extent of x. Zero trips mean x is empty.
+    function empty_over(c, p, s, n) result(list)
+        !! Arrays whose extent the counted loop runs over: `do i = 1, size(x)`
+        !! or bounds equal to an extent of the array. Zero trips mean they are
+        !! empty.
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         type(do_loop_node), intent(in) :: n
-        integer :: s1, o1, s2, o2, d, v
+        integer, allocatable :: list(:)
+        integer :: s1, o1, s2, o2, d, v, x
 
-        x = 0
+        allocate (list(0))
         if (n%step_expr_index > 0) return
         if (.not. has(c, n%end_expr_index)) return
+        call affine(c, p, s, n%start_expr_index, s1, o1)
         select type (e => c%arena%entries(n%end_expr_index)%node)
         type is (call_or_subscript_node)
             if (lower(e%name) == 'size' .and. allocated(e%arg_indices)) then
                 if (size(e%arg_indices) <= 2) then
-                    call affine(c, p, s, n%start_expr_index, s1, o1)
                     if (.not. (s1 == 0 .and. o1 == 1)) return
                     x = whole_var(c, p, arg_value(c, e%arg_indices(1)))
                     if (x > 0) then
-                        if (p%vars(x)%rank == 0) x = 0
+                        if (p%vars(x)%rank > 0) list = [x]
                     end if
                     return
                 end if
@@ -5665,7 +5669,6 @@ contains
         class default
             continue
         end select
-        call affine(c, p, s, n%start_expr_index, s1, o1)
         call affine(c, p, s, n%end_expr_index, s2, o2)
         if (s1 == NOSYM .or. s2 == NOSYM .or. s2 == 0) return
         call state_ensure(s, p%vars, p%nv)
@@ -5674,8 +5677,8 @@ contains
             do d = 1, min(p%vars(v)%rank, MAXDIM)
                 if (s%eub(d, v) == s2 .and. s%euo(d, v) == o2 .and. &
                     s%elb(d, v) == s1 .and. s%elo(d, v) == o1) then
-                    x = v
-                    return
+                    list = [list, v]
+                    exit
                 end if
             end do
         end do
