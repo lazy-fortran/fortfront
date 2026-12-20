@@ -75,6 +75,12 @@ program test_statements_not_dropped
         'end do'//nl// &
         '!$omp end parallel do'//nl// &
         'end subroutine s', [character(len=40) :: '!$omp critical    ', '!$omp end critical'], 'directives')
+    call check('module pm'//nl// &
+        'integer, parameter :: a = 0, b = 5, &'//nl// &
+        '    c = 7'//nl// &
+        'integer :: x = 1, y = 2'//nl// &
+        'end module pm', [character(len=40) :: 'integer, parameter :: b = 5', &
+        'integer, parameter :: c = 7', 'integer :: y = 2'], 'module entities')
     if (.not. ok) stop 1
     print *, 'PASS: no statement dropped'
 

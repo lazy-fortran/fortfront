@@ -11,7 +11,8 @@ module parser_module_structures_module
     use ast_factory_statements, only: push_namelist_statement, push_visibility_statement
     use parser_namelist_shared_module, only: consume_namelist_group, append_name
     use parser_declarations, only: parse_declaration, parse_derived_type_def, &
-        parser_is_at_type_definition
+        parser_is_at_type_definition, parse_multi_declaration
+    use parser_utils, only: analyze_declaration_structure
     use parser_parameter_statements_module, only: parse_parameter_statement
     use parser_procedure_definitions_module, only: parse_function_definition, &
         parse_subroutine_definition, &
@@ -37,6 +38,10 @@ module parser_module_structures_module
 
     public :: parse_module
     public :: parse_module_body
+
+    ! Further entities of the last declaration statement parsed by
+    ! parse_module_entities, appended by parse_module_body.
+    integer, allocatable :: module_extra_indices(:)
 
 contains
 
@@ -142,7 +147,7 @@ contains
         case ("namelist")
             stmt_index = parse_namelist_statement(parser, arena)
         case ("integer", "real", "logical", "character", "complex", "procedure")
-            stmt_index = parse_declaration(parser, arena)
+            stmt_index = parse_module_entities(parser, arena)
         case ("parameter")
             if (parse_parameter_statement(parser, arena)) then
                 stmt_index = -1
@@ -194,6 +199,27 @@ contains
             stmt_index = parse_value_statement(parser, arena)
         end select
     end function parse_module_declaration_statement
+
+    integer function parse_module_entities(parser, arena) result(stmt_index)
+        !! `integer, parameter :: a = 0, b = 5` declares every entity; the
+        !! entities after the first go to module_extra_indices.
+        type(parser_state_t), intent(inout) :: parser
+        type(ast_arena_t), intent(inout) :: arena
+        integer, allocatable :: decl_indices(:)
+        logical :: has_initializer, has_comma
+
+        call analyze_declaration_structure(parser, has_initializer, has_comma)
+        if (.not. (has_initializer .and. has_comma)) then
+            stmt_index = parse_declaration(parser, arena)
+            return
+        end if
+        decl_indices = parse_multi_declaration(parser, arena)
+        stmt_index = 0
+        if (.not. allocated(decl_indices)) return
+        if (size(decl_indices) == 0) return
+        stmt_index = decl_indices(1)
+        module_extra_indices = decl_indices(2:)
+    end function parse_module_entities
 
     ! A duplicate prefix is still visible while the module parser accumulates
     ! tokens. The prefix buffer deduplicates later, so diagnose it here.
@@ -410,10 +436,13 @@ contains
                         cycle
                     end if
 
+                    if (allocated(module_extra_indices)) deallocate (module_extra_indices)
                     stmt_index = parse_module_declaration_statement(parser, arena, &
                         prefix_buffer)
                     if (stmt_index > 0) then
                         declaration_indices = [declaration_indices, stmt_index]
+                        if (allocated(module_extra_indices)) declaration_indices = &
+                            [declaration_indices, module_extra_indices]
                         cycle
                     else if (stmt_index == -1) then
                         block
