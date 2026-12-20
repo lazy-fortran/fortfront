@@ -118,6 +118,9 @@ module safety_analysis
         ! default that makes everything private) and names declared in a
         ! BLOCK inside a parallel region.
         type(string_t), allocatable :: priv_line(:)
+        ! Private names holding a distinct value per thread of the region,
+        ! such as `t = omp_get_thread_num() + 1`.
+        type(string_t), allocatable :: thread_line(:)
     end type file_ctx_t
 
     type :: proc_ctx_t
@@ -436,7 +439,8 @@ contains
     end subroutine collect_modules
 
     function type_components(c, n) result(list)
-        !! ' type%comp:rank' for every allocatable component of n.
+        !! ' type%comp:rank' for every allocatable component of n and
+        !! ' type%comp=rank' for its other data components.
         type(file_ctx_t), intent(in) :: c
         type(derived_type_node), intent(in) :: n
         character(len=:), allocatable :: list
@@ -449,11 +453,11 @@ contains
             if (.not. has(c, n%component_indices(k))) cycle
             select type (d => c%arena%entries(n%component_indices(k))%node)
             type is (declaration_node)
-                if (.not. d%is_allocatable) cycle
+                if (index(decl_type(d), 'procedure') == 1) cycle
                 call decl_names(d, names)
                 do j = 1, size(names)
-                    list = list//lower(trim(n%name))//'%'//lower(trim(names(j)))//':'// &
-                        itoa(decl_rank(d))//' '
+                    list = list//lower(trim(n%name))//'%'//lower(trim(names(j)))// &
+                        merge(':', '=', d%is_allocatable)//itoa(decl_rank(d))//' '
                 end do
             class default
                 continue
@@ -614,6 +618,56 @@ contains
             return
         end do
     end function type_component_rank
+
+    logical function data_component(c, p, e)
+        !! e is `x%comp(...)` or `x(k)%comp(...)` where comp is a data
+        !! component of the known type of x: an element or section, not a
+        !! type-bound function reference.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: e
+        integer :: x, m, open_at, close_at
+        character(len=:), allocatable :: comp, type_name
+
+        data_component = .false.
+        x = 0
+        comp = ''
+        select type (n => c%arena%entries(e)%node)
+        type is (call_or_subscript_node)
+            if (.not. has(c, n%base_expr_index)) return
+            select type (b => c%arena%entries(n%base_expr_index)%node)
+            type is (component_access_node)
+                if (.not. has(c, b%base_expr_index)) return
+                select type (o => c%arena%entries(b%base_expr_index)%node)
+                type is (identifier_node)
+                    x = tracked(p, lower(o%name))
+                type is (call_or_subscript_node)
+                    if (o%base_expr_index <= 0) x = tracked(p, lower(o%name))
+                class default
+                    return
+                end select
+                comp = lower(trim(n%name))
+            class default
+                return
+            end select
+        class default
+            return
+        end select
+        if (x == 0 .or. len(comp) == 0) return
+        type_name = p%vars(x)%type_name
+        open_at = index(type_name, '(')
+        close_at = index(type_name, ')', back=.true.)
+        if (open_at == 0 .or. close_at <= open_at) return
+        type_name = trim(adjustl(type_name(open_at + 1:close_at - 1)))
+        do m = 1, c%set%nmod
+            if (.not. allocated(c%set%mods(m)%dtypes)) cycle
+            if (index(c%set%mods(m)%dtypes, ' '//type_name//'%'//comp//':') > 0 .or. &
+                index(c%set%mods(m)%dtypes, ' '//type_name//'%'//comp//'=') > 0) then
+                data_component = .true.
+                return
+            end if
+        end do
+    end function data_component
 
     subroutine add_own(c, name, imod)
         type(file_ctx_t), intent(inout) :: c
@@ -2555,20 +2609,24 @@ contains
         !! so regions are taken from the source text.
         type(file_ctx_t), intent(inout) :: c
         integer :: l, n, par, prot, k, eq
-        integer :: loop_par_end
+        integer :: loop_par_end, nreg
         character(len=:), allocatable :: t, var, clauses
         type(string_t), allocatable :: stack(:)
         logical :: atomic_next
+        integer, allocatable :: reg(:)
 
         n = size(c%lines)
         allocate (c%par_line(n), c%prot_line(n), c%par_var_line(n))
-        allocate (c%priv_line(n), c%conc_line(n))
+        allocate (c%priv_line(n), c%conc_line(n), c%thread_line(n), reg(n))
+        reg = 0
+        nreg = 0
         c%conc_line = .false.
         c%par_line = .false.
         c%prot_line = .false.
         do l = 1, n
             c%par_var_line(l)%s = ''
             c%priv_line(l)%s = ' '
+            c%thread_line(l)%s = ' '
         end do
         allocate (stack(0))
         par = 0
@@ -2578,6 +2636,7 @@ contains
         do while (l <= n)
             t = trim(adjustl(lower(c%lines(l)%s)))
             if (index(t, '!$omp') == 1) then
+                if (par > 0) reg(l) = nreg
                 t = trim(adjustl(t(6:)))
                 clauses = directive_clauses(c, l)
                 if (index(t, 'end ') == 1) then
@@ -2593,17 +2652,21 @@ contains
                     index(t, 'parallel loop') == 1) then
                     ! The region is the next DO construct.
                     call do_extent(c, l + 1, loop_par_end, var)
+                    if (par == 0) nreg = nreg + 1
                     do k = l + 1, loop_par_end
+                        reg(k) = nreg
                         c%par_line(k) = .true.
                         if (len(c%par_var_line(k)%s) == 0) c%par_var_line(k)%s = var
                         c%priv_line(k)%s = c%priv_line(k)%s//clauses
                     end do
                 else if (index(t, 'parallel workshare') == 1) then
                     ! Workshare divides the array statements among threads.
+                    if (par == 0) nreg = nreg + 1
                     par = par + 1
                     prot = prot + 1
                     stack = [stack, string_t(clauses)]
                 else if (index(t, 'parallel') == 1) then
+                    if (par == 0) nreg = nreg + 1
                     par = par + 1
                     stack = [stack, string_t(clauses)]
                 else if (index(t, 'do') == 1 .and. par > 0) then
@@ -2623,6 +2686,7 @@ contains
             if (index(' '//code_words(c%lines(l)%s)//' ', ' do concurrent ') > 0) &
                 call concurrent_region(c, l)
             if (par > 0) c%par_line(l) = .true.
+            if (par > 0) reg(l) = nreg
             if (prot > 0) c%prot_line(l) = .true.
             do k = 1, size(stack)
                 c%priv_line(l)%s = c%priv_line(l)%s//stack(k)%s
@@ -2633,7 +2697,133 @@ contains
             end if
             l = l + 1
         end do
+        do k = 1, nreg
+            call region_privates(c, reg, k)
+        end do
     end subroutine scan_omp_regions
+
+    subroutine region_privates(c, reg, r)
+        !! Names private throughout parallel region r (lines with reg == r):
+        !! the index of every DO loop in it (OpenMP 5.2, 5.1.1: loop
+        !! iteration variables inside a parallel construct are private), and
+        !! private names set once from omp_get_thread_num, whose values
+        !! differ between the threads of the region.
+        type(file_ctx_t), intent(inout) :: c
+        integer, intent(in) :: reg(:), r
+        character(len=:), allocatable :: names, threads, var, text
+        integer :: l, last, k, at
+
+        names = ' '
+        threads = ' '
+        last = 0
+        do l = 1, size(reg)
+            if (reg(l) /= r) cycle
+            last = l
+            var = do_variable(c%lines(l)%s)
+            if (len(var) > 0) names = names//var//' '
+        end do
+        do l = 1, size(reg)
+            if (reg(l) /= r) cycle
+            text = lower(trim(adjustl(c%lines(l)%s)))
+            ! The OpenMP conditional-compilation sentinel `!$ ` is code.
+            if (index(text, '!$ ') == 1) text = trim(adjustl(text(3:)))
+            at = index(text, '=')
+            if (at < 2) cycle
+            if (.not. thread_number(text(at + 1:))) cycle
+            var = trim(adjustl(text(1:at - 1)))
+            if (len(var) == 0 .or. verify(var, 'abcdefghijklmnopqrstuvwxyz0123456789_') &
+                /= 0) cycle
+            if (assigned_after(c, reg, r, l, var)) cycle
+            if (index(c%priv_line(l)%s, ' '//var//' ') == 0) cycle
+            do k = l + 1, last
+                if (reg(k) == r) c%thread_line(k)%s = c%thread_line(k)%s//var//' '
+            end do
+            threads = threads//var//' '
+        end do
+        if (len(names) == 1) return
+        do l = 1, size(reg)
+            if (reg(l) == r) c%priv_line(l)%s = c%priv_line(l)%s//names
+        end do
+    end subroutine region_privates
+
+    function do_variable(line) result(var)
+        !! Index of a counted DO statement on line, else ''.
+        character(len=*), intent(in) :: line
+        character(len=:), allocatable :: var, t, code
+        integer :: at, k
+
+        var = ''
+        code = strip_comment(lower(line))
+        if (index(code, '=') == 0) return
+        t = ' '//code_words(line)//' '
+        at = index(t, ' do ')
+        if (at == 0) return
+        if (at > 1) then
+            ! Only a construct name may precede DO.
+            if (index(adjustl(code), ':') == 0) return
+            if (index(t(2:at), ' ') /= 0) return
+        end if
+        k = index(t(at + 4:), ' ')
+        if (k <= 1) return
+        var = t(at + 4:at + 2 + k)
+        if (var == 'concurrent' .or. var == 'while' .or. &
+            verify(var(1:1), 'abcdefghijklmnopqrstuvwxyz') /= 0) var = ''
+    end function do_variable
+
+    pure logical function thread_number(rhs)
+        !! rhs is omp_get_thread_num() plus or minus an integer literal.
+        character(len=*), intent(in) :: rhs
+        character(len=len(rhs)) :: t
+        integer :: k, n
+        character(len=*), parameter :: call_text = 'omp_get_thread_num()'
+
+        n = 0
+        t = ''
+        do k = 1, len(rhs)
+            if (rhs(k:k) == ' ') cycle
+            if (rhs(k:k) == '!') exit
+            n = n + 1
+            t(n:n) = rhs(k:k)
+        end do
+        thread_number = .false.
+        if (n < len(call_text)) return
+        if (t(1:len(call_text)) /= call_text) return
+        if (n == len(call_text)) then
+            thread_number = .true.
+        else if (t(len(call_text) + 1:len(call_text) + 1) == '+' .or. &
+            t(len(call_text) + 1:len(call_text) + 1) == '-') then
+            thread_number = n > len(call_text) + 1 .and. &
+                verify(t(len(call_text) + 2:n), '0123456789') == 0
+        end if
+    end function thread_number
+
+    logical function assigned_after(c, reg, r, from, var)
+        !! var is assigned, read in or used as a DO index on a line of region
+        !! r after line from.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: reg(:), r, from
+        character(len=*), intent(in) :: var
+        character(len=:), allocatable :: text
+        integer :: l, at
+
+        assigned_after = .false.
+        do l = from + 1, size(reg)
+            if (reg(l) /= r) cycle
+            text = lower(trim(adjustl(c%lines(l)%s)))
+            if (index(text, '!$ ') == 1) text = trim(adjustl(text(3:)))
+            text = strip_comment(text)
+            if (do_variable(text) == var) assigned_after = .true.
+            if (index(' '//code_words(text)//' ', ' read ') > 0 .and. &
+                names_word(text, var)) assigned_after = .true.
+            if (assigned_after) return
+            if (index(text, var) /= 1) cycle
+            at = len(var) + 1
+            text = adjustl(text(at:))
+            if (len_trim(text) == 0) cycle
+            if (text(1:1) == '=' .and. text(1:2) /= '==') assigned_after = .true.
+            if (assigned_after) return
+        end do
+    end function assigned_after
 
     subroutine concurrent_region(c, l)
         !! DO CONCURRENT at line l: iterations may run in parallel; its
@@ -3297,6 +3487,9 @@ contains
             what = 'SAVE variable '
         else if (p%vars(v)%kind == VK_ASSOC) then
             return
+        else if (p%vars(v)%kind == VK_DUMMY .and. p%vars(v)%intent == 'in') then
+            ! No call may define an intent(in) dummy (F2018 8.5.10).
+            return
         else
             ! A variable of the procedure is shared unless a clause of the
             ! enclosing construct makes it private, or it is declared inside.
@@ -3320,6 +3513,9 @@ contains
                         return
                 end do
             end if
+            ! An index injective in a per-thread value gives each thread its
+            ! own element; iterations of one thread run in sequence.
+            if (injective_in_any(c, p, subs, c%thread_line(node_line(c, at))%s)) return
             code = SAFETY_RACE_MAYBE
         end if
         if (what == 'shared variable ') then
@@ -3425,6 +3621,30 @@ contains
             return
         end select
     end function injective_in
+
+    logical function injective_in_any(c, p, subs, names) result(yes)
+        !! Some subscript is injective in one of the blank-separated names.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: subs(:)
+        character(len=*), intent(in) :: names
+        integer :: k, at, finish
+
+        yes = .false.
+        at = 1
+        do while (at < len_trim(names))
+            at = at + verify(names(at:), ' ') - 1
+            finish = index(names(at:), ' ')
+            if (finish == 0) finish = len(names) - at + 2
+            do k = 1, size(subs)
+                if (injective_in(c, p, subs(k), names(at:at + finish - 2))) then
+                    yes = .true.
+                    return
+                end if
+            end do
+            at = at + finish
+        end do
+    end function injective_in_any
 
     recursive logical function mentions(c, e, name) result(yes)
         type(file_ctx_t), intent(in) :: c
@@ -4835,6 +5055,12 @@ contains
             v = comp_var(c, p, e)
             if (v > 0) call alloc_use(c, p, s, v, e, 'used')
             call walk_reference(c, p, s, n%base_expr_index)
+            if (data_component(c, p, e)) then
+                do k = 1, size(args)
+                    call walk_subscript(c, p, s, args(k))
+                end do
+                return
+            end if
             k = tracked(p, base_name_of(c, n%base_expr_index))
             if (k > 0) call clobber(p, s, k)
             call unknown_call(c, p, s, name//'%', args, e, keep_globals=.true.)

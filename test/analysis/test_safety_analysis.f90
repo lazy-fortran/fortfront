@@ -26,6 +26,7 @@ program test_safety_analysis
     call test_components()
     call test_contracts()
     call test_data_sharing()
+    call test_sharing_precision()
     call test_definite_precision()
 
     if (.not. all_passed) then
@@ -583,6 +584,58 @@ contains
             'index not injective in i')
         call expect_count(r, 2, 'injective indices, clauses, single, local')
     end subroutine test_data_sharing
+
+    subroutine test_sharing_precision()
+        !! Indices of DO loops inside a parallel region are private, an
+        !! element of an array component is no function reference, a value of
+        !! omp_get_thread_num selects one slot per thread, and no call can
+        !! define an intent(in) dummy.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module sharing'//nl// &
+            '    implicit none'//nl// &
+            '    type :: strip_t'//nl// &
+            '        real, allocatable :: normal(:, :, :)'//nl// &
+            '        real :: scale(4)'//nl// &
+            '    end type strip_t'//nl// &
+            'contains'//nl// &
+            '    subroutine action(s, n, y, w, g)'//nl// &
+            '        type(strip_t), intent(in) :: s'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, intent(inout) :: y(n, n), w(n, 8)'//nl// &
+            '        real, intent(in) :: g'//nl// &
+            '        real :: nr'//nl// &
+            '        integer :: i, j, t, u'//nl// &
+            '        !$omp parallel do collapse(2) private(nr)'//nl// &
+            '        do j = 1, n'//nl// &
+            '            do i = 1, n'//nl// &
+            '                nr = s%normal(1, i, j) + s%scale(1)'//nl// &
+            '                y(i, j) = nr'//nl// &
+            '            end do'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '        !$omp parallel private(i, t, u)'//nl// &
+            '        t = 1'//nl// &
+            '        !$ t = omp_get_thread_num() + 1'//nl// &
+            '        u = 1'//nl// &
+            '        !$ u = omp_get_thread_num() + 1'//nl// &
+            '        u = u + 1'//nl// &
+            '        !$omp do'//nl// &
+            '        do j = 1, n'//nl// &
+            '            call fill(w(:, t), g)'//nl// &
+            '            call fill(w(:, u), g)'//nl// &
+            '        end do'//nl// &
+            '        !$omp end do'//nl// &
+            '        !$omp end parallel'//nl// &
+            '    end subroutine action'//nl// &
+            'end module sharing'//nl
+        call safety_check_source(source, 'sharing.f90', '', r)
+        call expect(r, SAFETY_RACE_MAYBE, 32, 'shared variable w', &
+            'thread number changed after it was taken')
+        call expect_count(r, 1, 'loop indices, component elements, thread slots')
+    end subroutine test_sharing_precision
 
     subroutine test_lifetimes()
         !! Pointers are non-owning references: their target must outlive
