@@ -6624,6 +6624,11 @@ contains
                             p%vars(v)%reads = p%vars(v)%reads + 1
                             cycle
                         end if
+                        if (is_designator(c, arg_value(c, args(k)))) then
+                            ! An element or section as MOLD: subscripts only.
+                            call designator_subscripts(c, p, s, arg_value(c, args(k)))
+                            cycle
+                        end if
                     end if
                     call walk_expr(c, p, s, arg_value(c, args(k)))
                 end do
