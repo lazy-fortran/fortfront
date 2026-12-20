@@ -5049,11 +5049,38 @@ contains
                     ! c_f_pointer associates its pointer argument.
                     if (stateful(p%vars(v))) s%al(v) = AL_T
                 end if
+            else if (is_designator(c, e) .and. .not. is_input_argument(name, k, key) &
+                .and. .not. is_status_keyword(key)) then
+                ! An element or section the intrinsic defines.
+                call define_designator(c, p, s, e, at)
             else
                 call walk_expr(c, p, s, e)
             end if
         end do
     end subroutine call_intrinsic_sub
+
+    subroutine define_designator(c, p, s, e, at)
+        !! The variable, element or section designated by e is defined at at;
+        !! subscripts are evaluated.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: e, at
+        integer :: v
+        integer, allocatable :: subs(:)
+
+        v = whole_var(c, p, e)
+        if (v > 0) then
+            call define(c, p, s, v, at)
+            return
+        end if
+        if (.not. is_designator(c, e)) return
+        v = tracked(p, base_name_of(c, e))
+        call designator_subscripts(c, p, s, e)
+        if (v == 0) return
+        call subscripts_of(c, e, subs)
+        call define(c, p, s, v, at, subs=subs)
+    end subroutine define_designator
 
     pure logical function is_input_argument(name, position, key)
         character(len=*), intent(in) :: name, key
@@ -6223,13 +6250,17 @@ contains
             else if (name == 'iomsg' .or. name == 'newunit' .or. name == 'size' .or. &
                 (inquire .and. name /= 'unit' .and. name /= 'file' .and. &
                 name /= 'id' .and. name /= 'err' .and. len(name) > 0)) then
-                if (v > 0) call define(c, p, s, v, at)
+                call define_designator(c, p, s, specs(k)%value_node_index, at)
             else if (name == 'err' .or. name == 'end' .or. name == 'eor') then
                 ! Branches to labels make the flow unmodelled.
                 p%sound = .false.
             else if (name == 'unit' .and. internal_unit(p, v)) then
                 ! Internal file unit of an internal WRITE: defined.
                 call define(c, p, s, v, at)
+            else if (name == 'unit' .and. v == 0 .and. &
+                internal_unit(p, tracked(p, base_name_of(c, specs(k)%value_node_index)))) then
+                ! An element of a character array as internal unit.
+                call define_designator(c, p, s, specs(k)%value_node_index, at)
             else
                 call walk_expr(c, p, s, specs(k)%value_node_index)
             end if
@@ -7417,6 +7448,20 @@ contains
         end do
     end function resolve
 
+    logical function imported_by_name(p, name)
+        type(proc_ctx_t), intent(in) :: p
+        character(len=*), intent(in) :: name
+        integer :: k
+
+        imported_by_name = .false.
+        do k = 1, p%nscope
+            if (p%scope(k)%local == name) then
+                imported_by_name = .true.
+                return
+            end if
+        end do
+    end function imported_by_name
+
     recursive subroutine find_summary(c, p, name, found, q, generic_join)
         !! Summary of the procedure a call of name reaches; generic names give
         !! the join of their specifics.
@@ -7429,7 +7474,10 @@ contains
 
         found = .false.
         generic_join = .false.
-        u = resolve(c, p, name)
+        ! A name a USE statement imports explicitly hides host procedures of
+        ! that name (F2018 19.5.1.4).
+        u = 0
+        if (.not. imported_by_name(p, name)) u = resolve(c, p, name)
         if (u > 0) then
             if (c%units(u)%state == 1) return
             call analyze_unit(c, u)
@@ -7866,7 +7914,12 @@ contains
                         call entry_use(p, s, v)
                     else if (dm%intent == 'in' .or. dm%is_value .or. &
                         (dm%intent == '' .and. iand(dm%access, ACC_W) == 0)) then
-                        call read_var(c, p, s, v, e, .true.)
+                        ! Definite only if the callee reads it on every execution.
+                        if (iand(dm%must, ACC_R) /= 0 .or. dm%is_value) then
+                            call read_var(c, p, s, v, e, .true.)
+                        else
+                            call read_var(c, p, s, v, e, .true., weak=.true.)
+                        end if
                     else if (dm%intent == 'out') then
                         call subscripts_of(c, e, subs)
                         if (status_arg .and. actual_form(k) == FORM_WHOLE) then
@@ -7888,8 +7941,10 @@ contains
                             ! Element reads of an array dummy may follow its
                             ! own element writes.
                             call read_var(c, p, s, v, e, .true., weak=.true.)
-                        else if (dm%reads_entry) then
+                        else if (dm%reads_entry .and. iand(dm%must, ACC_R) /= 0) then
                             call read_var(c, p, s, v, e, .true.)
+                        else if (dm%reads_entry) then
+                            call read_var(c, p, s, v, e, .true., weak=.true.)
                         else if (dm%access /= 0 .or. .not. q%sound) then
                             call touch(p, v, ACC_R)
                             p%vars(v)%reads = p%vars(v)%reads + 1
