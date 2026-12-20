@@ -18,8 +18,9 @@ module fortfront_safety
         SAFETY_RACE_DEFINITE, SAFETY_RACE_MAYBE, &
         SAFETY_OVERFLOW_DEFINITE, SAFETY_OVERFLOW_MAYBE, &
         SAFETY_LIFETIME_DEFINITE, SAFETY_LIFETIME_MAYBE, &
+        SAFETY_CONTRACT_DEFINITE, SAFETY_CONTRACT_MAYBE, &
         SAFETY_UNSAFE_DIRECTIVE
-    use safety_analysis, only: safety_options_t, safety_analyze
+    use safety_analysis, only: safety_options_t, safety_analyze, obligation_t
     implicit none
     private
 
@@ -35,6 +36,7 @@ module fortfront_safety
     public :: SAFETY_RACE_DEFINITE, SAFETY_RACE_MAYBE
     public :: SAFETY_OVERFLOW_DEFINITE, SAFETY_OVERFLOW_MAYBE
     public :: SAFETY_LIFETIME_DEFINITE, SAFETY_LIFETIME_MAYBE
+    public :: SAFETY_CONTRACT_DEFINITE, SAFETY_CONTRACT_MAYBE, obligation_t
     public :: SAFETY_UNSAFE_DIRECTIVE
 
     type :: safety_result_t
@@ -44,6 +46,9 @@ module fortfront_safety
         character(len=:), allocatable :: error
         character(len=:), allocatable :: summary
         type(compiler_diagnostic_t), allocatable :: diagnostics(:)
+        !! Undecided contracts as SMT-LIB scripts; each matches the 818
+        !! diagnostic with the same line and message.
+        type(obligation_t), allocatable :: obligations(:)
     end type safety_result_t
 
 contains
@@ -59,10 +64,11 @@ contains
         type(summary_set_t) :: known, own
         type(safety_options_t) :: opts
         type(safety_diag_t), allocatable :: diags(:)
+        type(obligation_t), allocatable :: obligations(:)
         character(len=:), allocatable :: read_error
-        integer :: ndiag, i
+        integer :: ndiag, i, nobligation
 
-        allocate (result%diagnostics(0))
+        allocate (result%diagnostics(0), result%obligations(0))
         result%summary = ''
         result%error = ''
         if (present(options)) opts = options
@@ -82,7 +88,8 @@ contains
             return
         end if
         call safety_analyze(parsed%arena, parsed%root_index, filename, known, opts, &
-            own, diags, ndiag)
+            own, diags, ndiag, obligations, nobligation)
+        result%obligations = obligations(1:nobligation)
         result%parsed = .true.
         call summary_write(own, result%summary)
         deallocate (result%diagnostics)
@@ -110,7 +117,7 @@ contains
         open (newunit=unit, file=path, access='stream', form='unformatted', &
             status='old', action='read', iostat=ios)
         if (ios /= 0) then
-            allocate (result%diagnostics(0))
+            allocate (result%diagnostics(0), result%obligations(0))
             result%summary = ''
             result%error = 'cannot open '//path
             return
@@ -120,7 +127,7 @@ contains
         if (size_bytes > 0) read (unit, iostat=ios) source
         close (unit)
         if (ios /= 0) then
-            allocate (result%diagnostics(0))
+            allocate (result%diagnostics(0), result%obligations(0))
             result%summary = ''
             result%error = 'cannot read '//path
             return
@@ -150,6 +157,8 @@ contains
             name = 'overflow'
         case (SAFETY_LIFETIME_DEFINITE, SAFETY_LIFETIME_MAYBE)
             name = 'lifetime'
+        case (SAFETY_CONTRACT_DEFINITE, SAFETY_CONTRACT_MAYBE)
+            name = 'contract'
         case (SAFETY_UNSAFE_DIRECTIVE)
             name = 'unsafe'
         case default

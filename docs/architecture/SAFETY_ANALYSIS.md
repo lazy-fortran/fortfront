@@ -65,6 +65,7 @@ paths gives a possible finding at the call site.
 | 811/812 | races | module variable written in `!$omp parallel do` |
 | 813/814 | overflow | `m = n*n` with `n = 50000` in default integer |
 | 815/816 | lifetime | module pointer left associated with a local; use after `deallocate` |
+| 817/818 | contract | `!$fo require(lda >= max(1, m))` violated at a call; unproven |
 | 821 | unsafe directive | `!$fo unsafe(global):` without a reason |
 
 ## Analysis
@@ -146,6 +147,7 @@ endmodule
 | `call` | calls in source order |
 | `status`, `cond` | the dummy that reports success and its success value; outputs (allocation, definiteness) on success and otherwise |
 | `stores` | pointer dummy whose target the procedure leaves associated with a module pointer |
+| `contract` | `require` or `ensure` expression over the dummy names |
 | `dtypes` | allocatable components of the module's derived types, `type%comp:rank` |
 
 The `proc` record carries `returns=0` when no path returns normally.
@@ -200,16 +202,18 @@ minimal test pattern.
 ## Stages after stage 1
 
 1. Lifetimes (guarantee 5) and data-sharing races (6) as above.
-2. Contracts with automatic proof (#3125): `!$fo require(expr)`, `!$fo ensure(expr)`,
-   `!$fo assume(expr)` and `!$fo invariant(expr)` on procedures and loops
-   become obligations, mostly linear integer arithmetic over indices, extents
-   and sizes and injectivity of scatter indices. An SMT solver discharges them
-   at build time; callers discharge callee preconditions through the
-   summaries; proven obligations may let FFC drop run-time checks. A violated
-   obligation is an error, an unproven one a warning with an optional debug
-   check. Numerical specifications and translation validation of generated
-   kernels are planned in [fortsym](https://github.com/lazy-fortran/fortsym)
-   (#239 to #243); convergence and property tests in
+2. Contracts with automatic proof (#3125, implemented): `!$fo require(expr)`
+   and `!$fo ensure(expr)` on procedures, `!$fo assume(expr)` and
+   `!$fo invariant(expr)` at statements, over integer arithmetic, `size()`,
+   `max()`, `min()`, comparisons and `.and.`/`.or.`/`.not.`. The analysis
+   assumes `require` on entry, checks `ensure` at exit and `require` at every
+   call through the summaries, and takes `ensure` as a fact after a call. A
+   contract that is false is violated (817). One it cannot decide (818) comes
+   with an SMT-LIB script of the facts known about its terms; `fo lint` runs
+   z3 on it and drops the finding when the script is unsatisfiable. Numerical
+   specifications and translation validation of generated kernels are planned
+   in [fortsym](https://github.com/lazy-fortran/fortsym) (#239 to #243);
+   convergence and property tests in
    [fortnum](https://github.com/lazy-fortran/fortnum) (#199 to #201).
 3. Optional, FFC only: formal semantics of the safe subset on FFC's IR, so
    that checks become proofs, with the frontend in the trusted base.
