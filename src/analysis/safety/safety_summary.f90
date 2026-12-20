@@ -68,6 +68,10 @@ module safety_summary
         integer :: status_arg = 0, status_value = 0
         type(sum_fact_t), allocatable :: cond(:)
         integer :: ncond = 0
+        !! Pointer dummies (key arg:i) whose target the procedure leaves
+        !! associated with a module pointer (via).
+        type(sum_fact_t), allocatable :: stores(:)
+        integer :: nstores = 0
     end type sum_proc_t
 
     type, public :: sum_generic_t
@@ -531,6 +535,9 @@ contains
                 merge('all ', 'some', p%requires(k)%every_path)//' loc='// &
                 token(p%requires(k)%loc)//nl
         end do
+        do k = 1, p%nstores
+            text = text//'stores '//p%stores(k)%key//' into='//p%stores(k)%via//nl
+        end do
         do k = 1, p%nacc
             text = text//'access '//p%access(k)%key//' '// &
                 acc_text(p%access(k)%bits)//' via='//token(p%access(k)%via)//nl
@@ -679,6 +686,9 @@ contains
             case ('access')
                 call proc_add_fact(proc%access, proc%nacc, trim(words(2)), &
                     text_acc(trim(words(3))), untoken(field(words, nw, 'via')))
+            case ('stores')
+                call proc_add_fact(proc%stores, proc%nstores, trim(words(2)), 0, &
+                    field(words, nw, 'into'))
             case ('call')
                 call proc_add_fact(proc%calls, proc%ncall, trim(words(2)), 0, &
                     loc=untoken(field(words, nw, 'loc')))

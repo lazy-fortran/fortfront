@@ -17,6 +17,7 @@ module fortfront_safety
         SAFETY_ALIAS_DEFINITE, SAFETY_ALIAS_MAYBE, &
         SAFETY_RACE_DEFINITE, SAFETY_RACE_MAYBE, &
         SAFETY_OVERFLOW_DEFINITE, SAFETY_OVERFLOW_MAYBE, &
+        SAFETY_LIFETIME_DEFINITE, SAFETY_LIFETIME_MAYBE, &
         SAFETY_UNSAFE_DIRECTIVE
     use safety_analysis, only: safety_options_t, safety_analyze
     implicit none
@@ -33,6 +34,7 @@ module fortfront_safety
     public :: SAFETY_ALIAS_DEFINITE, SAFETY_ALIAS_MAYBE
     public :: SAFETY_RACE_DEFINITE, SAFETY_RACE_MAYBE
     public :: SAFETY_OVERFLOW_DEFINITE, SAFETY_OVERFLOW_MAYBE
+    public :: SAFETY_LIFETIME_DEFINITE, SAFETY_LIFETIME_MAYBE
     public :: SAFETY_UNSAFE_DIRECTIVE
 
     type :: safety_result_t
@@ -146,6 +148,8 @@ contains
             name = 'race'
         case (SAFETY_OVERFLOW_DEFINITE, SAFETY_OVERFLOW_MAYBE)
             name = 'overflow'
+        case (SAFETY_LIFETIME_DEFINITE, SAFETY_LIFETIME_MAYBE)
+            name = 'lifetime'
         case (SAFETY_UNSAFE_DIRECTIVE)
             name = 'unsafe'
         case default

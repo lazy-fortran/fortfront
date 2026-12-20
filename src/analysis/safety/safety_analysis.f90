@@ -34,7 +34,7 @@ module safety_analysis
     use ast_nodes_bounds, only: array_slice_node, range_expression_node, &
         array_bounds_node
     use ast_nodes_transfer, only: cycle_node, exit_node, stop_node, return_node, &
-        error_stop_node, goto_node, entry_node
+        error_stop_node, goto_node, entry_node, nullify_node
     use ast_nodes_io, only: read_statement_node, write_statement_node, &
         print_statement_node, open_statement_node, close_statement_node, &
         inquire_statement_node, io_implied_do_node, io_specifier_t
@@ -781,6 +781,40 @@ contains
         c%units(u)%state = 2
     end subroutine analyze_unit
 
+    subroutine escape_checks(c, p, u, s)
+        !! Pointers that survive the procedure must not be associated with
+        !! its local variables; pointer dummies left associated with a module
+        !! pointer are recorded for the callers.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: u
+        type(fstate_t), intent(in) :: s
+        integer :: q, t
+
+        do q = 1, p%nv
+            if (.not. p%vars(q)%is_ptr .or. p%vars(q)%ambiguous) cycle
+            t = s%pt(q)
+            if (t <= 0) cycle
+            if (outlived_by(p, q, t)) then
+                if (s%al(q) == AL_A .and. s%pdg(q) == PT_VALID) then
+                    call report(c, p, SAFETY_LIFETIME_DEFINITE, c%units(u)%node, &
+                        'pointer '//strip_at(p%vars(q)%name)//' is left associated &
+                        &with '//p%vars(t)%name//', which ceases to exist when '// &
+                        c%units(u)%name//' returns')
+                else if (iand(s%al(q), AL_A) /= 0) then
+                    call report(c, p, SAFETY_LIFETIME_MAYBE, c%units(u)%node, &
+                        'pointer '//strip_at(p%vars(q)%name)//' may be left &
+                        &associated with '//p%vars(t)%name//', which ceases to &
+                        &exist when '//c%units(u)%name//' returns')
+                end if
+            else if (p%vars(t)%kind == VK_DUMMY .and. p%vars(q)%kind == VK_GLOBAL &
+                .and. p%report) then
+                call proc_add_fact(p%summary%stores, p%summary%nstores, &
+                    'arg:'//itoa(p%vars(t)%arg_pos), 0, p%vars(q)%key)
+            end if
+        end do
+    end subroutine escape_checks
+
     subroutine add_exit(p, s)
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(in) :: s
@@ -944,6 +978,7 @@ contains
 
         if (.not. s%live .or. .not. p%sound) return
         call state_ensure(s, p%vars, p%nv)
+        call escape_checks(c, p, u, s)
         do v = 1, p%nv
             associate (var => p%vars(v))
                 if (var%ambiguous) cycle
@@ -1071,10 +1106,10 @@ contains
                         q%result_rank = var%rank
                     end if
                     if (.not. (var%kind == VK_GLOBAL .or. var%kind == VK_HOST .or. &
-                        (var%kind == VK_DUMMY .and. var%is_alloc))) cycle
-                    if (.not. var%is_alloc .and. var%access == 0) cycle
+                        (var%kind == VK_DUMMY .and. stateful(var)))) cycle
+                    if (.not. stateful(var) .and. var%access == 0) cycle
                     if (var%ambiguous) var%access = ior(ACC_R, ACC_W)
-                    if (var%is_alloc) then
+                    if (stateful(var)) then
                         bits = AL_E
                         if (s%live) bits = s%al(v)
                         if (.not. p%sound .and. iand(var%access, ACC_W) /= 0) bits = AL_T
@@ -1248,7 +1283,7 @@ contains
         call untrack_dropped_lines(c, p, body)
         call proc_directives(c, p, body)
         do k = 1, p%nv
-            if (p%root .and. p%vars(k)%kind == VK_GLOBAL .and. p%vars(k)%is_alloc) &
+            if (p%root .and. p%vars(k)%kind == VK_GLOBAL .and. stateful(p%vars(k))) &
                 p%vars(k)%init_al = AL_U
         end do
     end subroutine build_vars
@@ -1444,7 +1479,7 @@ contains
         p%vars(v)%is_bool = index(sv%type_name, 'logical') == 1 .and. sv%rank == 0
         p%vars(v)%is_default_int = sv%type_name == 'integer'
         p%vars(v)%init_al = AL_T
-        if (sv%is_alloc) p%vars(v)%init_al = AL_E
+        if (sv%is_alloc .or. sv%is_ptr) p%vars(v)%init_al = AL_E
         p%vars(v)%init_df = DF_D
     end subroutine import_var
 
@@ -1960,16 +1995,16 @@ contains
                 var%init_df = DF_E
                 if (var%intent == 'out') then
                     var%init_df = DF_U
-                    if (var%is_alloc) var%init_al = AL_U
+                    if (stateful(var)) var%init_al = AL_U
                 end if
                 var%track_def = is_intrinsic_type(var%type_name) .and. &
                     .not. var%is_ptr .and. .not. var%is_alloc
                 if (.not. var%track_def) var%init_df = DF_D
-                if (.not. var%is_alloc) var%init_al = AL_T
+                if (.not. stateful(var)) var%init_al = AL_T
             case default
                 var%init_al = AL_T
-                if (var%is_alloc) var%init_al = AL_U
-                if (var%is_save .and. var%is_alloc) var%init_al = AL_E
+                if (stateful(var)) var%init_al = AL_U
+                if (var%is_save .and. stateful(var)) var%init_al = AL_E
                 var%track_def = is_intrinsic_type(var%type_name) .and. &
                     .not. (var%is_alloc .or. var%is_ptr .or. var%is_target .or. &
                     var%is_param .or. var%is_save)
@@ -2529,8 +2564,9 @@ contains
         type is (assignment_node)
             call stmt_assign(c, p, s, n, i)
         type is (pointer_assignment_node)
-            call walk_reference(c, p, s, n%target_index)
-            call write_target(c, p, s, n%pointer_index, i, .false., 0)
+            call stmt_pointer_assign(c, p, s, n, i)
+        type is (nullify_node)
+            call stmt_nullify(c, p, s, n, i)
         type is (subroutine_call_node)
             call stmt_call(c, p, s, n, i)
         type is (allocate_statement_node)
@@ -2683,7 +2719,7 @@ contains
 
         call state_ensure(s, p%vars, p%nv)
         s%df(v) = DF_D
-        if (p%vars(v)%is_alloc) s%al(v) = AL_T
+        if (stateful(p%vars(v))) s%al(v) = AL_T
         call mark_checked(s, v)
         s%lo(v) = NEG
         s%hi(v) = POS
@@ -2782,6 +2818,9 @@ contains
         type is (identifier_node)
             v = tracked(p, n%name)
             if (v == 0) return
+            ! Assignment through a pointer defines its target.
+            if (stateful(p%vars(v)) .and. p%vars(v)%is_ptr) &
+                call alloc_use(c, p, s, v, at, 'assigned')
             if (p%vars(v)%is_alloc) then
                 if (p%vars(v)%rank > 0 .and. scalar_rhs) then
                     call alloc_use(c, p, s, v, at, 'assigned')
@@ -2814,7 +2853,7 @@ contains
                 end if
                 return
             end if
-            if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'assigned')
+            if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'assigned')
             if (allocated(n%arg_indices)) then
                 call bounds_check(c, p, s, v, n%arg_indices, at)
                 call define(c, p, s, v, at, n%arg_indices)
@@ -2827,7 +2866,7 @@ contains
                 call walk_subscript(c, p, s, n%bounds_indices(k))
             end do
             if (v == 0) return
-            if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'assigned')
+            if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'assigned')
             call define(c, p, s, v, at, n%bounds_indices(1:n%num_dimensions))
         type is (component_access_node)
             call write_component(c, p, s, n%base_expr_index, at)
@@ -2860,7 +2899,7 @@ contains
         type is (identifier_node)
             v = tracked(p, n%name)
             if (v == 0) return
-            if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
+            if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'used')
             if (size(inner) > 0) then
                 call define(c, p, s, v, at, subs=inner)
             else
@@ -2879,7 +2918,7 @@ contains
             end if
             v = tracked(p, n%name)
             if (v == 0) return
-            if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
+            if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'used')
             if (size(inner) > 0) then
                 call define(c, p, s, v, at, subs=inner)
             else
@@ -3173,7 +3212,7 @@ contains
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         integer, intent(in) :: args(:), at
-        integer :: from, to
+        integer :: from, to, k
 
         if (size(args) < 2) return
         ! Components moved between derived objects leave the objects alone.
@@ -3182,6 +3221,11 @@ contains
         if (from == 0) call designator_subscripts(c, p, s, arg_value(c, args(1)))
         if (to == 0) call designator_subscripts(c, p, s, arg_value(c, args(2)))
         if (from > 0 .and. to > 0) then
+            ! Pointers associated with from become associated with to.
+            do k = 1, s%n
+                if (s%pt(k) == from) s%pt(k) = to
+            end do
+            if (s%pt(to) /= 0) call target_freed(s, to, .true.)
             s%al(to) = s%al(from)
             s%elb(:, to) = s%elb(:, from)
             s%elo(:, to) = s%elo(:, from)
@@ -3262,6 +3306,8 @@ contains
                     call walk_expr(c, p, s, e)
                 else
                     call define(c, p, s, v, at)
+                    ! c_f_pointer associates its pointer argument.
+                    if (stateful(p%vars(v))) s%al(v) = AL_T
                 end if
             else
                 call walk_expr(c, p, s, e)
@@ -3342,6 +3388,10 @@ contains
             end if
             if (.not. is_component_free(c, e)) cycle
             s%al(v) = AL_A
+            if (p%vars(v)%is_ptr) then
+                s%pt(v) = 0
+                s%pdg(v) = 0
+            end if
             if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
             call race_write(c, p, v, at)
             call set_extents(c, p, s, v, e)
@@ -3527,7 +3577,12 @@ contains
             end if
             v = tracked(p, base_name_of(c, n%var_indices(k)))
             if (v == 0) cycle
-            if (.not. p%vars(v)%is_alloc) cycle
+            if (.not. stateful(p%vars(v))) cycle
+            if (p%vars(v)%is_ptr) then
+                call deallocate_pointer(c, p, s, v, at, n%stat_var_index > 0)
+                cycle
+            end if
+            call target_freed(s, v, .true.)
             if (n%stat_var_index <= 0) then
                 if (s%al(v) == AL_U) then
                     call report(c, p, SAFETY_ALLOC_DEFINITE, at, p%vars(v)%name// &
@@ -3544,6 +3599,39 @@ contains
         if (n%stat_var_index > 0) &
             call status_set(c, p, s, whole_var(c, p, n%stat_var_index), at, .false.)
     end subroutine stmt_deallocate
+
+    subroutine deallocate_pointer(c, p, s, v, at, has_stat)
+        !! DEALLOCATE of a pointer frees its target, which must have been
+        !! allocated through a pointer; other pointers to it dangle.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: v, at
+        logical, intent(in) :: has_stat
+        integer :: q
+
+        if (.not. has_stat .and. p%sound) then
+            if (s%al(v) == AL_U) then
+                call report(c, p, SAFETY_LIFETIME_DEFINITE, at, 'pointer '// &
+                    p%vars(v)%name//' is deallocated but not associated')
+            else if (s%pt(v) > 0 .and. s%pdg(v) == PT_VALID) then
+                if (.not. p%vars(s%pt(v))%is_ptr) call report(c, p, &
+                    SAFETY_LIFETIME_DEFINITE, at, 'pointer '//p%vars(v)%name// &
+                    ' is deallocated but points to '//p%vars(s%pt(v))%name// &
+                    ', which was not allocated through a pointer')
+            end if
+        end if
+        do q = 1, s%n
+            if (q == v) cycle
+            if (s%pt(q) /= 0 .and. s%pt(q) == s%pt(v)) s%pdg(q) = PT_DANGLING
+        end do
+        call target_freed(s, v, .true.)
+        s%al(v) = AL_U
+        s%pt(v) = 0
+        s%pdg(v) = 0
+        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+        call race_write(c, p, v, at)
+    end subroutine deallocate_pointer
 
     ! ------------------------------------------------------------------
     ! Control flow
@@ -4143,7 +4231,7 @@ contains
                 call walk_reference(c, p, s, n%associations(k)%expr_index)
                 v = tracked(p, base_name_of(c, n%associations(k)%expr_index))
                 if (v > 0) then
-                    if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, &
+                    if (stateful(p%vars(v))) call alloc_use(c, p, s, v, &
                         n%associations(k)%expr_index, 'associated')
                     ! The associate name may define the selector.
                     call subscripts_of(c, n%associations(k)%expr_index, subs)
@@ -4410,7 +4498,7 @@ contains
             v = tracked(p, n%name)
             if (v > 0 .and. allocated(n%arg_indices)) then
                 if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
-                if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, e, 'used')
+                if (stateful(p%vars(v))) call alloc_use(c, p, s, v, e, 'used')
                 do k = 1, size(n%arg_indices)
                     call walk_subscript(c, p, s, n%arg_indices(k))
                 end do
@@ -4476,7 +4564,7 @@ contains
                 first = arg_value(c, args(1))
                 v = whole_var(c, p, first)
                 if (v > 0) then
-                    if (needs_allocation_only(name) .and. p%vars(v)%is_alloc) &
+                    if (needs_allocation_only(name) .and. stateful(p%vars(v))) &
                         call alloc_use(c, p, s, v, e, 'inquired by '//name)
                     if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
                     p%vars(v)%reads = p%vars(v)%reads + 1
@@ -4511,7 +4599,7 @@ contains
         if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
         p%vars(v)%reads = p%vars(v)%reads + 1
         call mark_checked(s, v)
-        if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
+        if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'used')
         if (.not. p%vars(v)%track_def .or. .not. whole) return
         if (iand(s%df(v), DF_E) /= 0 .and. p%report) p%vars(v)%reads_entry = .true.
         if (iand(s%df(v), DF_U) == 0) return
@@ -4544,10 +4632,14 @@ contains
             return
         end if
         if (iand(bits, AL_E) /= 0 .and. p%report .and. p%sound .and. &
-            p%vars(v)%kind /= VK_LOCAL) then
+            p%vars(v)%kind /= VK_LOCAL .and. p%vars(v)%is_alloc) then
             call proc_add_fact(p%summary%requires, p%summary%nreq, &
                 summary_key(p%vars(v)), bits, '', loc_text(c, at))
             p%summary%requires(p%summary%nreq)%every_path = every_path(p)
+        end if
+        if (p%vars(v)%is_ptr) then
+            call pointer_use(c, p, s, v, at, what)
+            return
         end if
         if (iand(bits, AL_U) /= 0 .and. p%sound .and. .not. p%vars(v)%reported_alloc) &
             then
@@ -4568,6 +4660,163 @@ contains
 
         every_path = p%cond == 0 .and. .not. p%may_left
     end function every_path
+
+    subroutine pointer_use(c, p, s, v, at, what)
+        !! Pointer v must be associated, with a target that still exists.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: v, at
+        character(len=*), intent(in) :: what
+        integer :: bits
+
+        bits = s%al(v)
+        if (iand(bits, AL_U) /= 0 .and. iand(bits, AL_T) == 0 .and. p%sound .and. &
+            .not. p%vars(v)%reported_alloc) then
+            if (bits == AL_U) then
+                call report(c, p, SAFETY_LIFETIME_DEFINITE, at, 'pointer '// &
+                    p%vars(v)%name//' is '//what//' but not associated')
+            else
+                call report(c, p, SAFETY_LIFETIME_MAYBE, at, 'pointer '// &
+                    p%vars(v)%name//' is '//what//' but may not be associated')
+            end if
+            if (p%report) p%vars(v)%reported_alloc = .true.
+        else if (iand(s%pdg(v), PT_DANGLING) /= 0 .and. p%sound .and. &
+            .not. p%vars(v)%reported_alloc) then
+            if (s%pdg(v) == PT_DANGLING) then
+                call report(c, p, SAFETY_LIFETIME_DEFINITE, at, 'pointer '// &
+                    p%vars(v)%name//' is '//what//' after its target was deallocated')
+            else
+                call report(c, p, SAFETY_LIFETIME_MAYBE, at, 'pointer '// &
+                    p%vars(v)%name//' is '//what// &
+                    ' but its target may have been deallocated')
+            end if
+            if (p%report) p%vars(v)%reported_alloc = .true.
+        end if
+        s%al(v) = AL_A
+        if (s%pdg(v) /= 0) s%pdg(v) = PT_VALID
+    end subroutine pointer_use
+
+    subroutine target_freed(s, x, certain)
+        !! Storage of x goes away: pointers associated with it dangle.
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: x
+        logical, intent(in) :: certain
+        integer :: q
+
+        do q = 1, s%n
+            if (q == x) cycle
+            if (s%pt(q) /= x) cycle
+            if (certain) then
+                s%pdg(q) = PT_DANGLING
+            else
+                s%pdg(q) = ior(s%pdg(q), PT_DANGLING)
+            end if
+        end do
+    end subroutine target_freed
+
+    subroutine stmt_nullify(c, p, s, n, at)
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(nullify_node), intent(in) :: n
+        integer, intent(in) :: at
+        integer :: k, v
+
+        if (.not. allocated(n%pointer_indices)) return
+        call state_ensure(s, p%vars, p%nv)
+        do k = 1, size(n%pointer_indices)
+            v = whole_var(c, p, n%pointer_indices(k))
+            if (v == 0) then
+                call write_target(c, p, s, n%pointer_indices(k), at, .false., 0)
+                cycle
+            end if
+            s%al(v) = AL_U
+            s%pt(v) = 0
+            s%pdg(v) = 0
+            s%df(v) = DF_D
+            if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+            call race_write(c, p, v, at)
+        end do
+    end subroutine stmt_nullify
+
+    recursive subroutine stmt_pointer_assign(c, p, s, n, at)
+        !! p => t: association with t, or disassociation for null().
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(pointer_assignment_node), intent(in) :: n
+        integer, intent(in) :: at
+        integer :: v, t
+
+        call walk_reference(c, p, s, n%target_index)
+        v = whole_var(c, p, n%pointer_index)
+        if (v == 0) then
+            call write_target(c, p, s, n%pointer_index, at, .false., 0)
+            return
+        end if
+        call state_ensure(s, p%vars, p%nv)
+        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+        s%df(v) = DF_D
+        call race_write(c, p, v, at)
+        if (is_null_call(c, n%target_index)) then
+            s%al(v) = AL_U
+            s%pt(v) = 0
+            s%pdg(v) = 0
+            return
+        end if
+        s%al(v) = AL_A
+        s%pt(v) = 0
+        s%pdg(v) = 0
+        t = tracked(p, base_name_of(c, n%target_index))
+        if (t == 0 .or. t == v) return
+        if (p%vars(t)%is_ptr) then
+            ! Association with the target of another pointer.
+            s%pt(v) = s%pt(t)
+            s%pdg(v) = s%pdg(t)
+            if (s%pt(v) == 0 .and. p%vars(t)%kind /= VK_LOCAL) s%pt(v) = 0
+            return
+        end if
+        s%pt(v) = t
+        s%pdg(v) = PT_VALID
+    end subroutine stmt_pointer_assign
+
+    logical function is_null_call(c, e)
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: e
+
+        is_null_call = .false.
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (call_or_subscript_node)
+            is_null_call = lower(n%name) == 'null' .and. n%base_expr_index <= 0
+        type is (identifier_node)
+            is_null_call = lower(n%name) == 'null'
+        class default
+            continue
+        end select
+    end function is_null_call
+
+    logical function outlived_by(p, q, t)
+        !! Target t ceases to exist when the procedure returns while pointer
+        !! q survives it.
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: q, t
+
+        outlived_by = .false.
+        if (t <= 0) return
+        if (p%root) return
+        if (p%vars(t)%kind /= VK_LOCAL .or. p%vars(t)%is_save) return
+        if (p%vars(t)%block_line > 0) return
+        select case (p%vars(q)%kind)
+        case (VK_GLOBAL, VK_RESULT, VK_HOST)
+            outlived_by = .true.
+        case (VK_DUMMY)
+            outlived_by = p%vars(q)%intent /= 'in'
+        case (VK_LOCAL)
+            outlived_by = p%vars(q)%is_save
+        end select
+    end function outlived_by
 
     ! ------------------------------------------------------------------
     ! Calls
@@ -4839,7 +5088,7 @@ contains
         s%havoc = .true.
         do v = 1, p%nv
             if ((p%vars(v)%kind == VK_GLOBAL .or. p%vars(v)%kind == VK_HOST .or. &
-                p%vars(v)%is_save) .and. p%vars(v)%is_alloc) s%al(v) = AL_T
+                p%vars(v)%is_save) .and. stateful(p%vars(v))) s%al(v) = AL_T
         end do
     end subroutine unknown_call
 
@@ -4998,7 +5247,7 @@ contains
                         call race_write(c, p, v, at, maybe=.true.)
                     end if
                 else
-                    if (p%vars(v)%is_alloc .and. .not. dm%is_optional) &
+                    if (stateful(p%vars(v)) .and. .not. dm%is_optional) &
                         call alloc_use(c, p, s, v, at, 'passed to '//q%name)
                     call designator_subscripts(c, p, s, e)
                     if (actual_form(k) == FORM_ELEMENT) then
@@ -5046,8 +5295,31 @@ contains
         call apply_effects(p, s, q, dummy, actual_var, actual_form, args)
         call apply_globals(c, p, s, q, q%name, at)
         call apply_status_conditions(p, s, q, dummy, actual_var, actual_form, args)
+        call apply_stores(p, s, q, dummy, actual_var, actual_form, args)
         if (.not. q%returns) call state_dead(s)
     end subroutine known_call
+
+    subroutine apply_stores(p, s, q, dummy, actual_var, actual_form, args)
+        !! The callee left a module pointer associated with an actual.
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(sum_proc_t), intent(in) :: q
+        integer, intent(in) :: dummy(:), actual_var(:), actual_form(:), args(:)
+        integer :: k, x, g, none(0)
+
+        do k = 1, q%nstores
+            x = caller_var(p, q%stores(k)%key, args, dummy, actual_var, actual_form)
+            if (x == 0) cycle
+            if (p%vars(x)%is_ptr) cycle
+            g = caller_var(p, q%stores(k)%via, none, none, none, none)
+            if (g == 0) cycle
+            p%vars(g)%is_ptr = .true.
+            call state_ensure(s, p%vars, p%nv)
+            s%al(g) = AL_A
+            s%pt(g) = x
+            s%pdg(g) = PT_VALID
+        end do
+    end subroutine apply_stores
 
     subroutine apply_status_conditions(p, s, q, dummy, actual_var, actual_form, args)
         !! Outputs of the callee that depend on its status: correlate them
@@ -5227,7 +5499,7 @@ contains
                 call state_ensure(s, p%vars, p%nv)
                 do v = 1, p%nv
                     if ((p%vars(v)%kind == VK_GLOBAL .or. p%vars(v)%kind == VK_HOST) &
-                        .and. p%vars(v)%is_alloc) s%al(v) = AL_T
+                        .and. stateful(p%vars(v))) s%al(v) = AL_T
                 end do
                 s%havoc = .true.
                 cycle
@@ -5941,15 +6213,16 @@ contains
                 if (v == 0) return
                 call state_ensure(s, p%vars, p%nv)
                 s%df(v) = DF_D
-                if (p%vars(v)%is_alloc) s%al(v) = AL_T
+                if (stateful(p%vars(v))) s%al(v) = AL_T
                 return
             end if
-            if (lower(n%name) /= 'allocated' .or. .not. allocated(n%arg_indices)) &
+            if (lower(n%name) /= 'allocated' .and. lower(n%name) /= 'associated') &
                 return
+            if (.not. allocated(n%arg_indices)) return
             if (size(n%arg_indices) /= 1) return
             v = whole_var(c, p, arg_value(c, n%arg_indices(1)))
             if (v == 0) return
-            if (.not. p%vars(v)%is_alloc) return
+            if (.not. stateful(p%vars(v))) return
             call state_ensure(s, p%vars, p%nv)
             if (truth) then
                 if (s%al(v) == AL_U) then
