@@ -22,6 +22,8 @@ program test_safety_analysis
     call test_summary_round_trip()
     call test_unsafe_directive()
     call test_status_dependent_effects()
+    call test_lifetimes()
+    call test_components()
     call test_data_sharing()
 
     if (.not. all_passed) then
@@ -580,6 +582,114 @@ contains
             'index not injective in i')
         call expect_count(r, 2, 'injective indices, clauses, single, local')
     end subroutine test_data_sharing
+
+    subroutine test_lifetimes()
+        !! Pointers are non-owning references: their target must outlive
+        !! them, be associated when used and be freed only through a pointer.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module life'//nl// &
+            '    implicit none'//nl// &
+            '    real, pointer :: gp(:) => null()'//nl// &
+            '    real, target, allocatable :: store(:)'//nl// &
+            'contains'//nl// &
+            '    subroutine escape_local()'//nl// &
+            '        real, target :: local(4)'//nl// &
+            '        local = 1.0'//nl// &
+            '        gp => local'//nl// &
+            '    end subroutine escape_local'//nl// &
+            '    subroutine keep(x)'//nl// &
+            '        real, target, intent(in) :: x(:)'//nl// &
+            '        gp => x'//nl// &
+            '    end subroutine keep'//nl// &
+            '    subroutine caller()'//nl// &
+            '        real, target :: buffer(3)'//nl// &
+            '        buffer = 0.0'//nl// &
+            '        call keep(buffer)'//nl// &
+            '    end subroutine caller'//nl// &
+            '    subroutine after_free()'//nl// &
+            '        real, pointer :: p(:)'//nl// &
+            '        allocate (store(3))'//nl// &
+            '        p => store'//nl// &
+            '        deallocate (store)'//nl// &
+            '        print *, p(1)'//nl// &
+            '    end subroutine after_free'//nl// &
+            '    subroutine not_associated()'//nl// &
+            '        real, pointer :: p(:)'//nl// &
+            '        print *, p(1)'//nl// &
+            '    end subroutine not_associated'//nl// &
+            '    subroutine bad_free()'//nl// &
+            '        real, target :: t(3)'//nl// &
+            '        real, pointer :: p(:)'//nl// &
+            '        p => t'//nl// &
+            '        deallocate (p)'//nl// &
+            '    end subroutine bad_free'//nl// &
+            '    subroutine fine()'//nl// &
+            '        real, pointer :: p(:)'//nl// &
+            '        allocate (p(3))'//nl// &
+            '        p = 1.0'//nl// &
+            '        gp => store'//nl// &
+            '        if (associated(p)) deallocate (p)'//nl// &
+            '        nullify (p)'//nl// &
+            '    end subroutine fine'//nl// &
+            'end module life'//nl
+        call safety_check_source(source, 'life.f90', '', r)
+        call expect(r, SAFETY_LIFETIME_DEFINITE, 6, 'ceases to exist', 'local escapes')
+        call expect(r, SAFETY_LIFETIME_DEFINITE, 15, 'buffer', 'stored by callee')
+        call expect(r, SAFETY_LIFETIME_DEFINITE, 25, 'deallocated', 'use after free')
+        call expect(r, SAFETY_LIFETIME_DEFINITE, 29, 'not associated', 'no target')
+        call expect(r, SAFETY_LIFETIME_DEFINITE, 35, 'not allocated through', &
+            'freeing a non-pointer target')
+        call expect_count(r, 5, 'module targets, allocate, associated, nullify')
+        if (index(r%summary, 'stores arg:1 into=life::gp') == 0) &
+            call fail('summary lacks the stores record of keep')
+    end subroutine test_lifetimes
+
+    subroutine test_components()
+        !! Allocatable components of derived-type variables have their own
+        !! allocation state.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module comp'//nl// &
+            '    implicit none'//nl// &
+            '    type :: grid_t'//nl// &
+            '        real, allocatable :: x(:)'//nl// &
+            '    end type'//nl// &
+            '    type(grid_t) :: shared'//nl// &
+            'contains'//nl// &
+            '    subroutine local_use()'//nl// &
+            '        type(grid_t) :: g'//nl// &
+            '        g%x(1) = 1.0'//nl// &
+            '    end subroutine local_use'//nl// &
+            '    subroutine guarded(g)'//nl// &
+            '        type(grid_t), intent(inout) :: g'//nl// &
+            '        if (.not. allocated(g%x)) allocate (g%x(3))'//nl// &
+            '        g%x = 0.0'//nl// &
+            '    end subroutine guarded'//nl// &
+            '    subroutine outd(g)'//nl// &
+            '        type(grid_t), intent(out) :: g'//nl// &
+            '        print *, size(g%x)'//nl// &
+            '    end subroutine outd'//nl// &
+            '    subroutine init_shared()'//nl// &
+            '        allocate (shared%x(5))'//nl// &
+            '    end subroutine init_shared'//nl// &
+            'end module comp'//nl// &
+            'program use_comp'//nl// &
+            '    use comp'//nl// &
+            '    call init_shared()'//nl// &
+            '    shared%x = 1.0'//nl// &
+            'end program use_comp'//nl
+        call safety_check_source(source, 'comp.f90', '', r)
+        call expect(r, SAFETY_ALLOC_DEFINITE, 10, 'g%x is assigned', 'local component')
+        call expect(r, SAFETY_ALLOC_DEFINITE, 19, 'g%x is inquired', 'intent(out) component')
+        call expect_count(r, 2, 'guarded and allocated components')
+        if (index(r%summary, 'dtypes grid_t%x:1') == 0) &
+            call fail('summary lacks the allocatable component')
+    end subroutine test_components
 
     subroutine expect(r, code, line, text, what)
         type(safety_result_t), intent(in) :: r

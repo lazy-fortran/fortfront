@@ -68,6 +68,10 @@ module safety_summary
         integer :: status_arg = 0, status_value = 0
         type(sum_fact_t), allocatable :: cond(:)
         integer :: ncond = 0
+        !! Pointer dummies (key arg:i) whose target the procedure leaves
+        !! associated with a module pointer (via).
+        type(sum_fact_t), allocatable :: stores(:)
+        integer :: nstores = 0
     end type sum_proc_t
 
     type, public :: sum_generic_t
@@ -87,6 +91,8 @@ module safety_summary
         type(sum_generic_t), allocatable :: generics(:)
         integer :: ngen = 0
         character(len=:), allocatable :: unsafe_kinds
+        !! Allocatable components of derived types: ' type%comp:rank ...'.
+        character(len=:), allocatable :: dtypes
     end type sum_module_t
 
     type, public :: summary_set_t
@@ -132,6 +138,7 @@ contains
         index = set%nmod
         set%mods(index)%name = lower(trim(name))
         set%mods(index)%unsafe_kinds = ''
+        set%mods(index)%dtypes = ' '
         allocate (set%mods(index)%vars(4), set%mods(index)%procs(4))
         allocate (set%mods(index)%generics(2), set%mods(index)%uses(4))
     end subroutine summary_add_module
@@ -467,6 +474,7 @@ contains
                         text = text//nl
                     end associate
                 end do
+                if (allocated(m%dtypes)) call write_dtypes(m%dtypes, text)
                 do j = 1, m%ngen
                     text = text//'generic '//m%generics(j)%name
                     do k = 1, m%generics(j)%nspec
@@ -481,6 +489,30 @@ contains
             end associate
         end do
     end subroutine summary_write
+
+    subroutine write_dtypes(list, text)
+        !! Twenty entries per line keep records within the reader's limits.
+        character(len=*), intent(in) :: list
+        character(len=:), allocatable, intent(inout) :: text
+        character(len=:), allocatable :: rest, line
+        integer :: k, count
+
+        rest = adjustl(list)
+        line = ''
+        count = 0
+        do while (len_trim(rest) > 0)
+            k = index(rest, ' ')
+            line = line//' '//rest(1:k - 1)
+            rest = adjustl(rest(k:))
+            count = count + 1
+            if (count == 20) then
+                text = text//'dtypes'//line//new_line('a')
+                line = ''
+                count = 0
+            end if
+        end do
+        if (count > 0) text = text//'dtypes'//line//new_line('a')
+    end subroutine write_dtypes
 
     subroutine write_proc(p, text)
         type(sum_proc_t), intent(in) :: p
@@ -530,6 +562,9 @@ contains
                 token(p%requires(k)%via)//' path='// &
                 merge('all ', 'some', p%requires(k)%every_path)//' loc='// &
                 token(p%requires(k)%loc)//nl
+        end do
+        do k = 1, p%nstores
+            text = text//'stores '//p%stores(k)%key//' into='//p%stores(k)%via//nl
         end do
         do k = 1, p%nacc
             text = text//'access '//p%access(k)%key//' '// &
@@ -621,6 +656,11 @@ contains
                     var%value = ifield(words, nw, 'value')
                 end if
                 call module_add_var(set%mods(imod), var)
+            case ('dtypes')
+                if (imod == 0) cycle
+                do ip = 2, nw
+                    set%mods(imod)%dtypes = set%mods(imod)%dtypes//trim(words(ip))//' '
+                end do
             case ('generic')
                 if (imod == 0) cycle
                 do ip = 3, nw
@@ -679,6 +719,9 @@ contains
             case ('access')
                 call proc_add_fact(proc%access, proc%nacc, trim(words(2)), &
                     text_acc(trim(words(3))), untoken(field(words, nw, 'via')))
+            case ('stores')
+                call proc_add_fact(proc%stores, proc%nstores, trim(words(2)), 0, &
+                    field(words, nw, 'into'))
             case ('call')
                 call proc_add_fact(proc%calls, proc%ncall, trim(words(2)), 0, &
                     loc=untoken(field(words, nw, 'loc')))
