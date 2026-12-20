@@ -637,6 +637,30 @@ contains
         call expect(r, SAFETY_RACE_MAYBE, 32, 'shared variable w', &
             'thread number changed after it was taken')
         call expect_count(r, 1, 'loop indices, component elements, thread slots')
+        source = &
+            'subroutine device(n, a, total)'//nl// &
+            '    integer, intent(in) :: n'//nl// &
+            '    real, intent(inout) :: a(n)'//nl// &
+            '    real, intent(out) :: total'//nl// &
+            '    real :: t'//nl// &
+            '    integer :: i'//nl// &
+            '    total = 0'//nl// &
+            '    !$omp target teams distribute parallel do map(tofrom:a)'//nl// &
+            '    do i = 1, n'//nl// &
+            '        t = a(i)'//nl// &
+            '        a(i) = 2*t'//nl// &
+            '    end do'//nl// &
+            '    !$omp end target teams distribute parallel do'//nl// &
+            '    !$omp teams distribute private(t) reduction(+:total)'//nl// &
+            '    do i = 1, n'//nl// &
+            '        t = a(i)'//nl// &
+            '        total = total + t'//nl// &
+            '    end do'//nl// &
+            'end subroutine device'//nl
+        call safety_check_source(source, 'device.f90', '', r)
+        call expect(r, SAFETY_RACE_DEFINITE, 10, 'shared variable t', &
+            'combined target construct')
+        call expect_count(r, 1, 'private and reduction clauses of teams distribute')
     end subroutine test_sharing_precision
 
     subroutine test_disjoint_iterations()

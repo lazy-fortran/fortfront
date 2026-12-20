@@ -2685,10 +2685,10 @@ contains
             t = trim(adjustl(lower(c%lines(l)%s)))
             if (index(t, '!$omp') == 1) then
                 if (par > 0) reg(l) = nreg
-                t = trim(adjustl(t(6:)))
+                t = combined_head(trim(adjustl(t(6:))))
                 clauses = directive_clauses(c, l)
                 if (index(t, 'end ') == 1) then
-                    t = trim(adjustl(t(5:)))
+                    t = combined_head(trim(adjustl(t(5:))))
                     if (index(t, 'parallel') == 1 .and. index(t, 'parallel do') /= 1) then
                         par = max(0, par - 1)
                         if (index(t, 'parallel workshare') == 1) prot = max(0, prot - 1)
@@ -2752,6 +2752,32 @@ contains
         end do
     end subroutine scan_omp_regions
 
+    pure function combined_head(t) result(head)
+        !! The directive head t with the device and league levels of combined
+        !! constructs removed: `target teams distribute parallel do` and
+        !! `teams distribute` share loop iterations like `parallel do`, and
+        !! `teams` alone runs its region on several threads like `parallel`.
+        character(len=*), intent(in) :: t
+        character(len=:), allocatable :: head
+        logical :: teams
+
+        head = t
+        teams = .false.
+        if (index(head, 'target ') == 1) head = trim(adjustl(head(8:)))
+        if (index(head, 'teams ') == 1 .or. head == 'teams') then
+            teams = .true.
+            head = trim(adjustl(head(6:)))
+        end if
+        if (index(head, 'distribute ') == 1 .or. head == 'distribute') then
+            head = trim(adjustl(head(11:)))
+            if (index(head, 'parallel do') /= 1 .and. index(head, 'parallel loop') /= 1) &
+                head = 'parallel do '//head
+        else if (teams .and. index(head, 'parallel') /= 1) then
+            head = 'parallel '//head
+        end if
+        if (len(head) == 0) head = t
+    end function combined_head
+
     subroutine mark_parallel_do(c, l, last)
         !! The worksharing directive at line l applies to the DO statement
         !! that follows it and to as many nested loops as it collapses.
@@ -2766,7 +2792,7 @@ contains
                 first = k
                 exit
             end if
-            if (index(adjustl(lower(c%lines(k)%s)), '!$omp') /= 1) exit
+            if (index(adjustl(lower(c%lines(k)%s)), '!$') /= 1) exit
         end do
         if (first == 0) return
         text = ''
