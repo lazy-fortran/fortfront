@@ -5298,7 +5298,7 @@ contains
         character(len=*), intent(in) :: name
         integer, intent(in) :: args(:), at
         logical, intent(in), optional :: keep_globals
-        integer :: k, v, e
+        integer :: k, v, e, k2
         integer, allocatable :: subs(:)
         logical :: closed
 
@@ -5307,6 +5307,11 @@ contains
             v = tracked(p, base_name_of(c, e))
             if (v > 0 .and. is_designator(c, e)) then
                 call designator_subscripts(c, p, s, e)
+                k2 = comp_var(c, p, e)
+                if (k2 > 0) then
+                    call state_ensure(s, p%vars, p%nv)
+                    s%al(k2) = AL_T
+                end if
                 call clobber(p, s, v)
                 call subscripts_of(c, e, subs)
                 call race_write(c, p, v, at, subs=subs, maybe=.true.)
@@ -5454,7 +5459,7 @@ contains
         type(sum_proc_t), intent(in) :: q
         integer, intent(in) :: args(:), at
         integer, allocatable :: actual_var(:), actual_form(:), dummy(:), subs(:)
-        integer :: k, d, v, e
+        integer :: k, d, v, e, cv
         logical :: status_arg
 
         allocate (actual_var(size(args)), actual_form(size(args)), dummy(size(args)))
@@ -5478,7 +5483,11 @@ contains
                 status_arg = must_listed(q, dm%name) .or. &
                     (dm%intent == 'out' .and. index(dm%type_name, 'integer') == 1 &
                     .and. dm%rank == 0 .and. is_status_name(dm%name))
-                if (v == 0) then
+                cv = 0
+                if (v == 0) cv = comp_var(c, p, e)
+                if (cv > 0) then
+                    call component_actual(c, p, s, q, d, cv, e, at)
+                else if (v == 0) then
                     call walk_expr(c, p, s, e)
                 else if (dm%is_alloc .or. dm%is_ptr) then
                     call designator_subscripts(c, p, s, e)
@@ -5541,6 +5550,32 @@ contains
         call apply_stores(p, s, q, dummy, actual_var, actual_form, args)
         if (.not. q%returns) call state_dead(s)
     end subroutine known_call
+
+    subroutine component_actual(c, p, s, q, d, cv, e, at)
+        !! An allocatable component cv passed as actual e to dummy d of q.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(sum_proc_t), intent(in) :: q
+        integer, intent(in) :: d, cv, e, at
+        integer :: k, bits
+
+        call designator_subscripts(c, p, s, e)
+        call state_ensure(s, p%vars, p%nv)
+        if (q%args(d)%is_alloc .or. q%args(d)%is_ptr) then
+            if (iand(q%args(d)%access, ACC_W) == 0) return
+            bits = AL_T
+            do k = 1, q%neff
+                if (q%effects(k)%key /= 'arg:'//itoa(d)) cycle
+                bits = iand(q%effects(k)%bits, not(AL_E))
+                if (iand(q%effects(k)%bits, AL_E) /= 0) bits = ior(bits, s%al(cv))
+            end do
+            if (bits /= 0) s%al(cv) = bits
+        else
+            if (.not. q%args(d)%is_optional) call alloc_use(c, p, s, cv, at, &
+                'passed to '//q%name)
+        end if
+    end subroutine component_actual
 
     subroutine apply_stores(p, s, q, dummy, actual_var, actual_form, args)
         !! The callee left a module pointer associated with an actual.
