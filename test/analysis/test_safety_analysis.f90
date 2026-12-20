@@ -583,9 +583,11 @@ contains
             'end subroutine kernels'//nl
         call safety_check_source(source, 'sharing.f90', '', r)
         call expect(r, SAFETY_RACE_DEFINITE, 9, 'shared variable t', 'shared scalar')
+        call expect(r, SAFETY_RACE_MAYBE, 12, 'shared variable b', &
+            'iteration (i + 1)/2 reads b(2*i - 1)')
         call expect(r, SAFETY_RACE_MAYBE, 14, 'shared variable b', &
             'index not injective in i')
-        call expect_count(r, 2, 'injective indices, clauses, single, local')
+        call expect_count(r, 3, 'injective indices, clauses, single, local')
     end subroutine test_data_sharing
 
     subroutine test_sharing_precision()
@@ -607,7 +609,7 @@ contains
             '    subroutine action(s, n, y, w, g)'//nl// &
             '        type(strip_t), intent(in) :: s'//nl// &
             '        integer, intent(in) :: n'//nl// &
-            '        real, intent(inout) :: y(n, n), w(n, 8)'//nl// &
+            '        real, intent(inout) :: y(n, n), w(n, 8, 2)'//nl// &
             '        real, intent(in) :: g'//nl// &
             '        real :: nr'//nl// &
             '        integer :: i, j, t, u'//nl// &
@@ -627,8 +629,8 @@ contains
             '        u = u + 1'//nl// &
             '        !$omp do'//nl// &
             '        do j = 1, n'//nl// &
-            '            call fill(w(:, t), g)'//nl// &
-            '            call fill(w(:, u), g)'//nl// &
+            '            call fill(w(:, t, 1), g)'//nl// &
+            '            call fill(w(:, u, 2), g)'//nl// &
             '        end do'//nl// &
             '        !$omp end do'//nl// &
             '        !$omp end parallel'//nl// &
@@ -750,6 +752,28 @@ contains
         call expect_proof(r, 39, 'sat', 'sections of width 65 at step 64')
         call expect_proof(r, 50, 'unsat', 'rows of a nondecreasing rowptr')
         call expect_proof(r, 60, 'sat', 'rows without the requirement')
+        call safety_check_source( &
+            'subroutine stencil_adjoint(n, f_b, z_b)'//nl// &
+            '    integer, intent(in) :: n'//nl// &
+            '    real, intent(in) :: f_b(n)'//nl// &
+            '    real, intent(inout) :: z_b(0:n + 1)'//nl// &
+            '    integer :: i'//nl// &
+            '    !$omp parallel do'//nl// &
+            '    do i = 1, n'//nl// &
+            '        z_b(i - 1) = z_b(i - 1) + f_b(i)'//nl// &
+            '        z_b(i + 1) = z_b(i + 1) + f_b(i)'//nl// &
+            '    end do'//nl// &
+            '    !$omp end parallel do'//nl// &
+            '    !$omp parallel do'//nl// &
+            '    do i = 1, n'//nl// &
+            '        z_b(i) = z_b(i) + f_b(i)'//nl// &
+            '    end do'//nl// &
+            '    !$omp end parallel do'//nl// &
+            'end subroutine stencil_adjoint'//nl, 'stencil.f90', '', r)
+        call expect(r, SAFETY_RACE_MAYBE, 8, 'shared variable z_b', &
+            'iteration i + 2 writes z_b(i + 1) as well')
+        call expect_proof(r, 8, 'sat', 'scatter with neighbouring offsets')
+        call expect_count(r, 2, 'one subscript for every reference is race-free')
     end subroutine test_disjoint_iterations
 
     subroutine expect_proof(res, line, answer, what)
