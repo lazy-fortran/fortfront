@@ -3755,7 +3755,7 @@ contains
             r%nloop = m
             r%loops(m) = node
         end do
-        name = p%vars(v)%name
+        name = written_path(c, p, v, subs(1))
         call array_references(c, r, name, refs, whole)
         if (whole .or. size(refs) == 0) return
         call race_definitions(c, p, r)
@@ -3832,7 +3832,7 @@ contains
         call do_extent(c, r%first, r%last, var)
         r%loops(1) = do_node_at(c, r%first)
         if (r%loops(1) == 0) return
-        call array_references(c, r, lower(strip_at(p%vars(v)%name)), refs, whole)
+        call array_references(c, r, written_path(c, p, v, e), refs, whole)
         if (whole) return
         j = at_ref()
         if (j > 0) then
@@ -3964,6 +3964,10 @@ contains
 
         allocate (refs(0))
         whole = .false.
+        if (index(name, '%') > 0) then
+            call component_references(c, r, name, refs, whole)
+            return
+        end if
         do k = 1, c%arena%entry_count
             if (.not. allocated(c%arena%entries(k)%node)) cycle
             if (c%arena%entries(k)%node%line < r%first .or. &
@@ -4024,6 +4028,114 @@ contains
             end select
         end function inquired
     end subroutine array_references
+
+    subroutine component_references(c, r, path, refs, whole)
+        !! References to the component path (`x%a`) in the parallel loop:
+        !! elements and sections of it in refs; whole when the loop references
+        !! it, or an object holding it, otherwise. Other components of the same
+        !! object do not overlap it.
+        type(file_ctx_t), intent(in) :: c
+        type(race_ctx_t), intent(in) :: r
+        character(len=*), intent(in) :: path
+        integer, allocatable, intent(inout) :: refs(:)
+        logical, intent(inout) :: whole
+        character(len=:), allocatable :: here, root
+        integer :: k, up
+
+        root = path(1:index(path, '%') - 1)
+        do k = 1, c%arena%entry_count
+            if (.not. allocated(c%arena%entries(k)%node)) cycle
+            if (c%arena%entries(k)%node%line < r%first .or. &
+                c%arena%entries(k)%node%line > r%last) cycle
+            if (.not. within(c, k, r%loops(1))) cycle
+            up = c%arena%entries(k)%parent_index
+            select type (n => c%arena%entries(k)%node)
+            type is (call_or_subscript_node)
+                if (n%base_expr_index <= 0) cycle
+                here = lower(designator_path(c, k))
+                if (here == path) then
+                    if (allocated(n%arg_indices)) then
+                        refs = [refs, k]
+                    else
+                        whole = .true.
+                    end if
+                else if (holds(here)) then
+                    whole = .true.
+                end if
+            type is (array_slice_node)
+                here = lower(designator_path(c, n%array_index))
+                if (here == path) then
+                    refs = [refs, k]
+                else if (holds(here)) then
+                    whole = .true.
+                end if
+            type is (component_access_node)
+                if (base_of(up, k)) cycle
+                here = lower(designator_path(c, k))
+                if (here == path .or. holds(here)) whole = .true.
+            type is (identifier_node)
+                if (lower(n%name) /= root) cycle
+                if (base_of(up, k)) cycle
+                whole = .true.
+            class default
+                continue
+            end select
+        end do
+    contains
+        logical function holds(other)
+            !! other designates an object that contains path.
+            character(len=*), intent(in) :: other
+
+            holds = index(path, other//'%') == 1
+        end function holds
+
+        logical function base_of(parent, child)
+            !! child is the base of the designator parent, not a reference.
+            integer, intent(in) :: parent, child
+
+            base_of = .false.
+            if (.not. has(c, parent)) return
+            select type (q => c%arena%entries(parent)%node)
+            type is (component_access_node)
+                base_of = q%base_expr_index == child
+            type is (call_or_subscript_node)
+                base_of = q%base_expr_index == child
+            type is (array_slice_node)
+                base_of = q%array_index == child
+            class default
+                continue
+            end select
+        end function base_of
+    end subroutine component_references
+
+    function written_path(c, p, v, e) result(path)
+        !! `x%a` when the subscript e belongs to an element or section of a
+        !! component, else the name of v.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: v, e
+        character(len=:), allocatable :: path
+        integer :: up
+
+        path = lower(strip_at(p%vars(v)%name))
+        if (e < 1 .or. e > c%arena%entry_count) return
+        up = c%arena%entries(e)%parent_index
+        if (.not. has(c, up)) return
+        select type (n => c%arena%entries(up)%node)
+        type is (call_or_subscript_node)
+            if (n%base_expr_index > 0) path = lower(designator_path(c, up))
+        type is (array_slice_node)
+            select type (b => c%arena%entries(n%array_index)%node)
+            type is (identifier_node)
+                continue
+            class default
+                path = lower(designator_path(c, n%array_index))
+            end select
+        class default
+            continue
+        end select
+        if (len(path) == 0) path = lower(strip_at(p%vars(v)%name))
+    end function written_path
 
     logical function within(c, k, top)
         !! Node k lies in the subtree of node top (orphan nodes do not).
