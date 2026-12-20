@@ -13,6 +13,7 @@ module frontend_compiler_diagnostics
 
     integer, parameter, public :: DIAGNOSTIC_PHASE_PARSER = 1
     integer, parameter, public :: DIAGNOSTIC_PHASE_SEMANTIC = 2
+    integer, parameter, public :: DIAGNOSTIC_PHASE_SAFETY = 3
     integer, parameter, public :: DIAGNOSTIC_CODE_PARSER = ERROR_PARSER
     integer, parameter, public :: DIAGNOSTIC_CODE_SEMANTIC = ERROR_SEMANTIC
 
