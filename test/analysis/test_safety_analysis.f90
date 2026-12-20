@@ -29,6 +29,7 @@ program test_safety_analysis
     call test_sharing_precision()
     call test_disjoint_iterations()
     call test_deep_use_chain()
+    call test_loop_outputs()
     call test_definite_precision()
 
     if (.not. all_passed) then
@@ -804,6 +805,28 @@ contains
         call expect(r, SAFETY_ALLOC_DEFINITE, 36, 'deep is assigned', &
             'variable eight modules down')
     end subroutine test_deep_use_chain
+
+    subroutine test_loop_outputs()
+        !! A counted loop over the extent of several outputs defines all of
+        !! them: zero trips mean every one is empty.
+        type(safety_result_t) :: r
+
+        call safety_check_source( &
+            'subroutine columns(n, x, f, g, h)'//nl// &
+            '    integer, intent(in) :: n'//nl// &
+            '    real, intent(in) :: x(n)'//nl// &
+            '    real, intent(out) :: f(n), g(n), h(n + 1)'//nl// &
+            '    integer :: i'//nl// &
+            '    do i = 1, n'//nl// &
+            '        f(i) = x(i)'//nl// &
+            '        g(i) = 2*x(i)'//nl// &
+            '        h(i) = 3*x(i)'//nl// &
+            '    end do'//nl// &
+            'end subroutine columns'//nl, 'columns.f90', '', r)
+        call expect(r, SAFETY_UNDEF_MAYBE, 1, 'intent(out) h of columns', &
+            'h has one element more than the loop covers')
+        call expect_count(r, 1, 'f and g have the extent of the loop')
+    end subroutine test_loop_outputs
 
     subroutine test_lifetimes()
         !! Pointers are non-owning references: their target must outlive
