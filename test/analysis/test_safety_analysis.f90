@@ -22,6 +22,7 @@ program test_safety_analysis
     call test_summary_round_trip()
     call test_unsafe_directive()
     call test_status_dependent_effects()
+    call test_data_sharing()
 
     if (.not. all_passed) then
         print '(a)', 'Some safety analysis tests failed'
@@ -531,6 +532,54 @@ contains
             index(r%summary, 'proc fail kind=subroutine public=1 sound=1 returns=0') &
             == 0) call fail('summary lacks status, cond or returns records')
     end subroutine test_status_dependent_effects
+
+    subroutine test_data_sharing()
+        !! Variables of the procedure written by parallel iterations need a
+        !! private, local or reduction clause unless each iteration writes its
+        !! own element.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'subroutine kernels(a, b, n)'//nl// &
+            '    integer, intent(in) :: n'//nl// &
+            '    real, intent(inout) :: a(n), b(n)'//nl// &
+            '    real :: t, total'//nl// &
+            '    integer :: i, j'//nl// &
+            '    total = 0.0'//nl// &
+            '    !$omp parallel do'//nl// &
+            '    do i = 1, n'//nl// &
+            '        t = a(i)*2.0'//nl// &
+            '        a(i) = t'//nl// &
+            '        do j = 1, 3'//nl// &
+            '            b(2*i - 1) = b(i) + j'//nl// &
+            '        end do'//nl// &
+            '        b(i/2) = 0.0'//nl// &
+            '    end do'//nl// &
+            '    !$omp end parallel do'//nl// &
+            '    !$omp parallel do private(t) reduction(+:total)'//nl// &
+            '    do i = 1, n'//nl// &
+            '        t = a(i)'//nl// &
+            '        total = total + t'//nl// &
+            '    end do'//nl// &
+            '    !$omp end parallel do'//nl// &
+            '    !$omp parallel'//nl// &
+            '    !$omp single'//nl// &
+            '    total = 1.0'//nl// &
+            '    !$omp end single'//nl// &
+            '    !$omp end parallel'//nl// &
+            '    do concurrent (i = 1:n) local(t)'//nl// &
+            '        t = a(i)'//nl// &
+            '        a(i) = t'//nl// &
+            '    end do'//nl// &
+            '    print *, total'//nl// &
+            'end subroutine kernels'//nl
+        call safety_check_source(source, 'sharing.f90', '', r)
+        call expect(r, SAFETY_RACE_DEFINITE, 9, 'shared variable t', 'shared scalar')
+        call expect(r, SAFETY_RACE_MAYBE, 14, 'shared variable b', &
+            'index not injective in i')
+        call expect_count(r, 2, 'injective indices, clauses, single, local')
+    end subroutine test_data_sharing
 
     subroutine expect(r, code, line, text, what)
         type(safety_result_t), intent(in) :: r
