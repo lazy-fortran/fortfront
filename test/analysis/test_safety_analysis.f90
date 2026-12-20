@@ -96,6 +96,24 @@ contains
         call expect(prog, SAFETY_ALLOC_MAYBE, 6, 'm_e may not be allocated', &
             'program reads the module summary')
         call expect(prog, SAFETY_ALLOC_MAYBE, 6, 'main > update', 'call chain')
+        call safety_check_source( &
+            'program main'//nl// &
+            '    use fields, only: update'//nl// &
+            '    use setup, only: init'//nl// &
+            '    call init()'//nl// &
+            '    call update(.true.)'//nl// &
+            'end program main'//nl, 'main.f90', lib%summary, prog, closed)
+        call expect_count(prog, 0, 'a module without summary may allocate')
+        call safety_check_source( &
+            'module wrapper'//nl// &
+            'contains'//nl// &
+            '    subroutine prepare()'//nl// &
+            '        use setup, only: init'//nl// &
+            '        call init()'//nl// &
+            '    end subroutine prepare'//nl// &
+            'end module wrapper'//nl, 'wrapper.f90', '', lib, closed)
+        if (index(lib%summary, 'effect * exit=T') == 0) &
+            call fail('a call into a module without summary is not passed on')
     end subroutine test_allocation_across_files
 
     subroutine test_zero_size_and_bounds()
