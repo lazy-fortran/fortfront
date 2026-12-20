@@ -1078,6 +1078,7 @@ contains
                         if (bits /= AL_E) call proc_add_fact(q%effects, q%neff, &
                             summary_key(var), bits)
                     end if
+                    if (var%is_param) var%access = iand(var%access, ACC_R)
                     if (var%kind /= VK_DUMMY .and. var%access /= 0) &
                         call proc_add_fact(q%access, q%nacc, var%key, var%access, &
                             merge=.true.)
@@ -5024,6 +5025,8 @@ contains
             di = dummy(i)
             if (di < 1 .or. di > q%nargs) cycle
             if (exempt(q%args(di), p%vars(actual_var(i)))) cycle
+            ! A named constant has no storage to alias.
+            if (p%vars(actual_var(i))%is_param) cycle
             do j = i + 1, size(args)
                 if (actual_var(j) /= actual_var(i)) cycle
                 dj = dummy(j)
