@@ -21,6 +21,7 @@ program test_safety_analysis
     call test_overflow()
     call test_summary_round_trip()
     call test_unsafe_directive()
+    call test_status_dependent_effects()
 
     if (.not. all_passed) then
         print '(a)', 'Some safety analysis tests failed'
@@ -438,6 +439,98 @@ contains
         if (index(r%summary, 'unsafe global:counter%20shared%20by%20design') == 0) &
             call fail('summary lacks the unsafe inventory entry')
     end subroutine test_unsafe_directive
+
+    subroutine test_status_dependent_effects()
+        !! Outputs a callee provides only on success are complete after the
+        !! caller checks the status; a callee that never returns ends the
+        !! path; an absent optional dummy and an empty array need nothing.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module status_effects'//nl// &
+            '    implicit none'//nl// &
+            'contains'//nl// &
+            '    subroutine make(n, x, values, status)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable, intent(out) :: x(:)'//nl// &
+            '        real, intent(out) :: values(3)'//nl// &
+            '        integer, intent(out) :: status'//nl// &
+            '        status = 1'//nl// &
+            '        if (n < 1) return'//nl// &
+            '        allocate (x(n))'//nl// &
+            '        values = 0.0'//nl// &
+            '        status = 0'//nl// &
+            '    end subroutine make'//nl// &
+            '    subroutine fail()'//nl// &
+            '        error stop 1'//nl// &
+            '    end subroutine fail'//nl// &
+            '    subroutine checked(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable :: x(:)'//nl// &
+            '        real :: values(3)'//nl// &
+            '        integer :: st'//nl// &
+            '        call make(n, x, values, st)'//nl// &
+            '        if (st /= 0) call fail()'//nl// &
+            '        x = 1.0'//nl// &
+            '        print *, values'//nl// &
+            '    end subroutine checked'//nl// &
+            '    subroutine unchecked(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable :: x(:)'//nl// &
+            '        real :: values(3)'//nl// &
+            '        integer :: st'//nl// &
+            '        call make(n, x, values, st)'//nl// &
+            '        x = 1.0'//nl// &
+            '        print *, values, st'//nl// &
+            '    end subroutine unchecked'//nl// &
+            '    subroutine logical_status(n, x, ok)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, intent(out) :: x'//nl// &
+            '        logical, intent(out) :: ok'//nl// &
+            '        ok = .false.'//nl// &
+            '        if (n < 1) return'//nl// &
+            '        x = 2.0'//nl// &
+            '        ok = .true.'//nl// &
+            '    end subroutine logical_status'//nl// &
+            '    subroutine logical_caller(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real :: x'//nl// &
+            '        logical :: ok'//nl// &
+            '        call logical_status(n, x, ok)'//nl// &
+            '        if (.not. ok) return'//nl// &
+            '        print *, x'//nl// &
+            '    end subroutine logical_caller'//nl// &
+            '    subroutine optional_out(a, b)'//nl// &
+            '        real, intent(in) :: a'//nl// &
+            '        real, intent(out), optional :: b'//nl// &
+            '        if (present(b)) b = 0.0'//nl// &
+            '        if (present(b)) b = b + a'//nl// &
+            '    end subroutine optional_out'//nl// &
+            '    subroutine fill(p, n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, intent(out) :: p(:)'//nl// &
+            '        real :: q(n)'//nl// &
+            '        integer :: i'//nl// &
+            '        do i = 1, size(p)'//nl// &
+            '            p(i) = 1.0'//nl// &
+            '        end do'//nl// &
+            '        do i = 1, n'//nl// &
+            '            q(i) = 2.0'//nl// &
+            '        end do'//nl// &
+            '        print *, q'//nl// &
+            '    end subroutine fill'//nl// &
+            'end module status_effects'//nl
+        call safety_check_source(source, 'status_effects.f90', '', r)
+        call expect(r, SAFETY_ALLOC_MAYBE, 34, 'x is assigned', 'status not checked')
+        call expect(r, SAFETY_UNDEF_MAYBE, 35, 'values may be used', &
+            'output of a failed call')
+        call expect_count(r, 2, 'checked status, logical status, present, empty array')
+        if (index(r%summary, 'status arg:4 eq=0') == 0 .or. &
+            index(r%summary, 'cond arg:2 al_in=A al_out=U') == 0 .or. &
+            index(r%summary, 'proc fail kind=subroutine public=1 sound=1 returns=0') &
+            == 0) call fail('summary lacks status, cond or returns records')
+    end subroutine test_status_dependent_effects
 
     subroutine expect(r, code, line, text, what)
         type(safety_result_t), intent(in) :: r

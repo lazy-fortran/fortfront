@@ -100,6 +100,9 @@ module safety_analysis
         type(loop_t), allocatable :: loops(:)
         integer :: nloop = 0
         type(fstate_t) :: ret
+        ! Every state that leaves the procedure normally, for status effects.
+        type(fstate_t), allocatable :: exits(:)
+        integer :: nexit = 0
         logical :: unsafe_race = .false.
         ! Nesting depth of conditionally executed code, and whether the
         ! procedure may already have returned: a use with cond == 0 and no
@@ -747,12 +750,14 @@ contains
         c%units(u)%state = 1
         p%unit = u
         p%root = c%units(u)%is_program
-        allocate (p%vars(32), p%scope(32), p%loops(8))
+        allocate (p%vars(32), p%scope(32), p%loops(8), p%exits(4))
         call build_vars(c, p, u, body)
         call state_init(s, p%vars, p%nv)
         p%ret%live = .false.
         call walk_block(c, p, s, body)
+        if (s%live) call add_exit(p, s)
         call state_join(s, p%ret, p%vars, p%nv)
+        call choose_status(p)
         call exit_checks(c, p, u, s)
         call finish_summary(c, p, u, s)
         if (.not. c%units(u)%is_program) then
@@ -771,6 +776,158 @@ contains
         end if
         c%units(u)%state = 2
     end subroutine analyze_unit
+
+    subroutine add_exit(p, s)
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(in) :: s
+        type(fstate_t), allocatable :: grown(:)
+
+        if (.not. s%live) return
+        if (p%nexit == size(p%exits)) then
+            allocate (grown(2*size(p%exits)))
+            grown(1:p%nexit) = p%exits(1:p%nexit)
+            call move_alloc(grown, p%exits)
+        end if
+        p%nexit = p%nexit + 1
+        p%exits(p%nexit) = s
+    end subroutine add_exit
+
+    subroutine choose_status(p)
+        !! A scalar integer or logical dummy that is constant on every exit
+        !! and whose value separates the exits that allocate or define the
+        !! outputs from those that do not reports success or failure. The
+        !! effects that depend on it go to the summary as cond records.
+        type(proc_ctx_t), intent(inout) :: p
+        integer :: v, e, best_v, best_c, best_score, score, candidate
+        logical :: constant
+
+        best_score = 0
+        best_v = 0
+        best_c = 0
+        if (p%nexit < 2 .or. .not. p%sound) return
+        do e = 1, p%nexit
+            call state_ensure(p%exits(e), p%vars, p%nv)
+        end do
+        do v = 1, p%nv
+            associate (var => p%vars(v))
+                if (var%kind /= VK_DUMMY .or. var%rank /= 0) cycle
+                if (.not. (var%is_int .or. var%is_bool)) cycle
+                if (var%intent /= 'out' .and. var%intent /= 'inout') cycle
+                if (var%ambiguous) cycle
+            end associate
+            constant = .true.
+            do e = 1, p%nexit
+                if (p%exits(e)%lo(v) /= p%exits(e)%hi(v) .or. &
+                    p%exits(e)%lo(v) == NEG .or. p%exits(e)%hi(v) == POS) &
+                    constant = .false.
+            end do
+            if (.not. constant) cycle
+            do e = 1, p%nexit
+                candidate = p%exits(e)%lo(v)
+                score = status_score(p, v, candidate)
+                if (score > best_score) then
+                    best_score = score
+                    best_v = v
+                    best_c = candidate
+                end if
+            end do
+        end do
+        if (best_v == 0) return
+        p%summary%status_arg = p%vars(best_v)%arg_pos
+        p%summary%status_value = best_c
+        call status_conditions(p, best_v, best_c)
+    end subroutine choose_status
+
+    integer function status_score(p, w, value) result(score)
+        !! Number of outputs that are complete when w == value and incomplete
+        !! otherwise.
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: w, value
+        integer :: x, al_in, al_out, df_in, df_out
+
+        score = 0
+        do x = 1, p%nv
+            if (.not. is_output(p%vars(x))) cycle
+            call outcome_bits(p, w, value, x, al_in, al_out, df_in, df_out)
+            if (.not. p%vars(x)%is_alloc) then
+                al_in = 0
+                al_out = 0
+            end if
+            if ((al_in == AL_A .and. iand(al_out, AL_U) /= 0) .or. &
+                (df_in == DF_D .and. iand(df_out, DF_U) /= 0)) score = score + 1
+        end do
+    end function status_score
+
+    logical function is_output(var)
+        type(var_t), intent(in) :: var
+
+        is_output = .false.
+        if (var%ambiguous) return
+        if (var%kind == VK_GLOBAL .and. var%is_alloc) is_output = .true.
+        if (var%kind == VK_DUMMY .and. (var%is_alloc .or. (var%track_def .and. &
+            var%intent == 'out'))) is_output = .true.
+    end function is_output
+
+    subroutine outcome_bits(p, w, value, x, al_in, al_out, df_in, df_out)
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: w, value, x
+        integer, intent(out) :: al_in, al_out, df_in, df_out
+        integer :: e
+
+        al_in = 0
+        al_out = 0
+        df_in = 0
+        df_out = 0
+        do e = 1, p%nexit
+            if (p%exits(e)%lo(w) == value) then
+                al_in = ior(al_in, p%exits(e)%al(x))
+                df_in = ior(df_in, p%exits(e)%df(x))
+            else
+                al_out = ior(al_out, p%exits(e)%al(x))
+                df_out = ior(df_out, p%exits(e)%df(x))
+            end if
+        end do
+    end subroutine outcome_bits
+
+    subroutine status_conditions(p, w, value)
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: w, value
+        integer :: x, al_in, al_out, df_in, df_out
+
+        do x = 1, p%nv
+            if (.not. is_output(p%vars(x))) cycle
+            call outcome_bits(p, w, value, x, al_in, al_out, df_in, df_out)
+            if (p%vars(x)%is_alloc .and. iand(ior(al_in, al_out), AL_T) /= 0) cycle
+            if (.not. p%vars(x)%is_alloc) then
+                al_in = 0
+                al_out = 0
+            end if
+            if (.not. (p%vars(x)%track_def .and. p%vars(x)%kind == VK_DUMMY)) then
+                df_in = 0
+                df_out = 0
+            end if
+            if (al_in == al_out .and. df_in == df_out) cycle
+            call proc_add_fact(p%summary%cond, p%summary%ncond, &
+                summary_key(p%vars(x)), al_in)
+            p%summary%cond(p%summary%ncond)%out_bits = al_out
+            p%summary%cond(p%summary%ncond)%in_df = df_in
+            p%summary%cond(p%summary%ncond)%out_df = df_out
+        end do
+    end subroutine status_conditions
+
+    logical function defined_on_success(p, x)
+        !! Output x is defined on every exit that reports success.
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: x
+        integer :: k
+
+        defined_on_success = .false.
+        if (p%summary%status_arg == 0) return
+        do k = 1, p%summary%ncond
+            if (p%summary%cond(k)%key /= summary_key(p%vars(x))) cycle
+            defined_on_success = p%summary%cond(k)%in_df == DF_D
+        end do
+    end function defined_on_success
 
     subroutine exit_checks(c, p, u, s)
         !! At the exit of the procedure: function results and intent(out)
@@ -793,7 +950,8 @@ contains
                             trim(kind_word(var))//' '//var%name//' of '// &
                             c%units(u)%name//' is never defined')
                     else if (iand(s%df(v), DF_U) /= 0 .and. .not. (var%kind == &
-                        VK_DUMMY .and. has_status_dummy(p))) then
+                        VK_DUMMY .and. (has_status_dummy(p) .or. &
+                        defined_on_success(p, v)))) then
                         ! Outputs may stay undefined on paths that report an
                         ! error through a status dummy.
                         call report(c, p, SAFETY_UNDEF_MAYBE, c%units(u)%node, &
@@ -872,6 +1030,7 @@ contains
             if (c%units(u)%is_function) q%kind = 'function'
             q%is_public = c%units(u)%is_public
             q%sound = p%sound
+            q%returns = s%live .or. .not. p%sound
             if (.not. allocated(q%result_name)) q%result_name = ''
             if (.not. allocated(q%result_type)) q%result_type = ''
             if (.not. allocated(q%unsafe_kinds)) q%unsafe_kinds = ''
@@ -919,6 +1078,7 @@ contains
                         if (bits /= AL_E) call proc_add_fact(q%effects, q%neff, &
                             summary_key(var), bits)
                     end if
+                    if (var%is_param) var%access = iand(var%access, ACC_R)
                     if (var%kind /= VK_DUMMY .and. var%access /= 0) &
                         call proc_add_fact(q%access, q%nacc, var%key, var%access, &
                             merge=.true.)
@@ -1277,6 +1437,7 @@ contains
         p%vars(v)%has_value = sv%has_value
         p%vars(v)%value = sv%value
         p%vars(v)%is_int = index(sv%type_name, 'integer') == 1 .and. sv%rank == 0
+        p%vars(v)%is_bool = index(sv%type_name, 'logical') == 1 .and. sv%rank == 0
         p%vars(v)%is_default_int = sv%type_name == 'integer'
         p%vars(v)%init_al = AL_T
         if (sv%is_alloc) p%vars(v)%init_al = AL_E
@@ -1775,6 +1936,7 @@ contains
             var%is_value = n%is_value
             var%is_derived = .not. is_intrinsic_type(var%type_name)
             var%is_int = index(var%type_name, 'integer') == 1 .and. var%rank == 0
+            var%is_bool = index(var%type_name, 'logical') == 1 .and. var%rank == 0
             var%is_default_int = var%type_name == 'integer'
             if (allocated(n%intent)) var%intent = lower(trim(n%intent))
             if (n%is_parameter .and. var%is_int .and. n%initializer_index > 0) then
@@ -2252,6 +2414,7 @@ contains
             call stmt_exit(p, s, n%label, .false.)
         type is (return_node)
             call state_join(p%ret, s, p%vars, p%nv)
+            if (p%report) call add_exit(p, s)
             call state_dead(s)
             p%may_left = .true.
         type is (stop_node)
@@ -2384,8 +2547,10 @@ contains
         integer :: k
 
         s%sub(v) = NOSYM
+        s%cw(v) = 0
         do k = 1, s%n
             if (s%sub(k) == v) s%sub(k) = NOSYM
+            if (s%cw(k) == v) s%cw(k) = 0
         end do
         where (s%elb(:, 1:s%n) == v) s%elb(:, 1:s%n) = NOSYM
         where (s%eub(:, 1:s%n) == v) s%eub(:, 1:s%n) = NOSYM
@@ -2437,7 +2602,7 @@ contains
         type is (identifier_node)
             v = tracked(p, t%name)
             if (v == 0) return
-            if (.not. p%vars(v)%is_int) return
+            if (.not. (p%vars(v)%is_int .or. p%vars(v)%is_bool)) return
             s%lo(v) = lo
             s%hi(v) = hi
             if (sym > 0 .and. sym /= v) then
@@ -3296,7 +3461,8 @@ contains
             label = c%arena%entries(i)%node%construct_name
     end function construct_label
 
-    recursive subroutine loop_body(c, p, s, body, head, after_cond, label, entry_fix)
+    recursive subroutine loop_body(c, p, s, body, head, after_cond, label, entry_fix, &
+            empty)
         !! Fixed point of a loop body: s is the state before the loop; on
         !! return s is the state after it. head refines the state at the top
         !! of each iteration (loop variable ranges, DO WHILE condition);
@@ -3308,6 +3474,7 @@ contains
         integer, intent(in) :: head, after_cond
         character(len=*), intent(in) :: label
         type(fstate_t), intent(in) :: entry_fix
+        integer, intent(in), optional :: empty
         type(fstate_t) :: top, iter, previous, out, zero
         logical :: saved
         integer :: round, k
@@ -3340,6 +3507,14 @@ contains
         out = p%loops(p%nloop)%brk
         p%nloop = p%nloop - 1
         zero = s
+        if (present(empty)) then
+            ! Zero trips over the extent of an array: the array is empty and
+            ! so has nothing left undefined.
+            if (empty > 0 .and. zero%live) then
+                call state_ensure(zero, p%vars, p%nv)
+                zero%df(empty) = DF_D
+            end if
+        end if
         if (after_cond > 0) then
             ! DO WHILE: leaves when the condition is false at any head.
             call state_join(zero, iter, p%vars, p%nv)
@@ -3511,7 +3686,8 @@ contains
         else if (runs) then
             call loop_body(c, p, s, body, v, -2, construct_label(c, i_of(n)), entry)
         else
-            call loop_body(c, p, s, body, v, 0, construct_label(c, i_of(n)), entry)
+            call loop_body(c, p, s, body, v, 0, construct_label(c, i_of(n)), entry, &
+                empty_over(c, p, s, n))
         end if
         if (v > 0 .and. s%live) then
             s%lo(v) = NEG
@@ -3525,6 +3701,50 @@ contains
             i_of = node_index(c, node%line, node%column)
         end function i_of
     end subroutine stmt_do
+
+    integer function empty_over(c, p, s, n) result(x)
+        !! Array whose extent the counted loop runs over: `do i = 1, size(x)`
+        !! or bounds equal to an extent of x. Zero trips mean x is empty.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(do_loop_node), intent(in) :: n
+        integer :: s1, o1, s2, o2, d, v
+
+        x = 0
+        if (n%step_expr_index > 0) return
+        if (.not. has(c, n%end_expr_index)) return
+        select type (e => c%arena%entries(n%end_expr_index)%node)
+        type is (call_or_subscript_node)
+            if (lower(e%name) == 'size' .and. allocated(e%arg_indices)) then
+                if (size(e%arg_indices) <= 2) then
+                    call affine(c, p, s, n%start_expr_index, s1, o1)
+                    if (.not. (s1 == 0 .and. o1 == 1)) return
+                    x = whole_var(c, p, arg_value(c, e%arg_indices(1)))
+                    if (x > 0) then
+                        if (p%vars(x)%rank == 0) x = 0
+                    end if
+                    return
+                end if
+            end if
+        class default
+            continue
+        end select
+        call affine(c, p, s, n%start_expr_index, s1, o1)
+        call affine(c, p, s, n%end_expr_index, s2, o2)
+        if (s1 == NOSYM .or. s2 == NOSYM .or. s2 == 0) return
+        call state_ensure(s, p%vars, p%nv)
+        do v = 1, p%nv
+            if (p%vars(v)%rank == 0) cycle
+            do d = 1, min(p%vars(v)%rank, MAXDIM)
+                if (s%eub(d, v) == s2 .and. s%euo(d, v) == o2 .and. &
+                    s%elb(d, v) == s1 .and. s%elo(d, v) == o1) then
+                    x = v
+                    return
+                end if
+            end do
+        end do
+    end function empty_over
 
     integer function node_index(c, line, column)
         !! Arena index of the DO node at a source position (for its label).
@@ -4518,7 +4738,61 @@ contains
         call apply_requires(c, p, s, q, args, dummy, actual_var, actual_form, at)
         call apply_effects(p, s, q, dummy, actual_var, actual_form, args)
         call apply_globals(c, p, s, q, q%name, at)
+        call apply_status_conditions(p, s, q, dummy, actual_var, actual_form, args)
+        if (.not. q%returns) call state_dead(s)
     end subroutine known_call
+
+    subroutine apply_status_conditions(p, s, q, dummy, actual_var, actual_form, args)
+        !! Outputs of the callee that depend on its status: correlate them
+        !! with the caller variable that receives the status.
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(sum_proc_t), intent(in) :: q
+        integer, intent(in) :: dummy(:), actual_var(:), actual_form(:), args(:)
+        integer :: k, w, x, none(0)
+
+        if (q%status_arg == 0 .or. q%ncond == 0) return
+        w = 0
+        do k = 1, size(args)
+            if (dummy(k) == q%status_arg .and. actual_form(k) == FORM_WHOLE) &
+                w = actual_var(k)
+        end do
+        if (w == 0) return
+        if (p%vars(w)%kind == VK_GLOBAL .or. .not. (p%vars(w)%is_int .or. &
+            p%vars(w)%is_bool)) return
+        call state_ensure(s, p%vars, p%nv)
+        do k = 1, q%ncond
+            if (iand(ior(q%cond(k)%bits, q%cond(k)%out_bits), ior(AL_E, AL_T)) /= 0) &
+                cycle
+            if (iand(ior(q%cond(k)%in_df, q%cond(k)%out_df), DF_E) /= 0) cycle
+            if (index(q%cond(k)%key, 'arg:') == 1) then
+                x = caller_var(p, q%cond(k)%key, args, dummy, actual_var, actual_form)
+            else
+                x = caller_var(p, q%cond(k)%key, none, none, none, none)
+            end if
+            if (x == 0 .or. x == w) cycle
+            if (p%vars(x)%ambiguous) cycle
+            call state_ensure(s, p%vars, p%nv)
+            if (q%cond(k)%bits /= 0 .and. p%vars(x)%is_alloc) &
+                s%al(x) = ior(q%cond(k)%bits, q%cond(k)%out_bits)
+            if (q%cond(k)%in_df /= 0 .and. p%vars(x)%track_def) &
+                s%df(x) = ior(q%cond(k)%in_df, q%cond(k)%out_df)
+            s%cw(x) = w
+            s%cval(x) = q%status_value
+            s%cain(x) = 0
+            s%caout(x) = 0
+            s%cdin(x) = 0
+            s%cdout(x) = 0
+            if (p%vars(x)%is_alloc) then
+                s%cain(x) = q%cond(k)%bits
+                s%caout(x) = q%cond(k)%out_bits
+            end if
+            if (p%vars(x)%track_def) then
+                s%cdin(x) = q%cond(k)%in_df
+                s%cdout(x) = q%cond(k)%out_df
+            end if
+        end do
+    end subroutine apply_status_conditions
 
     subroutine element_bounds(c, p, s, v, e)
         type(file_ctx_t), intent(inout) :: c
@@ -4751,6 +5025,8 @@ contains
             di = dummy(i)
             if (di < 1 .or. di > q%nargs) cycle
             if (exempt(q%args(di), p%vars(actual_var(i)))) cycle
+            ! A named constant has no storage to alias.
+            if (p%vars(actual_var(i))%is_param) cycle
             do j = i + 1, size(args)
                 if (actual_var(j) /= actual_var(i)) cycle
                 dj = dummy(j)
@@ -5131,6 +5407,15 @@ contains
         select type (n => c%arena%entries(e)%node)
         type is (literal_node)
             if (.not. allocated(n%value)) return
+            if (index(lower(n%value), '.true.') == 1) then
+                lo = 1
+                hi = 1
+                return
+            else if (index(lower(n%value), '.false.') == 1) then
+                lo = 0
+                hi = 0
+                return
+            end if
             if (scan(n%value, '._''"eEdD') > 0 .and. .not. is_int_literal(n%value)) &
                 return
             if (.not. is_int_literal(n%value)) return
@@ -5146,7 +5431,8 @@ contains
                 hi = lo
                 return
             end if
-            if (p%vars(v)%ambiguous .or. .not. p%vars(v)%is_int) return
+            if (p%vars(v)%ambiguous .or. .not. (p%vars(v)%is_int .or. &
+                p%vars(v)%is_bool)) return
             call state_ensure(s, p%vars, p%nv)
             lo = s%lo(v)
             hi = s%hi(v)
@@ -5315,6 +5601,11 @@ contains
             if (.not. allocated(n%value)) return
             if ((lower(n%value) == '.false.' .and. truth) .or. &
                 (lower(n%value) == '.true.' .and. .not. truth)) call state_dead(s)
+        type is (identifier_node)
+            v = tracked(p, n%name)
+            if (v == 0) return
+            if (.not. p%vars(v)%is_bool) return
+            call bound_var(p, s, v, '==', merge(1, 0, truth))
         type is (binary_op_node)
             if (.not. allocated(n%operator)) return
             op = lower(trim(n%operator))
@@ -5335,6 +5626,17 @@ contains
                 call refine_compare(c, p, s, n, op, truth)
             end if
         type is (call_or_subscript_node)
+            if (lower(n%name) == 'present' .and. .not. truth .and. &
+                allocated(n%arg_indices)) then
+                ! An absent optional dummy has nothing to define or allocate.
+                if (size(n%arg_indices) /= 1) return
+                v = whole_var(c, p, arg_value(c, n%arg_indices(1)))
+                if (v == 0) return
+                call state_ensure(s, p%vars, p%nv)
+                s%df(v) = DF_D
+                if (p%vars(v)%is_alloc) s%al(v) = AL_T
+                return
+            end if
             if (lower(n%name) /= 'allocated' .or. .not. allocated(n%arg_indices)) &
                 return
             if (size(n%arg_indices) /= 1) return
@@ -5413,11 +5715,44 @@ contains
         case ('==')
             s%lo(v) = max(s%lo(v), k)
             s%hi(v) = min(s%hi(v), k)
+        case ('/=')
+            if (s%lo(v) == k) s%lo(v) = sat_add(k, 1)
+            if (s%hi(v) == k) s%hi(v) = sat_add(k, -1)
         case default
             return
         end select
-        if (s%lo(v) > s%hi(v)) call state_dead(s)
+        if (s%lo(v) > s%hi(v)) then
+            call state_dead(s)
+            return
+        end if
+        call apply_correlations(s, v, rel, k)
     end subroutine bound_var
+
+    subroutine apply_correlations(s, w, rel, k)
+        !! Variables whose state depends on status variable w take the state
+        !! of the outcome that the refined value of w selects.
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: w, k
+        character(len=2), intent(in) :: rel
+        integer :: x
+        logical :: success, failure
+
+        do x = 1, s%n
+            if (s%cw(x) /= w) cycle
+            success = s%lo(w) == s%cval(x) .and. s%hi(w) == s%cval(x)
+            failure = s%cval(x) < s%lo(w) .or. s%cval(x) > s%hi(w) .or. &
+                (rel == '/=' .and. k == s%cval(x))
+            if (success) then
+                if (s%cain(x) /= 0) s%al(x) = s%cain(x)
+                if (s%cdin(x) /= 0) s%df(x) = s%cdin(x)
+                s%cw(x) = 0
+            else if (failure) then
+                if (s%caout(x) /= 0) s%al(x) = s%caout(x)
+                if (s%cdout(x) /= 0) s%df(x) = s%cdout(x)
+                s%cw(x) = 0
+            end if
+        end do
+    end subroutine apply_correlations
 
     pure logical function holds(x, rel, k)
         integer, intent(in) :: x, k
