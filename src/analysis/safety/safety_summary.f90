@@ -41,6 +41,10 @@ module safety_summary
         character(len=:), allocatable :: via, loc
         !! For requirements: the use happens on every execution.
         logical :: every_path = .false.
+        !! For effects conditional on the status dummy: allocation bits and
+        !! definiteness bits when the status has its success value (in) and
+        !! otherwise (out).
+        integer :: out_bits = 0, in_df = 0, out_df = 0
     end type sum_fact_t
 
     type, public :: sum_proc_t
@@ -57,6 +61,13 @@ module safety_summary
         character(len=64), allocatable :: must_use(:)
         integer :: nmust = 0
         character(len=:), allocatable :: unsafe_kinds
+        !! returns is false when no path leaves the procedure normally.
+        logical :: returns = .true.
+        !! Dummy status_arg reports success with status_value; cond holds the
+        !! effects that depend on it.
+        integer :: status_arg = 0, status_value = 0
+        type(sum_fact_t), allocatable :: cond(:)
+        integer :: ncond = 0
     end type sum_proc_t
 
     type, public :: sum_generic_t
@@ -336,6 +347,27 @@ contains
         if (index(text, 'T') > 0) bits = ior(bits, AL_T)
     end function text_to_bits
 
+    pure function df_text(bits) result(text)
+        !! Definiteness bits: u undefined, d defined, e entry value.
+        integer, intent(in) :: bits
+        character(len=:), allocatable :: text
+
+        text = ''
+        if (iand(bits, 1) /= 0) text = text//'u'
+        if (iand(bits, 2) /= 0) text = text//'d'
+        if (iand(bits, 4) /= 0) text = text//'e'
+        if (len(text) == 0) text = '-'
+    end function df_text
+
+    pure integer function text_df(text) result(bits)
+        character(len=*), intent(in) :: text
+
+        bits = 0
+        if (index(text, 'u') > 0) bits = ior(bits, 1)
+        if (index(text, 'd') > 0) bits = ior(bits, 2)
+        if (index(text, 'e') > 0) bits = ior(bits, 4)
+    end function text_df
+
     pure function acc_text(bits) result(text)
         integer, intent(in) :: bits
         character(len=:), allocatable :: text
@@ -457,7 +489,16 @@ contains
         integer :: k
 
         text = text//'proc '//p%name//' kind='//p%kind//' public='// &
-            flag(p%is_public)//' sound='//flag(p%sound)//nl
+            flag(p%is_public)//' sound='//flag(p%sound)//' returns='// &
+            flag(p%returns)//nl
+        if (p%status_arg > 0) text = text//'status arg:'//itoa(p%status_arg)// &
+            ' eq='//itoa(p%status_value)//nl
+        do k = 1, p%ncond
+            text = text//'cond '//p%cond(k)%key//' al_in='// &
+                bits_to_text(p%cond(k)%bits)//' al_out='// &
+                bits_to_text(p%cond(k)%out_bits)//' df_in='// &
+                df_text(p%cond(k)%in_df)//' df_out='//df_text(p%cond(k)%out_df)//nl
+        end do
         if (allocated(p%unsafe_kinds)) then
             if (len(p%unsafe_kinds) > 0) text = text//'unsafe '// &
                 token(p%unsafe_kinds)//nl
@@ -592,6 +633,7 @@ contains
                 proc%kind = field(words, nw, 'kind')
                 proc%is_public = field(words, nw, 'public') == '1'
                 proc%sound = field(words, nw, 'sound') == '1'
+                proc%returns = field(words, nw, 'returns') /= '0'
                 proc%result_name = ''
                 proc%result_type = ''
                 proc%unsafe_kinds = ''
@@ -616,6 +658,16 @@ contains
                 proc%result_rank = ifield(words, nw, 'rank')
             case ('must_use')
                 call proc_add_must_use(proc, trim(words(2)))
+            case ('status')
+                read (words(2)(5:), *, iostat=ios) proc%status_arg
+                if (ios /= 0) proc%status_arg = 0
+                proc%status_value = ifield(words, nw, 'eq')
+            case ('cond')
+                call proc_add_fact(proc%cond, proc%ncond, trim(words(2)), &
+                    text_to_bits(field(words, nw, 'al_in')))
+                proc%cond(proc%ncond)%out_bits = text_to_bits(field(words, nw, 'al_out'))
+                proc%cond(proc%ncond)%in_df = text_df(field(words, nw, 'df_in'))
+                proc%cond(proc%ncond)%out_df = text_df(field(words, nw, 'df_out'))
             case ('effect')
                 call proc_add_fact(proc%effects, proc%neff, trim(words(2)), &
                     text_to_bits(field(words, nw, 'exit')))
