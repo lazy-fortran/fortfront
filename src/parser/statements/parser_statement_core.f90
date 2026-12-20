@@ -117,9 +117,9 @@ contains
         first_token = parser%peek()
         handled = try_handle_declaration(parser, arena, first_token, stmt_indices)
         if (handled) then
-            if (size(stmt_indices) > 0 .and. stmt_indices(1) > 0 .and. &
-                .not. parser%has_errors()) then
-                call reject_unconsumed_tokens(parser)
+            if (size(stmt_indices) > 0) then
+                if (stmt_indices(1) > 0 .and. .not. parser%has_errors()) &
+                    call reject_unconsumed_tokens(parser)
             end if
             if (present(consumed_count)) consumed_count = parser%current_token - 1
             return

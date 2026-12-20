@@ -218,12 +218,12 @@ contains
             if (.not. arena%has_node_at(decl_index)) cycle
             select type (stmt => arena%entries(decl_index)%node)
                 type is (declaration_node)
-                if (trim(stmt%var_name) == trim(func_def%result_variable)) then
+                if (declares_name(stmt, func_def%result_variable)) then
                     has_decl = .true.
                     existing_decl = stmt
-                    in_multi = stmt%is_multi_declaration .and. &
-                        allocated(stmt%var_names) .and. &
-                        size(stmt%var_names) > 1
+                    in_multi = .false.
+                    if (stmt%is_multi_declaration .and. allocated(stmt%var_names)) &
+                        in_multi = size(stmt%var_names) > 1
                     if (in_multi) name_position = 1
                     return
                 end if
@@ -719,5 +719,14 @@ contains
             (index(lowered, 'len=:') == 0)
 
     end function is_character_length_decl
+
+    logical function declares_name(stmt, name)
+        !! A multi-entity declaration keeps its names in var_names only.
+        type(declaration_node), intent(in) :: stmt
+        character(len=*), intent(in) :: name
+
+        declares_name = .false.
+        if (allocated(stmt%var_name)) declares_name = trim(stmt%var_name) == trim(name)
+    end function declares_name
 
 end module standardizer_function_result_utils
