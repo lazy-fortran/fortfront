@@ -56,6 +56,9 @@ module safety_state
 
     type, public :: fstate_t
         logical :: live = .false.
+        ! A call that may change any module variable happened on some path;
+        ! module variables added to the table later start unknown.
+        logical :: havoc = .false.
         integer :: n = 0
         integer, allocatable :: al(:), df(:), lo(:), hi(:), pend(:)
         integer, allocatable :: sub(:), suo(:)
@@ -159,6 +162,8 @@ contains
         end if
         do i = old + 1, n
             call var_init_into(vars(i), s, i)
+            if (s%havoc .and. vars(i)%kind == VK_GLOBAL .and. vars(i)%is_alloc) &
+                s%al(i) = AL_T
         end do
         s%n = n
     end subroutine state_ensure
@@ -187,6 +192,7 @@ contains
             a = bb
             return
         end if
+        a%havoc = a%havoc .or. bb%havoc
         do i = 1, n
             a%al(i) = ior(a%al(i), bb%al(i))
             a%df(i) = ior(a%df(i), bb%df(i))
@@ -228,7 +234,7 @@ contains
         type(fstate_t), intent(in) :: a, b
         integer :: n
 
-        state_equal = a%live .eqv. b%live
+        state_equal = (a%live .eqv. b%live) .and. (a%havoc .eqv. b%havoc)
         if (.not. state_equal) return
         if (.not. a%live) return
         n = min(a%n, b%n)

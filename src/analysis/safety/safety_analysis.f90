@@ -924,6 +924,9 @@ contains
                             merge=.true.)
                 end associate
             end do
+            ! A call that may change any module variable: so may this one.
+            if (s%havoc .or. .not. p%sound) call proc_add_fact(q%effects, q%neff, &
+                '*', AL_T)
         end associate
     end subroutine finish_summary
 
@@ -1309,7 +1312,11 @@ contains
             type is (use_statement_node)
                 if (.not. allocated(n%module_name)) cycle
                 imod = summary_find_module(c%set, lower(n%module_name))
-                if (imod == 0) cycle
+                if (imod == 0) then
+                    ! A module without summary may provide any procedure.
+                    call unknown_module_scope(p, n)
+                    cycle
+                end if
                 if (.not. n%has_only) then
                     call import_module_all(c, p, imod, .false., 0)
                     call use_renames(c, p, n, imod)
@@ -1333,6 +1340,40 @@ contains
             end select
         end do
     end subroutine use_statements
+
+    subroutine unknown_module_scope(p, n)
+        !! Names a module without summary provides are marked with a module
+        !! name starting with '?', so calls through them stay open.
+        type(proc_ctx_t), intent(inout) :: p
+        type(use_statement_node), intent(in) :: n
+        integer :: j
+        character(len=:), allocatable :: local
+
+        if (.not. n%has_only .or. .not. allocated(n%only_list)) then
+            call add_scope(p, '*', '?'//lower(n%module_name), '*')
+            return
+        end if
+        do j = 1, size(n%only_list)
+            local = lower(trim(n%only_list(j)%s))
+            if (index(local, '=>') > 0) local = trim(local(1:index(local, '=>') - 1))
+            call add_scope(p, local, '?'//lower(n%module_name), local)
+        end do
+    end subroutine unknown_module_scope
+
+    logical function from_unknown_module(p, name)
+        type(proc_ctx_t), intent(in) :: p
+        character(len=*), intent(in) :: name
+        integer :: k
+
+        from_unknown_module = .false.
+        do k = 1, p%nscope
+            if (index(p%scope(k)%module_name, '?') /= 1) cycle
+            if (p%scope(k)%local == '*' .or. p%scope(k)%local == name) then
+                from_unknown_module = .true.
+                return
+            end if
+        end do
+    end function from_unknown_module
 
     subroutine rename_of(n, local, remote)
         type(use_statement_node), intent(in) :: n
@@ -4263,8 +4304,10 @@ contains
         end do
         closed = c%options%closed_world .and. index(name, '%') == 0 .and. &
             lookup(p, name) == 0
+        if (closed) closed = .not. from_unknown_module(p, name)
         if (present(keep_globals)) closed = closed .or. keep_globals
         if (closed) return
+        s%havoc = .true.
         do v = 1, p%nv
             if ((p%vars(v)%kind == VK_GLOBAL .or. p%vars(v)%kind == VK_HOST .or. &
                 p%vars(v)%is_save) .and. p%vars(v)%is_alloc) s%al(v) = AL_T
@@ -4528,6 +4571,7 @@ contains
             v = caller_var(p, q%requires(k)%key, args, dummy, actual_var, &
                 actual_form)
             if (v == 0) cycle
+            if (p%vars(v)%ambiguous) cycle
             call state_ensure(s, p%vars, p%nv)
             bits = ior(iand(q%requires(k)%bits, not(AL_E)), s%al(v))
             if (iand(bits, AL_T) /= 0) cycle
@@ -4590,6 +4634,15 @@ contains
 
         do k = 1, q%neff
             if (index(q%effects(k)%key, 'arg:') == 1) cycle
+            if (q%effects(k)%key == '*') then
+                call state_ensure(s, p%vars, p%nv)
+                do v = 1, p%nv
+                    if ((p%vars(v)%kind == VK_GLOBAL .or. p%vars(v)%kind == VK_HOST) &
+                        .and. p%vars(v)%is_alloc) s%al(v) = AL_T
+                end do
+                s%havoc = .true.
+                cycle
+            end if
             v = caller_var(p, q%effects(k)%key, none, none, none, none)
             if (v == 0) cycle
             call state_ensure(s, p%vars, p%nv)
