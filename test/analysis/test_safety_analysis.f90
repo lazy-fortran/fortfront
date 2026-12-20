@@ -735,10 +735,13 @@ contains
         !! row ranges of a required nondecreasing pointer array.
         type(safety_result_t) :: r
         character(len=:), allocatable :: source
-        integer :: status
+        integer :: status, command_status
 
-        call execute_command_line('command -v z3 > /dev/null 2>&1', exitstat=status)
-        if (status /= 0) then
+        ! Without a shell or without z3 the proofs cannot run.
+        status = 1
+        call execute_command_line('command -v z3 > /dev/null 2>&1', exitstat=status, &
+            cmdstat=command_status)
+        if (command_status /= 0 .or. status /= 0) then
             print '(a)', 'SKIP: disjoint iterations need z3'
             return
         end if
@@ -854,7 +857,7 @@ contains
             write (unit, '(a)') res%obligations(k)%smt
             close (unit)
             call execute_command_line('z3 -T:20 -smt2 '//script// &
-                ' > '//output)
+                ' > '//output, cmdstat=ios)
             open (newunit=unit, file=output, status='old', action='read', iostat=ios)
             got = ''
             if (ios == 0) read (unit, '(a)', iostat=ios) got
