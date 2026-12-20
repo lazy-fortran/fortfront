@@ -3022,6 +3022,7 @@ contains
         type is (component_access_node)
             v = comp_var(c, p, t)
             if (v > 0) then
+                call state_ensure(s, p%vars, p%nv)
                 if (p%vars(v)%rank > 0 .and. scalar_rhs) then
                     call alloc_use(c, p, s, v, at, 'assigned')
                 else
@@ -3534,6 +3535,7 @@ contains
             v = comp_var(c, p, e)
             if (v > 0) then
                 call alloc_component(c, p, s, e, at)
+                call state_ensure(s, p%vars, p%nv)
                 if (n%stat_var_index <= 0 .and. s%al(v) == AL_A) call report(c, p, &
                     SAFETY_ALLOC_DEFINITE, at, strip_at(p%vars(v)%name)// &
                     ' is already allocated here')
@@ -3746,6 +3748,7 @@ contains
                 call alloc_component(c, p, s, n%var_indices(k), at)
                 v = comp_var(c, p, n%var_indices(k))
                 if (v > 0) then
+                    call state_ensure(s, p%vars, p%nv)
                     if (n%stat_var_index <= 0 .and. s%al(v) == AL_U) call report(c, p, &
                         SAFETY_ALLOC_DEFINITE, at, strip_at(p%vars(v)%name)// &
                         ' is deallocated but not allocated')
