@@ -28,6 +28,7 @@ program test_safety_analysis
     call test_data_sharing()
     call test_sharing_precision()
     call test_disjoint_iterations()
+    call test_deep_use_chain()
     call test_definite_precision()
 
     if (.not. all_passed) then
@@ -755,6 +756,30 @@ contains
         call fail(what//': no race obligation')
         call show(res)
     end subroutine expect_proof
+
+    subroutine test_deep_use_chain()
+        !! A module variable reached through eight nested USE statements is
+        !! visible to the program like a directly used one.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+        integer :: k
+        character(len=1) :: d, e
+
+        source = ''
+        do k = 1, 7
+            d = achar(iachar('0') + k)
+            e = achar(iachar('0') + k + 1)
+            source = source//'module c'//d//nl//'    use c'//e//nl// &
+                '    implicit none'//nl//'end module c'//d//nl
+        end do
+        source = 'module c8'//nl//'    implicit none'//nl// &
+            '    real, allocatable :: deep(:)'//nl//'end module c8'//nl//source// &
+            'program main'//nl//'    use c1'//nl//'    implicit none'//nl// &
+            '    deep = 1.0'//nl//'end program main'//nl
+        call safety_check_source(source, 'chain.f90', '', r)
+        call expect(r, SAFETY_ALLOC_DEFINITE, 36, 'deep is assigned', &
+            'variable eight modules down')
+    end subroutine test_deep_use_chain
 
     subroutine test_lifetimes()
         !! Pointers are non-owning references: their target must outlive
