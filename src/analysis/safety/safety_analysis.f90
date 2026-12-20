@@ -2807,7 +2807,11 @@ contains
                 end do
             end if
             if (n%base_expr_index > 0) then
-                call write_component(c, p, s, n%base_expr_index, at)
+                if (allocated(n%arg_indices)) then
+                    call write_component(c, p, s, n%base_expr_index, at, n%arg_indices)
+                else
+                    call write_component(c, p, s, n%base_expr_index, at)
+                end if
                 return
             end if
             if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'assigned')
@@ -3359,8 +3363,13 @@ contains
         type is (component_access_node)
             call write_component(c, p, s, n%base_expr_index, at)
         type is (call_or_subscript_node)
-            if (n%base_expr_index > 0) call write_component(c, p, s, &
-                n%base_expr_index, at)
+            if (n%base_expr_index > 0) then
+                if (allocated(n%arg_indices)) then
+                    call write_component(c, p, s, n%base_expr_index, at, n%arg_indices)
+                else
+                    call write_component(c, p, s, n%base_expr_index, at)
+                end if
+            end if
         class default
             continue
         end select
@@ -4119,6 +4128,7 @@ contains
         type(fstate_t), intent(inout) :: s
         type(associate_node), intent(in) :: n
         integer :: k, v, saved
+        integer, allocatable :: subs(:)
 
         saved = p%nv
         if (allocated(n%associations)) then
@@ -4129,7 +4139,14 @@ contains
                     if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, &
                         n%associations(k)%expr_index, 'associated')
                     ! The associate name may define the selector.
-                    call define(c, p, s, v, n%associations(k)%expr_index)
+                    call subscripts_of(c, n%associations(k)%expr_index, subs)
+                    if (size(subs) > 0) then
+                        call define(c, p, s, v, n%associations(k)%expr_index, &
+                            subs=subs, maybe=.true.)
+                    else
+                        call define(c, p, s, v, n%associations(k)%expr_index, &
+                            maybe=.true.)
+                    end if
                 end if
                 call add_var(p, n%associations(k)%name, '@assoc::'// &
                     n%associations(k)%name, VK_ASSOC, v)
