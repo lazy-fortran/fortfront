@@ -25,7 +25,7 @@ here requires FFC.
 
 | # | Guarantee | Rust | Go | Safe Fortran | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Initialisation | definite assignment, compile error | zero value, silent | definite assignment over the control-flow graph, including function results and `intent(out)` dummies; a callee that reads an `intent(inout)` dummy before writing it requires a defined actual | stage 1 |
+| 1 | Initialisation | definite assignment, compile error | zero value, silent | definite assignment over the control-flow graph, including function results and `intent(out)` dummies, whose undefined value is an error where the caller reads it; a callee that reads an `intent(inout)` dummy before writing it requires a defined actual | stage 1 |
 | 2 | Allocation, ownership | `Box`/`Vec` ownership and moves | nil slice, run-time panic | definite allocation per variable, interprocedural through summaries (`requires`, `effect`) and checked from program entry points | stage 1 |
 | 3 | Bounds | run-time panic, check elided where LLVM proves it | run-time panic | value ranges of indices against declared or allocated extents: proven violations are errors, unprovable indices keep the opt-in run-time check | stage 1 |
 | 4 | Aliasing | borrow checker | none | no-alias rule of the standard checked at every call site from the callee's read/write summary of dummies and module variables | stage 1 |
@@ -126,7 +126,7 @@ var m_e type=real rank=1 alloc=1 ptr=0 param=0 public=1 threadprivate=0
 var nf type=integer rank=0 alloc=0 ptr=0 param=1 public=1 threadprivate=0 value=8
 generic NAME SPECIFIC...
 proc update kind=subroutine public=1 sound=1
-arg 1 ideal type=logical rank=0 intent=in alloc=0 optional=0 value=0 ptr=0 target=0 access=R reads_entry=1
+arg 1 ideal type=logical rank=0 intent=in alloc=0 optional=0 value=0 ptr=0 target=0 access=R reads_entry=1 undefined=0
 effect fields::m_e exit=A
 requires fields::m_e state=E via=- path=some loc=fields.f90:17
 access fields::m_e W via=-
@@ -179,8 +179,7 @@ and `app`) and fortnum at commit c7abfbe, after stage 2:
 Every definite finding was read against the source: the 7 overwritten
 `iostat` values (one GEQDSK reader), the 6 aliasing violations (an actual
 passed to an `intent(in)` and an `intent(out)` dummy of one call, and a host
-variable assigned while passed as `intent(in)`) and the two `intent(out)`
-work arrays that are never defined violate the rules above.
+variable assigned while passed as `intent(in)`) violate the rules above.
 
 ## Motivating defects
 
