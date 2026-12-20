@@ -10,7 +10,9 @@ module parser_basic_statement_module
         find_statement_end, &
         extend_if_statement_end, extend_do_statement_end, &
         extend_block_statement_end
-    use parser_block_statement_utils_module, only: block_construct_start
+    use parser_block_statement_utils_module, only: block_construct_start, &
+        locate_block_statement_end
+    use parser_directive_nodes_module, only: push_body_directive
     use ast_arena_modern, only: ast_arena_t
     implicit none
     private
@@ -25,6 +27,20 @@ module parser_basic_statement_module
             type(ast_arena_t), intent(inout) :: arena
             integer :: block_index
         end function parse_block_construct_bridge
+        recursive function parse_associate_construct_bridge(parser, arena) &
+                result(node_index)
+            import :: parser_state_t, ast_arena_t
+            type(parser_state_t), intent(inout) :: parser
+            type(ast_arena_t), intent(inout) :: arena
+            integer :: node_index
+        end function parse_associate_construct_bridge
+        recursive function parse_where_construct_bridge(parser, arena) &
+                result(node_index)
+            import :: parser_state_t, ast_arena_t
+            type(parser_state_t), intent(inout) :: parser
+            type(ast_arena_t), intent(inout) :: arena
+            integer :: node_index
+        end function parse_where_construct_bridge
     end interface
 
 contains
@@ -106,6 +122,7 @@ contains
             safety_counter = 0
             do while (.not. parser%is_at_end() .and. safety_counter < 10000)
                 safety_counter = safety_counter + 1
+                call keep_directives(parser, arena, body_indices)
                 call skip_nonstatements(parser)
                 if (parser%is_at_end()) exit
 
@@ -114,6 +131,8 @@ contains
 
                 nested_block_index = parse_nested_block(parser, arena, &
                     local_callbacks)
+                if (nested_block_index <= 0) nested_block_index = &
+                    parse_nested_construct(parser, arena, local_callbacks)
                 if (nested_block_index > 0) then
                     body_indices = [body_indices, nested_block_index]
                     stmt_count = stmt_count + 1
@@ -158,6 +177,11 @@ contains
                     case ("block")
                         stmt_end = extend_block_statement_end(parser%tokens, &
                             stmt_start, stmt_end)
+                    case ("associate", "select", "where", "forall")
+                        if (block_construct_start(parser%tokens, stmt_start) == &
+                            stmt_start) stmt_end = max(stmt_end, &
+                            locate_block_statement_end(parser%tokens, stmt_start, &
+                            to_lower(trim(parser%tokens(stmt_start)%text))))
                     end select
                 end if
                 if (stmt_end < stmt_start) stmt_end = stmt_start
@@ -195,6 +219,59 @@ contains
         if (.not. associated(callbacks%parse_block)) return
         block_index = callbacks%parse_block(parser, arena)
     end function parse_nested_block
+
+    recursive integer function parse_nested_construct(parser, arena, callbacks) &
+            result(construct_index)
+        !! ASSOCIATE and WHERE constructs parse against the body's own token
+        !! stream, so their statements stay inside them.
+        type(parser_state_t), intent(inout) :: parser
+        type(ast_arena_t), intent(inout) :: arena
+        type(statement_callbacks_t), intent(in) :: callbacks
+        type(token_t) :: token
+
+        construct_index = 0
+        token = parser%peek()
+        if (token%kind /= TK_KEYWORD) return
+        if (block_construct_start(parser%tokens, parser%current_token) /= &
+            parser%current_token) return
+        select case (to_lower(trim(token%text)))
+        case ("associate")
+            if (associated(callbacks%parse_associate)) then
+                construct_index = callbacks%parse_associate(parser, arena)
+            else
+                construct_index = parse_associate_construct_bridge(parser, arena)
+            end if
+        case ("where")
+            if (associated(callbacks%parse_where)) then
+                construct_index = callbacks%parse_where(parser, arena)
+            else
+                construct_index = parse_where_construct_bridge(parser, arena)
+            end if
+        end select
+    end function parse_nested_construct
+
+    subroutine keep_directives(parser, arena, body_indices)
+        !! OpenMP and OpenACC directives between the statements of a body.
+        type(parser_state_t), intent(inout) :: parser
+        type(ast_arena_t), intent(inout) :: arena
+        integer, allocatable, intent(inout) :: body_indices(:)
+        type(token_t) :: token
+        integer :: node_index
+
+        do while (.not. parser%is_at_end())
+            token = parser%peek()
+            select case (token%kind)
+            case (TK_NEWLINE, TK_WHITESPACE)
+                token = parser%consume()
+            case (TK_COMMENT)
+                node_index = push_body_directive(arena, token)
+                if (node_index > 0) body_indices = [body_indices, node_index]
+                token = parser%consume()
+            case default
+                exit
+            end select
+        end do
+    end subroutine keep_directives
 
     subroutine skip_nonstatements(parser)
         type(parser_state_t), intent(inout) :: parser

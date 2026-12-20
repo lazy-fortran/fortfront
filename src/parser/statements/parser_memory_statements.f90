@@ -234,7 +234,9 @@ contains
                     ! Process allocate item inline
                     select case (token%kind)
                     case (TK_IDENTIFIER)
-                        select case (token%text)
+                        ! A specifier name counts only before `=`; an object
+                        ! may itself be called `source` or `stat`.
+                        select case (specifier_name(parser, token%text))
                         case ("stat", "errmsg", "source", "mold")
                             call parse_allocate_params(parser, arena, &
                                 token%text, &
@@ -394,5 +396,18 @@ contains
             errmsg_var_index, &
             line, column)
     end function parse_deallocate_statement
+
+    function specifier_name(parser, text) result(name)
+        type(parser_state_t), intent(in) :: parser
+        character(len=*), intent(in) :: text
+        character(len=:), allocatable :: name
+        type(token_t) :: next_token
+
+        name = ''
+        if (parser%current_token + 1 > size(parser%tokens)) return
+        next_token = parser%tokens(parser%current_token + 1)
+        if (next_token%kind == TK_OPERATOR .and. next_token%text == "=") &
+            name = text
+    end function specifier_name
 
 end module parser_memory_statements_module
