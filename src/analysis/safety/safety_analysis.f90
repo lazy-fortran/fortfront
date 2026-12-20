@@ -18,7 +18,7 @@ module safety_analysis
         call_or_subscript_node, array_literal_node, component_access_node, &
         range_subscript_node
     use ast_nodes_data, only: declaration_node, parameter_declaration_node, &
-        module_node, multi_unit_container_node
+        module_node, multi_unit_container_node, derived_type_node
     use ast_nodes_procedure, only: function_def_node, subroutine_def_node, &
         subroutine_call_node
     use ast_nodes_misc, only: allocate_statement_node, deallocate_statement_node, &
@@ -389,7 +389,150 @@ contains
             end select
         end do
         call scan_source_directives(c)
+        ! Types of procedures and programs go with the file's procedures.
+        do k = 1, c%arena%entry_count
+            if (.not. has(c, k)) cycle
+            select type (n => c%arena%entries(k)%node)
+            type is (derived_type_node)
+                if (type_component_rank(c, lower(n%name), '') == -2) &
+                    c%set%mods(imod)%dtypes = c%set%mods(imod)%dtypes// &
+                    type_components(c, n)
+            class default
+                continue
+            end select
+        end do
     end subroutine collect_modules
+
+    function type_components(c, n) result(list)
+        !! ' type%comp:rank' for every allocatable component of n.
+        type(file_ctx_t), intent(in) :: c
+        type(derived_type_node), intent(in) :: n
+        character(len=:), allocatable :: list
+        character(len=:), allocatable :: names(:)
+        integer :: k, j
+
+        list = ''
+        if (.not. allocated(n%component_indices)) return
+        do k = 1, size(n%component_indices)
+            if (.not. has(c, n%component_indices(k))) cycle
+            select type (d => c%arena%entries(n%component_indices(k))%node)
+            type is (declaration_node)
+                if (.not. d%is_allocatable) cycle
+                call decl_names(d, names)
+                do j = 1, size(names)
+                    list = list//lower(trim(n%name))//'%'//lower(trim(names(j)))//':'// &
+                        itoa(decl_rank(d))//' '
+                end do
+            class default
+                continue
+            end select
+        end do
+        if (len(list) == 0) list = lower(trim(n%name))//'%:0 '
+    end function type_components
+
+    recursive integer function comp_var(c, p, e) result(v)
+        !! Tracked variable for the allocatable component designated by e, a
+        !! `x%comp` reference or an element or section of one, where x is a
+        !! scalar variable of a derived type of known components; else 0.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: e
+        integer :: x, rank, open_at, close_at
+        character(len=:), allocatable :: comp, type_name, key
+
+        v = 0
+        x = 0
+        comp = ''
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (component_access_node)
+            x = whole_var(c, p, n%base_expr_index)
+            if (allocated(n%component_name)) comp = lower(trim(n%component_name))
+        type is (call_or_subscript_node)
+            if (n%base_expr_index <= 0) return
+            if (.not. has(c, n%base_expr_index)) return
+            select type (b => c%arena%entries(n%base_expr_index)%node)
+            type is (component_access_node)
+                x = whole_var(c, p, b%base_expr_index)
+                comp = lower(trim(n%name))
+            class default
+                return
+            end select
+        type is (array_slice_node)
+            v = comp_var(c, p, n%array_index)
+            return
+        class default
+            return
+        end select
+        if (x == 0 .or. len(comp) == 0) return
+        if (index(comp, '(') > 0) comp = comp(1:index(comp, '(') - 1)
+        if (p%vars(x)%rank /= 0 .or. p%vars(x)%is_ptr) return
+        type_name = p%vars(x)%type_name
+        open_at = index(type_name, '(')
+        close_at = index(type_name, ')', back=.true.)
+        if (open_at == 0 .or. close_at <= open_at) return
+        type_name = trim(adjustl(type_name(open_at + 1:close_at - 1)))
+        rank = type_component_rank(c, type_name, comp)
+        if (rank < 0) return
+        key = p%vars(x)%key//'%'//comp
+        v = lookup_key(p, key)
+        if (v > 0) return
+        call add_var(p, p%vars(x)%name//'%'//comp, key, VK_LOCAL, v)
+        p%vars(v)%is_alloc = .true.
+        p%vars(v)%rank = rank
+        p%vars(v)%type_name = 'component'
+        p%vars(v)%init_df = DF_D
+        select case (p%vars(x)%kind)
+        case (VK_GLOBAL)
+            p%vars(v)%kind = VK_GLOBAL
+            p%vars(v)%init_al = merge(AL_U, AL_E, p%root)
+        case (VK_DUMMY)
+            p%vars(v)%init_al = merge(AL_U, AL_E, p%vars(x)%intent == 'out')
+        case (VK_LOCAL, VK_RESULT)
+            p%vars(v)%init_al = merge(AL_E, AL_U, p%vars(x)%is_save)
+        case default
+            p%vars(v)%init_al = AL_E
+        end select
+        if (p%vars(x)%ambiguous) p%vars(v)%ambiguous = .true.
+    end function comp_var
+
+    subroutine forget_components(p, s, x)
+        !! x as a whole changed: its component states are unknown.
+        type(proc_ctx_t), intent(in) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: x
+        integer :: v, n
+
+        n = len(p%vars(x)%key) + 1
+        do v = 1, min(p%nv, s%n)
+            if (len(p%vars(v)%key) <= n) cycle
+            if (p%vars(v)%key(1:n) == p%vars(x)%key//'%') s%al(v) = AL_T
+        end do
+    end subroutine forget_components
+
+    integer function type_component_rank(c, type_name, comp) result(rank)
+        !! Rank of allocatable component comp of derived type type_name, -1
+        !! when comp is not an allocatable component of a known type, -2 when
+        !! the type is unknown.
+        type(file_ctx_t), intent(in) :: c
+        character(len=*), intent(in) :: type_name, comp
+        integer :: m, at, colon, ios
+
+        rank = -2
+        do m = 1, c%set%nmod
+            if (.not. allocated(c%set%mods(m)%dtypes)) cycle
+            if (index(c%set%mods(m)%dtypes, ' '//type_name//'%') == 0) cycle
+            rank = -1
+            if (len(comp) == 0) return
+            at = index(c%set%mods(m)%dtypes, ' '//type_name//'%'//comp//':')
+            if (at == 0) cycle
+            at = at + len(type_name) + len(comp) + 2
+            colon = index(c%set%mods(m)%dtypes(at:), ' ')
+            read (c%set%mods(m)%dtypes(at + 1:at + colon - 2), *, iostat=ios) rank
+            if (ios /= 0) rank = 0
+            return
+        end do
+    end function type_component_rank
 
     subroutine add_own(c, name, imod)
         type(file_ctx_t), intent(inout) :: c
@@ -444,6 +587,8 @@ contains
                     call module_add_use(c%set%mods(imod), lower(n%module_name))
             type is (interface_block_node)
                 call collect_generic(c, n, imod)
+            type is (derived_type_node)
+                c%set%mods(imod)%dtypes = c%set%mods(imod)%dtypes//type_components(c, n)
             class default
                 continue
             end select
@@ -2720,6 +2865,7 @@ contains
         call state_ensure(s, p%vars, p%nv)
         s%df(v) = DF_D
         if (stateful(p%vars(v))) s%al(v) = AL_T
+        if (p%vars(v)%is_derived) call forget_components(p, s, v)
         call mark_checked(s, v)
         s%lo(v) = NEG
         s%hi(v) = POS
@@ -2821,6 +2967,7 @@ contains
             ! Assignment through a pointer defines its target.
             if (stateful(p%vars(v)) .and. p%vars(v)%is_ptr) &
                 call alloc_use(c, p, s, v, at, 'assigned')
+            if (p%vars(v)%is_derived) call forget_components(p, s, v)
             if (p%vars(v)%is_alloc) then
                 if (p%vars(v)%rank > 0 .and. scalar_rhs) then
                     call alloc_use(c, p, s, v, at, 'assigned')
@@ -2846,6 +2993,8 @@ contains
                 end do
             end if
             if (n%base_expr_index > 0) then
+                v = comp_var(c, p, t)
+                if (v > 0) call alloc_use(c, p, s, v, at, 'assigned')
                 if (allocated(n%arg_indices)) then
                     call write_component(c, p, s, n%base_expr_index, at, n%arg_indices)
                 else
@@ -2861,6 +3010,8 @@ contains
                 call define(c, p, s, v, at)
             end if
         type is (array_slice_node)
+            v = comp_var(c, p, t)
+            if (v > 0) call alloc_use(c, p, s, v, at, 'assigned')
             v = tracked(p, base_name_of(c, n%array_index))
             do k = 1, n%num_dimensions
                 call walk_subscript(c, p, s, n%bounds_indices(k))
@@ -2869,6 +3020,14 @@ contains
             if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'assigned')
             call define(c, p, s, v, at, n%bounds_indices(1:n%num_dimensions))
         type is (component_access_node)
+            v = comp_var(c, p, t)
+            if (v > 0) then
+                if (p%vars(v)%rank > 0 .and. scalar_rhs) then
+                    call alloc_use(c, p, s, v, at, 'assigned')
+                else
+                    s%al(v) = AL_A
+                end if
+            end if
             call write_component(c, p, s, n%base_expr_index, at)
         type is (range_subscript_node)
             v = tracked(p, base_name_of(c, n%base_expr_index))
@@ -3371,8 +3530,17 @@ contains
         if (.not. allocated(n%var_indices)) return
         do k = 1, size(n%var_indices)
             e = n%var_indices(k)
-            v = tracked(p, base_name_of(c, e))
             call allocate_shape(c, p, s, e)
+            v = comp_var(c, p, e)
+            if (v > 0) then
+                call alloc_component(c, p, s, e, at)
+                if (n%stat_var_index <= 0 .and. s%al(v) == AL_A) call report(c, p, &
+                    SAFETY_ALLOC_DEFINITE, at, strip_at(p%vars(v)%name)// &
+                    ' is already allocated here')
+                s%al(v) = AL_A
+                cycle
+            end if
+            v = tracked(p, base_name_of(c, e))
             if (v == 0) then
                 call alloc_component(c, p, s, e, at)
                 cycle
@@ -3576,6 +3744,13 @@ contains
         do k = 1, size(n%var_indices)
             if (.not. is_component_free(c, n%var_indices(k))) then
                 call alloc_component(c, p, s, n%var_indices(k), at)
+                v = comp_var(c, p, n%var_indices(k))
+                if (v > 0) then
+                    if (n%stat_var_index <= 0 .and. s%al(v) == AL_U) call report(c, p, &
+                        SAFETY_ALLOC_DEFINITE, at, strip_at(p%vars(v)%name)// &
+                        ' is deallocated but not allocated')
+                    s%al(v) = AL_U
+                end if
                 cycle
             end if
             v = tracked(p, base_name_of(c, n%var_indices(k)))
@@ -4399,8 +4574,12 @@ contains
         type is (array_literal_node)
             call walk_list(c, p, s, n%element_indices)
         type is (component_access_node)
+            v = comp_var(c, p, e)
+            if (v > 0) call alloc_use(c, p, s, v, e, 'used')
             call walk_reference(c, p, s, n%base_expr_index)
         type is (array_slice_node)
+            v = comp_var(c, p, e)
+            if (v > 0) call alloc_use(c, p, s, v, e, 'used')
             v = tracked(p, base_name_of(c, n%array_index))
             if (v > 0) call read_var(c, p, s, v, e, .true.)
             do k = 1, n%num_dimensions
@@ -4539,6 +4718,8 @@ contains
         if (n%base_expr_index > 0) then
             ! Component element or type-bound function of a derived object:
             ! a function may define its arguments and change the object.
+            v = comp_var(c, p, e)
+            if (v > 0) call alloc_use(c, p, s, v, e, 'used')
             call walk_reference(c, p, s, n%base_expr_index)
             k = tracked(p, base_name_of(c, n%base_expr_index))
             if (k > 0) call clobber(p, s, k)
@@ -4573,6 +4754,9 @@ contains
                     p%vars(v)%reads = p%vars(v)%reads + 1
                     call mark_checked(s, v)
                 else
+                    v = comp_var(c, p, first)
+                    if (v > 0 .and. needs_allocation_only(name)) &
+                        call alloc_use(c, p, s, v, e, 'inquired by '//name)
                     call walk_reference(c, p, s, first)
                 end if
                 do k = 2, size(args)
@@ -5269,6 +5453,7 @@ contains
                                 .not. must_listed(q, dm%name), subs)
                         else if (actual_form(k) == FORM_WHOLE) then
                             call define(c, p, s, v, at)
+                            if (p%vars(v)%is_derived) call forget_components(p, s, v)
                         else
                             call define(c, p, s, v, at, subs=subs)
                         end if
@@ -5288,6 +5473,7 @@ contains
                         if (iand(dm%access, ACC_W) /= 0 .or. .not. q%sound) then
                             call subscripts_of(c, e, subs)
                             call define(c, p, s, v, at, subs=subs, maybe=.true.)
+                            if (p%vars(v)%is_derived) call forget_components(p, s, v)
                         end if
                         if (status_arg) call status_set(c, p, s, v, at, .true.)
                     end if
@@ -6224,6 +6410,7 @@ contains
             if (.not. allocated(n%arg_indices)) return
             if (size(n%arg_indices) /= 1) return
             v = whole_var(c, p, arg_value(c, n%arg_indices(1)))
+            if (v == 0) v = comp_var(c, p, arg_value(c, n%arg_indices(1)))
             if (v == 0) return
             if (.not. stateful(p%vars(v))) return
             call state_ensure(s, p%vars, p%nv)
