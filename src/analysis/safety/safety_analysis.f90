@@ -3375,17 +3375,23 @@ contains
         end select
     end subroutine alloc_component
 
-    logical function is_component_free(c, e)
+    recursive logical function is_component_free(c, e) result(free)
+        !! The designator names a whole variable or its elements, not a
+        !! component.
         type(file_ctx_t), intent(in) :: c
         integer, intent(in) :: e
 
-        is_component_free = .true.
+        free = .true.
         if (.not. has(c, e)) return
         select type (n => c%arena%entries(e)%node)
         type is (component_access_node)
-            is_component_free = .false.
+            free = .false.
         type is (call_or_subscript_node)
-            is_component_free = n%base_expr_index <= 0
+            free = n%base_expr_index <= 0
+        type is (array_slice_node)
+            free = is_component_free(c, n%array_index)
+        type is (range_subscript_node)
+            free = is_component_free(c, n%base_expr_index)
         class default
             continue
         end select
