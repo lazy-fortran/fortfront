@@ -827,6 +827,18 @@ contains
             'h has one element more than the loop covers')
         call expect_count(r, 1, 'f and g have the extent of the loop')
         call safety_check_source( &
+            'subroutine blocks(n, x, f)'//nl// &
+            '    integer, intent(in) :: n'//nl// &
+            '    real, intent(in) :: x(n)'//nl// &
+            '    real, intent(out) :: f(n)'//nl// &
+            '    integer :: lo, hi'//nl// &
+            '    do lo = 1, n, 64'//nl// &
+            '        hi = min(n, lo + 63)'//nl// &
+            '        f(lo:hi) = x(lo:hi)'//nl// &
+            '    end do'//nl// &
+            'end subroutine blocks'//nl, 'blocks.f90', '', r)
+        call expect_count(r, 0, 'a loop with step 64 over the extent of f')
+        call safety_check_source( &
             'subroutine sweeps(nc, u, y)'//nl// &
             '    integer, intent(in) :: nc'//nl// &
             '    real, intent(in) :: u(8)'//nl// &
