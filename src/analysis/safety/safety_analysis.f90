@@ -3301,6 +3301,7 @@ contains
         do k = 1, s%n
             if (s%sub(k) == v) s%sub(k) = NOSYM
             if (s%cw(k) == v) s%cw(k) = 0
+            if (s%tg(1, k) == v .or. s%tg(3, k) == v) s%tg(1, k) = NOSYM
         end do
         where (s%elb(:, 1:s%n) == v) s%elb(:, 1:s%n) = NOSYM
         where (s%eub(:, 1:s%n) == v) s%eub(:, 1:s%n) = NOSYM
@@ -4945,6 +4946,7 @@ contains
             call race_write(c, p, s, v, at)
             call set_extents(c, p, s, v, e)
             if (p%vars(v)%track_def) s%df(v) = DF_U
+            s%tg(1, v) = NOSYM
         end do
         if (n%stat_var_index > 0) &
             call status_set(c, p, s, whole_var(c, p, n%stat_var_index), at, .false.)
@@ -5397,7 +5399,7 @@ contains
     end function construct_label
 
     recursive subroutine loop_body(c, p, s, body, head, after_cond, label, entry_fix, &
-            empty)
+            empty, trip)
         !! Fixed point of a loop body: s is the state before the loop; on
         !! return s is the state after it. head refines the state at the top
         !! of each iteration (loop variable ranges, DO WHILE condition);
@@ -5410,7 +5412,9 @@ contains
         character(len=*), intent(in) :: label
         type(fstate_t), intent(in) :: entry_fix
         integer, intent(in), optional :: empty(:)
-        type(fstate_t) :: top, iter, previous, out, zero
+        !! Bounds of a counted loop as affine forms, for trip guards.
+        integer, intent(in), optional :: trip(4)
+        type(fstate_t) :: top, iter, previous, out, zero, ran
         logical :: saved
         integer :: round, k
 
@@ -5459,14 +5463,34 @@ contains
             call state_join(out, zero, p%vars, p%nv)
         else if (after_cond == 0) then
             ! Counted DO: zero trips or completion of the last iteration.
+            ran = out
+            call state_join(ran, iter, p%vars, p%nv)
             call state_join(zero, iter, p%vars, p%nv)
             call state_join(out, zero, p%vars, p%nv)
+            if (present(trip)) call guard_trips(out, ran, s, trip)
         else if (after_cond == -2) then
             ! Counted DO with at least one trip.
             call state_join(out, iter, p%vars, p%nv)
         end if
         s = out
     end subroutine loop_body
+
+    subroutine guard_trips(out, ran, before, trip)
+        !! Variables defined on every path through a loop that runs but not
+        !! before it are defined whenever a loop with the same bounds runs.
+        type(fstate_t), intent(inout) :: out
+        type(fstate_t), intent(in) :: ran, before
+        integer, intent(in) :: trip(4)
+        integer :: k
+
+        if (trip(1) == NOSYM .or. .not. out%live .or. .not. ran%live) return
+        do k = 1, min(out%n, ran%n, before%n)
+            if (iand(out%df(k), DF_U) == 0) cycle
+            if (iand(ran%df(k), DF_U) /= 0) cycle
+            if (out%tg(1, k) /= NOSYM) cycle
+            out%tg(:, k) = trip
+        end do
+    end subroutine guard_trips
 
     subroutine loop_head(c, p, s, head, entry_fix)
         type(file_ctx_t), intent(inout) :: c
@@ -5572,8 +5596,9 @@ contains
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         type(do_loop_node), intent(in) :: n
-        type(fstate_t) :: entry
-        integer :: v, lo1, hi1, lo2, hi2, sym, off, step, hstep
+        type(fstate_t) :: entry, probe
+        integer :: v, lo1, hi1, lo2, hi2, sym, off, step, hstep, k
+        integer :: trip(4)
         integer, allocatable :: body(:)
         logical :: infinite, runs
 
@@ -5583,6 +5608,7 @@ contains
             allocate (body(0))
         end if
         infinite = n%start_expr_index <= 0 .and. n%end_expr_index <= 0
+        trip(1) = NOSYM
         runs = .false.
         v = 0
         if (allocated(n%var_name)) v = tracked(p, n%var_name)
@@ -5602,6 +5628,34 @@ contains
             call interval(c, p, s, n%end_expr_index, lo2, hi2)
             if (step >= 1 .and. step /= NEG) then
                 runs = hi1 /= POS .and. lo2 /= NEG .and. hi1 <= lo2
+                ! The loop runs exactly when start <= end; variables a loop
+                ! with the same bounds defined are defined in its body.
+                call affine(c, p, s, n%start_expr_index, trip(1), trip(2))
+                call affine(c, p, s, n%end_expr_index, trip(3), trip(4))
+                if (trip(3) == NOSYM) trip(1) = NOSYM
+                if (trip(1) /= NOSYM) then
+                    ! Bounds whose variables the body assigns hold only at entry.
+                    probe = s
+                    call state_ensure(probe, p%vars, p%nv)
+                    if (trip(1) > 0) probe%lo(trip(1)) = 0
+                    if (trip(3) > 0) probe%lo(trip(3)) = 0
+                    call widen_assigned(c, p, probe, body)
+                    if (trip(1) > 0) then
+                        if (probe%lo(trip(1)) /= 0) trip(1) = NOSYM
+                    end if
+                    if (trip(3) > 0) then
+                        if (probe%lo(trip(3)) /= 0) trip(1) = NOSYM
+                    end if
+                end if
+                if (trip(1) /= NOSYM) then
+                    call state_ensure(entry, p%vars, p%nv)
+                    do k = 1, entry%n
+                        if (iand(entry%df(k), DF_U) == 0) cycle
+                        if (any(entry%tg(:, k) /= trip)) cycle
+                        entry%df(k) = iand(entry%df(k), not(DF_U))
+                        if (entry%df(k) == 0) entry%df(k) = DF_D
+                    end do
+                end if
                 entry%lo(v) = lo1
                 entry%hi(v) = hi2
                 call affine(c, p, s, n%end_expr_index, sym, off)
@@ -5624,7 +5678,7 @@ contains
             call loop_body(c, p, s, body, v, -2, construct_label(c, i_of(n)), entry)
         else
             call loop_body(c, p, s, body, v, 0, construct_label(c, i_of(n)), entry, &
-                empty_over(c, p, s, n))
+                empty_over(c, p, s, n), trip)
         end if
         if (v > 0 .and. s%live) then
             s%lo(v) = NEG
@@ -7561,6 +7615,7 @@ contains
                             call define(c, p, s, v, at)
                             if (p%vars(v)%is_derived) call forget_components(p, s, v)
                             if (dm%undefined .and. p%vars(v)%track_def) s%df(v) = DF_U
+                            s%tg(1, v) = NOSYM
                         else
                             call define(c, p, s, v, at, subs=subs)
                         end if
@@ -7685,6 +7740,7 @@ contains
                 s%al(x) = ior(q%cond(k)%bits, q%cond(k)%out_bits)
             if (q%cond(k)%in_df /= 0 .and. p%vars(x)%track_def) &
                 s%df(x) = ior(q%cond(k)%in_df, q%cond(k)%out_df)
+                s%tg(1, x) = NOSYM
             s%cw(x) = w
             s%cval(x) = q%status_value
             s%cain(x) = 0
@@ -8697,10 +8753,12 @@ contains
             if (success) then
                 if (s%cain(x) /= 0) s%al(x) = s%cain(x)
                 if (s%cdin(x) /= 0) s%df(x) = s%cdin(x)
+                s%tg(1, x) = NOSYM
                 s%cw(x) = 0
             else if (failure) then
                 if (s%caout(x) /= 0) s%al(x) = s%caout(x)
                 if (s%cdout(x) /= 0) s%df(x) = s%cdout(x)
+                s%tg(1, x) = NOSYM
                 s%cw(x) = 0
             end if
         end do
