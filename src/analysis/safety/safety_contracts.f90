@@ -2,12 +2,15 @@ module safety_contracts
     !! Contract expressions of `!$fo require(expr)`, `!$fo ensure(expr)`,
     !! `!$fo assume(expr)` and `!$fo invariant(expr)`: integer arithmetic
     !! over names, literals, size(), max() and min(), comparisons and
-    !! .and./.or./.not., parsed into a small tree.
+    !! .and./.or./.not., and elementwise comparisons of array sections under
+    !! all(), parsed into a small tree.
     implicit none
     private
 
     integer, parameter, public :: CT_NUM = 1, CT_NAME = 2, CT_CALL = 3
     integer, parameter, public :: CT_BIN = 4, CT_NOT = 5, CT_NEG = 6
+    ! A section subscript lo:hi of an array argument, as in all(x(2:n) >= x(1:n-1)).
+    integer, parameter, public :: CT_RANGE = 7
 
     type, public :: contract_node_t
         integer :: kind = 0
@@ -197,7 +200,7 @@ contains
         type(lexer_t), intent(inout) :: lx
         logical, intent(inout) :: ok
         character(len=:), allocatable :: name
-        integer :: start, value, ios, arg
+        integer :: start, value, ios, arg, upper
         integer, allocatable :: args(:)
 
         node = 0
@@ -246,6 +249,11 @@ contains
         do
             arg = parse_or(ct, lx, ok)
             if (.not. ok) return
+            if (accept(lx, ':')) then
+                upper = parse_sum(ct, lx, ok)
+                if (.not. ok) return
+                arg = add_node(ct, CT_RANGE, left=arg, right=upper)
+            end if
             args = [args, arg]
             if (accept(lx, ',')) cycle
             if (accept(lx, ')')) exit
