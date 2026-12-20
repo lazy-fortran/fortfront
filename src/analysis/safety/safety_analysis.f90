@@ -86,8 +86,12 @@ module safety_analysis
         type(string_t), allocatable :: lines(:), line_names(:)
         ! OpenMP regions by source line: inside a parallel region, inside a
         ! serialising construct, and the loop variable of a parallel DO.
-        logical, allocatable :: par_line(:), prot_line(:)
+        logical, allocatable :: par_line(:), prot_line(:), conc_line(:)
         type(string_t), allocatable :: par_var_line(:)
+        ! Names private in the construct around each line (' * ' for a
+        ! default that makes everything private) and names declared in a
+        ! BLOCK inside a parallel region.
+        type(string_t), allocatable :: priv_line(:)
     end type file_ctx_t
 
     type :: proc_ctx_t
@@ -1903,6 +1907,7 @@ contains
                         call add_var(p, names(j), prefix//lower(names(j)), VK_LOCAL, v)
                     end if
                     call apply_decl(c, p, v, n, all_save)
+                    if (.not. top) p%vars(v)%block_line = n%line
                     if (lower(trim(names(j))) == result_name) p%vars(v)%kind = VK_RESULT
                 end do
             type is (block_construct_node)
@@ -2262,16 +2267,21 @@ contains
         type(file_ctx_t), intent(inout) :: c
         integer :: l, n, par, prot, k, eq
         integer :: loop_par_end
-        character(len=:), allocatable :: t, var
+        character(len=:), allocatable :: t, var, clauses
+        type(string_t), allocatable :: stack(:)
         logical :: atomic_next
 
         n = size(c%lines)
         allocate (c%par_line(n), c%prot_line(n), c%par_var_line(n))
+        allocate (c%priv_line(n), c%conc_line(n))
+        c%conc_line = .false.
         c%par_line = .false.
         c%prot_line = .false.
         do l = 1, n
             c%par_var_line(l)%s = ''
+            c%priv_line(l)%s = ' '
         end do
+        allocate (stack(0))
         par = 0
         prot = 0
         atomic_next = .false.
@@ -2280,10 +2290,13 @@ contains
             t = trim(adjustl(lower(c%lines(l)%s)))
             if (index(t, '!$omp') == 1) then
                 t = trim(adjustl(t(6:)))
+                clauses = directive_clauses(c, l)
                 if (index(t, 'end ') == 1) then
                     t = trim(adjustl(t(5:)))
                     if (index(t, 'parallel') == 1 .and. index(t, 'parallel do') /= 1) then
                         par = max(0, par - 1)
+                        if (index(t, 'parallel workshare') == 1) prot = max(0, prot - 1)
+                        if (size(stack) > 0) stack = stack(1:size(stack) - 1)
                     else if (is_protecting(t)) then
                         prot = max(0, prot - 1)
                     end if
@@ -2294,13 +2307,21 @@ contains
                     do k = l + 1, loop_par_end
                         c%par_line(k) = .true.
                         if (len(c%par_var_line(k)%s) == 0) c%par_var_line(k)%s = var
+                        c%priv_line(k)%s = c%priv_line(k)%s//clauses
                     end do
+                else if (index(t, 'parallel workshare') == 1) then
+                    ! Workshare divides the array statements among threads.
+                    par = par + 1
+                    prot = prot + 1
+                    stack = [stack, string_t(clauses)]
                 else if (index(t, 'parallel') == 1) then
                     par = par + 1
+                    stack = [stack, string_t(clauses)]
                 else if (index(t, 'do') == 1 .and. par > 0) then
                     call do_extent(c, l + 1, k, var)
                     do eq = l + 1, k
                         if (len(c%par_var_line(eq)%s) == 0) c%par_var_line(eq)%s = var
+                        c%priv_line(eq)%s = c%priv_line(eq)%s//clauses
                     end do
                 else if (index(t, 'atomic') == 1) then
                     atomic_next = .true.
@@ -2310,8 +2331,13 @@ contains
                 l = l + 1
                 cycle
             end if
+            if (index(' '//code_words(c%lines(l)%s)//' ', ' do concurrent ') > 0) &
+                call concurrent_region(c, l)
             if (par > 0) c%par_line(l) = .true.
             if (prot > 0) c%prot_line(l) = .true.
+            do k = 1, size(stack)
+                c%priv_line(l)%s = c%priv_line(l)%s//stack(k)%s
+            end do
             if (atomic_next .and. len(t) > 0 .and. index(t, '!') /= 1) then
                 c%prot_line(l) = .true.
                 atomic_next = .false.
@@ -2319,6 +2345,113 @@ contains
             l = l + 1
         end do
     end subroutine scan_omp_regions
+
+    subroutine concurrent_region(c, l)
+        !! DO CONCURRENT at line l: iterations may run in parallel; its
+        !! indices and the names of local, local_init and reduce specs are
+        !! private.
+        type(file_ctx_t), intent(inout) :: c
+        integer, intent(in) :: l
+        character(len=:), allocatable :: text, names, var, part
+        integer :: last, k, at, open_at, close_at, colon
+        character(len=12), parameter :: keys(3) = [character(len=12) :: &
+            'local(', 'local_init(', 'reduce(']
+
+        text = lower(c%lines(l)%s)
+        k = l
+        do while (len_trim(text) > 0 .and. k < size(c%lines))
+            if (text(len_trim(text):len_trim(text)) /= '&') exit
+            k = k + 1
+            text = text(1:len_trim(text) - 1)//lower(c%lines(k)%s)
+        end do
+        open_at = index(text, 'concurrent')
+        open_at = open_at + index(text(open_at:), '(')
+        names = ' '
+        part = text(open_at:)
+        ! Indices: names before '=' in the header.
+        at = 1
+        do
+            k = index(part(at:), '=')
+            if (k == 0) exit
+            var = code_words(part(at:at + k - 2))
+            k = index(var, ' ', back=.true.)
+            names = names//trim(var(k + 1:))//' '
+            at = at + index(part(at:), '=')
+            close_at = index(part(at:), ',')
+            if (close_at == 0) exit
+            at = at + close_at
+            if (index(part(at:), '=') == 0 .or. index(part(at:), ')') < &
+                index(part(at:), '=')) exit
+        end do
+        do k = 1, size(keys)
+            open_at = index(text, trim(keys(k)))
+            if (open_at == 0) cycle
+            open_at = open_at + len_trim(keys(k))
+            close_at = index(text(open_at:), ')')
+            if (close_at == 0) cycle
+            part = text(open_at:open_at + close_at - 2)
+            colon = index(part, ':')
+            if (colon > 0) part = part(colon + 1:)
+            names = names//code_words(part)//' '
+        end do
+        call do_extent(c, l, last, var)
+        var = trim(adjustl(names))
+        k = index(var, ' ')
+        if (k > 0) var = var(1:k - 1)
+        do k = l + 1, last
+            c%par_line(k) = .true.
+            c%conc_line(k) = .true.
+            if (len(c%par_var_line(k)%s) == 0) c%par_var_line(k)%s = var
+            c%priv_line(k)%s = c%priv_line(k)%s//names
+        end do
+    end subroutine concurrent_region
+
+    function directive_clauses(c, l) result(names)
+        !! Names made private by the clauses of the directive at line l and
+        !! its continuation lines: private, firstprivate, lastprivate, linear,
+        !! reduction and copyin; ' * ' for default(private|firstprivate).
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: l
+        character(len=:), allocatable :: names, text, part
+        integer :: k, at, open_at, close_at, colon
+        character(len=16), parameter :: keys(6) = [character(len=16) :: &
+            'private(', 'firstprivate(', 'lastprivate(', 'linear(', 'reduction(', &
+            'copyin(']
+
+        text = ''
+        k = l
+        do while (k <= size(c%lines))
+            part = trim(adjustl(lower(c%lines(k)%s)))
+            ! Continuation lines start with the sentinel again.
+            if (k > l .and. index(part, '!$omp') /= 1) exit
+            if (k > l) part = part(6:)
+            text = text//' '//part
+            if (len(part) == 0) exit
+            if (part(len(part):len(part)) /= '&') exit
+            text = text(1:len(text) - 1)
+            k = k + 1
+        end do
+        text = ' '//text
+        names = ''
+        if (index(text, 'default(private)') > 0 .or. &
+            index(text, 'default(firstprivate)') > 0) names = ' * '
+        do k = 1, size(keys)
+            at = 1
+            do
+                open_at = index(text(at:), ' '//trim(keys(k)))
+                if (open_at == 0) open_at = index(text(at:), ','//trim(keys(k)))
+                if (open_at == 0) exit
+                open_at = at + open_at + len_trim(keys(k))
+                close_at = index(text(open_at:), ')')
+                if (close_at == 0) exit
+                part = text(open_at:open_at + close_at - 2)
+                colon = index(part, ':')
+                if (colon > 0) part = part(colon + 1:)
+                names = names//' '//code_words(part)//' '
+                at = open_at + close_at
+            end do
+        end do
+    end function directive_clauses
 
     subroutine do_extent(c, from, last, var)
         !! Last source line of the DO construct starting at or after line
@@ -2358,10 +2491,29 @@ contains
     pure logical function is_protecting(t)
         character(len=*), intent(in) :: t
 
-        is_protecting = index(t, 'critical') == 1 .or. index(t, 'single') == 1 .or. &
-            index(t, 'master') == 1 .or. index(t, 'masked') == 1 .or. &
-            index(t, 'ordered') == 1 .or. index(t, 'workshare') == 1
+        ! Sections and tasks run their code on one thread at a time per
+        ! section or task; races between them are not judged here.
+        select case (first_word(t))
+        case ('critical', 'single', 'master', 'masked', 'ordered', 'workshare', &
+              'sections', 'task', 'taskloop')
+            is_protecting = .true.
+        case default
+            is_protecting = .false.
+        end select
     end function is_protecting
+
+    pure function first_word(t) result(word)
+        character(len=*), intent(in) :: t
+        character(len=:), allocatable :: word
+        integer :: k
+
+        k = scan(t, ' (,')
+        if (k == 0) then
+            word = trim(t)
+        else
+            word = t(1:k - 1)
+        end if
+    end function first_word
 
     recursive subroutine walk_stmt(c, p, s, i)
         type(file_ctx_t), intent(inout) :: c
@@ -2655,7 +2807,11 @@ contains
                 end do
             end if
             if (n%base_expr_index > 0) then
-                call write_component(c, p, s, n%base_expr_index, at)
+                if (allocated(n%arg_indices)) then
+                    call write_component(c, p, s, n%base_expr_index, at, n%arg_indices)
+                else
+                    call write_component(c, p, s, n%base_expr_index, at)
+                end if
                 return
             end if
             if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'assigned')
@@ -2686,50 +2842,66 @@ contains
         end select
     end subroutine write_target
 
-    recursive subroutine write_component(c, p, s, base, at)
+    recursive subroutine write_component(c, p, s, base, at, subs)
+        !! Definition of a component of the object designated by base; subs
+        !! are subscripts met on the way, which select one element.
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         integer, intent(in) :: base, at
+        integer, intent(in), optional :: subs(:)
         integer :: v, k
+        integer, allocatable :: inner(:)
 
         if (.not. has(c, base)) return
+        allocate (inner(0))
+        if (present(subs)) inner = subs
         select type (n => c%arena%entries(base)%node)
         type is (identifier_node)
             v = tracked(p, n%name)
             if (v == 0) return
             if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
-            call define(c, p, s, v, at)
+            if (size(inner) > 0) then
+                call define(c, p, s, v, at, subs=inner)
+            else
+                call define(c, p, s, v, at)
+            end if
         type is (call_or_subscript_node)
             if (allocated(n%arg_indices)) then
                 do k = 1, size(n%arg_indices)
                     call walk_subscript(c, p, s, n%arg_indices(k))
                 end do
+                inner = [inner, n%arg_indices]
             end if
             if (n%base_expr_index > 0) then
-                call write_component(c, p, s, n%base_expr_index, at)
+                call write_component(c, p, s, n%base_expr_index, at, inner)
                 return
             end if
             v = tracked(p, n%name)
             if (v == 0) return
             if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
-            call define(c, p, s, v, at)
+            if (size(inner) > 0) then
+                call define(c, p, s, v, at, subs=inner)
+            else
+                call define(c, p, s, v, at)
+            end if
         type is (component_access_node)
-            call write_component(c, p, s, n%base_expr_index, at)
+            call write_component(c, p, s, n%base_expr_index, at, inner)
         class default
             call fallback_stmt(c, p, s, base)
         end select
     end subroutine write_component
 
-    subroutine define(c, p, s, v, at, subs, maybe)
+    subroutine define(c, p, s, v, at, subs, maybe, loop_var)
         !! v is defined at node at; subs are the subscripts of an element
-        !! definition, maybe marks a definition that may not happen.
+        !! definition, maybe marks a definition that may not happen and
+        !! loop_var the index of a DO loop or implied DO.
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         integer, intent(in) :: v, at
         integer, intent(in), optional :: subs(:)
-        logical, intent(in), optional :: maybe
+        logical, intent(in), optional :: maybe, loop_var
 
         call state_ensure(s, p%vars, p%nv)
         if (pending(s, v)) call overwritten_status(c, p, s, v, at)
@@ -2738,6 +2910,10 @@ contains
         s%hi(v) = POS
         call invalidate(s, v)
         if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+        if (present(loop_var)) then
+            ! Loop indices inside a parallel construct are private.
+            if (loop_var) return
+        end if
         call race_write(c, p, v, at, subs, maybe)
     end subroutine define
 
@@ -2773,16 +2949,21 @@ contains
         if (s%pend(v) /= 0) s%pend(v) = PEND_CHECKED
     end subroutine mark_checked
 
-    subroutine status_set(c, p, s, v, at, heuristic)
-        !! v receives an error status at node at.
+    subroutine status_set(c, p, s, v, at, heuristic, subs)
+        !! v receives an error status at node at; subs select an element.
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         integer, intent(in) :: v, at
         logical, intent(in) :: heuristic
+        integer, intent(in), optional :: subs(:)
 
         if (v == 0) return
-        call define(c, p, s, v, at)
+        if (present(subs)) then
+            call define(c, p, s, v, at, subs=subs)
+        else
+            call define(c, p, s, v, at)
+        end if
         if (p%vars(v)%kind /= VK_LOCAL .or. p%vars(v)%is_save) return
         s%pend(v) = node_line(c, at)
         if (heuristic) s%pend(v) = -node_line(c, at)
@@ -2806,8 +2987,17 @@ contains
             what = 'module variable '
         else if (p%vars(v)%kind == VK_LOCAL .and. p%vars(v)%is_save) then
             what = 'SAVE variable '
-        else
+        else if (p%vars(v)%kind == VK_ASSOC) then
             return
+        else
+            ! A variable of the procedure is shared unless a clause of the
+            ! enclosing construct makes it private, or it is declared inside.
+            if (is_private_at(c, at, p%vars(v)%name)) return
+            if (declared_inside(c, p, v)) return
+            ! In DO CONCURRENT a scalar of unspecified locality may be
+            ! defined and then referenced in each iteration.
+            if (.not. present(subs) .and. in_concurrent(c, at)) return
+            what = 'shared variable '
         end if
         code = SAFETY_RACE_DEFINITE
         if (present(maybe)) then
@@ -2815,16 +3005,62 @@ contains
         end if
         if (present(subs)) then
             if (len(c%par_var_line(node_line(c, at))%s) > 0) then
+                ! An index injective in the parallel loop variable gives each
+                ! iteration its own element.
                 do k = 1, size(subs)
-                    if (mentions(c, subs(k), c%par_var_line(node_line(c, at))%s)) &
+                    if (injective_in(c, p, subs(k), c%par_var_line(node_line(c, at))%s)) &
                         return
                 end do
             end if
             code = SAFETY_RACE_MAYBE
         end if
-        call report(c, p, code, at, what//strip_at(p%vars(v)%name)// &
-            ' is written inside an OpenMP parallel region')
+        if (what == 'shared variable ') then
+            call report(c, p, code, at, what//strip_at(p%vars(v)%name)// &
+                ' is written by parallel iterations without a private, local or &
+                &reduction clause')
+        else
+            call report(c, p, code, at, what//strip_at(p%vars(v)%name)// &
+                ' is written inside an OpenMP parallel region')
+        end if
     end subroutine race_write
+
+    logical function in_concurrent(c, at)
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: at
+        integer :: l
+
+        in_concurrent = .false.
+        l = node_line(c, at)
+        if (l < 1 .or. l > size(c%conc_line)) return
+        in_concurrent = c%conc_line(l)
+    end function in_concurrent
+
+    logical function is_private_at(c, at, name)
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: at
+        character(len=*), intent(in) :: name
+        integer :: l
+
+        is_private_at = .false.
+        l = node_line(c, at)
+        if (l < 1 .or. l > size(c%priv_line)) return
+        ! The index of the parallel loop is private as well.
+        is_private_at = index(c%priv_line(l)%s, ' '//trim(name)//' ') > 0 .or. &
+            index(c%priv_line(l)%s, ' * ') > 0 .or. c%par_var_line(l)%s == trim(name)
+    end function is_private_at
+
+    logical function declared_inside(c, p, v)
+        !! A variable of a BLOCK inside the region is private to each thread.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: v
+        integer :: l
+
+        declared_inside = .false.
+        l = p%vars(v)%block_line
+        if (l < 1 .or. l > size(c%par_line)) return
+        declared_inside = c%par_line(l)
+    end function declared_inside
 
     logical function in_parallel(c, at)
         !! Node at lies in an OpenMP parallel region outside any construct
@@ -2838,6 +3074,49 @@ contains
         if (l < 1 .or. l > size(c%par_line)) return
         in_parallel = c%par_line(l) .and. .not. c%prot_line(l)
     end function in_parallel
+
+    recursive logical function injective_in(c, p, e, name) result(yes)
+        !! e is an injective function of variable name: name, +/- e, e +/- t
+        !! and t * e with t free of name, t a nonzero constant for products.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: e
+        character(len=*), intent(in) :: name
+        integer :: value, sym
+
+        yes = .false.
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (identifier_node)
+            yes = lower(n%name) == name
+        type is (binary_op_node)
+            if (.not. allocated(n%operator)) return
+            if (n%left_index <= 0) then
+                yes = injective_in(c, p, n%right_index, name)
+                return
+            end if
+            select case (trim(n%operator))
+            case ('+', '-')
+                yes = (injective_in(c, p, n%left_index, name) .and. &
+                    .not. mentions(c, n%right_index, name)) .or. &
+                    (injective_in(c, p, n%right_index, name) .and. &
+                    .not. mentions(c, n%left_index, name))
+            case ('*')
+                call aff_static(c, p, n%left_index, sym, value)
+                if (sym == 0 .and. value /= 0) then
+                    yes = injective_in(c, p, n%right_index, name)
+                    return
+                end if
+                call aff_static(c, p, n%right_index, sym, value)
+                if (sym == 0 .and. value /= 0) yes = injective_in(c, p, n%left_index, &
+                    name)
+            case default
+                return
+            end select
+        class default
+            return
+        end select
+    end function injective_in
 
     recursive logical function mentions(c, e, name) result(yes)
         type(file_ctx_t), intent(in) :: c
@@ -3085,24 +3364,35 @@ contains
         type is (component_access_node)
             call write_component(c, p, s, n%base_expr_index, at)
         type is (call_or_subscript_node)
-            if (n%base_expr_index > 0) call write_component(c, p, s, &
-                n%base_expr_index, at)
+            if (n%base_expr_index > 0) then
+                if (allocated(n%arg_indices)) then
+                    call write_component(c, p, s, n%base_expr_index, at, n%arg_indices)
+                else
+                    call write_component(c, p, s, n%base_expr_index, at)
+                end if
+            end if
         class default
             continue
         end select
     end subroutine alloc_component
 
-    logical function is_component_free(c, e)
+    recursive logical function is_component_free(c, e) result(free)
+        !! The designator names a whole variable or its elements, not a
+        !! component.
         type(file_ctx_t), intent(in) :: c
         integer, intent(in) :: e
 
-        is_component_free = .true.
+        free = .true.
         if (.not. has(c, e)) return
         select type (n => c%arena%entries(e)%node)
         type is (component_access_node)
-            is_component_free = .false.
+            free = .false.
         type is (call_or_subscript_node)
-            is_component_free = n%base_expr_index <= 0
+            free = n%base_expr_index <= 0
+        type is (array_slice_node)
+            free = is_component_free(c, n%array_index)
+        type is (range_subscript_node)
+            free = is_component_free(c, n%base_expr_index)
         class default
             continue
         end select
@@ -3656,7 +3946,7 @@ contains
         end if
         entry = s
         if (v > 0) then
-            call define(c, p, entry, v, n%start_expr_index)
+            call define(c, p, entry, v, n%start_expr_index, loop_var=.true.)
             step = 1
             hstep = 1
             if (n%step_expr_index > 0) call interval(c, p, s, n%step_expr_index, &
@@ -3805,7 +4095,8 @@ contains
         if (allocated(n%index_names)) then
             do k = 1, size(n%index_names)
                 if (tracked(p, n%index_names(k)) > 0) &
-                    call define(c, p, s, tracked(p, n%index_names(k)), 0)
+                    call define(c, p, s, tracked(p, n%index_names(k)), 0, &
+                        loop_var=.true.)
             end do
         end if
         if (n%has_mask) call walk_expr(c, p, s, n%mask_expr_index)
@@ -3844,6 +4135,7 @@ contains
         type(fstate_t), intent(inout) :: s
         type(associate_node), intent(in) :: n
         integer :: k, v, saved
+        integer, allocatable :: subs(:)
 
         saved = p%nv
         if (allocated(n%associations)) then
@@ -3854,7 +4146,14 @@ contains
                     if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, &
                         n%associations(k)%expr_index, 'associated')
                     ! The associate name may define the selector.
-                    call define(c, p, s, v, n%associations(k)%expr_index)
+                    call subscripts_of(c, n%associations(k)%expr_index, subs)
+                    if (size(subs) > 0) then
+                        call define(c, p, s, v, n%associations(k)%expr_index, &
+                            subs=subs, maybe=.true.)
+                    else
+                        call define(c, p, s, v, n%associations(k)%expr_index, &
+                            maybe=.true.)
+                    end if
                 end if
                 call add_var(p, n%associations(k)%name, '@assoc::'// &
                     n%associations(k)%name, VK_ASSOC, v)
@@ -3905,7 +4204,7 @@ contains
             if (allocated(n%var_name)) v = tracked(p, n%var_name)
             call walk_expr(c, p, s, n%start_expr_index)
             call walk_expr(c, p, s, n%end_expr_index)
-            if (v > 0) call define(c, p, s, v, at)
+            if (v > 0) call define(c, p, s, v, at, loop_var=.true.)
             if (allocated(n%object_indices)) then
                 do k = 1, size(n%object_indices)
                     call read_item(c, p, s, n%object_indices(k), at)
@@ -4032,7 +4331,7 @@ contains
             call walk_expr(c, p, s, n%end_expr_index)
             v = 0
             if (allocated(n%var_name)) v = tracked(p, n%var_name)
-            if (v > 0) call define(c, p, s, v, e)
+            if (v > 0) call define(c, p, s, v, e, loop_var=.true.)
             call walk_list(c, p, s, n%object_indices)
         type is (do_loop_node)
             ! Implied DO of an array constructor.
@@ -4041,7 +4340,7 @@ contains
             if (n%step_expr_index > 0) call walk_expr(c, p, s, n%step_expr_index)
             v = 0
             if (allocated(n%var_name)) v = tracked(p, n%var_name)
-            if (v > 0) call define(c, p, s, v, e)
+            if (v > 0) call define(c, p, s, v, e, loop_var=.true.)
             call walk_list(c, p, s, n%body_indices)
         class default
             call walk_children(c, p, s, e)
@@ -4510,6 +4809,7 @@ contains
         integer, intent(in) :: args(:), at
         logical, intent(in), optional :: keep_globals
         integer :: k, v, e
+        integer, allocatable :: subs(:)
         logical :: closed
 
         do k = 1, size(args)
@@ -4518,7 +4818,8 @@ contains
             if (v > 0 .and. is_designator(c, e)) then
                 call designator_subscripts(c, p, s, e)
                 call clobber(p, s, v)
-                call race_write(c, p, v, at, maybe=.true.)
+                call subscripts_of(c, e, subs)
+                call race_write(c, p, v, at, subs=subs, maybe=.true.)
                 if (is_status_name(arg_keyword(c, args(k))) .or. &
                     is_status_name(p%vars(v)%name)) then
                     ! Status from a procedure we cannot see: keep it pending
@@ -4662,7 +4963,7 @@ contains
         type(fstate_t), intent(inout) :: s
         type(sum_proc_t), intent(in) :: q
         integer, intent(in) :: args(:), at
-        integer, allocatable :: actual_var(:), actual_form(:), dummy(:)
+        integer, allocatable :: actual_var(:), actual_form(:), dummy(:), subs(:)
         integer :: k, d, v, e
         logical :: status_arg
 
@@ -4707,12 +5008,17 @@ contains
                         (dm%intent == '' .and. iand(dm%access, ACC_W) == 0)) then
                         call read_var(c, p, s, v, e, .true.)
                     else if (dm%intent == 'out') then
-                        if (status_arg) then
+                        call subscripts_of(c, e, subs)
+                        if (status_arg .and. actual_form(k) == FORM_WHOLE) then
                             call status_set(c, p, s, v, at, &
                                 .not. must_listed(q, dm%name))
+                        else if (status_arg) then
+                            call status_set(c, p, s, v, at, &
+                                .not. must_listed(q, dm%name), subs)
+                        else if (actual_form(k) == FORM_WHOLE) then
+                            call define(c, p, s, v, at)
                         else
-                            call define(c, p, s, v, at, maybe=actual_form(k) /= &
-                                FORM_WHOLE)
+                            call define(c, p, s, v, at, subs=subs)
                         end if
                     else
                         if (dm%reads_entry .and. dm%rank > 0) then
@@ -4728,7 +5034,8 @@ contains
                             call mark_checked(s, v)
                         end if
                         if (iand(dm%access, ACC_W) /= 0 .or. .not. q%sound) then
-                            call define(c, p, s, v, at, maybe=.true.)
+                            call subscripts_of(c, e, subs)
+                            call define(c, p, s, v, at, subs=subs, maybe=.true.)
                         end if
                         if (status_arg) call status_set(c, p, s, v, at, .true.)
                     end if

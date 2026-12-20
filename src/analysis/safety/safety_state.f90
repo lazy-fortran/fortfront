@@ -44,6 +44,8 @@ module safety_state
         logical :: is_value = .false., is_int = .false., is_default_int = .false.
         ! Scalar logical: tracked as an interval over 0 (false) and 1 (true).
         logical :: is_bool = .false.
+        ! Source line of the declaration of a BLOCK-local variable, else 0.
+        integer :: block_line = 0
         logical :: track_def = .false., ambiguous = .false.
         logical :: is_threadprivate = .false., is_derived = .false.
         logical :: has_value = .false.
