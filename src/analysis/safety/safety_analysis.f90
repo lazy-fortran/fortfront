@@ -2349,6 +2349,12 @@ contains
                 do d = 1, min(size(n%dimension_indices), MAXDIM)
                     call decl_extent(c, p, n%dimension_indices(d), var%dlb(d), &
                         var%dlo(d), var%dub(d), var%duo(d))
+                    ! A zero-size array has no element left undefined.
+                    if (var%dlb(d) == 0 .and. var%dub(d) == 0 .and. &
+                        var%duo(d) < var%dlo(d) .and. var%kind /= VK_DUMMY) then
+                        var%track_def = .false.
+                        var%init_df = DF_D
+                    end if
                 end do
             end if
         end associate
@@ -6119,6 +6125,16 @@ contains
                 end do
             else
                 do k = 1, size(args)
+                    ! The MOLD of TRANSFER supplies only its type and shape.
+                    if (name == 'transfer' .and. (k == 2 .or. &
+                        arg_keyword(c, args(k)) == 'mold')) then
+                        v = whole_var(c, p, arg_value(c, args(k)))
+                        if (v > 0) then
+                            call touch(p, v, ACC_R)
+                            p%vars(v)%reads = p%vars(v)%reads + 1
+                            cycle
+                        end if
+                    end if
                     call walk_expr(c, p, s, arg_value(c, args(k)))
                 end do
             end if
