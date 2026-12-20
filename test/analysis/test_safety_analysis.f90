@@ -26,6 +26,7 @@ program test_safety_analysis
     call test_components()
     call test_contracts()
     call test_data_sharing()
+    call test_definite_precision()
 
     if (.not. all_passed) then
         print '(a)', 'Some safety analysis tests failed'
@@ -262,8 +263,7 @@ contains
         call expect(r, SAFETY_UNDEF_MAYBE, 8, 'x may be used', 'one branch defines x')
         call expect(r, SAFETY_UNDEF_DEFINITE, 9, 'z is used', 'z never defined')
         call expect(r, SAFETY_UNDEF_MAYBE, 13, 'result f', 'result on one path')
-        call expect(r, SAFETY_UNDEF_DEFINITE, 17, 'intent(out) y', 'output never set')
-        call expect_count(r, 4, 'defined w is clean')
+        call expect_count(r, 3, 'defined w and the unreferenced output are clean')
         call safety_check_source( &
             'subroutine batch(n, y)'//nl// &
             '    integer, intent(in) :: n'//nl// &
@@ -757,6 +757,68 @@ contains
         if (index(r%summary, 'contract require lda%20>=%20max(1,%20m)') == 0) &
             call fail('summary lacks the require contract')
     end subroutine test_contracts
+
+    subroutine test_definite_precision()
+        !! Definite findings need a failing execution: a parenthesized actual
+        !! is a copy, an unreferenced intent(out) dummy fails nothing, and a
+        !! callee that only inquires shape does not read the value.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module prec'//nl// &
+            '    implicit none'//nl// &
+            'contains'//nl// &
+            '    subroutine step(x0, x1)'//nl// &
+            '        real, intent(in) :: x0(2)'//nl// &
+            '        real, intent(out) :: x1(2)'//nl// &
+            '        x1 = 2*x0'//nl// &
+            '    end subroutine step'//nl// &
+            '    subroutine solve(x, work, info)'//nl// &
+            '        real, intent(inout) :: x(2)'//nl// &
+            '        real, intent(out) :: work(*)'//nl// &
+            '        integer, intent(out) :: info'//nl// &
+            '        x = 2*x'//nl// &
+            '        info = 0'//nl// &
+            '    end subroutine solve'//nl// &
+            '    subroutine sized(f, ok)'//nl// &
+            '        real, intent(out) :: f(:)'//nl// &
+            '        logical, intent(out) :: ok'//nl// &
+            '        ok = size(f) > 0'//nl// &
+            '    end subroutine sized'//nl// &
+            '    subroutine check(f, ok)'//nl// &
+            '        real, intent(in) :: f(:)'//nl// &
+            '        logical, intent(out) :: ok'//nl// &
+            '        ok = size(f) > 0'//nl// &
+            '    end subroutine check'//nl// &
+            '    subroutine total(f, t)'//nl// &
+            '        real, intent(in) :: f(:)'//nl// &
+            '        real, intent(out) :: t'//nl// &
+            '        t = sum(f)'//nl// &
+            '    end subroutine total'//nl// &
+            '    subroutine user()'//nl// &
+            '        real :: x(2), w(4), g(3), t'//nl// &
+            '        integer :: info'//nl// &
+            '        logical :: ok'//nl// &
+            '        x = 1'//nl// &
+            '        call step((x), x)'//nl// &
+            '        call step( ( x ), x)'//nl// &
+            '        call solve(x, w, info)'//nl// &
+            '        call check(g, ok)'//nl// &
+            '        g = 1'//nl// &
+            '        call step(x, x)'//nl// &
+            '        call total(w, t)'//nl// &
+            '        print *, x, g, t, info'//nl// &
+            '    end subroutine user'//nl// &
+            'end module prec'//nl
+        call safety_check_source(source, 'prec.f90', '', r)
+        call expect(r, SAFETY_ALIAS_DEFINITE, 41, 'x is passed to both', 'plain actuals')
+        call expect(r, SAFETY_UNDEF_MAYBE, 16, 'intent(out) f of sized is never', &
+            'inquired output')
+        call expect(r, SAFETY_UNDEF_DEFINITE, 42, 'w is used before', &
+            'read of the unused workspace')
+        call expect_count(r, 3, 'copies, workspace and shape inquiry are clean')
+    end subroutine test_definite_precision
 
     subroutine expect(r, code, line, text, what)
         type(safety_result_t), intent(in) :: r
