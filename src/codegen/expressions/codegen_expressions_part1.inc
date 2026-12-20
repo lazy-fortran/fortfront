@@ -397,11 +397,25 @@
         do i = 1, size(element_indices)
             if (i > 1) elements_code = elements_code // ", "
             if (element_indices(i) > 0) then
-                element_code = generate_code_from_arena(arena, element_indices(i))
+                element_code = element_or_implied_do(arena, element_indices(i))
                 elements_code = elements_code // trim(element_code)
             end if
         end do
     end function generate_elements_code_from_indices
+
+    recursive function element_or_implied_do(arena, index) result(code)
+        !! An ac-value: an implied DO item `(expr, i=a, b)` or an expression.
+        type(ast_arena_t), intent(in) :: arena
+        integer, intent(in) :: index
+        character(len=:), allocatable :: code
+
+        select type (node => arena%entries(index)%node)
+        type is (do_loop_node)
+            code = generate_implied_do_inner(arena, index)
+        class default
+            code = generate_code_from_arena(arena, index)
+        end select
+    end function element_or_implied_do
 
     ! Generate code for real array elements.
     ! Integer literals must become default real so mixed constructors compile.
@@ -417,7 +431,7 @@
         do i = 1, size(element_indices)
             if (i > 1) elements_code = elements_code // ", "
             if (element_indices(i) <= 0) cycle
-            elem_code = generate_code_from_arena(arena, element_indices(i))
+            elem_code = element_or_implied_do(arena, element_indices(i))
             elem_code = trim(elem_code)
 
             select type (node => arena%entries(element_indices(i))%node)

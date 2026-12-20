@@ -60,7 +60,8 @@ contains
         integer, allocatable :: element_indices(:)
         integer :: element_count
         type(token_t) :: current
-        integer :: value_index
+        integer :: value_index, saved_item
+        type(token_t) :: item_token
 
         if (.not. associated(helpers%parse_comparison) .or. &
             .not. associated(helpers%parse_unary)) then
@@ -84,7 +85,15 @@ contains
 
             ! Use parse_comparison for both modern and legacy styles to support
             ! binary expressions like 2.0*x in array constructors
-            value_index = helpers%parse_comparison(parser, arena)
+            value_index = 0
+            item_token = parser%peek()
+            if (item_token%text == "(") then
+                ! An implied DO item among other items.
+                saved_item = parser%current_token
+                value_index = parse_nested_implied_do(parser, arena, helpers)
+                if (value_index <= 0) parser%current_token = saved_item
+            end if
+            if (value_index <= 0) value_index = helpers%parse_comparison(parser, arena)
 
             if (value_index <= 0) then
                 expr_index = 0
@@ -343,7 +352,11 @@ contains
                     return
                 end if
                 saved_pos = parser%current_token
-                if (has_type_spec) then
+                ! A constructor that is one implied DO; after other items the
+                ! implied DO is one item among them.
+                if (element_count > 0) then
+                    expr_index = 0
+                else if (has_type_spec) then
                     expr_index = parse_implied_do_constructor(parser, arena, &
                         start_token, &
                         helpers, &
@@ -355,7 +368,12 @@ contains
                 end if
                 if (expr_index > 0) return
                 parser%current_token = saved_pos
-                expr_index = 0
+                ! An implied DO followed by further items: one ac-value.
+                expr_index = parse_nested_implied_do(parser, arena, helpers)
+                if (expr_index <= 0) then
+                    parser%current_token = saved_pos
+                    expr_index = 0
+                end if
             else if (peek_token%text == "[") then
                 current = parser%consume()
                 expr_index = parse_modern_array_literal(parser, arena, &
