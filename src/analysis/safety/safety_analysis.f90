@@ -9126,6 +9126,23 @@ contains
             call bound_var(p, s, ls, rel, sat_add(ro, -lo_))
         else if (rs > 0 .and. ls == 0) then
             call bound_var(p, s, rs, mirror(rel), sat_add(lo_, -ro))
+        else if (ls > 0 .and. rs > 0 .and. ls /= rs) then
+            ! x + a rel y + b: a symbolic upper bound of x or of y.
+            select case (rel)
+            case ('<')
+                call relate_below(s, ls, rs, sat_add(sat_add(ro, -lo_), -1))
+            case ('<=')
+                call relate_below(s, ls, rs, sat_add(ro, -lo_))
+            case ('>')
+                call relate_below(s, rs, ls, sat_add(sat_add(lo_, -ro), -1))
+            case ('>=')
+                call relate_below(s, rs, ls, sat_add(lo_, -ro))
+            case ('==')
+                call relate_below(s, ls, rs, sat_add(ro, -lo_))
+                call relate_below(s, rs, ls, sat_add(lo_, -ro))
+            case default
+                continue
+            end select
         else if (ls > 0 .and. rs == NOSYM) then
             call interval(c, p, s, n%right_index, l, h)
             if (rel == '>' .or. rel == '>=') then
@@ -9135,6 +9152,21 @@ contains
             end if
         end if
     end subroutine refine_compare
+
+    subroutine relate_below(s, x, y, k)
+        !! x <= y + k holds: keep it as the symbolic upper bound of x unless x
+        !! already has a tighter one against y.
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: x, y, k
+
+        if (x > s%n .or. y > s%n) return
+        if (s%sub(x) == y) then
+            s%suo(x) = min(s%suo(x), k)
+        else
+            s%sub(x) = y
+            s%suo(x) = k
+        end if
+    end subroutine relate_below
 
     subroutine bound_var(p, s, v, rel, k)
         type(proc_ctx_t), intent(inout) :: p
