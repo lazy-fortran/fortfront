@@ -62,6 +62,9 @@ module safety_analysis
         !! facts gathered for it.
         integer :: line = 0, column = 0
         character(len=:), allocatable :: message, smt
+        !! The diagnostic the proof removes: 818 for contracts, 812 for
+        !! element writes of parallel iterations.
+        integer :: code = 818
     end type obligation_t
 
     integer, parameter :: TV_FALSE = 0, TV_TRUE = 1, TV_UNKNOWN = 2
@@ -121,7 +124,20 @@ module safety_analysis
         ! Private names holding a distinct value per thread of the region,
         ! such as `t = omp_get_thread_num() + 1`.
         type(string_t), allocatable :: thread_line(:)
+        ! Source line of the DO statement of the parallel loop around each
+        ! line and the number of loops its directive collapses.
+        integer, allocatable :: par_do_line(:), par_collapse(:)
     end type file_ctx_t
+
+    type :: race_ctx_t
+        !! Two iterations of a parallel loop for a disjointness proof: the
+        !! loop lines, the collapsed loop nodes, the names the loop body
+        !! defines and the scalar assignments in it.
+        integer :: first = 0, last = 0, nloop = 0, fresh = 0, depth = 0
+        integer :: loops(MAXDIM) = 0
+        character(len=:), allocatable :: defined
+        integer, allocatable :: assigns(:)
+    end type race_ctx_t
 
     type :: proc_ctx_t
         integer :: unit = 0
@@ -2026,8 +2042,9 @@ contains
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
         integer, intent(in) :: body(:)
-        integer :: first, last, k, l, v
+        integer :: first, last, k, l, v, start
         character(len=:), allocatable :: text
+        logical :: continued
 
         if (size(body) == 0 .or. size(c%lines) == 0) return
         first = c%units(p%unit)%first_line
@@ -2038,7 +2055,14 @@ contains
                 c%units(k)%first_line - 1)
         end do
         if (first < 1 .or. last <= first) return
+        start = first
+        continued = .false.
         do l = first + 1, last
+            ! Names on continuation lines belong to the line that starts the
+            ! statement.
+            if (.not. continued) start = l
+            text = strip_comment(c%lines(l)%s)
+            if (len_trim(text) > 0) continued = text(len_trim(text):len_trim(text)) == '&'
             ! Text from an include file or behind a preprocessor condition is
             ! not in this AST as it will be compiled.
             text = adjustl(lower(c%lines(l)%s))
@@ -2057,6 +2081,7 @@ contains
                 if (p%vars(v)%kind == VK_GLOBAL) cycle
                 if (index(text, ' '//p%vars(v)%name//' ') == 0) cycle
                 if (index(c%line_names(l)%s, ' '//p%vars(v)%name//' ') > 0) cycle
+                if (index(c%line_names(start)%s, ' '//p%vars(v)%name//' ') > 0) cycle
                 p%vars(v)%ambiguous = .true.
             end do
         end do
@@ -2618,6 +2643,9 @@ contains
         n = size(c%lines)
         allocate (c%par_line(n), c%prot_line(n), c%par_var_line(n))
         allocate (c%priv_line(n), c%conc_line(n), c%thread_line(n), reg(n))
+        allocate (c%par_do_line(n), c%par_collapse(n))
+        c%par_do_line = 0
+        c%par_collapse = 1
         reg = 0
         nreg = 0
         c%conc_line = .false.
@@ -2653,6 +2681,7 @@ contains
                     ! The region is the next DO construct.
                     call do_extent(c, l + 1, loop_par_end, var)
                     if (par == 0) nreg = nreg + 1
+                    call mark_parallel_do(c, l, loop_par_end)
                     do k = l + 1, loop_par_end
                         reg(k) = nreg
                         c%par_line(k) = .true.
@@ -2671,6 +2700,7 @@ contains
                     stack = [stack, string_t(clauses)]
                 else if (index(t, 'do') == 1 .and. par > 0) then
                     call do_extent(c, l + 1, k, var)
+                    call mark_parallel_do(c, l, k)
                     do eq = l + 1, k
                         if (len(c%par_var_line(eq)%s) == 0) c%par_var_line(eq)%s = var
                         c%priv_line(eq)%s = c%priv_line(eq)%s//clauses
@@ -2701,6 +2731,47 @@ contains
             call region_privates(c, reg, k)
         end do
     end subroutine scan_omp_regions
+
+    subroutine mark_parallel_do(c, l, last)
+        !! The worksharing directive at line l applies to the DO statement
+        !! that follows it and to as many nested loops as it collapses.
+        type(file_ctx_t), intent(inout) :: c
+        integer, intent(in) :: l, last
+        character(len=:), allocatable :: text, part
+        integer :: k, first, at, ios, n
+
+        first = 0
+        do k = l + 1, last
+            if (len(do_variable(c%lines(k)%s)) > 0) then
+                first = k
+                exit
+            end if
+            if (index(adjustl(lower(c%lines(k)%s)), '!$omp') /= 1) exit
+        end do
+        if (first == 0) return
+        text = ''
+        k = l
+        do while (k <= size(c%lines))
+            part = trim(adjustl(lower(c%lines(k)%s)))
+            if (k > l .and. index(part, '!$omp') /= 1) exit
+            text = text//' '//part
+            k = k + 1
+        end do
+        n = 1
+        at = index(text, 'collapse(')
+        if (at > 0) then
+            part = text(at + 9:)
+            if (index(part, ')') > 1) then
+                read (part(1:index(part, ')') - 1), *, iostat=ios) n
+                if (ios /= 0 .or. n < 1) n = 1
+            end if
+        end if
+        do k = first, last
+            if (c%par_do_line(k) /= 0) cycle
+            c%par_do_line(k) = first
+            c%par_collapse(k) = min(n, MAXDIM)
+        end do
+    end subroutine mark_parallel_do
 
     subroutine region_privates(c, reg, r)
         !! Names private throughout parallel region r (lines with reg == r):
@@ -3412,7 +3483,7 @@ contains
             ! Loop indices inside a parallel construct are private.
             if (loop_var) return
         end if
-        call race_write(c, p, v, at, subs, maybe)
+        call race_write(c, p, s, v, at, subs, maybe)
     end subroutine define
 
     subroutine overwritten_status(c, p, s, v, at)
@@ -3467,12 +3538,13 @@ contains
         if (heuristic) s%pend(v) = -node_line(c, at)
     end subroutine status_set
 
-    subroutine race_write(c, p, v, at, subs, maybe)
+    subroutine race_write(c, p, s, v, at, subs, maybe)
         !! A write to shared module or SAVE data inside a parallel region. An
         !! element indexed by the parallel loop variable is distinct per
         !! iteration; other element writes and possible writes may race.
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
         integer, intent(in) :: v, at
         integer, intent(in), optional :: subs(:)
         logical, intent(in), optional :: maybe
@@ -3522,11 +3594,932 @@ contains
             call report(c, p, code, at, what//strip_at(p%vars(v)%name)// &
                 ' is written by parallel iterations without a private, local or &
                 &reduction clause')
+            if (present(subs) .and. p%report) call race_obligation(c, p, s, v, subs, at, &
+                what//strip_at(p%vars(v)%name)// &
+                ' is written by parallel iterations without a private, local or &
+                &reduction clause')
         else
             call report(c, p, code, at, what//strip_at(p%vars(v)%name)// &
                 ' is written inside an OpenMP parallel region')
         end if
     end subroutine race_write
+
+    subroutine race_obligation(c, p, s, v, subs, at, message)
+        !! The element write of variable v with subscripts subs at node at,
+        !! against every reference to v in another iteration of the parallel
+        !! loop around it, as an SMT-LIB script that is unsatisfiable exactly
+        !! when no other iteration reads or writes an element it writes.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: v, subs(:), at
+        character(len=*), intent(in) :: message
+        type(race_ctx_t) :: r
+        type(smt_t) :: smt
+        type(obligation_t), allocatable :: grown(:)
+        character(len=:), allocatable :: differ, any_overlap, overlap, name
+        character(len=:), allocatable :: l1, u1, l2, u2, var
+        integer, allocatable :: refs(:), rsubs(:)
+        integer :: line, m, k, j, copy, node
+        logical :: whole
+
+        line = node_line(c, at)
+        if (line < 1 .or. line > size(c%par_do_line)) return
+        if (c%par_do_line(line) == 0) return
+        r%first = c%par_do_line(line)
+        call do_extent(c, r%first, r%last, var)
+        node = do_node_at(c, r%first)
+        if (node == 0) return
+        r%nloop = 1
+        r%loops(1) = node
+        do m = 2, c%par_collapse(line)
+            node = inner_loop(c, r%loops(m - 1))
+            if (node == 0) exit
+            r%nloop = m
+            r%loops(m) = node
+        end do
+        name = p%vars(v)%name
+        call array_references(c, r, name, refs, whole)
+        if (whole .or. size(refs) == 0) return
+        call race_definitions(c, p, r)
+        smt%decls = ''
+        smt%facts = ''
+        allocate (smt%keys(8))
+        differ = ''
+        do copy = 1, 2
+            do m = 1, r%nloop
+                call loop_range(c, p, s, r, r%loops(m), copy, line, smt)
+                select type (n => c%arena%entries(r%loops(m))%node)
+                type is (do_loop_node)
+                    if (copy == 2) differ = differ//' (not (= '// &
+                        race_name(n%var_name, 1)//' '//race_name(n%var_name, 2)//'))'
+                class default
+                    continue
+                end select
+            end do
+        end do
+        if (r%nloop == 1) then
+            smt%facts = smt%facts//'(assert'//differ//')'//new_line('a')
+        else
+            smt%facts = smt%facts//'(assert (or'//differ//'))'//new_line('a')
+        end if
+        call order_facts(c, p, r, smt)
+        any_overlap = ''
+        do j = 1, size(refs)
+            call reference_subscripts(c, refs(j), rsubs)
+            if (size(rsubs) /= size(subs)) return
+            overlap = ''
+            do k = 1, size(subs)
+                call subscript_range(c, p, s, r, subs(k), 1, line, smt, l1, u1)
+                call subscript_range(c, p, s, r, rsubs(k), 2, node_line(c, refs(j)), &
+                    smt, l2, u2)
+                overlap = overlap//' (<= '//l1//' '//u1//') (<= '//l2//' '//u2// &
+                    ') (<= '//l1//' '//u2//') (<= '//l2//' '//u1//')'
+            end do
+            any_overlap = any_overlap//' (and'//overlap//')'
+        end do
+        smt%facts = smt%facts//'(assert (or'//any_overlap//'))'//new_line('a')
+        if (c%nobligation == size(c%obligations)) then
+            allocate (grown(2*size(c%obligations)))
+            grown(1:c%nobligation) = c%obligations(1:c%nobligation)
+            call move_alloc(grown, c%obligations)
+        end if
+        c%nobligation = c%nobligation + 1
+        c%obligations(c%nobligation)%line = line
+        c%obligations(c%nobligation)%column = node_col(c, at)
+        c%obligations(c%nobligation)%message = message
+        c%obligations(c%nobligation)%code = SAFETY_RACE_MAYBE
+        c%obligations(c%nobligation)%smt = smt%decls//smt%facts//'(check-sat)'// &
+            new_line('a')
+    end subroutine race_obligation
+
+    subroutine array_references(c, r, name, refs, whole)
+        !! Element and section references to array name inside the parallel
+        !! loop; whole is set when the loop references it otherwise (whole,
+        !! through a component, or passed as a whole).
+        type(file_ctx_t), intent(in) :: c
+        type(race_ctx_t), intent(in) :: r
+        character(len=*), intent(in) :: name
+        integer, allocatable, intent(out) :: refs(:)
+        logical, intent(out) :: whole
+        integer :: k, up
+
+        allocate (refs(0))
+        whole = .false.
+        do k = 1, c%arena%entry_count
+            if (.not. allocated(c%arena%entries(k)%node)) cycle
+            if (c%arena%entries(k)%node%line < r%first .or. &
+                c%arena%entries(k)%node%line > r%last) cycle
+            if (.not. within(c, k, r%loops(1))) cycle
+            up = c%arena%entries(k)%parent_index
+            select type (n => c%arena%entries(k)%node)
+            type is (call_or_subscript_node)
+                if (n%base_expr_index > 0 .or. lower(n%name) /= name) cycle
+                if (.not. allocated(n%arg_indices)) then
+                    whole = .true.
+                    cycle
+                end if
+                refs = [refs, k]
+            type is (array_slice_node)
+                if (base_name_of(c, n%array_index) /= name) cycle
+                select type (b => c%arena%entries(n%array_index)%node)
+                type is (identifier_node)
+                    refs = [refs, k]
+                class default
+                    whole = .true.
+                end select
+            type is (identifier_node)
+                if (lower(n%name) /= name) cycle
+                if (inquired(up)) cycle
+                if (has(c, up)) then
+                    select type (q => c%arena%entries(up)%node)
+                    type is (array_slice_node)
+                        if (q%array_index == k) cycle
+                    class default
+                        continue
+                    end select
+                end if
+                whole = .true.
+            type is (component_access_node)
+                if (base_name_of(c, k) == name) whole = .true.
+            class default
+                continue
+            end select
+        end do
+    contains
+        logical function inquired(parent)
+            integer, intent(in) :: parent
+
+            inquired = .false.
+            if (.not. has(c, parent)) return
+            select type (q => c%arena%entries(parent)%node)
+            type is (call_or_subscript_node)
+                select case (lower(q%name))
+                case ('size', 'lbound', 'ubound', 'shape', 'allocated', 'present', &
+                      'kind', 'len', 'rank')
+                    inquired = .true.
+                case default
+                    continue
+                end select
+            class default
+                continue
+            end select
+        end function inquired
+    end subroutine array_references
+
+    logical function within(c, k, top)
+        !! Node k lies in the subtree of node top (orphan nodes do not).
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: k, top
+        integer :: up, steps
+
+        within = .false.
+        up = k
+        do steps = 1, 200
+            if (up == top) then
+                within = .true.
+                return
+            end if
+            if (up < 1 .or. up > c%arena%entry_count) return
+            up = c%arena%entries(up)%parent_index
+            if (up == 0) return
+        end do
+    end function within
+
+    subroutine reference_subscripts(c, k, list)
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: k
+        integer, allocatable, intent(out) :: list(:)
+        integer :: j
+
+        allocate (list(0))
+        select type (n => c%arena%entries(k)%node)
+        type is (call_or_subscript_node)
+            if (allocated(n%arg_indices)) then
+                deallocate (list)
+                allocate (list(size(n%arg_indices)))
+                do j = 1, size(n%arg_indices)
+                    list(j) = arg_value(c, n%arg_indices(j))
+                end do
+            end if
+        type is (array_slice_node)
+            list = n%bounds_indices(1:n%num_dimensions)
+        class default
+            continue
+        end select
+    end subroutine reference_subscripts
+
+    subroutine order_facts(c, p, r, smt)
+        !! Requirements `all(x(l+1:u) >= x(l:u-1))` of the procedure, or the
+        !! same with <= and the sections swapped, state that x does not
+        !! decrease on l..u, as the transitive axiom the solver needs.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(race_ctx_t), intent(inout) :: r
+        type(smt_t), intent(inout) :: smt
+        integer :: k
+
+        do k = 1, p%ncontract
+            if (p%contracts(k)%kind /= 'require' .or. p%contracts(k)%root == 0) cycle
+            call conjuncts(p%contracts(k), p%contracts(k)%root)
+        end do
+    contains
+        recursive subroutine conjuncts(ct, node)
+            type(contract_t), intent(in) :: ct
+            integer, intent(in) :: node
+            character(len=:), allocatable :: low, high, fn
+            integer :: cmp, a, b, la, lb, shift
+            logical :: ok
+
+            associate (nd => ct%nodes(node))
+                if (nd%kind == CT_BIN .and. nd%text == '.and.') then
+                    call conjuncts(ct, nd%left)
+                    call conjuncts(ct, nd%right)
+                    return
+                end if
+                if (nd%kind /= CT_CALL .or. nd%text /= 'all') return
+                if (size(nd%args) /= 1) return
+                cmp = nd%args(1)
+            end associate
+            associate (nc => ct%nodes(cmp))
+                if (nc%kind /= CT_BIN) return
+                a = nc%left
+                b = nc%right
+                select case (nc%text)
+                case ('>=', '>')
+                    continue
+                case ('<=', '<')
+                    a = nc%right
+                    b = nc%left
+                case default
+                    return
+                end select
+            end associate
+            ! Now all(x(a-section) >= x(b-section)) elementwise.
+            if (ct%nodes(a)%kind /= CT_CALL .or. ct%nodes(b)%kind /= CT_CALL) return
+            if (ct%nodes(a)%text /= ct%nodes(b)%text) return
+            if (size(ct%nodes(a)%args) /= 1 .or. size(ct%nodes(b)%args) /= 1) return
+            la = ct%nodes(a)%args(1)
+            lb = ct%nodes(b)%args(1)
+            if (ct%nodes(la)%kind /= CT_RANGE .or. ct%nodes(lb)%kind /= CT_RANGE) return
+            if (.not. ct_shift(ct, ct%nodes(la)%left, ct%nodes(lb)%left, shift)) return
+            if (shift /= 1) return
+            if (definitions(r, root_of(ct%nodes(a)%text)) /= 0) return
+            ok = .true.
+            low = ct_smt(ct, ct%nodes(lb)%left, ok)
+            high = ct_smt(ct, ct%nodes(la)%right, ok)
+            if (.not. ok) return
+            fn = 'a_'//trim(sanitize(ct%nodes(a)%text))//'_1'
+            if (index(smt%decls, '(declare-fun '//fn//' ') == 0) smt%decls = &
+                smt%decls//'(declare-fun '//fn//' (Int) Int)'//new_line('a')
+            smt%facts = smt%facts//'(assert (forall ((p Int) (q Int)) (=> (and (<= '// &
+                low//' p) (<= p q) (<= q '//high//')) (<= ('//fn//' p) ('//fn// &
+                ' q)))))'//new_line('a')
+        end subroutine conjuncts
+
+        recursive function ct_smt(ct, node, ok) result(text)
+            !! A loop-invariant contract term in the names of race_term.
+            type(contract_t), intent(in) :: ct
+            integer, intent(in) :: node
+            logical, intent(inout) :: ok
+            character(len=:), allocatable :: text
+
+            text = '0'
+            associate (nd => ct%nodes(node))
+                select case (nd%kind)
+                case (CT_NUM)
+                    text = smt_int(nd%value)
+                case (CT_NAME)
+                    if (definitions(r, root_of(nd%text)) /= 0) ok = .false.
+                    if (index(nd%text, '%') > 0) then
+                        text = smt_symbol(smt, 'c_'//trim(sanitize(nd%text)), NEG, POS)
+                    else
+                        text = smt_symbol(smt, 'v_'//trim(sanitize(nd%text)), NEG, POS)
+                    end if
+                case (CT_NEG)
+                    text = '(- '//ct_smt(ct, nd%left, ok)//')'
+                case (CT_BIN)
+                    select case (nd%text)
+                    case ('+', '-', '*')
+                        text = '('//nd%text//' '//ct_smt(ct, nd%left, ok)//' '// &
+                            ct_smt(ct, nd%right, ok)//')'
+                    case default
+                        ok = .false.
+                    end select
+                case (CT_CALL)
+                    if (nd%text == 'size' .and. size(nd%args) == 1) then
+                        if (ct%nodes(nd%args(1))%kind == CT_NAME) then
+                            text = smt_symbol(smt, 'size_'// &
+                                trim(sanitize(ct%nodes(nd%args(1))%text)), 0, POS)
+                            return
+                        end if
+                    end if
+                    ok = .false.
+                case default
+                    ok = .false.
+                end select
+            end associate
+        end function ct_smt
+    end subroutine order_facts
+
+    logical function ct_shift(ct, a, b, shift)
+        !! a - b is the integer shift when both are name + constant or both
+        !! constants.
+        type(contract_t), intent(in) :: ct
+        integer, intent(in) :: a, b
+        integer, intent(out) :: shift
+        character(len=:), allocatable :: na, nb
+        integer :: oa, ob
+
+        call ct_affine(ct, a, na, oa)
+        call ct_affine(ct, b, nb, ob)
+        ct_shift = na /= '?' .and. na == nb
+        shift = oa - ob
+    end function ct_shift
+
+    recursive subroutine ct_affine(ct, k, name, off)
+        !! Contract term k as name + off; name '' for a constant, '?' else.
+        type(contract_t), intent(in) :: ct
+        integer, intent(in) :: k
+        character(len=:), allocatable, intent(out) :: name
+        integer, intent(out) :: off
+        character(len=:), allocatable :: n2
+        integer :: o2
+
+        name = '?'
+        off = 0
+        associate (nd => ct%nodes(k))
+            select case (nd%kind)
+            case (CT_NUM)
+                name = ''
+                off = nd%value
+            case (CT_NAME)
+                name = nd%text
+            case (CT_BIN)
+                if (nd%text /= '+' .and. nd%text /= '-') return
+                call ct_affine(ct, nd%right, n2, o2)
+                if (n2 /= '') return
+                call ct_affine(ct, nd%left, name, off)
+                if (nd%text == '+') then
+                    off = off + o2
+                else
+                    off = off - o2
+                end if
+            case default
+                continue
+            end select
+        end associate
+    end subroutine ct_affine
+
+    pure function root_of(path) result(name)
+        character(len=*), intent(in) :: path
+        character(len=:), allocatable :: name
+
+        name = path
+        if (index(name, '%') > 0) name = name(1:index(name, '%') - 1)
+    end function root_of
+
+    integer function do_node_at(c, line) result(node)
+        !! The counted DO loop whose statement is at source line line.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: line
+        integer :: k
+
+        node = 0
+        do k = 1, c%arena%entry_count
+            if (.not. allocated(c%arena%entries(k)%node)) cycle
+            if (c%arena%entries(k)%node%line /= line) cycle
+            select type (n => c%arena%entries(k)%node)
+            type is (do_loop_node)
+                if (n%is_concurrent .or. .not. allocated(n%var_name)) cycle
+                if (n%start_expr_index <= 0 .or. n%end_expr_index <= 0) cycle
+                node = k
+                return
+            class default
+                continue
+            end select
+        end do
+    end function do_node_at
+
+    integer function inner_loop(c, outer) result(node)
+        !! The counted DO loop that is the first statement of loop outer.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: outer
+
+        node = 0
+        select type (n => c%arena%entries(outer)%node)
+        type is (do_loop_node)
+            if (.not. allocated(n%body_indices)) return
+            if (size(n%body_indices) == 0) return
+            node = do_node_at(c, node_line(c, n%body_indices(1)))
+        class default
+            continue
+        end select
+    end function inner_loop
+
+    subroutine race_definitions(c, p, r)
+        !! Names the loop body defines, as ' name name ', and the scalar
+        !! assignments in it. An actual counts as defined unless the summary
+        !! of the procedure shows that it does not write the dummy.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(race_ctx_t), intent(inout) :: r
+        integer :: k, line, j
+
+        r%defined = ' '
+        allocate (r%assigns(0))
+        do k = 1, c%arena%entry_count
+            if (.not. allocated(c%arena%entries(k)%node)) cycle
+            line = c%arena%entries(k)%node%line
+            if (line < r%first .or. line > r%last) cycle
+            if (.not. within(c, k, r%loops(1))) cycle
+            select type (n => c%arena%entries(k)%node)
+            type is (assignment_node)
+                call add_defined(base_name_of(c, n%target_index))
+                if (has(c, n%target_index)) then
+                    select type (t => c%arena%entries(n%target_index)%node)
+                    type is (identifier_node)
+                        r%assigns = [r%assigns, k]
+                    class default
+                        continue
+                    end select
+                end if
+            type is (do_loop_node)
+                if (allocated(n%var_name)) call add_defined(lower(n%var_name))
+            type is (subroutine_call_node)
+                if (.not. allocated(n%arg_indices)) cycle
+                call add_actuals(lower(n%name), n%arg_indices)
+            type is (call_or_subscript_node)
+                ! A function reference may define its arguments.
+                if (.not. allocated(n%arg_indices) .or. n%base_expr_index > 0) cycle
+                if (lookup(p, lower(n%name)) > 0) cycle
+                if (is_intrinsic_function(lower(n%name)) .and. &
+                    resolve(c, p, lower(n%name)) == 0) cycle
+                call add_actuals(lower(n%name), n%arg_indices)
+            type is (read_statement_node)
+                if (.not. allocated(n%var_indices)) cycle
+                do j = 1, size(n%var_indices)
+                    call add_defined(base_name_of(c, n%var_indices(j)))
+                end do
+            type is (pointer_assignment_node)
+                call add_defined(base_name_of(c, n%pointer_index))
+            class default
+                continue
+            end select
+        end do
+    contains
+        subroutine add_defined(name)
+            character(len=*), intent(in) :: name
+            integer :: v
+
+            if (len(name) == 0) return
+            ! No statement may define a named constant or an intent(in) dummy.
+            v = lookup(p, name)
+            if (v > 0) then
+                if (p%vars(v)%is_param) return
+                if (p%vars(v)%kind == VK_DUMMY .and. p%vars(v)%intent == 'in') return
+            end if
+            r%defined = r%defined//name//' '
+        end subroutine add_defined
+
+        subroutine add_actuals(name, args)
+            character(len=*), intent(in) :: name
+            integer, intent(in) :: args(:)
+            type(sum_proc_t) :: q
+            logical :: found, generic_join
+            integer :: j, d, e
+
+            found = .false.
+            generic_join = .false.
+            if (index(name, '%') == 0) call find_summary(c, p, name, found, q, &
+                generic_join)
+            if (found .and. .not. generic_join) found = q%sound .and. q%nargs >= size(args)
+            do j = 1, size(args)
+                e = arg_value(c, args(j))
+                if (.not. is_designator(c, e)) cycle
+                if (found) then
+                    d = dummy_for(c, q, args, j)
+                    if (d >= 1 .and. d <= q%nargs) then
+                        if (iand(q%args(d)%access, ACC_W) == 0) cycle
+                    end if
+                end if
+                call add_defined(base_name_of(c, e))
+            end do
+        end subroutine add_actuals
+    end subroutine race_definitions
+
+    integer function definitions(r, name) result(n)
+        type(race_ctx_t), intent(in) :: r
+        character(len=*), intent(in) :: name
+        integer :: at
+
+        n = 0
+        at = 1
+        do
+            if (at > len(r%defined)) return
+            if (index(r%defined(at:), ' '//name//' ') == 0) return
+            n = n + 1
+            at = at + index(r%defined(at:), ' '//name//' ') + len(name)
+        end do
+    end function definitions
+
+    function race_name(name, copy) result(text)
+        character(len=*), intent(in) :: name
+        integer, intent(in) :: copy
+        character(len=:), allocatable :: text
+
+        text = 'i'//achar(iachar('0') + copy)//'_'//trim(sanitize(lower(name)))
+    end function race_name
+
+    recursive subroutine loop_range(c, p, s, r, node, copy, line, smt)
+        !! Range of the index of loop node in iteration copy.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(race_ctx_t), intent(inout) :: r
+        integer, intent(in) :: node, copy, line
+        type(smt_t), intent(inout) :: smt
+        character(len=:), allocatable :: v, lo, hi
+        integer :: value, sym
+
+        select type (n => c%arena%entries(node)%node)
+        type is (do_loop_node)
+            v = smt_symbol(smt, race_name(n%var_name, copy), NEG, POS)
+            lo = race_term(c, p, s, r, n%start_expr_index, copy, n%line, smt)
+            hi = race_term(c, p, s, r, n%end_expr_index, copy, n%line, smt)
+            value = 1
+            sym = 0
+            if (n%step_expr_index > 0) call aff_static(c, p, n%step_expr_index, sym, value)
+            if (sym /= 0) then
+                ! A step of unknown sign bounds the index by both ends.
+                smt%facts = smt%facts//'(assert (or (and (<= '//lo//' '//v//') (<= '// &
+                    v//' '//hi//')) (and (<= '//hi//' '//v//') (<= '//v//' '//lo// &
+                    '))))'//new_line('a')
+            else if (value > 0) then
+                smt%facts = smt%facts//'(assert (and (<= '//lo//' '//v//') (<= '//v// &
+                    ' '//hi//')))'//new_line('a')
+                if (value > 1) smt%facts = smt%facts//'(assert (= (mod (- '//v//' '// &
+                    lo//') '//itoa(value)//') 0))'//new_line('a')
+            else if (value < 0) then
+                smt%facts = smt%facts//'(assert (and (<= '//hi//' '//v//') (<= '//v// &
+                    ' '//lo//')))'//new_line('a')
+                if (value < -1) smt%facts = smt%facts//'(assert (= (mod (- '//lo//' '// &
+                    v//') '//itoa(-value)//') 0))'//new_line('a')
+            end if
+        class default
+            continue
+        end select
+    end subroutine loop_range
+
+    recursive subroutine subscript_range(c, p, s, r, e, copy, line, smt, lo, hi)
+        !! Lowest and highest index subscript e selects in iteration copy.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(race_ctx_t), intent(inout) :: r
+        integer, intent(in) :: e, copy, line
+        type(smt_t), intent(inout) :: smt
+        character(len=:), allocatable, intent(out) :: lo, hi
+
+        lo = ''
+        hi = ''
+        if (has(c, e)) then
+            select type (n => c%arena%entries(e)%node)
+            type is (range_expression_node)
+                if (n%start_index > 0) lo = race_term(c, p, s, r, n%start_index, copy, &
+                    line, smt)
+                if (n%end_index > 0) hi = race_term(c, p, s, r, n%end_index, copy, &
+                    line, smt)
+            type is (array_bounds_node)
+                if (n%lower_bound_index > 0) lo = race_term(c, p, s, r, &
+                    n%lower_bound_index, copy, line, smt)
+                if (n%upper_bound_index > 0) hi = race_term(c, p, s, r, &
+                    n%upper_bound_index, copy, line, smt)
+            class default
+                lo = race_term(c, p, s, r, e, copy, line, smt)
+                hi = lo
+            end select
+        end if
+        ! An omitted bound is the same bound of the array in both iterations.
+        if (len(lo) == 0) lo = smt_symbol(smt, 'lb'//itoa(e), NEG, POS)
+        if (len(hi) == 0) hi = smt_symbol(smt, 'ub'//itoa(e), NEG, POS)
+    end subroutine subscript_range
+
+    recursive function race_term(c, p, s, r, e, copy, line, smt) result(text)
+        !! Integer expression e evaluated at source line line in iteration
+        !! copy: names the loop does not define are the same in both
+        !! iterations, loop indices range over their loop, a private scalar
+        !! assigned once before line is its assigned value, arrays the loop
+        !! does not define are functions, and anything else is unknown.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(race_ctx_t), intent(inout) :: r
+        integer, intent(in) :: e, copy, line
+        type(smt_t), intent(inout) :: smt
+        character(len=:), allocatable :: text, a, b, name
+        integer :: value, k, ios
+
+        r%depth = r%depth + 1
+        text = unknown_term(r, smt)
+        if (r%depth > 24 .or. .not. has(c, e)) then
+            r%depth = r%depth - 1
+            return
+        end if
+        select type (n => c%arena%entries(e)%node)
+        type is (literal_node)
+            if (allocated(n%value)) then
+                if (verify(trim(n%value), '0123456789') == 0) then
+                    read (n%value, *, iostat=ios) value
+                    if (ios == 0) text = smt_int(value)
+                end if
+            end if
+        type is (identifier_node)
+            text = race_name_term(c, p, s, r, lower(n%name), copy, line, smt)
+        type is (binary_op_node)
+            if (allocated(n%operator)) then
+                b = race_term(c, p, s, r, n%right_index, copy, line, smt)
+                if (n%left_index <= 0) then
+                    if (trim(n%operator) == '-') text = '(- '//b//')'
+                    if (trim(n%operator) == '+') text = b
+                else
+                    a = race_term(c, p, s, r, n%left_index, copy, line, smt)
+                    select case (trim(n%operator))
+                    case ('+', '-', '*')
+                        text = '('//trim(n%operator)//' '//a//' '//b//')'
+                    case ('/')
+                        text = fortran_div(a, b)
+                    case default
+                        continue
+                    end select
+                end if
+            end if
+        type is (call_or_subscript_node)
+            name = lower(trim(n%name))
+            if (n%base_expr_index > 0) then
+                if (definitions(r, base_name_of(c, e)) == 0) &
+                    text = array_term(designator_path(c, e), n%arg_indices)
+            else if (tracked(p, name) > 0) then
+                if (definitions(r, name) == 0) text = array_term(name, n%arg_indices)
+            else if ((name == 'min' .or. name == 'max') .and. allocated(n%arg_indices)) then
+                if (size(n%arg_indices) >= 2) then
+                    text = race_term(c, p, s, r, arg_value(c, n%arg_indices(1)), copy, &
+                        line, smt)
+                    do k = 2, size(n%arg_indices)
+                        b = race_term(c, p, s, r, arg_value(c, n%arg_indices(k)), copy, &
+                            line, smt)
+                        text = '(ite ('//merge('>=', '<=', name == 'max')//' '//text// &
+                            ' '//b//') '//text//' '//b//')'
+                    end do
+                end if
+            else if (name == 'mod' .and. allocated(n%arg_indices)) then
+                if (size(n%arg_indices) == 2) then
+                    a = race_term(c, p, s, r, arg_value(c, n%arg_indices(1)), copy, line, &
+                        smt)
+                    b = race_term(c, p, s, r, arg_value(c, n%arg_indices(2)), copy, line, &
+                        smt)
+                    text = '(- '//a//' (* '//b//' '//fortran_div(a, b)//'))'
+                end if
+            else if (name == 'size' .and. allocated(n%arg_indices)) then
+                if (definitions(r, base_name_of(c, arg_value(c, n%arg_indices(1)))) &
+                    == 0) then
+                    a = 'size_'//trim(sanitize(designator_path(c, &
+                        arg_value(c, n%arg_indices(1)))))
+                    if (size(n%arg_indices) > 1) a = a//'_'// &
+                        trim(sanitize(source_text_of(c, arg_value(c, n%arg_indices(2)))))
+                    text = smt_symbol(smt, a, 0, POS)
+                end if
+            end if
+        type is (component_access_node)
+            if (definitions(r, base_name_of(c, e)) == 0) text = smt_symbol(smt, &
+                'c_'//trim(sanitize(designator_path(c, e))), NEG, POS)
+        class default
+            continue
+        end select
+        r%depth = r%depth - 1
+    contains
+        function array_term(path, args) result(app)
+            !! An array the loop does not define: a function of its subscripts.
+            character(len=*), intent(in) :: path
+            integer, allocatable, intent(in) :: args(:)
+            character(len=:), allocatable :: app, fn, sig
+            integer :: j
+
+            app = unknown_term(r, smt)
+            if (.not. allocated(args)) return
+            if (size(args) == 0 .or. any_range(c, args)) return
+            fn = 'a_'//trim(sanitize(path))//'_'//itoa(size(args))
+            app = '('//fn
+            sig = ''
+            do j = 1, size(args)
+                app = app//' '//race_term(c, p, s, r, arg_value(c, args(j)), copy, line, &
+                    smt)
+                sig = sig//' Int'
+            end do
+            app = app//')'
+            if (index(smt%decls, '(declare-fun '//fn//' ') == 0) smt%decls = &
+                smt%decls//'(declare-fun '//fn//' ('//trim(adjustl(sig))//') Int)'// &
+                new_line('a')
+        end function array_term
+    end function race_term
+
+    recursive function race_name_term(c, p, s, r, name, copy, line, smt) result(text)
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(race_ctx_t), intent(inout) :: r
+        character(len=*), intent(in) :: name
+        integer, intent(in) :: copy, line
+        type(smt_t), intent(inout) :: smt
+        character(len=:), allocatable :: text
+        integer :: v, k, node, last, m
+        character(len=:), allocatable :: var
+
+        text = unknown_term(r, smt)
+        v = tracked(p, name)
+        if (v > 0) then
+            if (p%vars(v)%has_value) then
+                text = smt_int(p%vars(v)%value)
+                return
+            end if
+        end if
+        do m = 1, r%nloop
+            select type (n => c%arena%entries(r%loops(m))%node)
+            type is (do_loop_node)
+                if (lower(n%var_name) == name) then
+                    text = race_name(name, copy)
+                    return
+                end if
+            class default
+                continue
+            end select
+        end do
+        if (definitions(r, name) == 0) then
+            ! The same value in both iterations.
+            call state_ensure(s, p%vars, p%nv)
+            if (v > 0) then
+                text = smt_symbol(smt, 'v_'//trim(sanitize(name)), s%lo(v), s%hi(v))
+            else
+                text = smt_symbol(smt, 'v_'//trim(sanitize(name)), NEG, POS)
+            end if
+            return
+        end if
+        if (definitions(r, name) /= 1) return
+        ! The index of the one inner loop that defines it, evaluated inside it.
+        node = 0
+        do k = 1, c%arena%entry_count
+            if (.not. allocated(c%arena%entries(k)%node)) cycle
+            if (c%arena%entries(k)%node%line < r%first .or. &
+                c%arena%entries(k)%node%line > r%last) cycle
+            select type (n => c%arena%entries(k)%node)
+            type is (do_loop_node)
+                if (allocated(n%var_name)) then
+                    if (lower(n%var_name) == name) node = k
+                end if
+            class default
+                continue
+            end select
+        end do
+        if (node > 0) then
+            call do_extent(c, node_line(c, node), last, var)
+            if (line <= node_line(c, node) .or. line >= last) return
+            text = smt_symbol(smt, race_name(name, copy), NEG, POS)
+            if (index(smt%facts, '; range '//text//new_line('a')) == 0) then
+                smt%facts = smt%facts//'; range '//text//new_line('a')
+                call loop_range(c, p, s, r, node, copy, line, smt)
+            end if
+            return
+        end if
+        ! A private scalar assigned once, on every path to line.
+        if (v == 0) return
+        do k = 1, size(r%assigns)
+            select type (n => c%arena%entries(r%assigns(k))%node)
+            type is (assignment_node)
+                if (base_name_of(c, n%target_index) /= name) cycle
+                if (.not. private_line(c, node_line(c, r%assigns(k)), name)) return
+                if (.not. dominates(c, node_line(c, r%assigns(k)), line)) return
+                text = race_term(c, p, s, r, n%value_index, copy, &
+                    node_line(c, r%assigns(k)), smt)
+                return
+            class default
+                continue
+            end select
+        end do
+    end function race_name_term
+
+    logical function private_line(c, line, name)
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: line
+        character(len=*), intent(in) :: name
+
+        private_line = .false.
+        if (line < 1 .or. line > size(c%priv_line)) return
+        private_line = index(c%priv_line(line)%s, ' '//name//' ') > 0 .or. &
+            index(c%priv_line(line)%s, ' * ') > 0
+    end function private_line
+
+    logical function dominates(c, from, to)
+        !! The statement at line from runs before line to in every pass that
+        !! reaches to: to follows from in the same block, and from is no
+        !! single-line IF.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: from, to
+        character(len=:), allocatable :: t
+        integer :: l, depth
+
+        dominates = .false.
+        if (from >= to .or. from < 1 .or. to > size(c%lines)) return
+        t = ' '//code_words(c%lines(from)%s)//' '
+        if (index(t, ' if ') == 1 .or. index(t, ' where ') == 1) return
+        depth = 0
+        do l = from + 1, to - 1
+            t = ' '//code_words(c%lines(l)%s)//' '
+            if (index(t, ' end ') == 1 .or. index(t, ' enddo ') == 1 .or. &
+                index(t, ' endif ') == 1) then
+                depth = depth - 1
+                if (depth < 0) return
+            else if (index(t, ' else ') == 1 .or. index(t, ' elseif ') == 1 .or. &
+                index(t, ' case ') == 1 .or. index(t, ' elsewhere ') == 1 .or. &
+                index(t, ' type is ') == 1 .or. index(t, ' class ') == 1 .or. &
+                index(t, ' rank ') == 1) then
+                if (depth == 0) return
+            else if (len(do_variable(c%lines(l)%s)) > 0 .or. &
+                index(t, ' do while ') == 1 .or. trim(t) == 'do' .or. &
+                index(t, ' select ') == 1 .or. index(t, ' block ') == 1 .or. &
+                index(t, ' associate ') == 1 .or. index(t, ' critical ') == 1 .or. &
+                (index(t, ' if ') == 1 .and. index(t, ' then ') == len(t) - 5)) then
+                depth = depth + 1
+            end if
+        end do
+        dominates = depth >= 0
+    end function dominates
+
+    function unknown_term(r, smt) result(text)
+        type(race_ctx_t), intent(inout) :: r
+        type(smt_t), intent(inout) :: smt
+        character(len=:), allocatable :: text
+
+        r%fresh = r%fresh + 1
+        text = smt_symbol(smt, 'u'//itoa(r%fresh), NEG, POS)
+    end function unknown_term
+
+    function fortran_div(a, b) result(text)
+        !! Integer division truncating toward zero (F2018 10.1.5.2.2).
+        character(len=*), intent(in) :: a, b
+        character(len=:), allocatable :: text
+
+        text = '(ite (>= (* '//a//' '//b//') 0) (div (abs '//a//') (abs '//b// &
+            ')) (- (div (abs '//a//') (abs '//b//'))))'
+    end function fortran_div
+
+    recursive function designator_path(c, e) result(path)
+        !! `op%rowptr` for op%rowptr(i), the name for a plain variable.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: e
+        character(len=:), allocatable :: path
+
+        path = ''
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (identifier_node)
+            path = lower(n%name)
+        type is (call_or_subscript_node)
+            if (n%base_expr_index > 0) then
+                path = designator_path(c, n%base_expr_index)
+                select type (b => c%arena%entries(n%base_expr_index)%node)
+                type is (component_access_node)
+                    continue
+                class default
+                    path = path//'%'//lower(trim(n%name))
+                end select
+            else
+                path = lower(n%name)
+            end if
+        type is (component_access_node)
+            path = designator_path(c, n%base_expr_index)
+            if (allocated(n%component_name)) path = path//'%'// &
+                lower(trim(n%component_name))
+        class default
+            continue
+        end select
+    end function designator_path
+
+    function source_text_of(c, e) result(text)
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: e
+        character(len=:), allocatable :: text
+
+        text = itoa(e)
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (literal_node)
+            if (allocated(n%value)) text = trim(n%value)
+        type is (identifier_node)
+            text = lower(n%name)
+        class default
+            continue
+        end select
+    end function source_text_of
 
     logical function in_concurrent(c, at)
         type(file_ctx_t), intent(in) :: c
@@ -3726,12 +4719,12 @@ contains
         if (from > 0) then
             s%al(from) = AL_U
             if (p%report) p%vars(from)%access = ior(p%vars(from)%access, ACC_W)
-            call race_write(c, p, from, at)
+            call race_write(c, p, s, from, at)
         end if
         if (to > 0) then
             s%df(to) = DF_D
             if (p%report) p%vars(to)%access = ior(p%vars(to)%access, ACC_W)
-            call race_write(c, p, to, at)
+            call race_write(c, p, s, to, at)
         end if
     end subroutine call_move_alloc
 
@@ -3895,7 +4888,7 @@ contains
                 s%pdg(v) = 0
             end if
             if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
-            call race_write(c, p, v, at)
+            call race_write(c, p, s, v, at)
             call set_extents(c, p, s, v, e)
             if (p%vars(v)%track_def) s%df(v) = DF_U
         end do
@@ -4104,7 +5097,7 @@ contains
             end if
             s%al(v) = AL_U
             if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
-            call race_write(c, p, v, at)
+            call race_write(c, p, s, v, at)
         end do
         if (n%stat_var_index > 0) &
             call status_set(c, p, s, whole_var(c, p, n%stat_var_index), at, .false.)
@@ -4140,7 +5133,7 @@ contains
         s%pt(v) = 0
         s%pdg(v) = 0
         if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
-        call race_write(c, p, v, at)
+        call race_write(c, p, s, v, at)
     end subroutine deallocate_pointer
 
     ! ------------------------------------------------------------------
@@ -5275,7 +6268,7 @@ contains
             s%pdg(v) = 0
             s%df(v) = DF_D
             if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
-            call race_write(c, p, v, at)
+            call race_write(c, p, s, v, at)
         end do
     end subroutine stmt_nullify
 
@@ -5297,7 +6290,7 @@ contains
         call state_ensure(s, p%vars, p%nv)
         if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
         s%df(v) = DF_D
-        call race_write(c, p, v, at)
+        call race_write(c, p, s, v, at)
         if (is_null_call(c, n%target_index)) then
             s%al(v) = AL_U
             s%pt(v) = 0
@@ -5856,7 +6849,14 @@ contains
                     text = '('//nd%text//' '//a//' '//r//')'
                 end select
             case (CT_CALL)
-                if ((nd%text == 'max' .or. nd%text == 'min') .and. size(nd%args) >= 2) then
+                if (nd%text == 'all' .or. nd%text == 'any') then
+                    ! A predicate over array contents: unknown truth value.
+                    text = 'b_'//itoa(k)//'_'//itoa(c%nobligation)
+                    if (index(smt%decls, '(declare-const '//text//' Bool)') == 0) &
+                        smt%decls = smt%decls//'(declare-const '//text//' Bool)'// &
+                        new_line('a')
+                else if ((nd%text == 'max' .or. nd%text == 'min') .and. &
+                    size(nd%args) >= 2) then
                     a = smt_expr(c, p, s, ct, nd%args(1), b, smt)
                     r = smt_expr(c, p, s, ct, nd%args(2), b, smt)
                     do j = 3, size(nd%args)
@@ -6212,7 +7212,7 @@ contains
                 call entry_use(p, s, v)
                 call clobber(p, s, v)
                 call subscripts_of(c, e, subs)
-                call race_write(c, p, v, at, subs=subs, maybe=.true.)
+                call race_write(c, p, s, v, at, subs=subs, maybe=.true.)
                 if (is_status_name(arg_keyword(c, args(k))) .or. &
                     is_status_name(p%vars(v)%name)) then
                     ! Status from a procedure we cannot see: keep it pending
@@ -6446,7 +7446,7 @@ contains
                     if (p%report) p%vars(v)%access = ior(p%vars(v)%access, dm%access)
                     if (iand(dm%access, ACC_W) /= 0) then
                         s%df(v) = DF_D
-                        call race_write(c, p, v, at, maybe=.true.)
+                        call race_write(c, p, s, v, at, maybe=.true.)
                     end if
                 else
                     if (stateful(p%vars(v)) .and. .not. dm%is_optional) &

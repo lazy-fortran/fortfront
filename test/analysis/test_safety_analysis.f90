@@ -27,6 +27,7 @@ program test_safety_analysis
     call test_contracts()
     call test_data_sharing()
     call test_sharing_precision()
+    call test_disjoint_iterations()
     call test_definite_precision()
 
     if (.not. all_passed) then
@@ -636,6 +637,124 @@ contains
             'thread number changed after it was taken')
         call expect_count(r, 1, 'loop indices, component elements, thread slots')
     end subroutine test_sharing_precision
+
+    subroutine test_disjoint_iterations()
+        !! Element writes of different parallel iterations go to disjoint
+        !! elements when z3 finds no two iterations that overlap: affine
+        !! indices of an inner loop, sections strided by the loop step, and
+        !! row ranges of a required nondecreasing pointer array.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+        integer :: status
+
+        call execute_command_line('command -v z3 > /dev/null 2>&1', exitstat=status)
+        if (status /= 0) then
+            print '(a)', 'SKIP: disjoint iterations need z3'
+            return
+        end if
+        source = &
+            'module disjoint'//nl// &
+            '    implicit none'//nl// &
+            '    type :: csr_t'//nl// &
+            '        integer :: n'//nl// &
+            '        integer, allocatable :: rowptr(:)'//nl// &
+            '    end type csr_t'//nl// &
+            'contains'//nl// &
+            '    subroutine blocks(nt, nx, r, h, m)'//nl// &
+            '        integer, intent(in) :: nt, nx, m'//nl// &
+            '        real, intent(inout) :: r(:), h(:, :)'//nl// &
+            '        integer :: it, j, k, first, last'//nl// &
+            '        !$omp parallel do private(j, k)'//nl// &
+            '        do it = 1, nt'//nl// &
+            '            do j = 1, nx'//nl// &
+            '                k = j + (it - 1)*nx'//nl// &
+            '                r(k) = 0'//nl// &
+            '            end do'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '        !$omp parallel do private(j, k)'//nl// &
+            '        do it = 1, nt'//nl// &
+            '            do j = 1, nx'//nl// &
+            '                k = j + (it - 1)*(nx - 1)'//nl// &
+            '                r(k) = 0'//nl// &
+            '            end do'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '        !$omp parallel do private(last)'//nl// &
+            '        do first = 1, m, 64'//nl// &
+            '            last = min(m, first + 63)'//nl// &
+            '            h(first:last, 1) = 0'//nl// &
+            '            r(first) = h( &'//nl// &
+            '                last, 1)'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '        !$omp parallel do private(last)'//nl// &
+            '        do first = 1, m, 64'//nl// &
+            '            last = min(m, first + 64)'//nl// &
+            '            h(first:last, 2) = 0'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '    end subroutine blocks'//nl// &
+            '    subroutine rows(op, v)'//nl// &
+            '        type(csr_t), intent(in) :: op'//nl// &
+            '        real, intent(inout) :: v(:)'//nl// &
+            '        integer :: i'//nl// &
+            '        !$fo require(all(op%rowptr(2:op%n + 1) >= op%rowptr(1:op%n)))'//nl// &
+            '        !$omp parallel do'//nl// &
+            '        do i = 1, op%n'//nl// &
+            '            v(op%rowptr(i):op%rowptr(i + 1) - 1) = 0'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '    end subroutine rows'//nl// &
+            '    subroutine any_rows(op, v)'//nl// &
+            '        type(csr_t), intent(in) :: op'//nl// &
+            '        real, intent(inout) :: v(:)'//nl// &
+            '        integer :: i'//nl// &
+            '        !$omp parallel do'//nl// &
+            '        do i = 1, op%n'//nl// &
+            '            v(op%rowptr(i):op%rowptr(i + 1) - 1) = 0'//nl// &
+            '        end do'//nl// &
+            '        !$omp end parallel do'//nl// &
+            '    end subroutine any_rows'//nl// &
+            'end module disjoint'//nl
+        call safety_check_source(source, 'disjoint.f90', '', r)
+        call expect_proof(r, 16, 'unsat', 'k = j + (it - 1)*nx with j = 1..nx')
+        call expect_proof(r, 24, 'sat', 'blocks of nx - 1 elements overlap')
+        call expect_proof(r, 31, 'unsat', 'sections of width 64 at step 64, own reads')
+        call expect_proof(r, 39, 'sat', 'sections of width 65 at step 64')
+        call expect_proof(r, 50, 'unsat', 'rows of a nondecreasing rowptr')
+        call expect_proof(r, 60, 'sat', 'rows without the requirement')
+    end subroutine test_disjoint_iterations
+
+    subroutine expect_proof(res, line, answer, what)
+        type(safety_result_t), intent(in) :: res
+        integer, intent(in) :: line
+        character(len=*), intent(in) :: answer, what
+        integer :: k, unit, ios
+        character(len=16) :: got
+        character(len=*), parameter :: script = 'test_disjoint_obligation.smt2'
+        character(len=*), parameter :: output = 'test_disjoint_obligation.out'
+
+        do k = 1, size(res%obligations)
+            if (res%obligations(k)%line /= line) cycle
+            if (res%obligations(k)%code /= SAFETY_RACE_MAYBE) cycle
+            open (newunit=unit, file=script, status='replace', action='write')
+            write (unit, '(a)') res%obligations(k)%smt
+            close (unit)
+            call execute_command_line('z3 -T:20 -smt2 '//script// &
+                ' > '//output)
+            open (newunit=unit, file=output, status='old', action='read', iostat=ios)
+            got = ''
+            if (ios == 0) read (unit, '(a)', iostat=ios) got
+            if (ios == 0) close (unit, status='delete')
+            open (newunit=unit, file=script, status='old')
+            close (unit, status='delete')
+            if (trim(got) /= answer) call fail(what//': z3 answers '//trim(got))
+            return
+        end do
+        call fail(what//': no race obligation')
+        call show(res)
+    end subroutine expect_proof
 
     subroutine test_lifetimes()
         !! Pointers are non-owning references: their target must outlive
