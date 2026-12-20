@@ -464,7 +464,8 @@ contains
 
     function type_components(c, n) result(list)
         !! ' type%comp:rank' for every allocatable component of n and
-        !! ' type%comp=rank' for its other data components.
+        !! ' type%comp=rank' for its other data components, followed by
+        !! ' type%comp*' for a pointer component.
         type(file_ctx_t), intent(in) :: c
         type(derived_type_node), intent(in) :: n
         character(len=:), allocatable :: list
@@ -482,6 +483,8 @@ contains
                 do j = 1, size(names)
                     list = list//lower(trim(n%name))//'%'//lower(trim(names(j)))// &
                         merge(':', '=', d%is_allocatable)//itoa(decl_rank(d))//' '
+                    if (d%is_pointer) list = list//lower(trim(n%name))//'%'// &
+                        lower(trim(names(j)))//'* '
                 end do
             class default
                 continue
@@ -8537,6 +8540,8 @@ contains
         integer :: la(MAXDIM), ha(MAXDIM), lb(MAXDIM), hb(MAXDIM), na, nb, d
         logical :: ka, kb
 
+        overlaps = component_overlap(c, p, a, b)
+        if (overlaps < 2) return
         overlaps = 1
         call const_ranges(c, p, s, a, la, ha, na, ka)
         call const_ranges(c, p, s, b, lb, hb, nb, kb)
@@ -8562,7 +8567,112 @@ contains
                 return
             end if
         end do
+        ! Components of x(j) and x(k) overlap only when j == k.
+        if (index(designator_path(c, base_of_section(a)), '%') > 0) then
+            d = tracked(p, base_name_of(c, a))
+            if (d > 0) then
+                if (p%vars(d)%rank > 0) overlaps = 1
+            end if
+        end if
+    contains
+        integer function base_of_section(e)
+            integer, intent(in) :: e
+
+            base_of_section = e
+            select type (n => c%arena%entries(e)%node)
+            type is (array_slice_node)
+                base_of_section = n%array_index
+            class default
+                continue
+            end select
+        end function base_of_section
     end function overlaps
+
+    integer function component_overlap(c, p, a, b) result(verdict)
+        !! For designators `x%u...` and `x%w...` of one variable: 0 when u and
+        !! w are distinct non-pointer data components of the known type of x
+        !! (disjoint storage whatever the subscripts), 1 when u or w is a
+        !! pointer component (its target is unknown), else 2 (no verdict).
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: a, b
+        character(len=:), allocatable :: pa, pb, ua, ub, type_name
+        integer :: x, open_at, close_at, ka, kb
+
+        verdict = 2
+        pa = component_path(a)
+        pb = component_path(b)
+        if (index(pa, '%') == 0 .or. index(pb, '%') == 0) return
+        if (pa(1:index(pa, '%')) /= pb(1:index(pb, '%'))) return
+        x = tracked(p, base_name_of(c, a))
+        if (x == 0) return
+        if (x /= tracked(p, base_name_of(c, b))) return
+        type_name = p%vars(x)%type_name
+        open_at = index(type_name, '(')
+        close_at = index(type_name, ')', back=.true.)
+        if (open_at == 0 .or. close_at <= open_at) return
+        type_name = lower(trim(adjustl(type_name(open_at + 1:close_at - 1))))
+        ua = first_component(pa)
+        ub = first_component(pb)
+        ka = component_kind(ua)
+        kb = component_kind(ub)
+        if (ka == 1 .or. kb == 1) then
+            verdict = 1
+        else if (ua /= ub .and. ka == 0 .and. kb == 0) then
+            ! Pointer components further down could reach one target from
+            ! both sides.
+            if (index(pa, '%', back=.true.) == index(pa, '%') .and. &
+                index(pb, '%', back=.true.) == index(pb, '%')) verdict = 0
+        end if
+    contains
+        function component_path(e) result(path)
+            integer, intent(in) :: e
+            character(len=:), allocatable :: path
+
+            path = ''
+            if (.not. has(c, e)) return
+            select type (n => c%arena%entries(e)%node)
+            type is (array_slice_node)
+                path = designator_path(c, n%array_index)
+            type is (call_or_subscript_node)
+                ! Without a base it may be a function reference.
+                if (n%base_expr_index > 0) path = designator_path(c, e)
+            type is (component_access_node)
+                path = designator_path(c, e)
+            class default
+                continue
+            end select
+        end function component_path
+
+        function first_component(path) result(comp)
+            character(len=*), intent(in) :: path
+            character(len=:), allocatable :: comp
+
+            comp = path(index(path, '%') + 1:)
+            if (index(comp, '%') > 0) comp = comp(1:index(comp, '%') - 1)
+        end function first_component
+
+        integer function component_kind(comp)
+            !! 0 for a known non-pointer data component of the type, 1 for a
+            !! pointer component, 2 when unknown.
+            character(len=*), intent(in) :: comp
+            integer :: m
+            character(len=:), allocatable :: key
+
+            component_kind = 2
+            key = ' '//type_name//'%'//comp
+            do m = 1, c%set%nmod
+                if (.not. allocated(c%set%mods(m)%dtypes)) cycle
+                if (index(c%set%mods(m)%dtypes, key//'*') > 0) then
+                    component_kind = 1
+                    return
+                end if
+                if (index(c%set%mods(m)%dtypes, key//':') > 0 .or. &
+                    index(c%set%mods(m)%dtypes, key//'=') > 0) &
+                    component_kind = 0
+            end do
+        end function component_kind
+    end function component_overlap
 
     logical function symbolic_disjoint(c, p, s, a, b)
         !! Some dimension indexes the designators with ranges sym + [a1, a2]

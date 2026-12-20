@@ -359,6 +359,39 @@ contains
         call expect(r, SAFETY_ALIAS_DEFINITE, 16, 'u is passed to both', 'overlap')
         call expect(r, SAFETY_ALIAS_DEFINITE, 24, 'module variable', 'module data')
         call expect_count(r, 3, 'disjoint sections are clean')
+        source = &
+            'module parts'//nl// &
+            '    implicit none'//nl// &
+            '    type :: ring_t'//nl// &
+            '        real :: x(3), b(3)'//nl// &
+            '        real, allocatable :: w(:)'//nl// &
+            '        real, pointer :: p(:) => null(), q(:) => null()'//nl// &
+            '        type(ring_t), pointer :: next => null()'//nl// &
+            '    end type ring_t'//nl// &
+            'contains'//nl// &
+            '    subroutine scale(a, b)'//nl// &
+            '        real, intent(inout) :: a(:)'//nl// &
+            '        real, intent(in) :: b(:)'//nl// &
+            '        a = 2.0*b'//nl// &
+            '    end subroutine scale'//nl// &
+            '    subroutine user(rings, j)'//nl// &
+            '        type(ring_t), intent(inout) :: rings(:)'//nl// &
+            '        integer, intent(in) :: j'//nl// &
+            '        call scale(rings(j)%x(:), rings(j)%b(:))'//nl// &
+            '        call scale(rings(j)%w(1:2), rings(1)%x(2:3))'//nl// &
+            '        call scale(rings(j)%p(1:2), rings(j)%q(1:2))'//nl// &
+            '        call scale(rings(j)%x(1:2), rings(1)%x(2:3))'//nl// &
+            '        call scale(rings(j)%next%x(:), rings(j)%next%b(:))'//nl// &
+            '    end subroutine user'//nl// &
+            'end module parts'//nl
+        call safety_check_source(source, 'parts.f90', '', r)
+        call expect(r, SAFETY_ALIAS_MAYBE, 20, 'rings is passed to both', &
+            'pointer components may share a target')
+        call expect(r, SAFETY_ALIAS_MAYBE, 21, 'rings is passed to both', &
+            'one component of possibly the same element')
+        call expect(r, SAFETY_ALIAS_MAYBE, 22, 'rings is passed to both', &
+            'components below a pointer component')
+        call expect_count(r, 3, 'distinct non-pointer components are disjoint')
     end subroutine test_aliasing
 
     subroutine test_races()
