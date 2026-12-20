@@ -826,6 +826,32 @@ contains
         call expect(r, SAFETY_UNDEF_MAYBE, 1, 'intent(out) h of columns', &
             'h has one element more than the loop covers')
         call expect_count(r, 1, 'f and g have the extent of the loop')
+        call safety_check_source( &
+            'subroutine sweeps(nc, u, y)'//nl// &
+            '    integer, intent(in) :: nc'//nl// &
+            '    real, intent(in) :: u(8)'//nl// &
+            '    real, intent(out) :: y(8)'//nl// &
+            '    real :: work(8), other(8)'//nl// &
+            '    integer :: cell, m'//nl// &
+            '    y = 0'//nl// &
+            '    do cell = 1, nc'//nl// &
+            '        work(cell) = u(cell)'//nl// &
+            '    end do'//nl// &
+            '    do cell = 1, nc'//nl// &
+            '        y(cell) = 2*work(cell)'//nl// &
+            '    end do'//nl// &
+            '    m = nc + 1'//nl// &
+            '    do cell = 1, m'//nl// &
+            '        y(cell) = work(cell)'//nl// &
+            '    end do'//nl// &
+            '    do cell = 1, nc'//nl// &
+            '        y(cell) = other(cell)'//nl// &
+            '    end do'//nl// &
+            'end subroutine sweeps'//nl, 'sweeps.f90', '', r)
+        call expect(r, SAFETY_UNDEF_MAYBE, 16, 'work may be used', &
+            'a loop with other bounds')
+        call expect(r, SAFETY_UNDEF_MAYBE, 19, 'other may be used', 'never defined')
+        call expect_count(r, 2, 'a second loop over 1..nc reads what the first defined')
     end subroutine test_loop_outputs
 
     subroutine test_lifetimes()
