@@ -437,8 +437,8 @@ contains
         type(file_ctx_t), intent(in) :: c
         type(proc_ctx_t), intent(inout) :: p
         integer, intent(in) :: e
-        integer :: x, rank, open_at, close_at
-        character(len=:), allocatable :: comp, type_name, key
+        integer :: x
+        character(len=:), allocatable :: comp
 
         v = 0
         x = 0
@@ -466,6 +466,18 @@ contains
         end select
         if (x == 0 .or. len(comp) == 0) return
         if (index(comp, '(') > 0) comp = comp(1:index(comp, '(') - 1)
+        v = comp_var_named(c, p, x, comp)
+    end function comp_var
+
+    integer function comp_var_named(c, p, x, comp) result(v)
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: x
+        character(len=*), intent(in) :: comp
+        integer :: rank, open_at, close_at
+        character(len=:), allocatable :: type_name, key
+
+        v = 0
         if (p%vars(x)%rank /= 0 .or. p%vars(x)%is_ptr) return
         type_name = p%vars(x)%type_name
         open_at = index(type_name, '(')
@@ -494,7 +506,44 @@ contains
             p%vars(v)%init_al = AL_E
         end select
         if (p%vars(x)%ambiguous) p%vars(v)%ambiguous = .true.
-    end function comp_var
+    end function comp_var_named
+
+    subroutine component_vars(c, p)
+        !! Variables for the allocatable components of every scalar variable
+        !! of a derived type with known components, so that a whole write of
+        !! the variable reaches them.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer :: x, n, m, at, finish, v, open_at, close_at
+        character(len=:), allocatable :: type_name, list, entry, comp
+
+        n = p%nv
+        do x = 1, n
+            if (.not. p%vars(x)%is_derived .or. p%vars(x)%rank /= 0) cycle
+            if (p%vars(x)%is_ptr .or. p%vars(x)%kind == VK_ASSOC) cycle
+            type_name = p%vars(x)%type_name
+            open_at = index(type_name, '(')
+            close_at = index(type_name, ')', back=.true.)
+            if (open_at == 0 .or. close_at <= open_at) cycle
+            type_name = trim(adjustl(type_name(open_at + 1:close_at - 1)))
+            do m = 1, c%set%nmod
+                if (.not. allocated(c%set%mods(m)%dtypes)) cycle
+                list = c%set%mods(m)%dtypes
+                at = index(list, ' '//type_name//'%')
+                do while (at > 0)
+                    finish = index(list(at + 1:), ' ')
+                    entry = list(at + 1:at + finish - 1)
+                    comp = entry(len(type_name) + 2:)
+                    if (index(comp, ':') > 1) then
+                        comp = comp(1:index(comp, ':') - 1)
+                        v = comp_var_named(c, p, x, comp)
+                    end if
+                    list = list(at + finish:)
+                    at = index(list, ' '//type_name//'%')
+                end do
+            end do
+        end do
+    end subroutine component_vars
 
     subroutine forget_components(p, s, x)
         !! x as a whole changed: its component states are unknown.
@@ -1425,6 +1474,7 @@ contains
             if (p%vars(k)%is_alloc) p%vars(k)%init_al = AL_U
         end if
         call exclusions(c, p, body)
+        call component_vars(c, p)
         call untrack_dropped_lines(c, p, body)
         call proc_directives(c, p, body)
         do k = 1, p%nv
@@ -1622,6 +1672,7 @@ contains
         p%vars(v)%value = sv%value
         p%vars(v)%is_int = index(sv%type_name, 'integer') == 1 .and. sv%rank == 0
         p%vars(v)%is_bool = index(sv%type_name, 'logical') == 1 .and. sv%rank == 0
+        p%vars(v)%is_derived = .not. is_intrinsic_type(sv%type_name)
         p%vars(v)%is_default_int = sv%type_name == 'integer'
         p%vars(v)%init_al = AL_T
         if (sv%is_alloc .or. sv%is_ptr) p%vars(v)%init_al = AL_E
