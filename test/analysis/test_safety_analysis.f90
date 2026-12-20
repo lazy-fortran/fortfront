@@ -31,6 +31,7 @@ program test_safety_analysis
     call test_deep_use_chain()
     call test_loop_outputs()
     call test_bounds_from_guards()
+    call test_assert_helpers()
     call test_definite_precision()
 
     if (.not. all_passed) then
@@ -976,6 +977,51 @@ contains
             'i <= m allows i + 1 = m + 1')
         call expect_count(r, 1, 'i < m and m > i keep i + 1 within m')
     end subroutine test_bounds_from_guards
+
+    subroutine test_assert_helpers()
+        !! A helper that stops when its condition is false makes the
+        !! condition hold after the call.
+        type(safety_result_t) :: r
+
+        call safety_check_source( &
+            'module checks'//nl// &
+            '    implicit none'//nl// &
+            'contains'//nl// &
+            '    subroutine require(ok, what)'//nl// &
+            '        logical, intent(in) :: ok'//nl// &
+            '        character(len=*), intent(in) :: what'//nl// &
+            '        if (.not. ok) error stop what'//nl// &
+            '    end subroutine require'//nl// &
+            '    subroutine report(ok, what)'//nl// &
+            '        logical, intent(in) :: ok'//nl// &
+            '        character(len=*), intent(in) :: what'//nl// &
+            '        if (.not. ok) print *, what'//nl// &
+            '    end subroutine report'//nl// &
+            '    subroutine make(n, x, st)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable, intent(out) :: x(:)'//nl// &
+            '        integer, intent(out) :: st'//nl// &
+            '        st = 1'//nl// &
+            '        if (n < 1) return'//nl// &
+            '        allocate (x(n))'//nl// &
+            '        x = 0'//nl// &
+            '        st = 0'//nl// &
+            '    end subroutine make'//nl// &
+            '    subroutine user(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable :: a(:), b(:)'//nl// &
+            '        integer :: st'//nl// &
+            '        call make(n, a, st)'//nl// &
+            '        call require(st == 0, "make")'//nl// &
+            '        print *, sum(a)'//nl// &
+            '        call make(n, b, st)'//nl// &
+            '        call report(st == 0, "make")'//nl// &
+            '        print *, sum(b)'//nl// &
+            '    end subroutine user'//nl// &
+            'end module checks'//nl, 'checks.f90', '', r)
+        call expect(r, SAFETY_ALLOC_MAYBE, 33, 'b', 'a helper that only reports')
+        call expect_count(r, 1, 'require(st == 0) implies a is allocated')
+    end subroutine test_assert_helpers
 
     subroutine test_lifetimes()
         !! Pointers are non-owning references: their target must outlive
