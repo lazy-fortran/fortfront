@@ -2416,11 +2416,13 @@ contains
         k = l
         do while (k <= size(c%lines))
             part = trim(adjustl(lower(c%lines(k)%s)))
-            if (k > l .and. index(part, '!$omp&') /= 1 .and. &
-                index(part, '!$omp &') /= 1) exit
+            ! Continuation lines start with the sentinel again.
+            if (k > l .and. index(part, '!$omp') /= 1) exit
+            if (k > l) part = part(6:)
             text = text//' '//part
-            if (part(len(part):len(part)) /= '&' .and. k > l) exit
-            if (part(len(part):len(part)) /= '&' .and. k == l) exit
+            if (len(part) == 0) exit
+            if (part(len(part):len(part)) /= '&') exit
+            text = text(1:len(text) - 1)
             k = k + 1
         end do
         text = ' '//text
