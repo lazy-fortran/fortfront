@@ -28,7 +28,7 @@ here requires FFC.
 | 1 | Initialisation | definite assignment, compile error | zero value, silent | definite assignment over the control-flow graph, including function results and `intent(out)` dummies, whose undefined value is an error where the caller reads it; a callee that reads an `intent(inout)` dummy before writing it requires a defined actual | stage 1 |
 | 2 | Allocation, ownership | `Box`/`Vec` ownership and moves | nil slice, run-time panic | definite allocation per variable, interprocedural through summaries (`requires`, `effect`) and checked from program entry points | stage 1 |
 | 3 | Bounds | run-time panic, check elided where LLVM proves it | run-time panic | value ranges of indices against declared or allocated extents: proven violations are errors, unprovable indices keep the opt-in run-time check | stage 1 |
-| 4 | Aliasing | borrow checker | none | no-alias rule of the standard checked at every call site from the callee's read/write summary of dummies and module variables | stage 1 |
+| 4 | Aliasing | borrow checker | none | no-alias rule of the standard checked at every call site from the callee's read/write summary of dummies and module variables; definite only when the callee makes both accesses on every execution | stage 1 |
 | 5 | Lifetimes | borrow lifetimes | garbage collector | pointers as non-owning references: association before use, use after the target is freed, freeing a target not allocated through a pointer, a local target outlived by a module, result or dummy pointer, also through callees (`stores`); allocatable components tracked per variable | stage 2 |
 | 6 | Data races | `Send`/`Sync` | race detector, dynamic | module, `SAVE` and shared procedure data written by parallel iterations, directly or through callees; private from clauses, the indices of all DO loops in the region and BLOCK locals; element writes safe when a subscript is injective in the parallel loop index or in a private value of `omp_get_thread_num()`; `intent(in)` dummies are never written; DO CONCURRENT locality specs | stage 2 |
 | 7 | Unchecked errors | `#[must_use]`, `?` | `errcheck` linter | `stat=`, `iostat=`, status arguments and `!$fo must_use(arg)` dummies must be read before they are overwritten or the procedure returns | stage 1 |
@@ -126,7 +126,7 @@ var m_e type=real rank=1 alloc=1 ptr=0 param=0 public=1 threadprivate=0
 var nf type=integer rank=0 alloc=0 ptr=0 param=1 public=1 threadprivate=0 value=8
 generic NAME SPECIFIC...
 proc update kind=subroutine public=1 sound=1
-arg 1 ideal type=logical rank=0 intent=in alloc=0 optional=0 value=0 ptr=0 target=0 access=R reads_entry=1 undefined=0
+arg 1 ideal type=logical rank=0 intent=in alloc=0 optional=0 value=0 ptr=0 target=0 access=R must=R reads_entry=1 undefined=0
 effect fields::m_e exit=A
 requires fields::m_e state=E via=- path=some loc=fields.f90:17
 access fields::m_e W via=-
