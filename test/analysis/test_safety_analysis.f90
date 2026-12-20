@@ -1210,6 +1210,54 @@ contains
         call expect(r, SAFETY_UNDEF_DEFINITE, 15, 'missing is used', &
             'an array of two undefined elements')
         call expect_count(r, 2, 'MOLD and zero-size arrays are not read')
+        source = &
+            'module outs'//nl// &
+            '    implicit none'//nl// &
+            'contains'//nl// &
+            '    subroutine pick(mode, sel, n)'//nl// &
+            '        character, intent(in) :: mode'//nl// &
+            '        logical, intent(in) :: sel(:)'//nl// &
+            '        integer, intent(out) :: n'//nl// &
+            '        n = 0'//nl// &
+            '        if (mode == "S") n = count(sel)'//nl// &
+            '    end subroutine pick'//nl// &
+            '    subroutine solve(x, mu)'//nl// &
+            '        real, intent(out) :: x, mu'//nl// &
+            '        x = 1'//nl// &
+            '        mu = 2'//nl// &
+            '    end subroutine solve'//nl// &
+            'end module outs'//nl// &
+            'program main'//nl// &
+            '    use outs, only: pick'//nl// &
+            '    implicit none'//nl// &
+            '    real :: re(4, 2), x, mu'//nl// &
+            '    logical :: present_files(2), sel(1)'//nl// &
+            '    character(len=8) :: path(2), on(2)'//nl// &
+            '    integer :: k, n'//nl// &
+            '    call random_number(re(1:4, 1:2))'//nl// &
+            '    do k = 1, 2'//nl// &
+            '        call get_command_argument(k, path(k))'//nl// &
+            '        inquire (file=path(k), exist=present_files(k))'//nl// &
+            '        write (on(k), "(i0)") k'//nl// &
+            '    end do'//nl// &
+            '    print *, sum(re), all(present_files), path, on'//nl// &
+            '    call pick("B", sel, n)'//nl// &
+            '    call run()'//nl// &
+            'contains'//nl// &
+            '    subroutine run()'//nl// &
+            '        use outs, only: solve'//nl// &
+            '        call solve(x, mu)'//nl// &
+            '        print *, x, mu, n'//nl// &
+            '    end subroutine run'//nl// &
+            '    subroutine solve(a, b, c)'//nl// &
+            '        real, intent(in) :: a, b, c'//nl// &
+            '        print *, a, b, c'//nl// &
+            '    end subroutine solve'//nl// &
+            'end program main'//nl
+        call safety_check_source(source, 'outs.f90', '', r)
+        call expect(r, SAFETY_UNDEF_MAYBE, 31, 'sel may be used', &
+            'pick reads sel for one mode only')
+        call expect_count(r, 1, 'elements defined by intrinsics and I/O; USE hides host')
     end subroutine test_definite_precision
 
     subroutine expect(r, code, line, text, what)
