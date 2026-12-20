@@ -1747,16 +1747,28 @@ contains
             tracked = 0
     end function tracked
 
-    recursive subroutine import_module_all(c, p, imod, own_module, depth)
+    recursive subroutine import_module_all(c, p, imod, own_module, depth, seen)
         !! Make the variables of summary module imod visible: all of them for
-        !! the enclosing module, public ones for a used module.
+        !! the enclosing module, public ones for a used module. seen marks the
+        !! modules already imported, so that each is read once however many
+        !! paths of USE statements reach it.
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
         integer, intent(in) :: imod, depth
         logical, intent(in) :: own_module
+        logical, intent(inout), optional :: seen(:)
+        logical, allocatable :: mark(:)
         integer :: k
 
-        if (imod < 1 .or. depth > 6) return
+        if (imod < 1) return
+        if (.not. present(seen)) then
+            allocate (mark(c%set%nmod))
+            mark = .false.
+            call import_module_all(c, p, imod, own_module, depth, mark)
+            return
+        end if
+        if (seen(imod)) return
+        seen(imod) = .true.
         do k = 1, c%set%mods(imod)%nvar
             if (.not. own_module .and. .not. c%set%mods(imod)%vars(k)%is_public) cycle
             call import_var(p, c%set%mods(imod)%name, c%set%mods(imod)%vars(k), &
@@ -1765,7 +1777,7 @@ contains
         call add_scope(p, '*', c%set%mods(imod)%name, '*')
         do k = 1, c%set%mods(imod)%nuse
             call import_module_all(c, p, summary_find_module(c%set, &
-                trim(c%set%mods(imod)%uses(k))), .false., depth + 1)
+                trim(c%set%mods(imod)%uses(k))), .false., depth + 1, seen)
         end do
     end subroutine import_module_all
 

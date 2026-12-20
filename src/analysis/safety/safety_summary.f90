@@ -155,10 +155,12 @@ contains
         type(summary_set_t), intent(in) :: set
         character(len=*), intent(in) :: name
         integer :: i
+        character(len=:), allocatable :: key
 
         index = 0
+        key = lower(trim(name))
         do i = 1, set%nmod
-            if (set%mods(i)%name == lower(trim(name))) then
+            if (set%mods(i)%name == key) then
                 index = i
                 return
             end if
