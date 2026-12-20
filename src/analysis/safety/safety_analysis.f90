@@ -1395,7 +1395,9 @@ contains
                 a%is_ptr = p%vars(v)%is_ptr
                 a%is_target = p%vars(v)%is_target
                 a%access = p%vars(v)%access
+                a%must = iand(p%vars(v)%must, a%access)
                 if (.not. p%sound .or. p%vars(v)%ambiguous) a%access = ior(ACC_R, ACC_W)
+                if (.not. p%sound .or. p%vars(v)%ambiguous) a%must = 0
                 ! The standard forbids defining an intent(in) or VALUE dummy
                 ! through any path; a VALUE dummy is a copy anyway.
                 if (a%intent == 'in' .or. a%is_value) a%access = iand(a%access, ACC_R)
@@ -3241,7 +3243,7 @@ contains
         s%hi(v) = POS
         call invalidate(s, v)
         p%vars(v)%reads = p%vars(v)%reads + 1
-        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ior(ACC_R, ACC_W))
+        call touch(p, v, ior(ACC_R, ACC_W))
     end subroutine clobber
 
     subroutine invalidate(s, v)
@@ -3478,7 +3480,15 @@ contains
         s%lo(v) = NEG
         s%hi(v) = POS
         call invalidate(s, v)
-        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+        if (present(maybe)) then
+            if (maybe) then
+                call touch(p, v, ACC_W, 0)
+            else
+                call touch(p, v, ACC_W)
+            end if
+        else
+            call touch(p, v, ACC_W)
+        end if
         if (present(loop_var)) then
             ! Loop indices inside a parallel construct are private.
             if (loop_var) return
@@ -4718,12 +4728,12 @@ contains
         end if
         if (from > 0) then
             s%al(from) = AL_U
-            if (p%report) p%vars(from)%access = ior(p%vars(from)%access, ACC_W)
+            call touch(p, from, ACC_W)
             call race_write(c, p, s, from, at)
         end if
         if (to > 0) then
             s%df(to) = DF_D
-            if (p%report) p%vars(to)%access = ior(p%vars(to)%access, ACC_W)
+            call touch(p, to, ACC_W)
             call race_write(c, p, s, to, at)
         end if
     end subroutine call_move_alloc
@@ -4887,7 +4897,7 @@ contains
                 s%pt(v) = 0
                 s%pdg(v) = 0
             end if
-            if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+            call touch(p, v, ACC_W)
             call race_write(c, p, s, v, at)
             call set_extents(c, p, s, v, e)
             if (p%vars(v)%track_def) s%df(v) = DF_U
@@ -5096,7 +5106,7 @@ contains
                 end if
             end if
             s%al(v) = AL_U
-            if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+            call touch(p, v, ACC_W)
             call race_write(c, p, s, v, at)
         end do
         if (n%stat_var_index > 0) &
@@ -5132,7 +5142,7 @@ contains
         s%al(v) = AL_U
         s%pt(v) = 0
         s%pdg(v) = 0
-        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+        call touch(p, v, ACC_W)
         call race_write(c, p, s, v, at)
     end subroutine deallocate_pointer
 
@@ -5990,7 +6000,7 @@ contains
         select type (n => c%arena%entries(e)%node)
         type is (identifier_node)
             v = tracked(p, n%name)
-            if (v > 0 .and. p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
+            if (v > 0) call touch(p, v, ACC_R)
             if (v > 0) p%vars(v)%reads = p%vars(v)%reads + 1
             if (v > 0) call entry_use(p, s, v)
         type is (call_or_subscript_node)
@@ -6005,7 +6015,7 @@ contains
             end if
             v = tracked(p, n%name)
             if (v > 0 .and. allocated(n%arg_indices)) then
-                if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
+                call touch(p, v, ACC_R)
                 call entry_use(p, s, v)
                 if (stateful(p%vars(v))) call alloc_use(c, p, s, v, e, 'used')
                 do k = 1, size(n%arg_indices)
@@ -6083,7 +6093,7 @@ contains
                 if (v > 0) then
                     if (needs_allocation_only(name) .and. stateful(p%vars(v))) &
                         call alloc_use(c, p, s, v, e, 'inquired by '//name)
-                    if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
+                    call touch(p, v, ACC_R)
                     p%vars(v)%reads = p%vars(v)%reads + 1
                     call mark_checked(s, v)
                 else
@@ -6116,7 +6126,7 @@ contains
         logical, intent(in), optional :: weak
 
         call state_ensure(s, p%vars, p%nv)
-        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
+        call touch(p, v, ACC_R)
         p%vars(v)%reads = p%vars(v)%reads + 1
         call mark_checked(s, v)
         if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'used')
@@ -6186,6 +6196,24 @@ contains
         end if
         s%al(v) = AL_A
     end subroutine alloc_use
+
+    subroutine touch(p, v, bits, sure)
+        !! Variable v is accessed (bits ACC_R, ACC_W); the accesses sure
+        !! (default bits) happen whenever this statement runs. Accesses on
+        !! every execution of the procedure are kept for definite findings.
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: v, bits
+        integer, intent(in), optional :: sure
+
+        if (.not. p%report) return
+        p%vars(v)%access = ior(p%vars(v)%access, bits)
+        if (.not. every_path(p)) return
+        if (present(sure)) then
+            p%vars(v)%must = ior(p%vars(v)%must, iand(sure, bits))
+        else
+            p%vars(v)%must = ior(p%vars(v)%must, bits)
+        end if
+    end subroutine touch
 
     logical function every_path(p)
         type(proc_ctx_t), intent(in) :: p
@@ -6267,7 +6295,7 @@ contains
             s%pt(v) = 0
             s%pdg(v) = 0
             s%df(v) = DF_D
-            if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+            call touch(p, v, ACC_W)
             call race_write(c, p, s, v, at)
         end do
     end subroutine stmt_nullify
@@ -6288,7 +6316,7 @@ contains
             return
         end if
         call state_ensure(s, p%vars, p%nv)
-        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+        call touch(p, v, ACC_W)
         s%df(v) = DF_D
         call race_write(c, p, s, v, at)
         if (is_null_call(c, n%target_index)) then
@@ -7443,7 +7471,7 @@ contains
                     call walk_expr(c, p, s, e)
                 else if (dm%is_alloc .or. dm%is_ptr) then
                     call designator_subscripts(c, p, s, e)
-                    if (p%report) p%vars(v)%access = ior(p%vars(v)%access, dm%access)
+                    call touch(p, v, dm%access, dm%must)
                     if (iand(dm%access, ACC_W) /= 0) then
                         s%df(v) = DF_D
                         call race_write(c, p, s, v, at, maybe=.true.)
@@ -7458,7 +7486,7 @@ contains
                     if (dm%intent == 'in' .and. .not. dm%reads_entry .and. q%sound) then
                         ! The callee only inquires shape, bounds or presence,
                         ! which an undefined actual admits.
-                        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
+                        call touch(p, v, ACC_R)
                         p%vars(v)%reads = p%vars(v)%reads + 1
                         call entry_use(p, s, v)
                     else if (dm%intent == 'in' .or. dm%is_value .or. &
@@ -7487,8 +7515,7 @@ contains
                         else if (dm%reads_entry) then
                             call read_var(c, p, s, v, e, .true.)
                         else if (dm%access /= 0 .or. .not. q%sound) then
-                            if (p%report) p%vars(v)%access = ior(p%vars(v)%access, &
-                                ACC_R)
+                            call touch(p, v, ACC_R)
                             p%vars(v)%reads = p%vars(v)%reads + 1
                             call mark_checked(s, v)
                         end if
@@ -7898,6 +7925,10 @@ contains
                 overlap = overlaps(c, p, s, arg_value(c, args(i)), &
                     arg_value(c, args(j)))
                 if (overlap == 0) cycle
+                ! Every execution violates the rule only when the callee
+                ! makes both accesses on every execution.
+                if (overlap == 2 .and. .not. conflicting(q%args(di)%must, &
+                    q%args(dj)%must)) overlap = 1
                 call report(c, p, merge(SAFETY_ALIAS_DEFINITE, SAFETY_ALIAS_MAYBE, &
                     overlap == 2), at, p%vars(actual_var(i))%name// &
                     ' is passed to both '//q%args(di)%name//' and '// &
