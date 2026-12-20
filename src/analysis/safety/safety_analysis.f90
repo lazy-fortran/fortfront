@@ -3330,6 +3330,9 @@ contains
                 key == 'command' .or. key == 'wait'
         case ('random_seed')
             is_input_argument = key == 'put'
+        case ('c_f_pointer', 'c_f_procpointer')
+            is_input_argument = position /= 2
+            if (len(key) > 0) is_input_argument = key /= 'fptr'
         case ('mvbits')
             is_input_argument = position /= 4 .and. key /= 'to'
         case ('cpu_time', 'date_and_time', 'system_clock', 'random_number', &
