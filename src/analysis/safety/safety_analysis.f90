@@ -5705,7 +5705,12 @@ contains
         integer :: s1, o1, s2, o2, d, v, x
 
         allocate (list(0))
-        if (n%step_expr_index > 0) return
+        ! With a positive step the loop runs zero times exactly when
+        ! start > end, as with step 1.
+        if (n%step_expr_index > 0) then
+            call aff_static(c, p, n%step_expr_index, s1, o1)
+            if (s1 /= 0 .or. o1 < 1) return
+        end if
         if (.not. has(c, n%end_expr_index)) return
         call affine(c, p, s, n%start_expr_index, s1, o1)
         select type (e => c%arena%entries(n%end_expr_index)%node)
