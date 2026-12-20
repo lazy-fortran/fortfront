@@ -2295,6 +2295,7 @@ contains
                     t = trim(adjustl(t(5:)))
                     if (index(t, 'parallel') == 1 .and. index(t, 'parallel do') /= 1) then
                         par = max(0, par - 1)
+                        if (index(t, 'parallel workshare') == 1) prot = max(0, prot - 1)
                         if (size(stack) > 0) stack = stack(1:size(stack) - 1)
                     else if (is_protecting(t)) then
                         prot = max(0, prot - 1)
@@ -2308,6 +2309,11 @@ contains
                         if (len(c%par_var_line(k)%s) == 0) c%par_var_line(k)%s = var
                         c%priv_line(k)%s = c%priv_line(k)%s//clauses
                     end do
+                else if (index(t, 'parallel workshare') == 1) then
+                    ! Workshare divides the array statements among threads.
+                    par = par + 1
+                    prot = prot + 1
+                    stack = [stack, string_t(clauses)]
                 else if (index(t, 'parallel') == 1) then
                     par = par + 1
                     stack = [stack, string_t(clauses)]
@@ -2832,36 +2838,51 @@ contains
         end select
     end subroutine write_target
 
-    recursive subroutine write_component(c, p, s, base, at)
+    recursive subroutine write_component(c, p, s, base, at, subs)
+        !! Definition of a component of the object designated by base; subs
+        !! are subscripts met on the way, which select one element.
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         integer, intent(in) :: base, at
+        integer, intent(in), optional :: subs(:)
         integer :: v, k
+        integer, allocatable :: inner(:)
 
         if (.not. has(c, base)) return
+        allocate (inner(0))
+        if (present(subs)) inner = subs
         select type (n => c%arena%entries(base)%node)
         type is (identifier_node)
             v = tracked(p, n%name)
             if (v == 0) return
             if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
-            call define(c, p, s, v, at)
+            if (size(inner) > 0) then
+                call define(c, p, s, v, at, subs=inner)
+            else
+                call define(c, p, s, v, at)
+            end if
         type is (call_or_subscript_node)
             if (allocated(n%arg_indices)) then
                 do k = 1, size(n%arg_indices)
                     call walk_subscript(c, p, s, n%arg_indices(k))
                 end do
+                inner = [inner, n%arg_indices]
             end if
             if (n%base_expr_index > 0) then
-                call write_component(c, p, s, n%base_expr_index, at)
+                call write_component(c, p, s, n%base_expr_index, at, inner)
                 return
             end if
             v = tracked(p, n%name)
             if (v == 0) return
             if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
-            call define(c, p, s, v, at)
+            if (size(inner) > 0) then
+                call define(c, p, s, v, at, subs=inner)
+            else
+                call define(c, p, s, v, at)
+            end if
         type is (component_access_node)
-            call write_component(c, p, s, n%base_expr_index, at)
+            call write_component(c, p, s, n%base_expr_index, at, inner)
         class default
             call fallback_stmt(c, p, s, base)
         end select
@@ -2924,16 +2945,21 @@ contains
         if (s%pend(v) /= 0) s%pend(v) = PEND_CHECKED
     end subroutine mark_checked
 
-    subroutine status_set(c, p, s, v, at, heuristic)
-        !! v receives an error status at node at.
+    subroutine status_set(c, p, s, v, at, heuristic, subs)
+        !! v receives an error status at node at; subs select an element.
         type(file_ctx_t), intent(inout) :: c
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         integer, intent(in) :: v, at
         logical, intent(in) :: heuristic
+        integer, intent(in), optional :: subs(:)
 
         if (v == 0) return
-        call define(c, p, s, v, at)
+        if (present(subs)) then
+            call define(c, p, s, v, at, subs=subs)
+        else
+            call define(c, p, s, v, at)
+        end if
         if (p%vars(v)%kind /= VK_LOCAL .or. p%vars(v)%is_save) return
         s%pend(v) = node_line(c, at)
         if (heuristic) s%pend(v) = -node_line(c, at)
@@ -4759,6 +4785,7 @@ contains
         integer, intent(in) :: args(:), at
         logical, intent(in), optional :: keep_globals
         integer :: k, v, e
+        integer, allocatable :: subs(:)
         logical :: closed
 
         do k = 1, size(args)
@@ -4767,7 +4794,8 @@ contains
             if (v > 0 .and. is_designator(c, e)) then
                 call designator_subscripts(c, p, s, e)
                 call clobber(p, s, v)
-                call race_write(c, p, v, at, maybe=.true.)
+                call subscripts_of(c, e, subs)
+                call race_write(c, p, v, at, subs=subs, maybe=.true.)
                 if (is_status_name(arg_keyword(c, args(k))) .or. &
                     is_status_name(p%vars(v)%name)) then
                     ! Status from a procedure we cannot see: keep it pending
@@ -4911,7 +4939,7 @@ contains
         type(fstate_t), intent(inout) :: s
         type(sum_proc_t), intent(in) :: q
         integer, intent(in) :: args(:), at
-        integer, allocatable :: actual_var(:), actual_form(:), dummy(:)
+        integer, allocatable :: actual_var(:), actual_form(:), dummy(:), subs(:)
         integer :: k, d, v, e
         logical :: status_arg
 
@@ -4956,12 +4984,17 @@ contains
                         (dm%intent == '' .and. iand(dm%access, ACC_W) == 0)) then
                         call read_var(c, p, s, v, e, .true.)
                     else if (dm%intent == 'out') then
-                        if (status_arg) then
+                        call subscripts_of(c, e, subs)
+                        if (status_arg .and. actual_form(k) == FORM_WHOLE) then
                             call status_set(c, p, s, v, at, &
                                 .not. must_listed(q, dm%name))
+                        else if (status_arg) then
+                            call status_set(c, p, s, v, at, &
+                                .not. must_listed(q, dm%name), subs)
+                        else if (actual_form(k) == FORM_WHOLE) then
+                            call define(c, p, s, v, at)
                         else
-                            call define(c, p, s, v, at, maybe=actual_form(k) /= &
-                                FORM_WHOLE)
+                            call define(c, p, s, v, at, subs=subs)
                         end if
                     else
                         if (dm%reads_entry .and. dm%rank > 0) then
@@ -4977,7 +5010,8 @@ contains
                             call mark_checked(s, v)
                         end if
                         if (iand(dm%access, ACC_W) /= 0 .or. .not. q%sound) then
-                            call define(c, p, s, v, at, maybe=.true.)
+                            call subscripts_of(c, e, subs)
+                            call define(c, p, s, v, at, subs=subs, maybe=.true.)
                         end if
                         if (status_arg) call status_set(c, p, s, v, at, .true.)
                     end if
