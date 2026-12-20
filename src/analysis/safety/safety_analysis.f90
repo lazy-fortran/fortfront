@@ -10,6 +10,7 @@ module safety_analysis
     use safety_summary
     use safety_state
     use safety_names
+    use safety_contracts
     use string_types, only: string_t
     use ast_arena_modern, only: ast_arena_t
     use ast_base, only: ast_node
@@ -41,7 +42,7 @@ module safety_analysis
     implicit none
     private
 
-    public :: safety_options_t, safety_analyze, safety_diag_t
+    public :: safety_options_t, safety_analyze, safety_diag_t, obligation_t
 
     type :: safety_options_t
         !! closed_world: every procedure the program can call is summarized,
@@ -54,6 +55,29 @@ module safety_analysis
 
     integer, parameter :: FORM_NONE = 0, FORM_WHOLE = 1, FORM_ELEMENT = 2
     integer, parameter :: FORM_SECTION = 3
+
+    type :: obligation_t
+        !! A contract the analysis could not decide, as an SMT-LIB script
+        !! that is unsatisfiable exactly when the contract holds under the
+        !! facts gathered for it.
+        integer :: line = 0, column = 0
+        character(len=:), allocatable :: message, smt
+    end type obligation_t
+
+    integer, parameter :: TV_FALSE = 0, TV_TRUE = 1, TV_UNKNOWN = 2
+
+    type :: binding_t
+        !! Contract names bound to expressions of the caller.
+        character(len=64), allocatable :: names(:)
+        integer, allocatable :: nodes(:)
+    end type binding_t
+
+    type :: smt_t
+        !! Symbols and facts collected while translating one contract.
+        character(len=:), allocatable :: decls, facts
+        character(len=64), allocatable :: keys(:)
+        integer :: n = 0
+    end type smt_t
 
     type :: unit_t
         integer :: node = 0, host = 0, state = 0
@@ -83,6 +107,8 @@ module safety_analysis
         integer :: nunit = 0
         type(safety_diag_t), allocatable :: diags(:)
         integer :: ndiag = 0
+        type(obligation_t), allocatable :: obligations(:)
+        integer :: nobligation = 0
         type(string_t), allocatable :: lines(:), line_names(:)
         ! OpenMP regions by source line: inside a parallel region, inside a
         ! serialising construct, and the loop variable of a parallel DO.
@@ -113,6 +139,8 @@ module safety_analysis
         ! earlier exit happens on every execution.
         integer :: cond = 0
         logical :: may_left = .false.
+        type(contract_t), allocatable :: contracts(:)
+        integer :: ncontract = 0
         type(sum_proc_t) :: summary
     end type proc_ctx_t
 
@@ -123,7 +151,7 @@ contains
     ! ------------------------------------------------------------------
 
     subroutine safety_analyze(arena, root, filename, imported, options, own, &
-            diags, ndiag)
+            diags, ndiag, obligations, nobligation)
         type(ast_arena_t), intent(in), target :: arena
         integer, intent(in) :: root
         character(len=*), intent(in) :: filename
@@ -132,6 +160,8 @@ contains
         type(summary_set_t), intent(out) :: own
         type(safety_diag_t), allocatable, intent(out) :: diags(:)
         integer, intent(out) :: ndiag
+        type(obligation_t), allocatable, intent(out), optional :: obligations(:)
+        integer, intent(out), optional :: nobligation
         type(file_ctx_t) :: c
         integer :: i, index
 
@@ -139,7 +169,7 @@ contains
         c%filename = filename
         c%options = options
         c%set = imported
-        allocate (c%own(8), c%units(16), c%diags(16))
+        allocate (c%own(8), c%units(16), c%diags(16), c%obligations(4))
         call split_source(c)
         call build_line_names(c)
         call scan_omp_regions(c)
@@ -156,6 +186,8 @@ contains
         end do
         ndiag = c%ndiag
         call move_alloc(c%diags, diags)
+        if (present(nobligation)) nobligation = c%nobligation
+        if (present(obligations)) call move_alloc(c%obligations, obligations)
     end subroutine safety_analyze
 
     function single(m) result(set)
@@ -952,6 +984,7 @@ contains
         call build_vars(c, p, u, body)
         call state_init(s, p%vars, p%nv)
         p%ret%live = .false.
+        call assume_requires(c, p, s)
         call walk_block(c, p, s, body)
         if (s%live) call add_exit(p, s)
         call state_join(s, p%ret, p%vars, p%nv)
@@ -1173,6 +1206,7 @@ contains
         if (.not. s%live .or. .not. p%sound) return
         call state_ensure(s, p%vars, p%nv)
         call escape_checks(c, p, u, s)
+        call check_ensures(c, p, u, s)
         do v = 1, p%nv
             associate (var => p%vars(v))
                 if (var%ambiguous) cycle
@@ -2447,6 +2481,20 @@ contains
                 cycle
             end select
             text = adjustl(text)
+            block
+                type(contract_t) :: ct
+                logical :: found
+                call contract_from_comment(text, ct, found)
+                if (found) then
+                    ct%line = node_line(c, body(k))
+                    if (ct%kind == 'require' .or. ct%kind == 'ensure') then
+                        call add_contract(p, ct)
+                        call proc_add_fact(p%summary%contracts, p%summary%ncontract, &
+                            ct%kind, 0, ct%source)
+                    end if
+                    cycle
+                end if
+            end block
             if (index(lower(text), '!$fo must_use') == 1) then
                 a = index(text, '(')
                 b = index(text, ')', back=.true.)
@@ -2832,7 +2880,7 @@ contains
         type is (use_statement_node)
             continue
         type is (comment_node)
-            continue
+            if (allocated(n%text)) call body_contract(c, p, s, n%text, i)
         type is (interface_block_node)
             continue
         type is (subroutine_def_node)
@@ -5060,6 +5108,605 @@ contains
     end function outlived_by
 
     ! ------------------------------------------------------------------
+    ! Contracts
+    ! ------------------------------------------------------------------
+
+    subroutine add_contract(p, ct)
+        type(proc_ctx_t), intent(inout) :: p
+        type(contract_t), intent(in) :: ct
+        type(contract_t), allocatable :: grown(:)
+
+        if (.not. allocated(p%contracts)) allocate (p%contracts(4))
+        if (p%ncontract == size(p%contracts)) then
+            allocate (grown(2*size(p%contracts)))
+            grown(1:p%ncontract) = p%contracts(1:p%ncontract)
+            call move_alloc(grown, p%contracts)
+        end if
+        p%ncontract = p%ncontract + 1
+        p%contracts(p%ncontract) = ct
+    end subroutine add_contract
+
+    subroutine assume_requires(c, p, s)
+        !! Inside the procedure its requirements hold on entry.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(binding_t) :: none
+        integer :: k
+
+        allocate (none%names(0), none%nodes(0))
+        do k = 1, p%ncontract
+            if (p%contracts(k)%kind /= 'require' .or. p%contracts(k)%root == 0) cycle
+            call refine_contract(c, p, s, p%contracts(k), p%contracts(k)%root, &
+                .true., none)
+        end do
+    end subroutine assume_requires
+
+    subroutine check_ensures(c, p, u, s)
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: u
+        type(fstate_t), intent(inout) :: s
+        type(binding_t) :: none
+        integer :: k
+
+        allocate (none%names(0), none%nodes(0))
+        do k = 1, p%ncontract
+            if (p%contracts(k)%kind /= 'ensure') cycle
+            call judge_contract(c, p, s, p%contracts(k), none, c%units(u)%node, &
+                'ensure('//p%contracts(k)%source//') of '//c%units(u)%name)
+        end do
+    end subroutine check_ensures
+
+    subroutine body_contract(c, p, s, text, at)
+        !! `!$fo assume(e)` restricts the state; `!$fo invariant(e)` must hold.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        character(len=*), intent(in) :: text
+        integer, intent(in) :: at
+        type(contract_t) :: ct
+        type(binding_t) :: none
+        logical :: found
+
+        call contract_from_comment(text, ct, found)
+        if (.not. found) return
+        allocate (none%names(0), none%nodes(0))
+        if (ct%root == 0) then
+            call report(c, p, SAFETY_CONTRACT_MAYBE, at, ct%kind//'('//ct%source// &
+                ') is not an expression the analysis understands')
+            return
+        end if
+        select case (ct%kind)
+        case ('assume')
+            call refine_contract(c, p, s, ct, ct%root, .true., none)
+        case ('invariant')
+            call judge_contract(c, p, s, ct, none, at, 'invariant('//ct%source//')')
+            call refine_contract(c, p, s, ct, ct%root, .true., none)
+        case default
+            continue
+        end select
+    end subroutine body_contract
+
+    subroutine judge_contract(c, p, s, ct, b, at, what)
+        !! A contract that is false is violated (817); one the analysis cannot
+        !! decide is an obligation for a solver (818).
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(contract_t), intent(in) :: ct
+        type(binding_t), intent(in) :: b
+        integer, intent(in) :: at
+        character(len=*), intent(in) :: what
+        type(smt_t) :: smt
+        character(len=:), allocatable :: goal, message
+        type(obligation_t), allocatable :: grown(:)
+        integer :: verdict
+
+        if (.not. s%live .or. .not. p%sound) return
+        if (ct%root == 0) then
+            call report(c, p, SAFETY_CONTRACT_MAYBE, at, what// &
+                ' is not an expression the analysis understands')
+            return
+        end if
+        verdict = eval_pred(c, p, s, ct, ct%root, b)
+        if (verdict == TV_TRUE) return
+        if (verdict == TV_FALSE) then
+            call report(c, p, SAFETY_CONTRACT_DEFINITE, at, what//' does not hold')
+            return
+        end if
+        message = what//' is not proven'
+        call report(c, p, SAFETY_CONTRACT_MAYBE, at, message)
+        if (.not. p%report) return
+        smt%decls = ''
+        smt%facts = ''
+        allocate (smt%keys(8))
+        goal = smt_expr(c, p, s, ct, ct%root, b, smt)
+        if (c%nobligation == size(c%obligations)) then
+            allocate (grown(2*size(c%obligations)))
+            grown(1:c%nobligation) = c%obligations(1:c%nobligation)
+            call move_alloc(grown, c%obligations)
+        end if
+        c%nobligation = c%nobligation + 1
+        c%obligations(c%nobligation)%line = node_line(c, at)
+        c%obligations(c%nobligation)%column = node_col(c, at)
+        c%obligations(c%nobligation)%message = message
+        c%obligations(c%nobligation)%smt = smt%decls//smt%facts// &
+            '(assert (not '//goal//'))'//new_line('a')//'(check-sat)'//new_line('a')
+    end subroutine judge_contract
+
+    recursive integer function eval_pred(c, p, s, ct, k, b) result(tv)
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(contract_t), intent(in) :: ct
+        integer, intent(in) :: k
+        type(binding_t), intent(in) :: b
+        integer :: l, r, la, ha, sa, oa, lb, hb, sb, ob
+        logical :: oka, okb
+
+        tv = TV_UNKNOWN
+        if (k <= 0) return
+        associate (nd => ct%nodes(k))
+            select case (nd%kind)
+            case (CT_NOT)
+                l = eval_pred(c, p, s, ct, nd%left, b)
+                if (l /= TV_UNKNOWN) tv = 1 - l
+            case (CT_BIN)
+                select case (nd%text)
+                case ('.and.')
+                    l = eval_pred(c, p, s, ct, nd%left, b)
+                    r = eval_pred(c, p, s, ct, nd%right, b)
+                    if (l == TV_FALSE .or. r == TV_FALSE) then
+                        tv = TV_FALSE
+                    else if (l == TV_TRUE .and. r == TV_TRUE) then
+                        tv = TV_TRUE
+                    end if
+                case ('.or.')
+                    l = eval_pred(c, p, s, ct, nd%left, b)
+                    r = eval_pred(c, p, s, ct, nd%right, b)
+                    if (l == TV_TRUE .or. r == TV_TRUE) then
+                        tv = TV_TRUE
+                    else if (l == TV_FALSE .and. r == TV_FALSE) then
+                        tv = TV_FALSE
+                    end if
+                case ('<', '<=', '>', '>=', '==', '/=')
+                    call term(c, p, s, ct, nd%left, b, la, ha, sa, oa, oka)
+                    call term(c, p, s, ct, nd%right, b, lb, hb, sb, ob, okb)
+                    if (.not. (oka .and. okb)) return
+                    tv = compare(nd%text, la, ha, sa, oa, lb, hb, sb, ob)
+                    if (tv == TV_UNKNOWN .and. sa > 0 .and. sb > 0) &
+                        tv = compare_related(s, nd%text, sa, oa, sb, ob)
+                case default
+                    continue
+                end select
+            case default
+                continue
+            end select
+        end associate
+    end function eval_pred
+
+    integer function compare_related(s, op, sa, oa, sb, ob) result(tv)
+        !! a = x + oa, b = y + ob with a known bound x <= y + c (loop
+        !! indices are bounded by their end value).
+        type(fstate_t), intent(in) :: s
+        character(len=*), intent(in) :: op
+        integer, intent(in) :: sa, oa, sb, ob
+        integer :: lo, hi
+
+        lo = NEG
+        hi = POS
+        if (s%sub(sa) == sb) hi = sat_add(sat_add(s%suo(sa), oa), -ob)
+        if (s%sub(sb) == sa) lo = sat_add(sat_add(-s%suo(sb), oa), -ob)
+        tv = decide(op, lo, hi)
+    end function compare_related
+
+    pure integer function decide(op, lo, hi) result(tv)
+        !! Three-valued d op 0 for lo <= d <= hi.
+        character(len=*), intent(in) :: op
+        integer, intent(in) :: lo, hi
+
+        tv = TV_UNKNOWN
+        select case (op)
+        case ('<')
+            if (hi /= POS .and. hi < 0) tv = TV_TRUE
+            if (lo /= NEG .and. lo >= 0) tv = TV_FALSE
+        case ('<=')
+            if (hi /= POS .and. hi <= 0) tv = TV_TRUE
+            if (lo /= NEG .and. lo > 0) tv = TV_FALSE
+        case ('>')
+            if (lo /= NEG .and. lo > 0) tv = TV_TRUE
+            if (hi /= POS .and. hi <= 0) tv = TV_FALSE
+        case ('>=')
+            if (lo /= NEG .and. lo >= 0) tv = TV_TRUE
+            if (hi /= POS .and. hi < 0) tv = TV_FALSE
+        case ('==')
+            if (lo == 0 .and. hi == 0) tv = TV_TRUE
+            if ((lo /= NEG .and. lo > 0) .or. (hi /= POS .and. hi < 0)) tv = TV_FALSE
+        case ('/=')
+            if ((lo /= NEG .and. lo > 0) .or. (hi /= POS .and. hi < 0)) tv = TV_TRUE
+            if (lo == 0 .and. hi == 0) tv = TV_FALSE
+        end select
+    end function decide
+
+    pure integer function compare(op, la, ha, sa, oa, lb, hb, sb, ob) result(tv)
+        !! Three-valued a op b from intervals and, when both sides are the
+        !! same symbol plus constants, exactly.
+        character(len=*), intent(in) :: op
+        integer, intent(in) :: la, ha, sa, oa, lb, hb, sb, ob
+        integer :: lo, hi
+
+        tv = TV_UNKNOWN
+        if (sa /= NOSYM .and. sa == sb) then
+            lo = oa - ob
+            hi = lo
+        else
+            if (la == NEG .or. hb == POS) then
+                lo = NEG
+            else
+                lo = sat_add(la, -hb)
+            end if
+            if (ha == POS .or. lb == NEG) then
+                hi = POS
+            else
+                hi = sat_add(ha, -lb)
+            end if
+        end if
+        ! lo <= a - b <= hi
+        tv = decide(op, lo, hi)
+    end function compare
+
+    recursive subroutine term(c, p, s, ct, k, b, lo, hi, sym, off, ok)
+        !! Value range and affine form of an integer contract term.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(contract_t), intent(in) :: ct
+        integer, intent(in) :: k
+        type(binding_t), intent(in) :: b
+        integer, intent(out) :: lo, hi, sym, off
+        logical, intent(out) :: ok
+        integer :: l1, h1, s1, o1, l2, h2, s2, o2, node, v, w
+        logical :: ok1, ok2
+
+        lo = NEG
+        hi = POS
+        sym = NOSYM
+        off = 0
+        ok = .true.
+        if (k <= 0) then
+            ok = .false.
+            return
+        end if
+        associate (nd => ct%nodes(k))
+            select case (nd%kind)
+            case (CT_NUM)
+                lo = nd%value
+                hi = lo
+                sym = 0
+                off = lo
+            case (CT_NAME)
+                node = bound_node(b, nd%text)
+                if (node > 0) then
+                    call interval(c, p, s, node, lo, hi)
+                    call affine(c, p, s, node, sym, off)
+                    return
+                end if
+                v = lookup(p, nd%text)
+                if (v == 0) return
+                if (p%vars(v)%has_value) then
+                    lo = p%vars(v)%value
+                    hi = lo
+                    sym = 0
+                    off = lo
+                else if (p%vars(v)%is_int .and. .not. p%vars(v)%ambiguous) then
+                    call state_ensure(s, p%vars, p%nv)
+                    lo = s%lo(v)
+                    hi = s%hi(v)
+                    sym = v
+                end if
+            case (CT_NEG)
+                call term(c, p, s, ct, nd%left, b, l1, h1, s1, o1, ok)
+                lo = negate(h1)
+                hi = negate(l1)
+                if (s1 == 0) then
+                    sym = 0
+                    off = -o1
+                end if
+            case (CT_BIN)
+                call term(c, p, s, ct, nd%left, b, l1, h1, s1, o1, ok1)
+                call term(c, p, s, ct, nd%right, b, l2, h2, s2, o2, ok2)
+                ok = ok1 .and. ok2
+                if (.not. ok) return
+                select case (nd%text)
+                case ('+')
+                    lo = sat_add(l1, l2)
+                    hi = sat_add(h1, h2)
+                    if (s1 == 0 .and. s2 /= NOSYM) then
+                        sym = s2
+                        off = sat_add(o1, o2)
+                    else if (s2 == 0 .and. s1 /= NOSYM) then
+                        sym = s1
+                        off = sat_add(o1, o2)
+                    end if
+                case ('-')
+                    lo = sat_add(l1, negate(h2))
+                    hi = sat_add(h1, negate(l2))
+                    if (s2 == 0 .and. s1 /= NOSYM) then
+                        sym = s1
+                        off = sat_add(o1, -o2)
+                    end if
+                case ('*')
+                    if (any([l1, h1, l2, h2] == NEG) .or. any([l1, h1, l2, h2] == POS)) &
+                        return
+                    lo = min(sat_mul(l1, l2), sat_mul(l1, h2), sat_mul(h1, l2), &
+                        sat_mul(h1, h2))
+                    hi = max(sat_mul(l1, l2), sat_mul(l1, h2), sat_mul(h1, l2), &
+                        sat_mul(h1, h2))
+                    if (s1 == 0 .and. s2 == 0) then
+                        sym = 0
+                        off = lo
+                    end if
+                case default
+                    ok = .false.
+                end select
+            case (CT_CALL)
+                select case (nd%text)
+                case ('max', 'min')
+                    if (size(nd%args) < 2) then
+                        ok = .false.
+                        return
+                    end if
+                    call term(c, p, s, ct, nd%args(1), b, l1, h1, s1, o1, ok1)
+                    call term(c, p, s, ct, nd%args(2), b, l2, h2, s2, o2, ok2)
+                    ok = ok1 .and. ok2
+                    if (nd%text == 'max') then
+                        lo = max(l1, l2)
+                        hi = max(h1, h2)
+                    else
+                        lo = min(l1, l2)
+                        hi = min(h1, h2)
+                    end if
+                    if (lo == hi .and. lo /= NEG .and. lo /= POS) then
+                        sym = 0
+                        off = lo
+                    end if
+                case ('size')
+                    if (size(nd%args) /= 1) return
+                    if (ct%nodes(nd%args(1))%kind /= CT_NAME) return
+                    node = bound_node(b, ct%nodes(nd%args(1))%text)
+                    if (node > 0) then
+                        w = whole_var(c, p, node)
+                    else
+                        w = tracked(p, ct%nodes(nd%args(1))%text)
+                    end if
+                    if (w == 0) return
+                    if (p%vars(w)%rank /= 1) return
+                    call state_ensure(s, p%vars, p%nv)
+                    lo = 0
+                    if (s%elb(1, w) == 0 .and. s%eub(1, w) == 0) then
+                        lo = max(0, s%euo(1, w) - s%elo(1, w) + 1)
+                        hi = lo
+                        sym = 0
+                        off = lo
+                    else if (s%elb(1, w) == 0 .and. s%elo(1, w) == 1 .and. &
+                        s%eub(1, w) > 0) then
+                        sym = s%eub(1, w)
+                        off = s%euo(1, w)
+                        lo = max(0, sat_add(s%lo(sym), off))
+                        hi = sat_add(s%hi(sym), off)
+                    end if
+                case default
+                    continue
+                end select
+            case default
+                ok = .false.
+            end select
+        end associate
+    end subroutine term
+
+    integer function bound_node(b, name)
+        type(binding_t), intent(in) :: b
+        character(len=*), intent(in) :: name
+        integer :: k
+
+        bound_node = 0
+        if (.not. allocated(b%names)) return
+        do k = 1, size(b%names)
+            if (trim(b%names(k)) == name) then
+                bound_node = b%nodes(k)
+                return
+            end if
+        end do
+    end function bound_node
+
+    recursive subroutine refine_contract(c, p, s, ct, k, truth, b)
+        !! Restrict s to the states where contract node k has value truth.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(contract_t), intent(in) :: ct
+        integer, intent(in) :: k
+        logical, intent(in) :: truth
+        type(binding_t), intent(in) :: b
+        integer :: la, ha, sa, oa, lb, hb, sb, ob
+        logical :: oka, okb
+        character(len=2) :: rel
+
+        if (k <= 0 .or. .not. s%live) return
+        associate (nd => ct%nodes(k))
+            select case (nd%kind)
+            case (CT_NOT)
+                call refine_contract(c, p, s, ct, nd%left, .not. truth, b)
+            case (CT_BIN)
+                select case (nd%text)
+                case ('.and.')
+                    if (.not. truth) return
+                    call refine_contract(c, p, s, ct, nd%left, .true., b)
+                    call refine_contract(c, p, s, ct, nd%right, .true., b)
+                case ('<', '<=', '>', '>=', '==', '/=')
+                    rel = nd%text
+                    if (.not. truth) rel = inverse(rel)
+                    call term(c, p, s, ct, nd%left, b, la, ha, sa, oa, oka)
+                    call term(c, p, s, ct, nd%right, b, lb, hb, sb, ob, okb)
+                    if (.not. (oka .and. okb)) return
+                    if (sa > 0 .and. sb == 0) then
+                        call bound_var(p, s, sa, rel, sat_add(ob, -oa))
+                    else if (sb > 0 .and. sa == 0) then
+                        call bound_var(p, s, sb, mirror(rel), sat_add(oa, -ob))
+                    end if
+                case default
+                    continue
+                end select
+            case default
+                continue
+            end select
+        end associate
+    end subroutine refine_contract
+
+    recursive function smt_expr(c, p, s, ct, k, b, smt) result(text)
+        !! SMT-LIB term for contract node k; leaves become integer symbols
+        !! with the facts the analysis knows about them.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(contract_t), intent(in) :: ct
+        integer, intent(in) :: k
+        type(binding_t), intent(in) :: b
+        type(smt_t), intent(inout) :: smt
+        character(len=:), allocatable :: text, a, r
+        integer :: lo, hi, sym, off, j
+        logical :: ok
+
+        text = 'true'
+        if (k <= 0) return
+        associate (nd => ct%nodes(k))
+            select case (nd%kind)
+            case (CT_NUM)
+                text = smt_int(nd%value)
+            case (CT_NOT)
+                text = '(not '//smt_expr(c, p, s, ct, nd%left, b, smt)//')'
+            case (CT_NEG)
+                text = '(- '//smt_expr(c, p, s, ct, nd%left, b, smt)//')'
+            case (CT_BIN)
+                a = smt_expr(c, p, s, ct, nd%left, b, smt)
+                r = smt_expr(c, p, s, ct, nd%right, b, smt)
+                select case (nd%text)
+                case ('.and.')
+                    text = '(and '//a//' '//r//')'
+                case ('.or.')
+                    text = '(or '//a//' '//r//')'
+                case ('==')
+                    text = '(= '//a//' '//r//')'
+                case ('/=')
+                    text = '(not (= '//a//' '//r//'))'
+                case ('/')
+                    text = '(div '//a//' '//r//')'
+                case default
+                    text = '('//nd%text//' '//a//' '//r//')'
+                end select
+            case (CT_CALL)
+                if ((nd%text == 'max' .or. nd%text == 'min') .and. size(nd%args) >= 2) then
+                    a = smt_expr(c, p, s, ct, nd%args(1), b, smt)
+                    r = smt_expr(c, p, s, ct, nd%args(2), b, smt)
+                    do j = 3, size(nd%args)
+                        r = '(ite ('//merge('>=', '<=', nd%text == 'max')//' '//r//' '// &
+                            smt_expr(c, p, s, ct, nd%args(j), b, smt)//') '//r//' '// &
+                            smt_expr(c, p, s, ct, nd%args(j), b, smt)//')'
+                    end do
+                    text = '(ite ('//merge('>=', '<=', nd%text == 'max')//' '//a//' '// &
+                        r//') '//a//' '//r//')'
+                else
+                    call term(c, p, s, ct, k, b, lo, hi, sym, off, ok)
+                    text = smt_leaf(p, s, 'call'//itoa(k)//'_'//itoa(c%nobligation), &
+                        lo, hi, sym, off, smt)
+                end if
+            case (CT_NAME)
+                call term(c, p, s, ct, k, b, lo, hi, sym, off, ok)
+                text = smt_leaf(p, s, nd%text, lo, hi, sym, off, smt)
+            case default
+                continue
+            end select
+        end associate
+    end function smt_expr
+
+    function smt_leaf(p, s, key, lo, hi, sym, off, smt) result(text)
+        !! A leaf known as variable sym plus off shares that variable's
+        !! symbol; others get their own symbol bounded by their range.
+        type(proc_ctx_t), intent(in) :: p
+        type(fstate_t), intent(in) :: s
+        character(len=*), intent(in) :: key
+        integer, intent(in) :: lo, hi, sym, off
+        type(smt_t), intent(inout) :: smt
+        character(len=:), allocatable :: text, name
+
+        if (sym == 0) then
+            text = smt_int(off)
+            return
+        end if
+        if (sym > 0) then
+            name = smt_symbol(smt, 'v_'//sanitize(p%vars(sym)%name), s%lo(sym), &
+                s%hi(sym))
+            if (off == 0) then
+                text = name
+            else
+                text = '(+ '//name//' '//smt_int(off)//')'
+            end if
+            return
+        end if
+        text = smt_symbol(smt, 'k_'//sanitize(key), lo, hi)
+    end function smt_leaf
+
+    function smt_symbol(smt, name, lo, hi) result(text)
+        type(smt_t), intent(inout) :: smt
+        character(len=*), intent(in) :: name
+        integer, intent(in) :: lo, hi
+        character(len=:), allocatable :: text
+        character(len=64), allocatable :: grown(:)
+        integer :: k
+
+        text = trim(name)
+        do k = 1, smt%n
+            if (smt%keys(k) == name) return
+        end do
+        if (smt%n == size(smt%keys)) then
+            allocate (grown(2*size(smt%keys)))
+            grown(1:smt%n) = smt%keys(1:smt%n)
+            call move_alloc(grown, smt%keys)
+        end if
+        smt%n = smt%n + 1
+        smt%keys(smt%n) = name
+        smt%decls = smt%decls//'(declare-const '//text//' Int)'//new_line('a')
+        if (lo /= NEG) smt%facts = smt%facts//'(assert (>= '//text//' '// &
+            smt_int(lo)//'))'//new_line('a')
+        if (hi /= POS) smt%facts = smt%facts//'(assert (<= '//text//' '// &
+            smt_int(hi)//'))'//new_line('a')
+    end function smt_symbol
+
+    function smt_int(value) result(text)
+        integer, intent(in) :: value
+        character(len=:), allocatable :: text
+
+        if (value < 0) then
+            text = '(- '//itoa(-value)//')'
+        else
+            text = itoa(value)
+        end if
+    end function smt_int
+
+    pure function sanitize(name) result(out)
+        character(len=*), intent(in) :: name
+        character(len=len(name)) :: out
+        integer :: k
+
+        out = name
+        do k = 1, len(out)
+            if (index('abcdefghijklmnopqrstuvwxyz0123456789_', out(k:k)) == 0) &
+                out(k:k) = '_'
+        end do
+    end function sanitize
+
+    ! ------------------------------------------------------------------
     ! Calls
     ! ------------------------------------------------------------------
 
@@ -5471,6 +6118,7 @@ contains
             if (actual_form(k) /= FORM_NONE) actual_var(k) = tracked(p, base_name_of(c, e))
         end do
         call alias_check(c, p, s, q, args, dummy, actual_var, actual_form, at)
+        call call_contracts(c, p, s, q, args, dummy, at, .false.)
         do k = 1, size(args)
             e = arg_value(c, args(k))
             d = dummy(k)
@@ -5548,6 +6196,7 @@ contains
         call apply_globals(c, p, s, q, q%name, at)
         call apply_status_conditions(p, s, q, dummy, actual_var, actual_form, args)
         call apply_stores(p, s, q, dummy, actual_var, actual_form, args)
+        if (s%live) call call_contracts(c, p, s, q, args, dummy, at, .true.)
         if (.not. q%returns) call state_dead(s)
     end subroutine known_call
 
@@ -5657,6 +6306,44 @@ contains
             end if
         end do
     end subroutine apply_status_conditions
+
+    recursive subroutine call_contracts(c, p, s, q, args, dummy, at, after)
+        !! Before the call the callee's requirements must hold for the
+        !! actual arguments; after it its guarantees are facts.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(sum_proc_t), intent(in) :: q
+        integer, intent(in) :: args(:), dummy(:), at
+        logical, intent(in) :: after
+        type(binding_t) :: b
+        type(contract_t) :: ct
+        integer :: k, j
+
+        if (q%ncontract == 0) return
+        allocate (b%names(size(args)), b%nodes(size(args)))
+        b%names = ''
+        b%nodes = 0
+        do j = 1, size(args)
+            if (dummy(j) < 1 .or. dummy(j) > q%nargs) cycle
+            b%names(j) = q%args(dummy(j))%name
+            b%nodes(j) = arg_value(c, args(j))
+        end do
+        do k = 1, q%ncontract
+            if (after .neqv. (q%contracts(k)%key == 'ensure')) cycle
+            ct%kind = q%contracts(k)%key
+            ct%source = q%contracts(k)%via
+            if (allocated(ct%nodes)) deallocate (ct%nodes)
+            call contract_parse(ct)
+            if (ct%root == 0) cycle
+            if (after) then
+                call refine_contract(c, p, s, ct, ct%root, .true., b)
+            else
+                call judge_contract(c, p, s, ct, b, at, 'require('//ct%source// &
+                    ') of '//q%name)
+            end if
+        end do
+    end subroutine call_contracts
 
     subroutine element_bounds(c, p, s, v, e)
         type(file_ctx_t), intent(inout) :: c

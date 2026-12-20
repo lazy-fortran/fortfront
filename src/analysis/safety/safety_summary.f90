@@ -72,6 +72,10 @@ module safety_summary
         !! associated with a module pointer (via).
         type(sum_fact_t), allocatable :: stores(:)
         integer :: nstores = 0
+        !! Contracts: key require or ensure, via the expression over the
+        !! dummy names.
+        type(sum_fact_t), allocatable :: contracts(:)
+        integer :: ncontract = 0
     end type sum_proc_t
 
     type, public :: sum_generic_t
@@ -566,6 +570,10 @@ contains
         do k = 1, p%nstores
             text = text//'stores '//p%stores(k)%key//' into='//p%stores(k)%via//nl
         end do
+        do k = 1, p%ncontract
+            text = text//'contract '//p%contracts(k)%key//' '// &
+                token(p%contracts(k)%via)//nl
+        end do
         do k = 1, p%nacc
             text = text//'access '//p%access(k)%key//' '// &
                 acc_text(p%access(k)%bits)//' via='//token(p%access(k)%via)//nl
@@ -719,6 +727,9 @@ contains
             case ('access')
                 call proc_add_fact(proc%access, proc%nacc, trim(words(2)), &
                     text_acc(trim(words(3))), untoken(field(words, nw, 'via')))
+            case ('contract')
+                if (nw >= 3) call proc_add_fact(proc%contracts, proc%ncontract, &
+                    trim(words(2)), 0, untoken(trim(words(3))))
             case ('stores')
                 call proc_add_fact(proc%stores, proc%nstores, trim(words(2)), 0, &
                     field(words, nw, 'into'))

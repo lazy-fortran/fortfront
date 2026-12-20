@@ -36,6 +36,8 @@ module safety_state
     integer, parameter, public :: SAFETY_OVERFLOW_MAYBE = 814
     integer, parameter, public :: SAFETY_LIFETIME_DEFINITE = 815
     integer, parameter, public :: SAFETY_LIFETIME_MAYBE = 816
+    integer, parameter, public :: SAFETY_CONTRACT_DEFINITE = 817
+    integer, parameter, public :: SAFETY_CONTRACT_MAYBE = 818
     integer, parameter, public :: SAFETY_UNSAFE_DIRECTIVE = 821
     ! Pointer validity bits: the target may have been freed, or is alive.
     integer, parameter, public :: PT_DANGLING = 1, PT_VALID = 2

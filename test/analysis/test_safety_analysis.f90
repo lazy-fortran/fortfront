@@ -24,6 +24,7 @@ program test_safety_analysis
     call test_status_dependent_effects()
     call test_lifetimes()
     call test_components()
+    call test_contracts()
     call test_data_sharing()
 
     if (.not. all_passed) then
@@ -690,6 +691,72 @@ contains
         if (index(r%summary, 'dtypes grid_t%x:1') == 0) &
             call fail('summary lacks the allocatable component')
     end subroutine test_components
+
+    subroutine test_contracts()
+        !! require, ensure and invariant are checked where the analysis can
+        !! decide them; the rest become SMT obligations.
+        type(safety_result_t) :: r
+        character(len=:), allocatable :: source
+
+        source = &
+            'module ct'//nl// &
+            '    implicit none'//nl// &
+            'contains'//nl// &
+            '    subroutine solve(m, lda)'//nl// &
+            '        integer, intent(in) :: m, lda'//nl// &
+            '        !$fo require(lda >= max(1, m))'//nl// &
+            '        print *, m, lda'//nl// &
+            '    end subroutine solve'//nl// &
+            '    subroutine caller(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        call solve(4, 0)'//nl// &
+            '        call solve(4, 4)'//nl// &
+            '        if (n < 1 .or. n > 9) return'//nl// &
+            '        call solve(n, n)'//nl// &
+            '    end subroutine caller'//nl// &
+            '    subroutine make(n, x)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable, intent(out) :: x(:)'//nl// &
+            '        !$fo ensure(size(x) == n)'//nl// &
+            '        allocate (x(n))'//nl// &
+            '    end subroutine make'//nl// &
+            '    subroutine bad_make(n, x)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        real, allocatable, intent(out) :: x(:)'//nl// &
+            '        !$fo ensure(size(x) == n)'//nl// &
+            '        allocate (x(n + 1))'//nl// &
+            '    end subroutine bad_make'//nl// &
+            '    subroutine loop(n)'//nl// &
+            '        integer, intent(in) :: n'//nl// &
+            '        integer :: i'//nl// &
+            '        do i = 1, n'//nl// &
+            '            !$fo invariant(i > n)'//nl// &
+            '            print *, i'//nl// &
+            '        end do'//nl// &
+            '        do i = 1, n'//nl// &
+            '            !$fo invariant(i <= n)'//nl// &
+            '            print *, i'//nl// &
+            '        end do'//nl// &
+            '    end subroutine loop'//nl// &
+            'end module ct'//nl
+        call safety_check_source(source, 'ct.f90', '', r)
+        call expect(r, SAFETY_CONTRACT_DEFINITE, 11, 'require(lda >= max(1, m))', &
+            'violated precondition')
+        call expect(r, SAFETY_CONTRACT_DEFINITE, 22, 'ensure(size(x) == n)', &
+            'broken postcondition')
+        call expect(r, SAFETY_CONTRACT_DEFINITE, 32, 'invariant(i > n)', &
+            'broken invariant')
+        call expect(r, SAFETY_CONTRACT_MAYBE, 14, 'is not proven', 'needs a solver')
+        call expect_count(r, 4, 'proven contracts are silent')
+        if (size(r%obligations) /= 1) then
+            call fail('expected one obligation')
+        else if (index(r%obligations(1)%smt, '(assert (<= v_n 9))') == 0 .or. &
+            index(r%obligations(1)%smt, '(check-sat)') == 0) then
+            call fail('obligation lacks facts or the query')
+        end if
+        if (index(r%summary, 'contract require lda%20>=%20max(1,%20m)') == 0) &
+            call fail('summary lacks the require contract')
+    end subroutine test_contracts
 
     subroutine expect(r, code, line, text, what)
         type(safety_result_t), intent(in) :: r
