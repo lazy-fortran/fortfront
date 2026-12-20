@@ -1414,6 +1414,10 @@ contains
                 a%undefined = a%intent == 'out' .and. p%vars(v)%track_def .and. &
                     p%sound .and. s%live .and. .not. p%vars(v)%ambiguous
                 if (a%undefined) a%undefined = s%df(v) == DF_U
+                ! Every return leaves the logical dummy true.
+                a%asserts = p%vars(v)%is_bool .and. p%sound .and. s%live .and. &
+                    (a%intent == 'in' .or. a%is_value) .and. .not. p%vars(v)%ambiguous
+                if (a%asserts) a%asserts = s%lo(v) == 1
                 call proc_add_arg(q, a)
             end do
             do v = 1, p%nv
@@ -8083,6 +8087,13 @@ contains
         call apply_status_conditions(p, s, q, dummy, actual_var, actual_form, args)
         call apply_stores(p, s, q, dummy, actual_var, actual_form, args)
         if (s%live) call call_contracts(c, p, s, q, args, dummy, at, .true.)
+        ! A helper that returns only when its condition holds.
+        do k = 1, size(args)
+            if (.not. s%live) exit
+            d = dummy(k)
+            if (d < 1 .or. d > q%nargs) cycle
+            if (q%args(d)%asserts) call refine(c, p, s, arg_value(c, args(k)), .true.)
+        end do
         if (.not. q%returns) call state_dead(s)
     end subroutine known_call
 
