@@ -59,6 +59,10 @@ module safety_state
         integer :: init_al = AL_T, init_df = DF_D
         integer :: dlb(MAXDIM) = NOSYM, dlo(MAXDIM) = 0
         integer :: dub(MAXDIM) = NOSYM, duo(MAXDIM) = 0
+        ! Declared upper-bound expression per dimension of an explicit-shape
+        ! array with lower bound 1 (0 for none), and assumed-shape dimensions.
+        integer :: dubx(MAXDIM) = 0
+        logical :: colon(MAXDIM) = .false.
         integer :: reads = 0, access = 0
         ! Accesses made on every execution of the procedure.
         integer :: must = 0

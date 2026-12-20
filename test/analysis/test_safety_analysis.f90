@@ -990,6 +990,64 @@ contains
             'a loop with other bounds')
         call expect(r, SAFETY_UNDEF_MAYBE, 19, 'other may be used', 'never defined')
         call expect_count(r, 2, 'a second loop over 1..nc reads what the first defined')
+        call safety_check_source( &
+            'module extents'//nl// &
+            '    implicit none'//nl// &
+            '    type :: op_t'//nl// &
+            '        integer :: nz'//nl// &
+            '    end type op_t'//nl// &
+            'contains'//nl// &
+            '    subroutine shapes(o, m, n, x, s)'//nl// &
+            '        type(op_t), intent(in) :: o'//nl// &
+            '        integer, intent(in) :: m, n'//nl// &
+            '        real, intent(in) :: x(:)'//nl// &
+            '        real, intent(out) :: s'//nl// &
+            '        real :: a(o%nz), b(2*n), d(min(m, n)), t(size(x))'//nl// &
+            '        integer :: i'//nl// &
+            '        do i = 1, o%nz'//nl// &
+            '            a(i) = i'//nl// &
+            '        end do'//nl// &
+            '        do i = 1, 2*n'//nl// &
+            '            b(i) = i'//nl// &
+            '        end do'//nl// &
+            '        do i = 1, min(m, n)'//nl// &
+            '            d(i) = i'//nl// &
+            '        end do'//nl// &
+            '        do i = 1, size(x)'//nl// &
+            '            t(i) = x(i)'//nl// &
+            '        end do'//nl// &
+            '        s = sum(a) + sum(b) + sum(d) + sum(t)'//nl// &
+            '    end subroutine shapes'//nl// &
+            '    subroutine copied(f, g)'//nl// &
+            '        real, intent(out) :: f(:), g(:)'//nl// &
+            '        integer :: i, m'//nl// &
+            '        m = size(f)'//nl// &
+            '        do i = 1, m'//nl// &
+            '            f(i) = i'//nl// &
+            '        end do'//nl// &
+            '        m = size(g)'//nl// &
+            '        m = m - 1'//nl// &
+            '        do i = 1, m'//nl// &
+            '            g(i) = i'//nl// &
+            '        end do'//nl// &
+            '    end subroutine copied'//nl// &
+            '    subroutine moved(n, s)'//nl// &
+            '        integer, intent(inout) :: n'//nl// &
+            '        real, intent(out) :: s'//nl// &
+            '        real :: b(2*n)'//nl// &
+            '        integer :: i'//nl// &
+            '        n = n + 1'//nl// &
+            '        do i = 1, 2*n'//nl// &
+            '            b(i) = i'//nl// &
+            '        end do'//nl// &
+            '        s = sum(b)'//nl// &
+            '    end subroutine moved'//nl// &
+            'end module extents'//nl, 'extents.f90', '', r)
+        call expect(r, SAFETY_UNDEF_MAYBE, 28, 'intent(out) g of copied', &
+            'the loop stops one short of size(g)')
+        call expect(r, SAFETY_UNDEF_MAYBE, 50, 'b may be used', &
+            'the bound changed after the declaration')
+        call expect_count(r, 2, 'loops up to the declared or copied extent')
     end subroutine test_loop_outputs
 
     subroutine test_bounds_from_guards()

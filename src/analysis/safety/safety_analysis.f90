@@ -2385,6 +2385,8 @@ contains
                 do d = 1, min(size(n%dimension_indices), MAXDIM)
                     call decl_extent(c, p, n%dimension_indices(d), var%dlb(d), &
                         var%dlo(d), var%dub(d), var%duo(d))
+                    call decl_upper(c, n%dimension_indices(d), var%dubx(d), &
+                        var%colon(d))
                     ! A zero-size array has no element left undefined.
                     if (var%dlb(d) == 0 .and. var%dub(d) == 0 .and. &
                         var%duo(d) < var%dlo(d) .and. var%kind /= VK_DUMMY) then
@@ -2510,6 +2512,53 @@ contains
             call aff_static(c, p, d, ub, ubo)
         end select
     end subroutine decl_extent
+
+    subroutine decl_upper(c, d, upper, colon)
+        !! Upper-bound expression of declared dimension d when its lower bound
+        !! is 1 (implicit or the literal 1); colon for an assumed shape `:`.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: d
+        integer, intent(out) :: upper
+        logical, intent(out) :: colon
+
+        upper = 0
+        colon = .false.
+        if (.not. has(c, d)) return
+        select type (n => c%arena%entries(d)%node)
+        type is (range_expression_node)
+            if (n%start_index > 0) then
+                if (.not. literal_one(n%start_index)) return
+            end if
+            upper = max(n%end_index, 0)
+            colon = upper == 0 .and. n%start_index <= 0
+        type is (array_bounds_node)
+            if (n%lower_bound_index > 0) then
+                if (.not. literal_one(n%lower_bound_index)) return
+            end if
+            upper = max(n%upper_bound_index, 0)
+            colon = upper == 0 .and. n%lower_bound_index <= 0 .and. &
+                .not. (n%is_deferred_shape .or. n%is_assumed_size .or. n%is_assumed_rank)
+        type is (identifier_node)
+            if (n%name == ':') colon = .true.
+            if (n%name == '*' .or. n%name == ':') return
+            upper = d
+        class default
+            upper = d
+        end select
+    contains
+        logical function literal_one(e)
+            integer, intent(in) :: e
+
+            literal_one = .false.
+            if (.not. has(c, e)) return
+            select type (l => c%arena%entries(e)%node)
+            type is (literal_node)
+                if (allocated(l%value)) literal_one = trim(l%value) == '1'
+            class default
+                continue
+            end select
+        end function literal_one
+    end subroutine decl_upper
 
     pure logical function is_intrinsic_type(type_name)
         character(len=*), intent(in) :: type_name
@@ -3422,9 +3471,48 @@ contains
                 s%sub(v) = sym
                 s%suo(v) = off
             end if
+            if (p%vars(v)%is_int) call size_copy(v)
         class default
             continue
         end select
+    contains
+        subroutine size_copy(m)
+            !! m = size(x) or size(x, k) for an assumed-shape dimension: the
+            !! dimension runs from 1 to m until m changes.
+            integer, intent(in) :: m
+            integer :: x, k, dsym
+
+            if (.not. has(c, n%value_index)) return
+            select type (r => c%arena%entries(n%value_index)%node)
+            type is (call_or_subscript_node)
+                if (lower(trim(r%name)) /= 'size' .or. r%base_expr_index > 0) return
+                if (.not. allocated(r%arg_indices)) return
+                if (lookup(p, 'size') > 0 .or. resolve(c, p, 'size') > 0) return
+                if (size(r%arg_indices) < 1 .or. size(r%arg_indices) > 2) return
+                if (len(arg_keyword(c, r%arg_indices(1))) > 0) return
+                x = whole_var(c, p, r%arg_indices(1))
+                if (x == 0 .or. x == m) return
+                if (p%vars(x)%is_alloc .or. p%vars(x)%is_ptr .or. &
+                    p%vars(x)%ambiguous) return
+                k = 1
+                if (size(r%arg_indices) == 2) then
+                    call aff_static(c, p, arg_value(c, r%arg_indices(2)), dsym, k)
+                    if (dsym /= 0) return
+                else if (p%vars(x)%rank /= 1) then
+                    return
+                end if
+                if (k < 1 .or. k > min(p%vars(x)%rank, MAXDIM)) return
+                if (.not. p%vars(x)%colon(k)) return
+                call state_ensure(s, p%vars, p%nv)
+                if (s%eub(k, x) /= NOSYM) return
+                s%elb(k, x) = 0
+                s%elo(k, x) = 1
+                s%eub(k, x) = m
+                s%euo(k, x) = 0
+            class default
+                continue
+            end select
+        end subroutine size_copy
     end subroutine stmt_assign
 
     recursive subroutine write_target(c, p, s, t, at, scalar_rhs, rhs)
@@ -6127,17 +6215,21 @@ contains
                     if (x > 0) then
                         if (p%vars(x)%rank > 0) list = [x]
                     end if
-                    return
                 end if
             end if
         class default
             continue
         end select
         call affine(c, p, s, n%end_expr_index, s2, o2)
+        if (s2 == NOSYM .and. s1 == 0 .and. o1 == 1) then
+            call declared_over(n%end_expr_index)
+            return
+        end if
         if (s1 == NOSYM .or. s2 == NOSYM .or. s2 == 0) return
         call state_ensure(s, p%vars, p%nv)
         do v = 1, p%nv
             if (p%vars(v)%rank == 0) cycle
+            if (any(list == v)) cycle
             do d = 1, min(p%vars(v)%rank, MAXDIM)
                 if (s%eub(d, v) == s2 .and. s%euo(d, v) == o2 .and. &
                     s%elb(d, v) == s1 .and. s%elo(d, v) == o1) then
@@ -6146,7 +6238,153 @@ contains
                 end if
             end do
         end do
+    contains
+        subroutine declared_over(last)
+            !! Explicit-shape arrays declared with lower bound 1 and an upper
+            !! bound that is the same entry-invariant expression as last.
+            integer, intent(in) :: last
+            character(len=:), allocatable :: text
+
+            if (.not. invariant(c, p, last)) return
+            text = canon(c, p, last)
+            do v = 1, p%nv
+                if (p%vars(v)%rank == 0 .or. any(list == v)) cycle
+                do d = 1, min(p%vars(v)%rank, MAXDIM)
+                    if (p%vars(v)%dubx(d) <= 0) cycle
+                    if (.not. invariant(c, p, p%vars(v)%dubx(d))) cycle
+                    if (canon(c, p, p%vars(v)%dubx(d)) /= text) cycle
+                    list = [list, v]
+                    exit
+                end do
+            end do
+        end subroutine declared_over
     end function empty_over
+
+    recursive logical function invariant(c, p, e) result(yes)
+        !! e has the same value throughout the procedure: built from integer
+        !! literals, named constants, non-pointer intent(in) scalars and their
+        !! non-pointer components, and shape inquiries of arrays whose shape
+        !! is fixed, by + - * / min and max.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: e
+        integer :: v, k
+        character(len=:), allocatable :: name, path
+
+        yes = .false.
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (literal_node)
+            if (allocated(n%value)) yes = verify(trim(n%value), '0123456789') == 0
+        type is (identifier_node)
+            v = lookup(p, n%name)
+            if (v == 0) return
+            yes = fixed_scalar(v)
+        type is (binary_op_node)
+            if (.not. allocated(n%operator) .or. n%left_index <= 0) return
+            select case (trim(n%operator))
+            case ('+', '-', '*', '/')
+                yes = invariant(c, p, n%left_index)
+                if (yes) yes = invariant(c, p, n%right_index)
+            case default
+                continue
+            end select
+        type is (call_or_subscript_node)
+            if (n%base_expr_index > 0 .or. .not. allocated(n%arg_indices)) return
+            name = lower(trim(n%name))
+            if (lookup(p, name) > 0 .or. .not. is_intrinsic_function(name)) return
+            if (resolve(c, p, name) > 0 .or. size(n%arg_indices) == 0) return
+            select case (name)
+            case ('min', 'max')
+                do k = 1, size(n%arg_indices)
+                    if (.not. invariant(c, p, arg_value(c, n%arg_indices(k)))) return
+                end do
+                yes = .true.
+            case ('size', 'lbound', 'ubound')
+                if (size(n%arg_indices) > 2) return
+                if (len(arg_keyword(c, n%arg_indices(1))) > 0) return
+                v = whole_var(c, p, n%arg_indices(1))
+                if (v == 0) return
+                if (p%vars(v)%rank == 0 .or. p%vars(v)%is_alloc .or. &
+                    p%vars(v)%is_ptr .or. p%vars(v)%ambiguous) return
+                yes = .true.
+                if (size(n%arg_indices) == 2) &
+                    yes = invariant(c, p, arg_value(c, n%arg_indices(2)))
+            case default
+                continue
+            end select
+        type is (component_access_node)
+            path = designator_path(c, e)
+            if (index(path, '%') == 0) return
+            if (index(path, '%') /= index(path, '%', back=.true.)) return
+            if (.not. has(c, n%base_expr_index)) return
+            select type (b => c%arena%entries(n%base_expr_index)%node)
+            type is (identifier_node)
+                v = lookup(p, b%name)
+            class default
+                return
+            end select
+            if (v == 0) return
+            if (.not. fixed_scalar(v)) return
+            yes = component_kind(c, p%vars(v)%type_name, path(index(path, '%') + 1:)) &
+                == 0
+        class default
+            continue
+        end select
+    contains
+        logical function fixed_scalar(w)
+            integer, intent(in) :: w
+
+            fixed_scalar = .false.
+            if (p%vars(w)%rank /= 0 .or. p%vars(w)%ambiguous) return
+            if (p%vars(w)%is_param .or. p%vars(w)%has_value) then
+                fixed_scalar = .true.
+                return
+            end if
+            if (p%vars(w)%kind /= VK_DUMMY .or. p%vars(w)%is_ptr) return
+            if (.not. allocated(p%vars(w)%intent)) return
+            fixed_scalar = p%vars(w)%intent == 'in'
+        end function fixed_scalar
+    end function invariant
+
+    recursive function canon(c, p, e) result(text)
+        !! Text of an invariant expression for comparing two of them; size of
+        !! a rank-1 array names its dimension.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: e
+        character(len=:), allocatable :: text
+        integer :: k, v
+
+        text = '?'//itoa(e)
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (literal_node)
+            text = trim(n%value)
+        type is (identifier_node)
+            text = lower(trim(n%name))
+        type is (binary_op_node)
+            text = '('//canon(c, p, n%left_index)//trim(n%operator)// &
+                canon(c, p, n%right_index)//')'
+        type is (call_or_subscript_node)
+            text = lower(trim(n%name))//'('
+            do k = 1, size(n%arg_indices)
+                if (k > 1) text = text//','
+                text = text//canon(c, p, arg_value(c, n%arg_indices(k)))
+            end do
+            if (size(n%arg_indices) == 1 .and. text /= 'min(' .and. text /= 'max(') then
+                v = whole_var(c, p, n%arg_indices(1))
+                if (v > 0) then
+                    if (p%vars(v)%rank == 1) text = text//',1'
+                end if
+            end if
+            text = text//')'
+        type is (component_access_node)
+            text = designator_path(c, e)
+        class default
+            continue
+        end select
+    end function canon
 
     integer function node_index(c, line, column)
         !! Arena index of the DO node at a source position (for its label).
@@ -8596,8 +8834,8 @@ contains
         type(file_ctx_t), intent(in) :: c
         type(proc_ctx_t), intent(inout) :: p
         integer, intent(in) :: a, b
-        character(len=:), allocatable :: pa, pb, ua, ub, type_name
-        integer :: x, open_at, close_at, ka, kb
+        character(len=:), allocatable :: pa, pb, ua, ub
+        integer :: x, ka, kb
 
         verdict = 2
         pa = component_path(a)
@@ -8607,15 +8845,10 @@ contains
         x = tracked(p, base_name_of(c, a))
         if (x == 0) return
         if (x /= tracked(p, base_name_of(c, b))) return
-        type_name = p%vars(x)%type_name
-        open_at = index(type_name, '(')
-        close_at = index(type_name, ')', back=.true.)
-        if (open_at == 0 .or. close_at <= open_at) return
-        type_name = lower(trim(adjustl(type_name(open_at + 1:close_at - 1))))
         ua = first_component(pa)
         ub = first_component(pb)
-        ka = component_kind(ua)
-        kb = component_kind(ub)
+        ka = component_kind(c, p%vars(x)%type_name, ua)
+        kb = component_kind(c, p%vars(x)%type_name, ub)
         if (ka == 1 .or. kb == 1) then
             verdict = 1
         else if (ua /= ub .and. ka == 0 .and. kb == 0) then
@@ -8652,27 +8885,32 @@ contains
             if (index(comp, '%') > 0) comp = comp(1:index(comp, '%') - 1)
         end function first_component
 
-        integer function component_kind(comp)
-            !! 0 for a known non-pointer data component of the type, 1 for a
-            !! pointer component, 2 when unknown.
-            character(len=*), intent(in) :: comp
-            integer :: m
-            character(len=:), allocatable :: key
-
-            component_kind = 2
-            key = ' '//type_name//'%'//comp
-            do m = 1, c%set%nmod
-                if (.not. allocated(c%set%mods(m)%dtypes)) cycle
-                if (index(c%set%mods(m)%dtypes, key//'*') > 0) then
-                    component_kind = 1
-                    return
-                end if
-                if (index(c%set%mods(m)%dtypes, key//':') > 0 .or. &
-                    index(c%set%mods(m)%dtypes, key//'=') > 0) &
-                    component_kind = 0
-            end do
-        end function component_kind
     end function component_overlap
+
+    integer function component_kind(c, declared, comp) result(kind)
+        !! 0 when comp is a known non-pointer data component of the derived
+        !! type declared as `type(t)` or `class(t)`, 1 for a pointer
+        !! component, 2 when unknown.
+        type(file_ctx_t), intent(in) :: c
+        character(len=*), intent(in) :: declared, comp
+        character(len=:), allocatable :: key
+        integer :: m, open_at, close_at
+
+        kind = 2
+        open_at = index(declared, '(')
+        close_at = index(declared, ')', back=.true.)
+        if (open_at == 0 .or. close_at <= open_at) return
+        key = ' '//lower(trim(adjustl(declared(open_at + 1:close_at - 1))))//'%'//comp
+        do m = 1, c%set%nmod
+            if (.not. allocated(c%set%mods(m)%dtypes)) cycle
+            if (index(c%set%mods(m)%dtypes, key//'*') > 0) then
+                kind = 1
+                return
+            end if
+            if (index(c%set%mods(m)%dtypes, key//':') > 0 .or. &
+                index(c%set%mods(m)%dtypes, key//'=') > 0) kind = 0
+        end do
+    end function component_kind
 
     logical function symbolic_disjoint(c, p, s, a, b)
         !! Some dimension indexes the designators with ranges sym + [a1, a2]
