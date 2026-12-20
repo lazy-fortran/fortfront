@@ -259,6 +259,13 @@ contains
         call expect(r, SAFETY_UNDEF_MAYBE, 13, 'result f', 'result on one path')
         call expect(r, SAFETY_UNDEF_DEFINITE, 17, 'intent(out) y', 'output never set')
         call expect_count(r, 4, 'defined w is clean')
+        call safety_check_source( &
+            'subroutine batch(n, y)'//nl// &
+            '    integer, intent(in) :: n'//nl// &
+            '    real, intent(out) :: y(n)'//nl// &
+            '#include "batch_body.inc"'//nl// &
+            'end subroutine batch'//nl, 'batch.F90', '', r)
+        call expect_count(r, 0, 'body from an include file is not judged')
     end subroutine test_definite_initialisation
 
     subroutine test_error_status()
