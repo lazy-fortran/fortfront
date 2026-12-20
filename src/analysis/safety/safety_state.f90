@@ -60,6 +60,8 @@ module safety_state
         integer :: dlb(MAXDIM) = NOSYM, dlo(MAXDIM) = 0
         integer :: dub(MAXDIM) = NOSYM, duo(MAXDIM) = 0
         integer :: reads = 0, access = 0
+        ! Accesses made on every execution of the procedure.
+        integer :: must = 0
         logical :: reads_entry = .false., reported_alloc = .false.
         logical :: reported_def = .false.
     end type var_t

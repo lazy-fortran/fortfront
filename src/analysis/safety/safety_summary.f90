@@ -31,6 +31,8 @@ module safety_summary
         logical :: is_alloc = .false., is_optional = .false., is_value = .false.
         logical :: is_ptr = .false., is_target = .false.
         integer :: access = 0
+        !! The accesses of access made on every execution.
+        integer :: must = 0
         logical :: reads_entry = .false.
         !! An intent(out) dummy the procedure never defines.
         logical :: undefined = .false.
@@ -548,7 +550,8 @@ contains
                     token(a%intent)//' alloc='//flag(a%is_alloc)//' optional='// &
                     flag(a%is_optional)//' value='//flag(a%is_value)//' ptr='// &
                     flag(a%is_ptr)//' target='//flag(a%is_target)//' access='// &
-                    acc_text(a%access)//' reads_entry='//flag(a%reads_entry)// &
+                    acc_text(a%access)//' must='//acc_text(a%must)//' reads_entry='// &
+                    flag(a%reads_entry)// &
                     ' undefined='//flag(a%undefined)//nl
             end associate
         end do
@@ -701,6 +704,7 @@ contains
                 arg%is_ptr = field(words, nw, 'ptr') == '1'
                 arg%is_target = field(words, nw, 'target') == '1'
                 arg%access = text_acc(field(words, nw, 'access'))
+                arg%must = text_acc(field(words, nw, 'must'))
                 arg%reads_entry = field(words, nw, 'reads_entry') == '1'
                 arg%undefined = field(words, nw, 'undefined') == '1'
                 call proc_add_arg(proc, arg)

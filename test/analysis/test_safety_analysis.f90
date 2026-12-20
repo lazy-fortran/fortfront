@@ -990,6 +990,35 @@ contains
         call expect(r, SAFETY_UNDEF_DEFINITE, 42, 'w is used before', &
             'read of the unused workspace')
         call expect_count(r, 3, 'copies, workspace and shape inquiry are clean')
+        source = &
+            'module vectors'//nl// &
+            '    implicit none'//nl// &
+            'contains'//nl// &
+            '    subroutine left_right(side, vl, vr)'//nl// &
+            '        character, intent(in) :: side'//nl// &
+            '        real, intent(inout) :: vl(2), vr(2)'//nl// &
+            '        if (side /= "B") return'//nl// &
+            '        vl = 1'//nl// &
+            '        vr = vl'//nl// &
+            '    end subroutine left_right'//nl// &
+            '    subroutine both(vl, vr)'//nl// &
+            '        real, intent(inout) :: vl(2), vr(2)'//nl// &
+            '        vl = 1'//nl// &
+            '        vr = 2'//nl// &
+            '    end subroutine both'//nl// &
+            '    subroutine user()'//nl// &
+            '        real :: z(2)'//nl// &
+            '        z = 0'//nl// &
+            '        call left_right("X", z, z)'//nl// &
+            '        call both(z, z)'//nl// &
+            '    end subroutine user'//nl// &
+            'end module vectors'//nl
+        call safety_check_source(source, 'vectors.f90', '', r)
+        call expect(r, SAFETY_ALIAS_MAYBE, 19, 'z is passed to both', &
+            'writes after an early return')
+        call expect(r, SAFETY_ALIAS_DEFINITE, 20, 'z is passed to both', &
+            'writes on every execution')
+        call expect_count(r, 2, 'one possible and one definite aliasing')
     end subroutine test_definite_precision
 
     subroutine expect(r, code, line, text, what)
