@@ -1224,7 +1224,9 @@ contains
             'contains'//nl// &
             '    real function from_bits(raw) result(x)'//nl// &
             '        integer, intent(in) :: raw'//nl// &
+            '        character(len=4) :: d'//nl// &
             '        x = transfer(raw, x)'//nl// &
+            '        d = transfer(raw, d(:3))'//nl// &
             '    end function from_bits'//nl// &
             '    real function bad_bits(raw) result(x)'//nl// &
             '        integer, intent(in) :: raw'//nl// &
@@ -1237,8 +1239,8 @@ contains
             '    end subroutine none_used'//nl// &
             'end module bits'//nl
         call safety_check_source(source, 'bits.f90', '', r)
-        call expect(r, SAFETY_UNDEF_DEFINITE, 11, 'y is used', 'TRANSFER reads its source')
-        call expect(r, SAFETY_UNDEF_DEFINITE, 15, 'missing is used', &
+        call expect(r, SAFETY_UNDEF_DEFINITE, 13, 'y is used', 'TRANSFER reads its source')
+        call expect(r, SAFETY_UNDEF_DEFINITE, 17, 'missing is used', &
             'an array of two undefined elements')
         call expect_count(r, 2, 'MOLD and zero-size arrays are not read')
         source = &
