@@ -126,7 +126,7 @@ var m_e type=real rank=1 alloc=1 ptr=0 param=0 public=1 threadprivate=0
 var nf type=integer rank=0 alloc=0 ptr=0 param=1 public=1 threadprivate=0 value=8
 generic NAME SPECIFIC...
 proc update kind=subroutine public=1 sound=1
-arg 1 ideal type=logical rank=0 intent=in alloc=0 optional=0 value=0 ptr=0 target=0 access=R must=R reads_entry=1 undefined=0
+arg 1 ideal type=logical rank=0 intent=in alloc=0 optional=0 value=0 ptr=0 target=0 access=R must=R reads_entry=1 undefined=0 asserts=0
 effect fields::m_e exit=A
 requires fields::m_e state=E via=- path=some loc=fields.f90:17
 access fields::m_e W via=-

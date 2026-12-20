@@ -36,6 +36,9 @@ module safety_summary
         logical :: reads_entry = .false.
         !! An intent(out) dummy the procedure never defines.
         logical :: undefined = .false.
+        !! A logical dummy that is true whenever the procedure returns, as
+        !! for a helper that stops when its condition is false.
+        logical :: asserts = .false.
     end type sum_arg_t
 
     type, public :: sum_fact_t
@@ -554,7 +557,7 @@ contains
                     flag(a%is_ptr)//' target='//flag(a%is_target)//' access='// &
                     acc_text(a%access)//' must='//acc_text(a%must)//' reads_entry='// &
                     flag(a%reads_entry)// &
-                    ' undefined='//flag(a%undefined)//nl
+                    ' undefined='//flag(a%undefined)//' asserts='//flag(a%asserts)//nl
             end associate
         end do
         if (allocated(p%result_name)) then
@@ -709,6 +712,7 @@ contains
                 arg%must = text_acc(field(words, nw, 'must'))
                 arg%reads_entry = field(words, nw, 'reads_entry') == '1'
                 arg%undefined = field(words, nw, 'undefined') == '1'
+                arg%asserts = field(words, nw, 'asserts') == '1'
                 call proc_add_arg(proc, arg)
             case ('result')
                 proc%result_name = trim(words(2))
