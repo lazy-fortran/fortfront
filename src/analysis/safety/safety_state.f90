@@ -34,7 +34,11 @@ module safety_state
     integer, parameter, public :: SAFETY_RACE_MAYBE = 812
     integer, parameter, public :: SAFETY_OVERFLOW_DEFINITE = 813
     integer, parameter, public :: SAFETY_OVERFLOW_MAYBE = 814
+    integer, parameter, public :: SAFETY_LIFETIME_DEFINITE = 815
+    integer, parameter, public :: SAFETY_LIFETIME_MAYBE = 816
     integer, parameter, public :: SAFETY_UNSAFE_DIRECTIVE = 821
+    ! Pointer validity bits: the target may have been freed, or is alive.
+    integer, parameter, public :: PT_DANGLING = 1, PT_VALID = 2
 
     type, public :: var_t
         character(len=:), allocatable :: name, key, type_name, intent
@@ -71,6 +75,8 @@ module safety_state
         ! cval(v), v has allocation bits cain(v) and definiteness cdin(v),
         ! otherwise caout(v) and cdout(v). cw(v) = 0 for none.
         integer, allocatable :: cw(:), cval(:), cain(:), caout(:), cdin(:), cdout(:)
+        ! Pointers: the variable they point to (0 unknown) and PT_* bits.
+        integer, allocatable :: pt(:), pdg(:)
     end type fstate_t
 
     type, public :: safety_diag_t
@@ -81,9 +87,17 @@ module safety_state
     end type safety_diag_t
 
     public :: state_init, state_ensure, state_join, state_equal, state_dead
-    public :: var_init_into, diag_add, sat_add, sat_mul
+    public :: var_init_into, diag_add, sat_add, sat_mul, stateful
 
 contains
+
+    pure logical function stateful(v)
+        !! Variables with an allocation or association state: allocatables
+        !! and data pointers.
+        type(var_t), intent(in) :: v
+
+        stateful = v%is_alloc .or. (v%is_ptr .and. index(v%type_name, 'procedure') /= 1)
+    end function stateful
 
     subroutine var_init_into(v, s, i)
         type(var_t), intent(in) :: v
@@ -111,6 +125,8 @@ contains
         s%caout(i) = 0
         s%cdin(i) = 0
         s%cdout(i) = 0
+        s%pt(i) = 0
+        s%pdg(i) = 0
     end subroutine var_init_into
 
     subroutine state_init(s, vars, n, capacity)
@@ -125,7 +141,7 @@ contains
         allocate (s%al(cap), s%df(cap), s%lo(cap), s%hi(cap), s%pend(cap))
         allocate (s%sub(cap), s%suo(cap))
         allocate (s%cw(cap), s%cval(cap), s%cain(cap), s%caout(cap), s%cdin(cap), &
-            s%cdout(cap))
+            s%cdout(cap), s%pt(cap), s%pdg(cap))
         allocate (s%elb(MAXDIM, cap), s%elo(MAXDIM, cap), s%eub(MAXDIM, cap), &
             s%euo(MAXDIM, cap))
         s%n = n
@@ -170,6 +186,8 @@ contains
             grown%caout(1:old) = s%caout(1:old)
             grown%cdin(1:old) = s%cdin(1:old)
             grown%cdout(1:old) = s%cdout(1:old)
+            grown%pt(1:old) = s%pt(1:old)
+            grown%pdg(1:old) = s%pdg(1:old)
             call move_alloc(grown%al, s%al)
             call move_alloc(grown%df, s%df)
             call move_alloc(grown%lo, s%lo)
@@ -187,6 +205,8 @@ contains
             call move_alloc(grown%caout, s%caout)
             call move_alloc(grown%cdin, s%cdin)
             call move_alloc(grown%cdout, s%cdout)
+            call move_alloc(grown%pt, s%pt)
+            call move_alloc(grown%pdg, s%pdg)
         end if
         do i = old + 1, n
             call var_init_into(vars(i), s, i)
@@ -231,6 +251,8 @@ contains
             if (a%cw(i) /= bb%cw(i) .or. a%cval(i) /= bb%cval(i) .or. &
                 a%cain(i) /= bb%cain(i) .or. a%caout(i) /= bb%caout(i) .or. &
                 a%cdin(i) /= bb%cdin(i) .or. a%cdout(i) /= bb%cdout(i)) a%cw(i) = 0
+            if (a%pt(i) /= bb%pt(i)) a%pt(i) = 0
+            a%pdg(i) = ior(a%pdg(i), bb%pdg(i))
             do d = 1, MAXDIM
                 if (a%elb(d, i) /= bb%elb(d, i) .or. a%elo(d, i) /= bb%elo(d, i)) &
                     a%elb(d, i) = NOSYM
@@ -276,6 +298,7 @@ contains
             all(a%hi(1:n) == b%hi(1:n)) .and. all(a%pend(1:n) == b%pend(1:n)) .and. &
             all(a%sub(1:n) == b%sub(1:n)) .and. all(a%suo(1:n) == b%suo(1:n)) .and. &
             all(a%cw(1:n) == b%cw(1:n)) .and. all(a%cval(1:n) == b%cval(1:n)) .and. &
+            all(a%pt(1:n) == b%pt(1:n)) .and. all(a%pdg(1:n) == b%pdg(1:n)) .and. &
             all(a%elb(:, 1:n) == b%elb(:, 1:n)) .and. &
             all(a%eub(:, 1:n) == b%eub(:, 1:n)) .and. &
             all(a%elo(:, 1:n) == b%elo(:, 1:n)) .and. &

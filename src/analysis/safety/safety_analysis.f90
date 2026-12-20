@@ -18,7 +18,7 @@ module safety_analysis
         call_or_subscript_node, array_literal_node, component_access_node, &
         range_subscript_node
     use ast_nodes_data, only: declaration_node, parameter_declaration_node, &
-        module_node, multi_unit_container_node
+        module_node, multi_unit_container_node, derived_type_node
     use ast_nodes_procedure, only: function_def_node, subroutine_def_node, &
         subroutine_call_node
     use ast_nodes_misc, only: allocate_statement_node, deallocate_statement_node, &
@@ -34,7 +34,7 @@ module safety_analysis
     use ast_nodes_bounds, only: array_slice_node, range_expression_node, &
         array_bounds_node
     use ast_nodes_transfer, only: cycle_node, exit_node, stop_node, return_node, &
-        error_stop_node, goto_node, entry_node
+        error_stop_node, goto_node, entry_node, nullify_node
     use ast_nodes_io, only: read_statement_node, write_statement_node, &
         print_statement_node, open_statement_node, close_statement_node, &
         inquire_statement_node, io_implied_do_node, io_specifier_t
@@ -389,7 +389,199 @@ contains
             end select
         end do
         call scan_source_directives(c)
+        ! Types of procedures and programs go with the file's procedures.
+        do k = 1, c%arena%entry_count
+            if (.not. has(c, k)) cycle
+            select type (n => c%arena%entries(k)%node)
+            type is (derived_type_node)
+                if (type_component_rank(c, lower(n%name), '') == -2) &
+                    c%set%mods(imod)%dtypes = c%set%mods(imod)%dtypes// &
+                    type_components(c, n)
+            class default
+                continue
+            end select
+        end do
     end subroutine collect_modules
+
+    function type_components(c, n) result(list)
+        !! ' type%comp:rank' for every allocatable component of n.
+        type(file_ctx_t), intent(in) :: c
+        type(derived_type_node), intent(in) :: n
+        character(len=:), allocatable :: list
+        character(len=:), allocatable :: names(:)
+        integer :: k, j
+
+        list = ''
+        if (.not. allocated(n%component_indices)) return
+        do k = 1, size(n%component_indices)
+            if (.not. has(c, n%component_indices(k))) cycle
+            select type (d => c%arena%entries(n%component_indices(k))%node)
+            type is (declaration_node)
+                if (.not. d%is_allocatable) cycle
+                call decl_names(d, names)
+                do j = 1, size(names)
+                    list = list//lower(trim(n%name))//'%'//lower(trim(names(j)))//':'// &
+                        itoa(decl_rank(d))//' '
+                end do
+            class default
+                continue
+            end select
+        end do
+        if (len(list) == 0) list = lower(trim(n%name))//'%:0 '
+    end function type_components
+
+    recursive integer function comp_var(c, p, e) result(v)
+        !! Tracked variable for the allocatable component designated by e, a
+        !! `x%comp` reference or an element or section of one, where x is a
+        !! scalar variable of a derived type of known components; else 0.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: e
+        integer :: x
+        character(len=:), allocatable :: comp
+
+        v = 0
+        x = 0
+        comp = ''
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (component_access_node)
+            x = whole_var(c, p, n%base_expr_index)
+            if (allocated(n%component_name)) comp = lower(trim(n%component_name))
+        type is (call_or_subscript_node)
+            if (n%base_expr_index <= 0) return
+            if (.not. has(c, n%base_expr_index)) return
+            select type (b => c%arena%entries(n%base_expr_index)%node)
+            type is (component_access_node)
+                x = whole_var(c, p, b%base_expr_index)
+                comp = lower(trim(n%name))
+            class default
+                return
+            end select
+        type is (array_slice_node)
+            v = comp_var(c, p, n%array_index)
+            return
+        class default
+            return
+        end select
+        if (x == 0 .or. len(comp) == 0) return
+        if (index(comp, '(') > 0) comp = comp(1:index(comp, '(') - 1)
+        v = comp_var_named(c, p, x, comp)
+    end function comp_var
+
+    integer function comp_var_named(c, p, x, comp) result(v)
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: x
+        character(len=*), intent(in) :: comp
+        integer :: rank, open_at, close_at
+        character(len=:), allocatable :: type_name, key
+
+        v = 0
+        if (p%vars(x)%rank /= 0 .or. p%vars(x)%is_ptr) return
+        type_name = p%vars(x)%type_name
+        open_at = index(type_name, '(')
+        close_at = index(type_name, ')', back=.true.)
+        if (open_at == 0 .or. close_at <= open_at) return
+        type_name = trim(adjustl(type_name(open_at + 1:close_at - 1)))
+        rank = type_component_rank(c, type_name, comp)
+        if (rank < 0) return
+        key = p%vars(x)%key//'%'//comp
+        v = lookup_key(p, key)
+        if (v > 0) return
+        call add_var(p, p%vars(x)%name//'%'//comp, key, VK_LOCAL, v)
+        p%vars(v)%is_alloc = .true.
+        p%vars(v)%rank = rank
+        p%vars(v)%type_name = 'component'
+        p%vars(v)%init_df = DF_D
+        select case (p%vars(x)%kind)
+        case (VK_GLOBAL)
+            p%vars(v)%kind = VK_GLOBAL
+            p%vars(v)%init_al = merge(AL_U, AL_E, p%root)
+        case (VK_DUMMY)
+            p%vars(v)%init_al = merge(AL_U, AL_E, p%vars(x)%intent == 'out')
+        case (VK_LOCAL, VK_RESULT)
+            p%vars(v)%init_al = merge(AL_E, AL_U, p%vars(x)%is_save)
+        case default
+            p%vars(v)%init_al = AL_E
+        end select
+        if (p%vars(x)%ambiguous) p%vars(v)%ambiguous = .true.
+    end function comp_var_named
+
+    subroutine component_vars(c, p)
+        !! Variables for the allocatable components of every scalar variable
+        !! of a derived type with known components, so that a whole write of
+        !! the variable reaches them.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer :: x, n, m, at, finish, v, open_at, close_at
+        character(len=:), allocatable :: type_name, list, entry, comp
+
+        n = p%nv
+        do x = 1, n
+            if (.not. p%vars(x)%is_derived .or. p%vars(x)%rank /= 0) cycle
+            if (p%vars(x)%is_ptr .or. p%vars(x)%kind == VK_ASSOC) cycle
+            type_name = p%vars(x)%type_name
+            open_at = index(type_name, '(')
+            close_at = index(type_name, ')', back=.true.)
+            if (open_at == 0 .or. close_at <= open_at) cycle
+            type_name = trim(adjustl(type_name(open_at + 1:close_at - 1)))
+            do m = 1, c%set%nmod
+                if (.not. allocated(c%set%mods(m)%dtypes)) cycle
+                list = c%set%mods(m)%dtypes
+                at = index(list, ' '//type_name//'%')
+                do while (at > 0)
+                    finish = index(list(at + 1:), ' ')
+                    entry = list(at + 1:at + finish - 1)
+                    comp = entry(len(type_name) + 2:)
+                    if (index(comp, ':') > 1) then
+                        comp = comp(1:index(comp, ':') - 1)
+                        v = comp_var_named(c, p, x, comp)
+                    end if
+                    list = list(at + finish:)
+                    at = index(list, ' '//type_name//'%')
+                end do
+            end do
+        end do
+    end subroutine component_vars
+
+    subroutine forget_components(p, s, x)
+        !! x as a whole changed: its component states are unknown.
+        type(proc_ctx_t), intent(in) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: x
+        integer :: v, n
+
+        n = len(p%vars(x)%key) + 1
+        do v = 1, min(p%nv, s%n)
+            if (len(p%vars(v)%key) <= n) cycle
+            if (p%vars(v)%key(1:n) == p%vars(x)%key//'%') s%al(v) = AL_T
+        end do
+    end subroutine forget_components
+
+    integer function type_component_rank(c, type_name, comp) result(rank)
+        !! Rank of allocatable component comp of derived type type_name, -1
+        !! when comp is not an allocatable component of a known type, -2 when
+        !! the type is unknown.
+        type(file_ctx_t), intent(in) :: c
+        character(len=*), intent(in) :: type_name, comp
+        integer :: m, at, colon, ios
+
+        rank = -2
+        do m = 1, c%set%nmod
+            if (.not. allocated(c%set%mods(m)%dtypes)) cycle
+            if (index(c%set%mods(m)%dtypes, ' '//type_name//'%') == 0) cycle
+            rank = -1
+            if (len(comp) == 0) return
+            at = index(c%set%mods(m)%dtypes, ' '//type_name//'%'//comp//':')
+            if (at == 0) cycle
+            at = at + len(type_name) + len(comp) + 2
+            colon = index(c%set%mods(m)%dtypes(at:), ' ')
+            read (c%set%mods(m)%dtypes(at + 1:at + colon - 2), *, iostat=ios) rank
+            if (ios /= 0) rank = 0
+            return
+        end do
+    end function type_component_rank
 
     subroutine add_own(c, name, imod)
         type(file_ctx_t), intent(inout) :: c
@@ -444,6 +636,8 @@ contains
                     call module_add_use(c%set%mods(imod), lower(n%module_name))
             type is (interface_block_node)
                 call collect_generic(c, n, imod)
+            type is (derived_type_node)
+                c%set%mods(imod)%dtypes = c%set%mods(imod)%dtypes//type_components(c, n)
             class default
                 continue
             end select
@@ -781,6 +975,40 @@ contains
         c%units(u)%state = 2
     end subroutine analyze_unit
 
+    subroutine escape_checks(c, p, u, s)
+        !! Pointers that survive the procedure must not be associated with
+        !! its local variables; pointer dummies left associated with a module
+        !! pointer are recorded for the callers.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        integer, intent(in) :: u
+        type(fstate_t), intent(in) :: s
+        integer :: q, t
+
+        do q = 1, p%nv
+            if (.not. p%vars(q)%is_ptr .or. p%vars(q)%ambiguous) cycle
+            t = s%pt(q)
+            if (t <= 0) cycle
+            if (outlived_by(p, q, t)) then
+                if (s%al(q) == AL_A .and. s%pdg(q) == PT_VALID) then
+                    call report(c, p, SAFETY_LIFETIME_DEFINITE, c%units(u)%node, &
+                        'pointer '//strip_at(p%vars(q)%name)//' is left associated &
+                        &with '//p%vars(t)%name//', which ceases to exist when '// &
+                        c%units(u)%name//' returns')
+                else if (iand(s%al(q), AL_A) /= 0) then
+                    call report(c, p, SAFETY_LIFETIME_MAYBE, c%units(u)%node, &
+                        'pointer '//strip_at(p%vars(q)%name)//' may be left &
+                        &associated with '//p%vars(t)%name//', which ceases to &
+                        &exist when '//c%units(u)%name//' returns')
+                end if
+            else if (p%vars(t)%kind == VK_DUMMY .and. p%vars(q)%kind == VK_GLOBAL &
+                .and. p%report) then
+                call proc_add_fact(p%summary%stores, p%summary%nstores, &
+                    'arg:'//itoa(p%vars(t)%arg_pos), 0, p%vars(q)%key)
+            end if
+        end do
+    end subroutine escape_checks
+
     subroutine add_exit(p, s)
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(in) :: s
@@ -944,6 +1172,7 @@ contains
 
         if (.not. s%live .or. .not. p%sound) return
         call state_ensure(s, p%vars, p%nv)
+        call escape_checks(c, p, u, s)
         do v = 1, p%nv
             associate (var => p%vars(v))
                 if (var%ambiguous) cycle
@@ -1071,10 +1300,10 @@ contains
                         q%result_rank = var%rank
                     end if
                     if (.not. (var%kind == VK_GLOBAL .or. var%kind == VK_HOST .or. &
-                        (var%kind == VK_DUMMY .and. var%is_alloc))) cycle
-                    if (.not. var%is_alloc .and. var%access == 0) cycle
+                        (var%kind == VK_DUMMY .and. stateful(var)))) cycle
+                    if (.not. stateful(var) .and. var%access == 0) cycle
                     if (var%ambiguous) var%access = ior(ACC_R, ACC_W)
-                    if (var%is_alloc) then
+                    if (stateful(var)) then
                         bits = AL_E
                         if (s%live) bits = s%al(v)
                         if (.not. p%sound .and. iand(var%access, ACC_W) /= 0) bits = AL_T
@@ -1245,10 +1474,11 @@ contains
             if (p%vars(k)%is_alloc) p%vars(k)%init_al = AL_U
         end if
         call exclusions(c, p, body)
+        call component_vars(c, p)
         call untrack_dropped_lines(c, p, body)
         call proc_directives(c, p, body)
         do k = 1, p%nv
-            if (p%root .and. p%vars(k)%kind == VK_GLOBAL .and. p%vars(k)%is_alloc) &
+            if (p%root .and. p%vars(k)%kind == VK_GLOBAL .and. stateful(p%vars(k))) &
                 p%vars(k)%init_al = AL_U
         end do
     end subroutine build_vars
@@ -1442,9 +1672,10 @@ contains
         p%vars(v)%value = sv%value
         p%vars(v)%is_int = index(sv%type_name, 'integer') == 1 .and. sv%rank == 0
         p%vars(v)%is_bool = index(sv%type_name, 'logical') == 1 .and. sv%rank == 0
+        p%vars(v)%is_derived = .not. is_intrinsic_type(sv%type_name)
         p%vars(v)%is_default_int = sv%type_name == 'integer'
         p%vars(v)%init_al = AL_T
-        if (sv%is_alloc) p%vars(v)%init_al = AL_E
+        if (sv%is_alloc .or. sv%is_ptr) p%vars(v)%init_al = AL_E
         p%vars(v)%init_df = DF_D
     end subroutine import_var
 
@@ -1960,16 +2191,16 @@ contains
                 var%init_df = DF_E
                 if (var%intent == 'out') then
                     var%init_df = DF_U
-                    if (var%is_alloc) var%init_al = AL_U
+                    if (stateful(var)) var%init_al = AL_U
                 end if
                 var%track_def = is_intrinsic_type(var%type_name) .and. &
                     .not. var%is_ptr .and. .not. var%is_alloc
                 if (.not. var%track_def) var%init_df = DF_D
-                if (.not. var%is_alloc) var%init_al = AL_T
+                if (.not. stateful(var)) var%init_al = AL_T
             case default
                 var%init_al = AL_T
-                if (var%is_alloc) var%init_al = AL_U
-                if (var%is_save .and. var%is_alloc) var%init_al = AL_E
+                if (stateful(var)) var%init_al = AL_U
+                if (var%is_save .and. stateful(var)) var%init_al = AL_E
                 var%track_def = is_intrinsic_type(var%type_name) .and. &
                     .not. (var%is_alloc .or. var%is_ptr .or. var%is_target .or. &
                     var%is_param .or. var%is_save)
@@ -2529,8 +2760,9 @@ contains
         type is (assignment_node)
             call stmt_assign(c, p, s, n, i)
         type is (pointer_assignment_node)
-            call walk_reference(c, p, s, n%target_index)
-            call write_target(c, p, s, n%pointer_index, i, .false., 0)
+            call stmt_pointer_assign(c, p, s, n, i)
+        type is (nullify_node)
+            call stmt_nullify(c, p, s, n, i)
         type is (subroutine_call_node)
             call stmt_call(c, p, s, n, i)
         type is (allocate_statement_node)
@@ -2683,7 +2915,8 @@ contains
 
         call state_ensure(s, p%vars, p%nv)
         s%df(v) = DF_D
-        if (p%vars(v)%is_alloc) s%al(v) = AL_T
+        if (stateful(p%vars(v))) s%al(v) = AL_T
+        if (p%vars(v)%is_derived) call forget_components(p, s, v)
         call mark_checked(s, v)
         s%lo(v) = NEG
         s%hi(v) = POS
@@ -2782,6 +3015,10 @@ contains
         type is (identifier_node)
             v = tracked(p, n%name)
             if (v == 0) return
+            ! Assignment through a pointer defines its target.
+            if (stateful(p%vars(v)) .and. p%vars(v)%is_ptr) &
+                call alloc_use(c, p, s, v, at, 'assigned')
+            if (p%vars(v)%is_derived) call forget_components(p, s, v)
             if (p%vars(v)%is_alloc) then
                 if (p%vars(v)%rank > 0 .and. scalar_rhs) then
                     call alloc_use(c, p, s, v, at, 'assigned')
@@ -2807,6 +3044,8 @@ contains
                 end do
             end if
             if (n%base_expr_index > 0) then
+                v = comp_var(c, p, t)
+                if (v > 0) call alloc_use(c, p, s, v, at, 'assigned')
                 if (allocated(n%arg_indices)) then
                     call write_component(c, p, s, n%base_expr_index, at, n%arg_indices)
                 else
@@ -2814,7 +3053,7 @@ contains
                 end if
                 return
             end if
-            if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'assigned')
+            if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'assigned')
             if (allocated(n%arg_indices)) then
                 call bounds_check(c, p, s, v, n%arg_indices, at)
                 call define(c, p, s, v, at, n%arg_indices)
@@ -2822,14 +3061,25 @@ contains
                 call define(c, p, s, v, at)
             end if
         type is (array_slice_node)
+            v = comp_var(c, p, t)
+            if (v > 0) call alloc_use(c, p, s, v, at, 'assigned')
             v = tracked(p, base_name_of(c, n%array_index))
             do k = 1, n%num_dimensions
                 call walk_subscript(c, p, s, n%bounds_indices(k))
             end do
             if (v == 0) return
-            if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'assigned')
+            if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'assigned')
             call define(c, p, s, v, at, n%bounds_indices(1:n%num_dimensions))
         type is (component_access_node)
+            v = comp_var(c, p, t)
+            if (v > 0) then
+                call state_ensure(s, p%vars, p%nv)
+                if (p%vars(v)%rank > 0 .and. scalar_rhs) then
+                    call alloc_use(c, p, s, v, at, 'assigned')
+                else
+                    s%al(v) = AL_A
+                end if
+            end if
             call write_component(c, p, s, n%base_expr_index, at)
         type is (range_subscript_node)
             v = tracked(p, base_name_of(c, n%base_expr_index))
@@ -2860,7 +3110,7 @@ contains
         type is (identifier_node)
             v = tracked(p, n%name)
             if (v == 0) return
-            if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
+            if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'used')
             if (size(inner) > 0) then
                 call define(c, p, s, v, at, subs=inner)
             else
@@ -2879,7 +3129,7 @@ contains
             end if
             v = tracked(p, n%name)
             if (v == 0) return
-            if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
+            if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'used')
             if (size(inner) > 0) then
                 call define(c, p, s, v, at, subs=inner)
             else
@@ -3173,7 +3423,7 @@ contains
         type(proc_ctx_t), intent(inout) :: p
         type(fstate_t), intent(inout) :: s
         integer, intent(in) :: args(:), at
-        integer :: from, to
+        integer :: from, to, k
 
         if (size(args) < 2) return
         ! Components moved between derived objects leave the objects alone.
@@ -3182,6 +3432,11 @@ contains
         if (from == 0) call designator_subscripts(c, p, s, arg_value(c, args(1)))
         if (to == 0) call designator_subscripts(c, p, s, arg_value(c, args(2)))
         if (from > 0 .and. to > 0) then
+            ! Pointers associated with from become associated with to.
+            do k = 1, s%n
+                if (s%pt(k) == from) s%pt(k) = to
+            end do
+            if (s%pt(to) /= 0) call target_freed(s, to, .true.)
             s%al(to) = s%al(from)
             s%elb(:, to) = s%elb(:, from)
             s%elo(:, to) = s%elo(:, from)
@@ -3262,6 +3517,8 @@ contains
                     call walk_expr(c, p, s, e)
                 else
                     call define(c, p, s, v, at)
+                    ! c_f_pointer associates its pointer argument.
+                    if (stateful(p%vars(v))) s%al(v) = AL_T
                 end if
             else
                 call walk_expr(c, p, s, e)
@@ -3284,6 +3541,9 @@ contains
                 key == 'command' .or. key == 'wait'
         case ('random_seed')
             is_input_argument = key == 'put'
+        case ('c_f_pointer', 'c_f_procpointer')
+            is_input_argument = position /= 2
+            if (len(key) > 0) is_input_argument = key /= 'fptr'
         case ('mvbits')
             is_input_argument = position /= 4 .and. key /= 'to'
         case ('cpu_time', 'date_and_time', 'system_clock', 'random_number', &
@@ -3322,8 +3582,18 @@ contains
         if (.not. allocated(n%var_indices)) return
         do k = 1, size(n%var_indices)
             e = n%var_indices(k)
-            v = tracked(p, base_name_of(c, e))
             call allocate_shape(c, p, s, e)
+            v = comp_var(c, p, e)
+            if (v > 0) then
+                call alloc_component(c, p, s, e, at)
+                call state_ensure(s, p%vars, p%nv)
+                if (n%stat_var_index <= 0 .and. s%al(v) == AL_A) call report(c, p, &
+                    SAFETY_ALLOC_DEFINITE, at, strip_at(p%vars(v)%name)// &
+                    ' is already allocated here')
+                s%al(v) = AL_A
+                cycle
+            end if
+            v = tracked(p, base_name_of(c, e))
             if (v == 0) then
                 call alloc_component(c, p, s, e, at)
                 cycle
@@ -3342,6 +3612,10 @@ contains
             end if
             if (.not. is_component_free(c, e)) cycle
             s%al(v) = AL_A
+            if (p%vars(v)%is_ptr) then
+                s%pt(v) = 0
+                s%pdg(v) = 0
+            end if
             if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
             call race_write(c, p, v, at)
             call set_extents(c, p, s, v, e)
@@ -3523,11 +3797,24 @@ contains
         do k = 1, size(n%var_indices)
             if (.not. is_component_free(c, n%var_indices(k))) then
                 call alloc_component(c, p, s, n%var_indices(k), at)
+                v = comp_var(c, p, n%var_indices(k))
+                if (v > 0) then
+                    call state_ensure(s, p%vars, p%nv)
+                    if (n%stat_var_index <= 0 .and. s%al(v) == AL_U) call report(c, p, &
+                        SAFETY_ALLOC_DEFINITE, at, strip_at(p%vars(v)%name)// &
+                        ' is deallocated but not allocated')
+                    s%al(v) = AL_U
+                end if
                 cycle
             end if
             v = tracked(p, base_name_of(c, n%var_indices(k)))
             if (v == 0) cycle
-            if (.not. p%vars(v)%is_alloc) cycle
+            if (.not. stateful(p%vars(v))) cycle
+            if (p%vars(v)%is_ptr) then
+                call deallocate_pointer(c, p, s, v, at, n%stat_var_index > 0)
+                cycle
+            end if
+            call target_freed(s, v, .true.)
             if (n%stat_var_index <= 0) then
                 if (s%al(v) == AL_U) then
                     call report(c, p, SAFETY_ALLOC_DEFINITE, at, p%vars(v)%name// &
@@ -3544,6 +3831,39 @@ contains
         if (n%stat_var_index > 0) &
             call status_set(c, p, s, whole_var(c, p, n%stat_var_index), at, .false.)
     end subroutine stmt_deallocate
+
+    subroutine deallocate_pointer(c, p, s, v, at, has_stat)
+        !! DEALLOCATE of a pointer frees its target, which must have been
+        !! allocated through a pointer; other pointers to it dangle.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: v, at
+        logical, intent(in) :: has_stat
+        integer :: q
+
+        if (.not. has_stat .and. p%sound) then
+            if (s%al(v) == AL_U) then
+                call report(c, p, SAFETY_LIFETIME_DEFINITE, at, 'pointer '// &
+                    p%vars(v)%name//' is deallocated but not associated')
+            else if (s%pt(v) > 0 .and. s%pdg(v) == PT_VALID) then
+                if (.not. p%vars(s%pt(v))%is_ptr) call report(c, p, &
+                    SAFETY_LIFETIME_DEFINITE, at, 'pointer '//p%vars(v)%name// &
+                    ' is deallocated but points to '//p%vars(s%pt(v))%name// &
+                    ', which was not allocated through a pointer')
+            end if
+        end if
+        do q = 1, s%n
+            if (q == v) cycle
+            if (s%pt(q) /= 0 .and. s%pt(q) == s%pt(v)) s%pdg(q) = PT_DANGLING
+        end do
+        call target_freed(s, v, .true.)
+        s%al(v) = AL_U
+        s%pt(v) = 0
+        s%pdg(v) = 0
+        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+        call race_write(c, p, v, at)
+    end subroutine deallocate_pointer
 
     ! ------------------------------------------------------------------
     ! Control flow
@@ -4143,7 +4463,7 @@ contains
                 call walk_reference(c, p, s, n%associations(k)%expr_index)
                 v = tracked(p, base_name_of(c, n%associations(k)%expr_index))
                 if (v > 0) then
-                    if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, &
+                    if (stateful(p%vars(v))) call alloc_use(c, p, s, v, &
                         n%associations(k)%expr_index, 'associated')
                     ! The associate name may define the selector.
                     call subscripts_of(c, n%associations(k)%expr_index, subs)
@@ -4308,8 +4628,12 @@ contains
         type is (array_literal_node)
             call walk_list(c, p, s, n%element_indices)
         type is (component_access_node)
+            v = comp_var(c, p, e)
+            if (v > 0) call alloc_use(c, p, s, v, e, 'used')
             call walk_reference(c, p, s, n%base_expr_index)
         type is (array_slice_node)
+            v = comp_var(c, p, e)
+            if (v > 0) call alloc_use(c, p, s, v, e, 'used')
             v = tracked(p, base_name_of(c, n%array_index))
             if (v > 0) call read_var(c, p, s, v, e, .true.)
             do k = 1, n%num_dimensions
@@ -4410,7 +4734,7 @@ contains
             v = tracked(p, n%name)
             if (v > 0 .and. allocated(n%arg_indices)) then
                 if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
-                if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, e, 'used')
+                if (stateful(p%vars(v))) call alloc_use(c, p, s, v, e, 'used')
                 do k = 1, size(n%arg_indices)
                     call walk_subscript(c, p, s, n%arg_indices(k))
                 end do
@@ -4448,6 +4772,8 @@ contains
         if (n%base_expr_index > 0) then
             ! Component element or type-bound function of a derived object:
             ! a function may define its arguments and change the object.
+            v = comp_var(c, p, e)
+            if (v > 0) call alloc_use(c, p, s, v, e, 'used')
             call walk_reference(c, p, s, n%base_expr_index)
             k = tracked(p, base_name_of(c, n%base_expr_index))
             if (k > 0) call clobber(p, s, k)
@@ -4476,12 +4802,15 @@ contains
                 first = arg_value(c, args(1))
                 v = whole_var(c, p, first)
                 if (v > 0) then
-                    if (needs_allocation_only(name) .and. p%vars(v)%is_alloc) &
+                    if (needs_allocation_only(name) .and. stateful(p%vars(v))) &
                         call alloc_use(c, p, s, v, e, 'inquired by '//name)
                     if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
                     p%vars(v)%reads = p%vars(v)%reads + 1
                     call mark_checked(s, v)
                 else
+                    v = comp_var(c, p, first)
+                    if (v > 0 .and. needs_allocation_only(name)) &
+                        call alloc_use(c, p, s, v, e, 'inquired by '//name)
                     call walk_reference(c, p, s, first)
                 end if
                 do k = 2, size(args)
@@ -4511,7 +4840,7 @@ contains
         if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
         p%vars(v)%reads = p%vars(v)%reads + 1
         call mark_checked(s, v)
-        if (p%vars(v)%is_alloc) call alloc_use(c, p, s, v, at, 'used')
+        if (stateful(p%vars(v))) call alloc_use(c, p, s, v, at, 'used')
         if (.not. p%vars(v)%track_def .or. .not. whole) return
         if (iand(s%df(v), DF_E) /= 0 .and. p%report) p%vars(v)%reads_entry = .true.
         if (iand(s%df(v), DF_U) == 0) return
@@ -4544,10 +4873,14 @@ contains
             return
         end if
         if (iand(bits, AL_E) /= 0 .and. p%report .and. p%sound .and. &
-            p%vars(v)%kind /= VK_LOCAL) then
+            p%vars(v)%kind /= VK_LOCAL .and. p%vars(v)%is_alloc) then
             call proc_add_fact(p%summary%requires, p%summary%nreq, &
                 summary_key(p%vars(v)), bits, '', loc_text(c, at))
             p%summary%requires(p%summary%nreq)%every_path = every_path(p)
+        end if
+        if (p%vars(v)%is_ptr) then
+            call pointer_use(c, p, s, v, at, what)
+            return
         end if
         if (iand(bits, AL_U) /= 0 .and. p%sound .and. .not. p%vars(v)%reported_alloc) &
             then
@@ -4568,6 +4901,163 @@ contains
 
         every_path = p%cond == 0 .and. .not. p%may_left
     end function every_path
+
+    subroutine pointer_use(c, p, s, v, at, what)
+        !! Pointer v must be associated, with a target that still exists.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: v, at
+        character(len=*), intent(in) :: what
+        integer :: bits
+
+        bits = s%al(v)
+        if (iand(bits, AL_U) /= 0 .and. iand(bits, AL_T) == 0 .and. p%sound .and. &
+            .not. p%vars(v)%reported_alloc) then
+            if (bits == AL_U) then
+                call report(c, p, SAFETY_LIFETIME_DEFINITE, at, 'pointer '// &
+                    p%vars(v)%name//' is '//what//' but not associated')
+            else
+                call report(c, p, SAFETY_LIFETIME_MAYBE, at, 'pointer '// &
+                    p%vars(v)%name//' is '//what//' but may not be associated')
+            end if
+            if (p%report) p%vars(v)%reported_alloc = .true.
+        else if (iand(s%pdg(v), PT_DANGLING) /= 0 .and. p%sound .and. &
+            .not. p%vars(v)%reported_alloc) then
+            if (s%pdg(v) == PT_DANGLING) then
+                call report(c, p, SAFETY_LIFETIME_DEFINITE, at, 'pointer '// &
+                    p%vars(v)%name//' is '//what//' after its target was deallocated')
+            else
+                call report(c, p, SAFETY_LIFETIME_MAYBE, at, 'pointer '// &
+                    p%vars(v)%name//' is '//what// &
+                    ' but its target may have been deallocated')
+            end if
+            if (p%report) p%vars(v)%reported_alloc = .true.
+        end if
+        s%al(v) = AL_A
+        if (s%pdg(v) /= 0) s%pdg(v) = PT_VALID
+    end subroutine pointer_use
+
+    subroutine target_freed(s, x, certain)
+        !! Storage of x goes away: pointers associated with it dangle.
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: x
+        logical, intent(in) :: certain
+        integer :: q
+
+        do q = 1, s%n
+            if (q == x) cycle
+            if (s%pt(q) /= x) cycle
+            if (certain) then
+                s%pdg(q) = PT_DANGLING
+            else
+                s%pdg(q) = ior(s%pdg(q), PT_DANGLING)
+            end if
+        end do
+    end subroutine target_freed
+
+    subroutine stmt_nullify(c, p, s, n, at)
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(nullify_node), intent(in) :: n
+        integer, intent(in) :: at
+        integer :: k, v
+
+        if (.not. allocated(n%pointer_indices)) return
+        call state_ensure(s, p%vars, p%nv)
+        do k = 1, size(n%pointer_indices)
+            v = whole_var(c, p, n%pointer_indices(k))
+            if (v == 0) then
+                call write_target(c, p, s, n%pointer_indices(k), at, .false., 0)
+                cycle
+            end if
+            s%al(v) = AL_U
+            s%pt(v) = 0
+            s%pdg(v) = 0
+            s%df(v) = DF_D
+            if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+            call race_write(c, p, v, at)
+        end do
+    end subroutine stmt_nullify
+
+    recursive subroutine stmt_pointer_assign(c, p, s, n, at)
+        !! p => t: association with t, or disassociation for null().
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(pointer_assignment_node), intent(in) :: n
+        integer, intent(in) :: at
+        integer :: v, t
+
+        call walk_reference(c, p, s, n%target_index)
+        v = whole_var(c, p, n%pointer_index)
+        if (v == 0) then
+            call write_target(c, p, s, n%pointer_index, at, .false., 0)
+            return
+        end if
+        call state_ensure(s, p%vars, p%nv)
+        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_W)
+        s%df(v) = DF_D
+        call race_write(c, p, v, at)
+        if (is_null_call(c, n%target_index)) then
+            s%al(v) = AL_U
+            s%pt(v) = 0
+            s%pdg(v) = 0
+            return
+        end if
+        s%al(v) = AL_A
+        s%pt(v) = 0
+        s%pdg(v) = 0
+        t = tracked(p, base_name_of(c, n%target_index))
+        if (t == 0 .or. t == v) return
+        if (p%vars(t)%is_ptr) then
+            ! Association with the target of another pointer.
+            s%pt(v) = s%pt(t)
+            s%pdg(v) = s%pdg(t)
+            if (s%pt(v) == 0 .and. p%vars(t)%kind /= VK_LOCAL) s%pt(v) = 0
+            return
+        end if
+        s%pt(v) = t
+        s%pdg(v) = PT_VALID
+    end subroutine stmt_pointer_assign
+
+    logical function is_null_call(c, e)
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: e
+
+        is_null_call = .false.
+        if (.not. has(c, e)) return
+        select type (n => c%arena%entries(e)%node)
+        type is (call_or_subscript_node)
+            is_null_call = lower(n%name) == 'null' .and. n%base_expr_index <= 0
+        type is (identifier_node)
+            is_null_call = lower(n%name) == 'null'
+        class default
+            continue
+        end select
+    end function is_null_call
+
+    logical function outlived_by(p, q, t)
+        !! Target t ceases to exist when the procedure returns while pointer
+        !! q survives it.
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: q, t
+
+        outlived_by = .false.
+        if (t <= 0) return
+        if (p%root) return
+        if (p%vars(t)%kind /= VK_LOCAL .or. p%vars(t)%is_save) return
+        if (p%vars(t)%block_line > 0) return
+        select case (p%vars(q)%kind)
+        case (VK_GLOBAL, VK_RESULT, VK_HOST)
+            outlived_by = .true.
+        case (VK_DUMMY)
+            outlived_by = p%vars(q)%intent /= 'in'
+        case (VK_LOCAL)
+            outlived_by = p%vars(q)%is_save
+        end select
+    end function outlived_by
 
     ! ------------------------------------------------------------------
     ! Calls
@@ -4808,7 +5298,7 @@ contains
         character(len=*), intent(in) :: name
         integer, intent(in) :: args(:), at
         logical, intent(in), optional :: keep_globals
-        integer :: k, v, e
+        integer :: k, v, e, k2
         integer, allocatable :: subs(:)
         logical :: closed
 
@@ -4817,6 +5307,11 @@ contains
             v = tracked(p, base_name_of(c, e))
             if (v > 0 .and. is_designator(c, e)) then
                 call designator_subscripts(c, p, s, e)
+                k2 = comp_var(c, p, e)
+                if (k2 > 0) then
+                    call state_ensure(s, p%vars, p%nv)
+                    s%al(k2) = AL_T
+                end if
                 call clobber(p, s, v)
                 call subscripts_of(c, e, subs)
                 call race_write(c, p, v, at, subs=subs, maybe=.true.)
@@ -4839,7 +5334,7 @@ contains
         s%havoc = .true.
         do v = 1, p%nv
             if ((p%vars(v)%kind == VK_GLOBAL .or. p%vars(v)%kind == VK_HOST .or. &
-                p%vars(v)%is_save) .and. p%vars(v)%is_alloc) s%al(v) = AL_T
+                p%vars(v)%is_save) .and. stateful(p%vars(v))) s%al(v) = AL_T
         end do
     end subroutine unknown_call
 
@@ -4964,7 +5459,7 @@ contains
         type(sum_proc_t), intent(in) :: q
         integer, intent(in) :: args(:), at
         integer, allocatable :: actual_var(:), actual_form(:), dummy(:), subs(:)
-        integer :: k, d, v, e
+        integer :: k, d, v, e, cv
         logical :: status_arg
 
         allocate (actual_var(size(args)), actual_form(size(args)), dummy(size(args)))
@@ -4988,7 +5483,11 @@ contains
                 status_arg = must_listed(q, dm%name) .or. &
                     (dm%intent == 'out' .and. index(dm%type_name, 'integer') == 1 &
                     .and. dm%rank == 0 .and. is_status_name(dm%name))
-                if (v == 0) then
+                cv = 0
+                if (v == 0) cv = comp_var(c, p, e)
+                if (cv > 0) then
+                    call component_actual(c, p, s, q, d, cv, e, at)
+                else if (v == 0) then
                     call walk_expr(c, p, s, e)
                 else if (dm%is_alloc .or. dm%is_ptr) then
                     call designator_subscripts(c, p, s, e)
@@ -4998,7 +5497,7 @@ contains
                         call race_write(c, p, v, at, maybe=.true.)
                     end if
                 else
-                    if (p%vars(v)%is_alloc .and. .not. dm%is_optional) &
+                    if (stateful(p%vars(v)) .and. .not. dm%is_optional) &
                         call alloc_use(c, p, s, v, at, 'passed to '//q%name)
                     call designator_subscripts(c, p, s, e)
                     if (actual_form(k) == FORM_ELEMENT) then
@@ -5017,6 +5516,7 @@ contains
                                 .not. must_listed(q, dm%name), subs)
                         else if (actual_form(k) == FORM_WHOLE) then
                             call define(c, p, s, v, at)
+                            if (p%vars(v)%is_derived) call forget_components(p, s, v)
                         else
                             call define(c, p, s, v, at, subs=subs)
                         end if
@@ -5036,6 +5536,7 @@ contains
                         if (iand(dm%access, ACC_W) /= 0 .or. .not. q%sound) then
                             call subscripts_of(c, e, subs)
                             call define(c, p, s, v, at, subs=subs, maybe=.true.)
+                            if (p%vars(v)%is_derived) call forget_components(p, s, v)
                         end if
                         if (status_arg) call status_set(c, p, s, v, at, .true.)
                     end if
@@ -5046,8 +5547,64 @@ contains
         call apply_effects(p, s, q, dummy, actual_var, actual_form, args)
         call apply_globals(c, p, s, q, q%name, at)
         call apply_status_conditions(p, s, q, dummy, actual_var, actual_form, args)
+        call apply_stores(p, s, q, dummy, actual_var, actual_form, args)
         if (.not. q%returns) call state_dead(s)
     end subroutine known_call
+
+    subroutine component_actual(c, p, s, q, d, cv, e, at)
+        !! An allocatable component cv passed as actual e to dummy d of q.
+        type(file_ctx_t), intent(inout) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(sum_proc_t), intent(in) :: q
+        integer, intent(in) :: d, cv, e, at
+        integer :: k, bits
+
+        call designator_subscripts(c, p, s, e)
+        call state_ensure(s, p%vars, p%nv)
+        if (iand(q%args(d)%access, ACC_W) /= 0) then
+            ! Writing a component writes the object that holds it.
+            k = tracked(p, base_name_of(c, e))
+            if (k > 0) then
+                call define(c, p, s, k, at, maybe=.true.)
+            end if
+        end if
+        if (q%args(d)%is_alloc .or. q%args(d)%is_ptr) then
+            if (iand(q%args(d)%access, ACC_W) == 0) return
+            bits = AL_T
+            do k = 1, q%neff
+                if (q%effects(k)%key /= 'arg:'//itoa(d)) cycle
+                bits = iand(q%effects(k)%bits, not(AL_E))
+                if (iand(q%effects(k)%bits, AL_E) /= 0) bits = ior(bits, s%al(cv))
+            end do
+            if (bits /= 0) s%al(cv) = bits
+        else
+            if (.not. q%args(d)%is_optional) call alloc_use(c, p, s, cv, at, &
+                'passed to '//q%name)
+        end if
+    end subroutine component_actual
+
+    subroutine apply_stores(p, s, q, dummy, actual_var, actual_form, args)
+        !! The callee left a module pointer associated with an actual.
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        type(sum_proc_t), intent(in) :: q
+        integer, intent(in) :: dummy(:), actual_var(:), actual_form(:), args(:)
+        integer :: k, x, g, none(0)
+
+        do k = 1, q%nstores
+            x = caller_var(p, q%stores(k)%key, args, dummy, actual_var, actual_form)
+            if (x == 0) cycle
+            if (p%vars(x)%is_ptr) cycle
+            g = caller_var(p, q%stores(k)%via, none, none, none, none)
+            if (g == 0) cycle
+            p%vars(g)%is_ptr = .true.
+            call state_ensure(s, p%vars, p%nv)
+            s%al(g) = AL_A
+            s%pt(g) = x
+            s%pdg(g) = PT_VALID
+        end do
+    end subroutine apply_stores
 
     subroutine apply_status_conditions(p, s, q, dummy, actual_var, actual_form, args)
         !! Outputs of the callee that depend on its status: correlate them
@@ -5227,7 +5784,7 @@ contains
                 call state_ensure(s, p%vars, p%nv)
                 do v = 1, p%nv
                     if ((p%vars(v)%kind == VK_GLOBAL .or. p%vars(v)%kind == VK_HOST) &
-                        .and. p%vars(v)%is_alloc) s%al(v) = AL_T
+                        .and. stateful(p%vars(v))) s%al(v) = AL_T
                 end do
                 s%havoc = .true.
                 cycle
@@ -5941,15 +6498,17 @@ contains
                 if (v == 0) return
                 call state_ensure(s, p%vars, p%nv)
                 s%df(v) = DF_D
-                if (p%vars(v)%is_alloc) s%al(v) = AL_T
+                if (stateful(p%vars(v))) s%al(v) = AL_T
                 return
             end if
-            if (lower(n%name) /= 'allocated' .or. .not. allocated(n%arg_indices)) &
+            if (lower(n%name) /= 'allocated' .and. lower(n%name) /= 'associated') &
                 return
+            if (.not. allocated(n%arg_indices)) return
             if (size(n%arg_indices) /= 1) return
             v = whole_var(c, p, arg_value(c, n%arg_indices(1)))
+            if (v == 0) v = comp_var(c, p, arg_value(c, n%arg_indices(1)))
             if (v == 0) return
-            if (.not. p%vars(v)%is_alloc) return
+            if (.not. stateful(p%vars(v))) return
             call state_ensure(s, p%vars, p%nv)
             if (truth) then
                 if (s%al(v) == AL_U) then
