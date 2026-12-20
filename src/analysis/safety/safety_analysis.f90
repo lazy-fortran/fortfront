@@ -3044,8 +3044,9 @@ contains
         is_private_at = .false.
         l = node_line(c, at)
         if (l < 1 .or. l > size(c%priv_line)) return
+        ! The index of the parallel loop is private as well.
         is_private_at = index(c%priv_line(l)%s, ' '//trim(name)//' ') > 0 .or. &
-            index(c%priv_line(l)%s, ' * ') > 0
+            index(c%priv_line(l)%s, ' * ') > 0 .or. c%par_var_line(l)%s == trim(name)
     end function is_private_at
 
     logical function declared_inside(c, p, v)
