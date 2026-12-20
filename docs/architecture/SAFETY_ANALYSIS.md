@@ -29,8 +29,8 @@ here requires FFC.
 | 2 | Allocation, ownership | `Box`/`Vec` ownership and moves | nil slice, run-time panic | definite allocation per variable, interprocedural through summaries (`requires`, `effect`) and checked from program entry points | stage 1 |
 | 3 | Bounds | run-time panic, check elided where LLVM proves it | run-time panic | value ranges of indices against declared or allocated extents: proven violations are errors, unprovable indices keep the opt-in run-time check | stage 1 |
 | 4 | Aliasing | borrow checker | none | no-alias rule of the standard checked at every call site from the callee's read/write summary of dummies and module variables | stage 1 |
-| 5 | Lifetimes | borrow lifetimes | garbage collector | pointers as non-owning references: target storage class and escape through module variables, components, results and stored pointer dummies (`stores` field) | stage 2, #3121 |
-| 6 | Data races | `Send`/`Sync` | race detector, dynamic | module and `SAVE` data written in OpenMP parallel regions, directly or through callees; next: data-sharing classes under `default(none)`, injective shared-array writes, `do concurrent` locality | stage 1 partial, #3122 |
+| 5 | Lifetimes | borrow lifetimes | garbage collector | pointers as non-owning references: association before use, use after the target is freed, freeing a target not allocated through a pointer, a local target outlived by a module, result or dummy pointer, also through callees (`stores`); allocatable components tracked per variable | stage 2 |
+| 6 | Data races | `Send`/`Sync` | race detector, dynamic | module, `SAVE` and shared procedure data written by parallel iterations, directly or through callees; private from clauses, loop indices and BLOCK locals; element writes safe when a subscript is injective in the parallel loop index; DO CONCURRENT locality specs | stage 2 |
 | 7 | Unchecked errors | `#[must_use]`, `?` | `errcheck` linter | `stat=`, `iostat=`, status arguments and `!$fo must_use(arg)` dummies must be read before they are overwritten or the procedure returns | stage 1 |
 | 8 | Integer overflow | panic in debug, wraps in release | wraps | default-integer values proven beyond 32 bits, products of sizes | stage 1 partial, #3123 |
 | 9 | Dead code, shadowing | clippy | `go vet` | unreachable statements, unused entities, host shadowing | stage 2, #3124 |
@@ -64,6 +64,7 @@ paths gives a possible finding at the call site.
 | 809/810 | aliasing | `call scale(u, u)` where `scale` writes one dummy |
 | 811/812 | races | module variable written in `!$omp parallel do` |
 | 813/814 | overflow | `m = n*n` with `n = 50000` in default integer |
+| 815/816 | lifetime | module pointer left associated with a local; use after `deallocate` |
 | 821 | unsafe directive | `!$fo unsafe(global):` without a reason |
 
 ## Analysis
@@ -143,6 +144,11 @@ endmodule
 | `requires` | a use that needs allocation, with the bits at the use, the call chain below, whether every execution reaches it, and the source location |
 | `access` | module variables read or written, also through callees |
 | `call` | calls in source order |
+| `status`, `cond` | the dummy that reports success and its success value; outputs (allocation, definiteness) on success and otherwise |
+| `stores` | pointer dummy whose target the procedure leaves associated with a module pointer |
+| `dtypes` | allocatable components of the module's derived types, `type%comp:rank` |
+
+The `proc` record carries `returns=0` when no path returns normally.
 
 Readers skip unknown records, so later versions add fields without breaking
 older readers. FFC reads the interface records in place of re-parsing a used
@@ -150,30 +156,29 @@ module; `fo` caches summaries per file content and feeds them to dependants.
 
 ## Measurement
 
-Per-file analysis without imported summaries, MILCA at commit edb83ac9 (537
-files of `src` and `app`, 16 not parsed) and fortnum at commit c7abfbe (291
-files, 2 not parsed):
+Whole program through `fo lint`, MILCA at commit edb83ac9 (537 files of `src`
+and `app`) and fortnum at commit c7abfbe, after stage 2:
 
 | Code | MILCA | fortnum |
 | --- | ---: | ---: |
 | 801 allocation, definite | 0 | 0 |
-| 802 allocation, possible | 138 | 6 |
-| 803 initialisation, definite | 0 | 1 |
-| 804 initialisation, possible | 477 | 151 |
+| 802 allocation, possible | 174 | 2 |
+| 803 initialisation, definite | 0 | 2 |
+| 804 initialisation, possible | 400 | 146 |
 | 806 bounds, possible | 38 | 11 |
 | 807 error status, definite | 7 | 0 |
-| 808 error status, possible | 80 | 17 |
-| 809 aliasing, definite | 4 | 0 |
+| 808 error status, possible | 124 | 21 |
+| 809 aliasing, definite | 6 | 0 |
 | 810 aliasing, possible | 0 | 17 |
-| 812 races, possible | 34 | 0 |
+| 811 races, definite | 0 | 0 |
+| 812 races, possible | 149 | 10 |
+| 815 lifetime, definite | 0 | 0 |
 
 Every definite finding was read against the source: the 7 overwritten
-`iostat` values (one GEQDSK reader), the 4 aliasing violations (a dummy read
-while the same actual is written through another dummy, and a host variable
-assigned while passed as `intent(in)`) and the `intent(out)` dummy that is never
-defined are violations of the rules above. Possible findings are dominated by
-allocations and outputs that depend on a status value the analysis does not yet
-correlate with its effects.
+`iostat` values (one GEQDSK reader), the 6 aliasing violations (an actual
+passed to an `intent(in)` and an `intent(out)` dummy of one call, and a host
+variable assigned while passed as `intent(in)`) and the two `intent(out)`
+work arrays that are never defined violate the rules above.
 
 ## Motivating defects
 
@@ -214,9 +219,10 @@ minimal test pattern.
 
 ## Limits
 
-- Derived-type components, pointers and character substrings are not tracked;
-  a component write counts as a definition of the whole object.
-- Allocation that a callee performs only when its status is zero is a
-  possible finding at the caller (#3126).
-- Parser defects that drop statements (#3127 to #3133) are worked around by
-  not tracking the affected variables, which loses findings but adds none.
+- Components are tracked for scalar variables of derived types whose
+  definition the file or an imported summary provides; components of array
+  elements and character substrings are not tracked.
+- A pointer associated with another pointer's target inherits what is known
+  about that target; association through procedure pointers is unknown.
+- Parser defects that drop statements are worked around by not tracking the
+  affected variables, which loses findings but adds none.
