@@ -209,7 +209,13 @@ minimal test pattern.
    call through the summaries, and takes `ensure` as a fact after a call. A
    contract that is false is violated (817). One it cannot decide (818) comes
    with an SMT-LIB script of the facts known about its terms; `fo lint` runs
-   z3 on it and drops the finding when the script is unsatisfiable. Numerical
+   z3 on it and drops the finding when the script is unsatisfiable. An
+   element write in a parallel loop that no index argument shows private to
+   its iteration (812) carries a script for two different iterations, with
+   loop ranges, private scalars replaced by the value they were assigned,
+   arrays as functions and `require(all(x(l+1:u) >= x(l:u-1)))` as the
+   statement that `x` does not decrease on `l..u`. It is unsatisfiable when
+   no other iteration reads or writes the written elements. Numerical
    specifications and translation validation of generated kernels are planned
    in [fortsym](https://github.com/lazy-fortran/fortsym) (#239 to #243);
    convergence and property tests in
