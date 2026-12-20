@@ -20,3 +20,31 @@ recursive function parse_block_construct_bridge(parser, arena) result(block_inde
 
     block_index = parse_block_construct(parser, arena)
 end function parse_block_construct_bridge
+
+recursive function parse_associate_construct_bridge(parser, arena) result(node_index)
+    ! External, like the BLOCK bridge: construct bodies parsed by the
+    ! statement module reach the ASSOCIATE parser without a module cycle.
+    use parser_state_module, only: parser_state_t
+    use ast_arena_modern, only: ast_arena_t
+    use parser_array_constructs_module, only: parse_associate
+    implicit none
+
+    type(parser_state_t), intent(inout) :: parser
+    type(ast_arena_t), intent(inout) :: arena
+    integer :: node_index
+
+    node_index = parse_associate(parser, arena)
+end function parse_associate_construct_bridge
+
+recursive function parse_where_construct_bridge(parser, arena) result(node_index)
+    use parser_state_module, only: parser_state_t
+    use ast_arena_modern, only: ast_arena_t
+    use parser_array_constructs_module, only: parse_where_construct
+    implicit none
+
+    type(parser_state_t), intent(inout) :: parser
+    type(ast_arena_t), intent(inout) :: arena
+    integer :: node_index
+
+    node_index = parse_where_construct(parser, arena)
+end function parse_where_construct_bridge

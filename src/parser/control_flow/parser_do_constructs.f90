@@ -19,6 +19,7 @@ module parser_do_constructs_module
     use parser_forall_module, only: parse_forall
     use parser_do_concurrent_locality_module, only: &
         parse_do_concurrent_locality_specs
+    use parser_directive_nodes_module, only: push_body_directive
     use parser_statement_core_module, only: parse_basic_statement_core, &
                                             statement_callbacks_t, &
                                             null_statement_callbacks, &

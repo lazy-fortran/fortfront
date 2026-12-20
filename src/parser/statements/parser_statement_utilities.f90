@@ -18,7 +18,8 @@ module parser_statement_utilities_module
         parse_write_statement, &
         parse_open_statement, &
         parse_close_statement, &
-        parse_read_statement
+        parse_read_statement, parse_inquire_statement, &
+        parse_backspace_statement, parse_rewind_statement, parse_endfile_statement
     use parser_control_statements_module, only: parse_stop_statement, &
         parse_return_statement, &
         parse_entry_statement, &
@@ -128,6 +129,14 @@ contains
                 stmt_index = parse_open_statement(parser, arena)
             case ("close")
                 stmt_index = parse_close_statement(parser, arena)
+            case ("inquire")
+                stmt_index = parse_inquire_statement(parser, arena)
+            case ("backspace")
+                stmt_index = parse_backspace_statement(parser, arena)
+            case ("rewind")
+                stmt_index = parse_rewind_statement(parser, arena)
+            case ("endfile")
+                stmt_index = parse_endfile_statement(parser, arena)
             case ("read")
                 stmt_index = parse_read_statement(parser, arena)
             case ("data")
