@@ -664,6 +664,40 @@ contains
         call expect(r, SAFETY_RACE_DEFINITE, 10, 'shared variable t', &
             'combined target construct')
         call expect_count(r, 1, 'private and reduction clauses of teams distribute')
+        source = &
+            'subroutine regions(n, out, width)'//nl// &
+            '    integer, intent(in) :: n'//nl// &
+            '    real, intent(out) :: out(n), width'//nl// &
+            '    real, allocatable :: phi(:)'//nl// &
+            '    real :: lower, upper'//nl// &
+            '    integer :: node, e'//nl// &
+            '    !$omp parallel sections default(shared)'//nl// &
+            '    !$omp section'//nl// &
+            '    lower = 1.0'//nl// &
+            '    !$omp section'//nl// &
+            '    upper = 2.0'//nl// &
+            '    !$omp end parallel sections'//nl// &
+            '    width = upper - lower'//nl// &
+            '    !$omp parallel do default(shared) private(node)'//nl// &
+            '    do node = 1, n'//nl// &
+            '        block'//nl// &
+            '            integer :: e'//nl// &
+            '            e = node'//nl// &
+            '            out(node) = real(e)'//nl// &
+            '        end block'//nl// &
+            '    end do'//nl// &
+            '    !$omp end parallel do'//nl// &
+            '    !$omp parallel default(shared) private(phi)'//nl// &
+            '    allocate (phi(3))'//nl// &
+            '    phi = 1'//nl// &
+            '    !$omp end parallel'//nl// &
+            '    allocate (phi(4))'//nl// &
+            '    phi = 2'//nl// &
+            '    e = 0'//nl// &
+            '    width = width + sum(phi) + e'//nl// &
+            'end subroutine regions'//nl
+        call safety_check_source(source, 'regions.f90', '', r)
+        call expect_count(r, 0, 'sections, a BLOCK in a loop, a private allocatable')
     end subroutine test_sharing_precision
 
     subroutine test_disjoint_iterations()

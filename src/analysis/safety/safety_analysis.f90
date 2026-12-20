@@ -127,6 +127,10 @@ module safety_analysis
         ! Source line of the DO statement of the parallel loop around each
         ! line and the number of loops its directive collapses.
         integer, allocatable :: par_do_line(:), par_collapse(:)
+        ! Parallel region id per line and the names that its PRIVATE and
+        ! FIRSTPRIVATE clauses copy, whose originals the region leaves alone.
+        integer, allocatable :: region(:)
+        type(string_t), allocatable :: copy_line(:)
     end type file_ctx_t
 
     type :: race_ctx_t
@@ -158,6 +162,10 @@ module safety_analysis
         ! earlier exit happens on every execution.
         integer :: cond = 0
         logical :: may_left = .false.
+        ! Allocation states of PRIVATE copies made in a parallel region: the
+        ! original gets its state back after the region's last line.
+        integer :: nrest = 0
+        integer, allocatable :: rest_v(:), rest_end(:), rest_al(:)
         type(contract_t), allocatable :: contracts(:)
         integer :: ncontract = 0
         type(sum_proc_t) :: summary
@@ -2282,9 +2290,30 @@ contains
                 if (allocated(n%body_indices)) call local_decls(c, p, n%body_indices, &
                     prefix, result_name, all_save, .false.)
             class default
-                continue
+                ! BLOCKs nested in loops and other constructs.
+                call nested_blocks(body(k))
             end select
         end do
+    contains
+        recursive subroutine nested_blocks(i)
+            integer, intent(in) :: i
+            integer :: j2
+
+            if (.not. allocated(c%arena%entries(i)%child_indices)) return
+            do j2 = 1, min(c%arena%entries(i)%child_count, &
+                size(c%arena%entries(i)%child_indices))
+                if (.not. has(c, c%arena%entries(i)%child_indices(j2))) cycle
+                select type (m => c%arena%entries(c%arena%entries(i)%child_indices(j2))%node)
+                type is (block_construct_node)
+                    if (allocated(m%body_indices)) call local_decls(c, p, m%body_indices, &
+                        prefix, result_name, all_save, .false.)
+                type is (declaration_node)
+                    continue
+                class default
+                    call nested_blocks(c%arena%entries(i)%child_indices(j2))
+                end select
+            end do
+        end subroutine nested_blocks
     end subroutine local_decls
 
     subroutine apply_decl(c, p, v, n, all_save)
@@ -2663,7 +2692,7 @@ contains
         n = size(c%lines)
         allocate (c%par_line(n), c%prot_line(n), c%par_var_line(n))
         allocate (c%priv_line(n), c%conc_line(n), c%thread_line(n), reg(n))
-        allocate (c%par_do_line(n), c%par_collapse(n))
+        allocate (c%par_do_line(n), c%par_collapse(n), c%copy_line(n))
         c%par_do_line = 0
         c%par_collapse = 1
         reg = 0
@@ -2675,6 +2704,7 @@ contains
             c%par_var_line(l)%s = ''
             c%priv_line(l)%s = ' '
             c%thread_line(l)%s = ' '
+            c%copy_line(l)%s = ' '
         end do
         allocate (stack(0))
         par = 0
@@ -2691,7 +2721,8 @@ contains
                     t = combined_head(trim(adjustl(t(5:))))
                     if (index(t, 'parallel') == 1 .and. index(t, 'parallel do') /= 1) then
                         par = max(0, par - 1)
-                        if (index(t, 'parallel workshare') == 1) prot = max(0, prot - 1)
+                        if (index(t, 'parallel workshare') == 1 .or. &
+                            index(t, 'parallel sections') == 1) prot = max(0, prot - 1)
                         if (size(stack) > 0) stack = stack(1:size(stack) - 1)
                     else if (is_protecting(t)) then
                         prot = max(0, prot - 1)
@@ -2708,8 +2739,10 @@ contains
                         if (len(c%par_var_line(k)%s) == 0) c%par_var_line(k)%s = var
                         c%priv_line(k)%s = c%priv_line(k)%s//clauses
                     end do
-                else if (index(t, 'parallel workshare') == 1) then
-                    ! Workshare divides the array statements among threads.
+                else if (index(t, 'parallel workshare') == 1 .or. &
+                    index(t, 'parallel sections') == 1) then
+                    ! Workshare divides the array statements among threads;
+                    ! each section runs once, as with SECTIONS in a region.
                     if (par == 0) nreg = nreg + 1
                     par = par + 1
                     prot = prot + 1
@@ -2749,6 +2782,18 @@ contains
         end do
         do k = 1, nreg
             call region_privates(c, reg, k)
+        end do
+        call move_alloc(reg, c%region)
+        do l = 1, n
+            t = trim(adjustl(lower(c%lines(l)%s)))
+            if (index(t, '!$omp') /= 1) cycle
+            if (index(t, '!$omp&') == 1 .or. index(t, '!$omp &') == 1) cycle
+            clauses = directive_clauses(c, l, copies_only=.true.)
+            if (len_trim(clauses) == 0) cycle
+            do k = l + 1, n
+                if (c%region(k) == 0) exit
+                c%copy_line(k)%s = c%copy_line(k)%s//clauses//' '
+            end do
         end do
     end subroutine scan_omp_regions
 
@@ -3002,14 +3047,15 @@ contains
         end do
     end subroutine concurrent_region
 
-    function directive_clauses(c, l) result(names)
+    function directive_clauses(c, l, copies_only) result(names)
         !! Names made private by the clauses of the directive at line l and
         !! its continuation lines: private, firstprivate, lastprivate, linear,
         !! reduction and copyin; ' * ' for default(private|firstprivate).
         type(file_ctx_t), intent(in) :: c
         integer, intent(in) :: l
+        logical, intent(in), optional :: copies_only
         character(len=:), allocatable :: names, text, part
-        integer :: k, at, open_at, close_at, colon
+        integer :: k, at, open_at, close_at, colon, nkeys
         character(len=16), parameter :: keys(6) = [character(len=16) :: &
             'private(', 'firstprivate(', 'lastprivate(', 'linear(', 'reduction(', &
             'copyin(']
@@ -3031,7 +3077,15 @@ contains
         names = ''
         if (index(text, 'default(private)') > 0 .or. &
             index(text, 'default(firstprivate)') > 0) names = ' * '
-        do k = 1, size(keys)
+        nkeys = size(keys)
+        if (present(copies_only)) then
+            ! private and firstprivate only, which come first in keys.
+            if (copies_only) then
+                nkeys = 2
+                names = ''
+            end if
+        end if
+        do k = 1, nkeys
             at = 1
             do
                 open_at = index(text(at:), ' '//trim(keys(k)))
@@ -3120,6 +3174,7 @@ contains
         if (allocated(c%arena%entries(i)%node%stmt_label)) then
             if (len_trim(c%arena%entries(i)%node%stmt_label) > 0) p%sound = .false.
         end if
+        if (p%nrest > 0) call restore_originals(p, s, node_line(c, i))
         if (is_conditional(c, i)) p%cond = p%cond + 1
         select type (n => c%arena%entries(i)%node)
         type is (assignment_node)
@@ -5073,6 +5128,7 @@ contains
                 cycle
             end if
             if (.not. p%vars(v)%is_alloc .and. .not. p%vars(v)%is_ptr) cycle
+            call private_copy(c, p, s, v, at)
             if (p%vars(v)%is_alloc .and. n%stat_var_index <= 0 .and. &
                 is_component_free(c, e)) then
                 if (s%al(v) == AL_A) then
@@ -5101,6 +5157,60 @@ contains
         if (n%errmsg_var_index > 0) &
             call define_var(c, p, s, whole_var(c, p, n%errmsg_var_index), at)
     end subroutine stmt_allocate
+
+    subroutine private_copy(c, p, s, v, at)
+        !! v is allocated or freed at node at. In a parallel region whose
+        !! PRIVATE or FIRSTPRIVATE clause names it, that is the thread's copy,
+        !! and the original keeps its state after the region.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: v, at
+        integer :: line, last, k
+
+        line = node_line(c, at)
+        if (line < 1 .or. line > size(c%copy_line)) return
+        if (c%region(line) == 0) return
+        if (index(c%copy_line(line)%s, ' '//lower(strip_at(p%vars(v)%name))//' ') == 0) &
+            return
+        last = line
+        do k = line + 1, size(c%region)
+            if (c%region(k) /= c%region(line)) exit
+            last = k
+        end do
+        if (.not. allocated(p%rest_v)) allocate (p%rest_v(0), p%rest_end(0), p%rest_al(0))
+        do k = 1, p%nrest
+            if (p%rest_v(k) == v .and. p%rest_end(k) == last) return
+        end do
+        call state_ensure(s, p%vars, p%nv)
+        p%rest_v = [p%rest_v(1:p%nrest), v]
+        p%rest_end = [p%rest_end(1:p%nrest), last]
+        p%rest_al = [p%rest_al(1:p%nrest), s%al(v)]
+        p%nrest = p%nrest + 1
+    end subroutine private_copy
+
+    subroutine restore_originals(p, s, line)
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: line
+        integer :: k, keep
+
+        if (line < 1) return
+        if (.not. s%live) return
+        call state_ensure(s, p%vars, p%nv)
+        keep = 0
+        do k = 1, p%nrest
+            if (line > p%rest_end(k)) then
+                s%al(p%rest_v(k)) = p%rest_al(k)
+            else
+                keep = keep + 1
+                p%rest_v(keep) = p%rest_v(k)
+                p%rest_end(keep) = p%rest_end(k)
+                p%rest_al(keep) = p%rest_al(k)
+            end if
+        end do
+        p%nrest = keep
+    end subroutine restore_originals
 
     recursive subroutine alloc_component(c, p, s, e, at)
         type(file_ctx_t), intent(inout) :: c
@@ -5289,6 +5399,7 @@ contains
                 call deallocate_pointer(c, p, s, v, at, n%stat_var_index > 0)
                 cycle
             end if
+            call private_copy(c, p, s, v, at)
             call target_freed(s, v, .true.)
             if (n%stat_var_index <= 0) then
                 if (s%al(v) == AL_U) then
