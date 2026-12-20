@@ -1044,6 +1044,29 @@ contains
         call expect(r, SAFETY_ALIAS_DEFINITE, 20, 'z is passed to both', &
             'writes on every execution')
         call expect_count(r, 2, 'one possible and one definite aliasing')
+        source = &
+            'module bits'//nl// &
+            '    implicit none'//nl// &
+            'contains'//nl// &
+            '    real function from_bits(raw) result(x)'//nl// &
+            '        integer, intent(in) :: raw'//nl// &
+            '        x = transfer(raw, x)'//nl// &
+            '    end function from_bits'//nl// &
+            '    real function bad_bits(raw) result(x)'//nl// &
+            '        integer, intent(in) :: raw'//nl// &
+            '        real :: y'//nl// &
+            '        x = transfer(y, x)'//nl// &
+            '    end function bad_bits'//nl// &
+            '    subroutine none_used()'//nl// &
+            '        integer :: empty(0), missing(2)'//nl// &
+            '        print *, size(empty), sum(empty), sum(missing)'//nl// &
+            '    end subroutine none_used'//nl// &
+            'end module bits'//nl
+        call safety_check_source(source, 'bits.f90', '', r)
+        call expect(r, SAFETY_UNDEF_DEFINITE, 11, 'y is used', 'TRANSFER reads its source')
+        call expect(r, SAFETY_UNDEF_DEFINITE, 15, 'missing is used', &
+            'an array of two undefined elements')
+        call expect_count(r, 2, 'MOLD and zero-size arrays are not read')
     end subroutine test_definite_precision
 
     subroutine expect(r, code, line, text, what)
