@@ -1212,7 +1212,14 @@ contains
                 if (var%ambiguous) cycle
                 if (var%track_def .and. (var%kind == VK_RESULT .or. &
                     (var%kind == VK_DUMMY .and. var%intent == 'out'))) then
-                    if (s%df(v) == DF_U) then
+                    if (s%df(v) == DF_U .and. var%kind == VK_DUMMY) then
+                        ! Nothing fails until the caller reads the actual, and
+                        ! the summary reports that read. An unreferenced dummy
+                        ! is unused workspace.
+                        if (var%access /= 0) call report(c, p, SAFETY_UNDEF_MAYBE, &
+                            c%units(u)%node, 'intent(out) '//var%name//' of '// &
+                            c%units(u)%name//' is never defined')
+                    else if (s%df(v) == DF_U) then
                         call report(c, p, SAFETY_UNDEF_DEFINITE, c%units(u)%node, &
                             trim(kind_word(var))//' '//var%name//' of '// &
                             c%units(u)%name//' is never defined')
@@ -1323,7 +1330,10 @@ contains
                 ! through any path; a VALUE dummy is a copy anyway.
                 if (a%intent == 'in' .or. a%is_value) a%access = iand(a%access, ACC_R)
                 a%reads_entry = p%vars(v)%reads_entry .or. .not. p%sound .or. &
-                    p%vars(v)%ambiguous
+                    p%vars(v)%ambiguous .or. .not. p%vars(v)%track_def
+                a%undefined = a%intent == 'out' .and. p%vars(v)%track_def .and. &
+                    p%sound .and. s%live .and. .not. p%vars(v)%ambiguous
+                if (a%undefined) a%undefined = s%df(v) == DF_U
                 call proc_add_arg(q, a)
             end do
             do v = 1, p%nv
@@ -4769,6 +4779,7 @@ contains
             v = tracked(p, n%name)
             if (v > 0 .and. p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
             if (v > 0) p%vars(v)%reads = p%vars(v)%reads + 1
+            if (v > 0) call entry_use(p, s, v)
         type is (call_or_subscript_node)
             if (n%base_expr_index > 0) then
                 call walk_reference(c, p, s, n%base_expr_index)
@@ -4782,6 +4793,7 @@ contains
             v = tracked(p, n%name)
             if (v > 0 .and. allocated(n%arg_indices)) then
                 if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
+                call entry_use(p, s, v)
                 if (stateful(p%vars(v))) call alloc_use(c, p, s, v, e, 'used')
                 do k = 1, size(n%arg_indices)
                     call walk_subscript(c, p, s, n%arg_indices(k))
@@ -4904,6 +4916,18 @@ contains
         if (p%report) p%vars(v)%reported_def = .true.
         s%df(v) = DF_D
     end subroutine read_var
+
+    subroutine entry_use(p, s, v)
+        !! v may be read later through another name (associate, pointer,
+        !! component, a procedure without summary): its entry value counts
+        !! as read for the summary.
+        type(proc_ctx_t), intent(inout) :: p
+        type(fstate_t), intent(inout) :: s
+        integer, intent(in) :: v
+
+        call state_ensure(s, p%vars, p%nv)
+        if (iand(s%df(v), DF_E) /= 0 .and. p%report) p%vars(v)%reads_entry = .true.
+    end subroutine entry_use
 
     subroutine alloc_use(c, p, s, v, at, what)
         !! v must be allocated at node at.
@@ -5959,6 +5983,7 @@ contains
                     call state_ensure(s, p%vars, p%nv)
                     s%al(k2) = AL_T
                 end if
+                call entry_use(p, s, v)
                 call clobber(p, s, v)
                 call subscripts_of(c, e, subs)
                 call race_write(c, p, v, at, subs=subs, maybe=.true.)
@@ -6062,6 +6087,7 @@ contains
 
         arg_form = FORM_NONE
         if (.not. has(c, e)) return
+        if (parenthesized(c, e)) return
         select type (n => c%arena%entries(e)%node)
         type is (identifier_node)
             arg_form = FORM_WHOLE
@@ -6079,6 +6105,58 @@ contains
             continue
         end select
     end function arg_form
+
+    logical function parenthesized(c, e)
+        !! Actual e is enclosed in parentheses of its own, as in `f((x))`: an
+        !! expression, not the variable (F2018 R1524). The AST drops the
+        !! parentheses, the source keeps them.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: e
+        integer :: l, col
+        character(len=1) :: ch
+
+        parenthesized = .false.
+        l = node_line(c, e)
+        col = node_col(c, e)
+        call previous_char(c, l, col, ch)
+        if (ch /= '(') return
+        call previous_char(c, l, col, ch)
+        parenthesized = ch /= ' ' .and. .not. is_name_char(lower(ch))
+    end function parenthesized
+
+    subroutine previous_char(c, l, col, ch)
+        !! Last nonblank source character before column col of line l, across
+        !! continuation lines; l and col move to it, ch is blank at the start.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(inout) :: l, col
+        character(len=1), intent(out) :: ch
+        character(len=:), allocatable :: text
+
+        ch = ' '
+        if (l < 1 .or. l > size(c%lines)) return
+        text = c%lines(l)%s
+        do
+            col = col - 1
+            if (col < 1) then
+                if (l <= 1) return
+                l = l - 1
+                text = strip_comment(c%lines(l)%s)
+                col = len_trim(text)
+                if (col < 1) return
+                if (text(col:col) /= '&') return
+                cycle
+            end if
+            if (col > len(text)) cycle
+            ch = text(col:col)
+            if (ch == ' ') cycle
+            if (ch == '&' .and. len_trim(text(1:col - 1)) == 0) then
+                col = 1
+                ch = ' '
+                cycle
+            end if
+            return
+        end do
+    end subroutine previous_char
 
     logical function any_range(c, list)
         type(file_ctx_t), intent(in) :: c
@@ -6151,7 +6229,13 @@ contains
                     if (actual_form(k) == FORM_ELEMENT) then
                         call element_bounds(c, p, s, v, e)
                     end if
-                    if (dm%intent == 'in' .or. dm%is_value .or. &
+                    if (dm%intent == 'in' .and. .not. dm%reads_entry .and. q%sound) then
+                        ! The callee only inquires shape, bounds or presence,
+                        ! which an undefined actual admits.
+                        if (p%report) p%vars(v)%access = ior(p%vars(v)%access, ACC_R)
+                        p%vars(v)%reads = p%vars(v)%reads + 1
+                        call entry_use(p, s, v)
+                    else if (dm%intent == 'in' .or. dm%is_value .or. &
                         (dm%intent == '' .and. iand(dm%access, ACC_W) == 0)) then
                         call read_var(c, p, s, v, e, .true.)
                     else if (dm%intent == 'out') then
@@ -6165,6 +6249,7 @@ contains
                         else if (actual_form(k) == FORM_WHOLE) then
                             call define(c, p, s, v, at)
                             if (p%vars(v)%is_derived) call forget_components(p, s, v)
+                            if (dm%undefined .and. p%vars(v)%track_def) s%df(v) = DF_U
                         else
                             call define(c, p, s, v, at, subs=subs)
                         end if
@@ -6175,7 +6260,7 @@ contains
                             call read_var(c, p, s, v, e, .true., weak=.true.)
                         else if (dm%reads_entry) then
                             call read_var(c, p, s, v, e, .true.)
-                        else
+                        else if (dm%access /= 0 .or. .not. q%sound) then
                             if (p%report) p%vars(v)%access = ior(p%vars(v)%access, &
                                 ACC_R)
                             p%vars(v)%reads = p%vars(v)%reads + 1
