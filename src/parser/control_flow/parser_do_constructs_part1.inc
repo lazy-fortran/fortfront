@@ -1004,6 +1004,15 @@
                         end do
 
                         if (.not. has_meaningful) then
+                            ! An OpenMP or OpenACC directive inside the loop
+                            ! body, e.g. a critical section, stays in place.
+                            do k = 1, size(stmt_tokens)
+                                if (stmt_tokens(k)%kind /= TK_COMMENT) cycle
+                                nested_index = push_body_directive(arena, &
+                                    stmt_tokens(k))
+                                if (nested_index > 0) &
+                                    body_indices = [body_indices, nested_index]
+                            end do
                             if (stmt_end + 1 <= size(parser%tokens)) then
                                 next_index = stmt_end + 1
                                 next_token = parser%tokens(next_index)

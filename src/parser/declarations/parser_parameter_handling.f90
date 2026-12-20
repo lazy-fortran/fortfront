@@ -142,6 +142,13 @@ contains
                 cycle
             end if
 
+            ! A keyword followed by ',' or ')' is a dummy name such as `case`
+            ! or `file`, not the type of a group.
+            if (token%kind == TK_KEYWORD .and. ends_dummy_name(parser)) then
+                call append_untyped_parameter(parser, arena, param_indices)
+                cycle
+            end if
+
             if (token%kind == TK_KEYWORD .and. is_type_keyword_token(token)) then
                 call parse_parameter_group(parser, arena, param_indices)
                 cycle
@@ -160,6 +167,17 @@ contains
             call consume_token(parser)
         end do
     end subroutine parse_typed_parameters
+
+    logical function ends_dummy_name(parser)
+        type(parser_state_t), intent(in) :: parser
+        type(token_t) :: next_token
+
+        ends_dummy_name = .false.
+        if (parser%current_token + 1 > size(parser%tokens)) return
+        next_token = parser%tokens(parser%current_token + 1)
+        if (next_token%kind /= TK_OPERATOR) return
+        ends_dummy_name = next_token%text == "," .or. next_token%text == ")"
+    end function ends_dummy_name
 
     logical function is_type_keyword_token(token) result(is_type_keyword)
         type(token_t), intent(in) :: token

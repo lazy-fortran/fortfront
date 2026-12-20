@@ -25,6 +25,9 @@
             skip_token = parser%peek()
             if (skip_token%line == current_line) then
                 skip_token = parser%consume()
+                ! `case (1); x = 1`: the statement after the semicolon belongs
+                ! to the arm body.
+                if (skip_token%kind == TK_OPERATOR .and. skip_token%text == ";") exit
             else
                 exit
             end if

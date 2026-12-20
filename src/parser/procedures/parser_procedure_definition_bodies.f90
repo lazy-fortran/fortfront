@@ -9,7 +9,9 @@ module parser_procedure_definition_bodies_module
     use parser_if_constructs_module, only: parse_if
     use parser_select_constructs_module, only: parse_select_case, parse_select_type, &
         parse_select_rank
-    use parser_array_constructs_module, only: parse_associate, parse_block_construct
+    use parser_array_constructs_module, only: parse_associate, parse_block_construct, &
+        parse_where_construct
+    use parser_forall_module, only: parse_forall
     use parser_block_statement_utils_module, only: block_construct_start, &
         is_block_construct_keyword, &
         locate_block_statement_end, &
@@ -801,6 +803,20 @@ contains
                             parent_parser%diagnostic_sink
                     end if
                     stmt_index = parse_associate(block_parser, arena)
+                else if ((trim(token_lower) == "where" .or. &
+                          trim(token_lower) == "forall") .and. &
+                         .not. keyword_is_assigned_to(construct_tokens)) then
+                    block_parser = create_parser_state(construct_tokens)
+                    if (associated(parent_parser%diagnostic_sink)) then
+                        block_parser%diagnostic_sink => &
+                            parent_parser%diagnostic_sink
+                    end if
+                    if (trim(token_lower) == "where") then
+                        stmt_index = parse_where_construct(block_parser, arena)
+                    else
+                        stmt_index = parse_forall(block_parser, arena)
+                    end if
+                    call parent_parser%absorb_errors(block_parser)
                 else if (trim(token_lower) == "block" .and. &
                          .not. keyword_is_assigned_to(construct_tokens)) then
                     block_parser = create_parser_state(construct_tokens)

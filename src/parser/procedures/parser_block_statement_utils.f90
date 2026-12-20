@@ -1,7 +1,7 @@
 module parser_block_statement_utils_module
     use string_utils_mod, only: to_lower
     use lexer_core, only: token_t, TK_OPERATOR, TK_KEYWORD, TK_IDENTIFIER, &
-        TK_NEWLINE, TK_WHITESPACE, TK_COMMENT
+        TK_NEWLINE, TK_WHITESPACE, TK_COMMENT, TK_EOF
     implicit none
     private
 
@@ -22,7 +22,7 @@ contains
         if (.not. is_construct) return
         token_lower = trim(to_lower(tok%text))
         select case (token_lower)
-        case ("if", "do", "select", "associate", "block")
+        case ("if", "do", "select", "associate", "block", "where", "forall")
             is_construct = .true.
         case default
             is_construct = .false.
@@ -143,6 +143,13 @@ contains
                 return
             end if
         end if
+        if (construct == "where" .or. construct == "forall") then
+            if (is_single_line_masked(all_tokens, stmt_start)) then
+                stmt_end = locate_single_line_end(all_tokens, stmt_start, &
+                    all_tokens(stmt_start)%line)
+                return
+            end if
+        end if
 
         depth = 1
         pos = stmt_start + 1
@@ -164,8 +171,10 @@ contains
                     pos = closer_end + 1
                     cycle
                 else if (token_lower == construct) then
-                    if (construct == "if" .and. &
-                        is_single_line_if_statement(all_tokens, pos)) then
+                    if ((construct == "if" .and. &
+                        is_single_line_if_statement(all_tokens, pos)) .or. &
+                        ((construct == "where" .or. construct == "forall") .and. &
+                        is_single_line_masked(all_tokens, pos))) then
                         stmt_end = locate_single_line_end(all_tokens, pos, &
                             all_tokens(pos)%line)
                         pos = stmt_end + 1
@@ -246,9 +255,10 @@ contains
         character(len=*), intent(in) :: construct
 
         opens = .true.
-        if (construct /= "if") return
+        if (construct /= "if" .and. construct /= "where") return
         if (pos <= 1) return
         if (all_tokens(pos - 1)%kind /= TK_KEYWORD) return
+        ! "else if" continues an IF construct, "else where" a WHERE construct.
         if (trim(to_lower(all_tokens(pos - 1)%text)) == "else") opens = .false.
     end function opens_nested_construct
 
@@ -296,6 +306,48 @@ contains
             end select
         end do
     end function is_single_line_if_statement
+
+    logical function is_single_line_masked(all_tokens, stmt_start) &
+            result(is_single_line)
+        !! WHERE (mask) statement or FORALL (header) statement: something
+        !! other than the end of the line follows the closing parenthesis.
+        type(token_t), intent(in) :: all_tokens(:)
+        integer, intent(in) :: stmt_start
+        integer :: pos, depth
+
+        is_single_line = .false.
+        depth = 0
+        do pos = stmt_start + 1, size(all_tokens)
+            select case (all_tokens(pos)%kind)
+            case (TK_WHITESPACE)
+                cycle
+            case (TK_NEWLINE, TK_COMMENT)
+                if (depth == 0) return
+            case (TK_OPERATOR)
+                if (all_tokens(pos)%text == "(") then
+                    depth = depth + 1
+                    cycle
+                else if (all_tokens(pos)%text == ")") then
+                    depth = depth - 1
+                    if (depth == 0) exit
+                    cycle
+                end if
+            case default
+                continue
+            end select
+        end do
+        do pos = pos + 1, size(all_tokens)
+            select case (all_tokens(pos)%kind)
+            case (TK_WHITESPACE)
+                cycle
+            case (TK_NEWLINE, TK_COMMENT, TK_EOF)
+                return
+            case default
+                is_single_line = .true.
+                return
+            end select
+        end do
+    end function is_single_line_masked
 
     integer function locate_single_line_end(all_tokens, stmt_start, stmt_line) &
             result(stmt_end)
