@@ -3636,13 +3636,20 @@ contains
                 ! An index injective in the parallel loop variable gives each
                 ! iteration its own element.
                 do k = 1, size(subs)
-                    if (injective_in(c, p, subs(k), c%par_var_line(node_line(c, at))%s)) &
-                        return
+                    if (.not. injective_in(c, p, subs(k), &
+                        c%par_var_line(node_line(c, at))%s)) cycle
+                    ! Only if no other iteration reaches the element through
+                    ! another subscript, as a(i - 1) does for a(i).
+                    if (uniform_references(c, p, v, at, k, subs(k))) return
                 end do
             end if
             ! An index injective in a per-thread value gives each thread its
             ! own element; iterations of one thread run in sequence.
-            if (injective_in_any(c, p, subs, c%thread_line(node_line(c, at))%s)) return
+            do k = 1, size(subs)
+                if (.not. injective_in_any(c, p, subs(k:k), &
+                    c%thread_line(node_line(c, at))%s)) cycle
+                if (uniform_references(c, p, v, at, k, subs(k))) return
+            end do
             code = SAFETY_RACE_MAYBE
         end if
         if (what == 'shared variable ') then
@@ -3747,6 +3754,147 @@ contains
         c%obligations(c%nobligation)%smt = smt%decls//smt%facts//'(check-sat)'// &
             new_line('a')
     end subroutine race_obligation
+
+    logical function uniform_references(c, p, v, at, k, e)
+        !! Every reference to v in the parallel loop around node at has the
+        !! subscript e in dimension k. Without a parallel DO (DO CONCURRENT)
+        !! there is nothing to compare.
+        type(file_ctx_t), intent(in) :: c
+        type(proc_ctx_t), intent(in) :: p
+        integer, intent(in) :: v, at, k, e
+        type(race_ctx_t) :: r
+        integer, allocatable :: refs(:), rsubs(:), wsubs(:)
+        character(len=:), allocatable :: var
+        integer :: line, j, d
+        logical :: whole
+
+        uniform_references = .true.
+        line = node_line(c, at)
+        if (line < 1 .or. line > size(c%par_do_line)) return
+        if (c%par_do_line(line) == 0) return
+        uniform_references = .false.
+        r%first = c%par_do_line(line)
+        call do_extent(c, r%first, r%last, var)
+        r%loops(1) = do_node_at(c, r%first)
+        if (r%loops(1) == 0) return
+        call array_references(c, r, lower(strip_at(p%vars(v)%name)), refs, whole)
+        if (whole) return
+        j = at_ref()
+        if (j > 0) then
+            call reference_subscripts(c, j, wsubs)
+        else
+            allocate (wsubs(0))
+        end if
+        do j = 1, size(refs)
+            call reference_subscripts(c, refs(j), rsubs)
+            if (size(rsubs) < k) return
+            if (same_expr(c, rsubs(k), e)) cycle
+            ! Different constant subscripts elsewhere keep the elements apart.
+            if (size(rsubs) /= size(wsubs)) return
+            if (.not. any([(apart(rsubs(d), wsubs(d)), d = 1, size(rsubs))])) return
+        end do
+        uniform_references = .true.
+    contains
+        integer function at_ref()
+            !! The reference among refs that holds the write's subscript e.
+            integer :: jj, kk
+
+            at_ref = 0
+            do jj = 1, size(refs)
+                call reference_subscripts(c, refs(jj), rsubs)
+                do kk = 1, size(rsubs)
+                    if (rsubs(kk) == e) at_ref = refs(jj)
+                end do
+            end do
+        end function at_ref
+
+        logical function apart(a, b)
+            integer, intent(in) :: a, b
+            integer :: va, vb, ios1, ios2
+
+            apart = .false.
+            if (.not. has(c, a) .or. .not. has(c, b)) return
+            select type (x => c%arena%entries(a)%node)
+            type is (literal_node)
+                select type (y => c%arena%entries(b)%node)
+                type is (literal_node)
+                    if (.not. allocated(x%value) .or. .not. allocated(y%value)) return
+                    if (verify(trim(x%value), '0123456789') /= 0) return
+                    if (verify(trim(y%value), '0123456789') /= 0) return
+                    read (x%value, *, iostat=ios1) va
+                    read (y%value, *, iostat=ios2) vb
+                    apart = ios1 == 0 .and. ios2 == 0 .and. va /= vb
+                class default
+                    continue
+                end select
+            class default
+                continue
+            end select
+        end function apart
+    end function uniform_references
+
+    recursive logical function same_expr(c, a, b) result(same)
+        !! a and b are the same expression: equal names, literals, operators
+        !! and references.
+        type(file_ctx_t), intent(in) :: c
+        integer, intent(in) :: a, b
+        integer :: j
+
+        same = .false.
+        if (a == b) then
+            same = .true.
+            return
+        end if
+        if (.not. has(c, a) .or. .not. has(c, b)) return
+        select type (x => c%arena%entries(a)%node)
+        type is (identifier_node)
+            select type (y => c%arena%entries(b)%node)
+            type is (identifier_node)
+                same = lower(x%name) == lower(y%name)
+            class default
+                continue
+            end select
+        type is (literal_node)
+            select type (y => c%arena%entries(b)%node)
+            type is (literal_node)
+                if (allocated(x%value) .and. allocated(y%value)) &
+                    same = trim(x%value) == trim(y%value)
+            class default
+                continue
+            end select
+        type is (binary_op_node)
+            select type (y => c%arena%entries(b)%node)
+            type is (binary_op_node)
+                if (.not. allocated(x%operator) .or. .not. allocated(y%operator)) return
+                if (trim(x%operator) /= trim(y%operator)) return
+                if ((x%left_index > 0) .neqv. (y%left_index > 0)) return
+                if (x%left_index > 0) then
+                    if (.not. same_expr(c, x%left_index, y%left_index)) return
+                end if
+                same = same_expr(c, x%right_index, y%right_index)
+            class default
+                continue
+            end select
+        type is (call_or_subscript_node)
+            select type (y => c%arena%entries(b)%node)
+            type is (call_or_subscript_node)
+                if (lower(x%name) /= lower(y%name)) return
+                if (x%base_expr_index > 0 .or. y%base_expr_index > 0) return
+                if (.not. allocated(x%arg_indices) .or. .not. allocated(y%arg_indices)) &
+                    return
+                if (size(x%arg_indices) /= size(y%arg_indices)) return
+                do j = 1, size(x%arg_indices)
+                    if (.not. same_expr(c, arg_value(c, x%arg_indices(j)), &
+                        arg_value(c, y%arg_indices(j)))) return
+                end do
+                same = .true.
+            class default
+                continue
+            end select
+        class default
+            continue
+        end select
+    end function same_expr
 
     subroutine array_references(c, r, name, refs, whole)
         !! Element and section references to array name inside the parallel
