@@ -1545,6 +1545,14 @@ contains
         end do
         if (first < 1 .or. last <= first) return
         do l = first + 1, last
+            ! Text from an include file or behind a preprocessor condition is
+            ! not in this AST as it will be compiled.
+            text = adjustl(lower(c%lines(l)%s))
+            if (index(text, '#') == 1 .or. index(text, 'include ') == 1 .or. &
+                index(text, "include'") == 1 .or. index(text, 'include"') == 1) then
+                p%sound = .false.
+                return
+            end if
             text = ' '//code_words(c%lines(l)%s)//' '
             if (len_trim(text) == 0) cycle
             if (index(text, ' end ') == 1 .or. index(text, ' contains ') == 1 .or. &
