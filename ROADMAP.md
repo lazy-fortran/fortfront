@@ -14,7 +14,7 @@ safety analysis.
 | Present | New |
 |---|---|
 | tree of classes with `select type` in nearly 1,000 places | one record type in one array: kind, children, type, symbol, place in the source |
-| parser 32,000 code lines | one procedure per rule of the standard's grammar, tables for statements and operators |
+| lexer and parser 34,000 lines | the syntax rules of the standard as data, one parser of 600 lines that follows them ([frontend](frontend/README.md)) |
 | checks in FortFront and again in ffc | all checks here, one procedure per rule of the standard, with its number in the message |
 | several interfaces for tools, compiler and transformations | one interface: tree, symbols, types, diagnostics, comments |
 | inference by separate passes over text and tree | the same pass that determines types also fills in missing declarations |
@@ -48,6 +48,7 @@ all services.
 ## Steps
 
 1. Core language and features of the FortOS kernel, together with step 1 of ffc.
+   Tokens and tree are done for all of Fortran 2023. Names, types and checks follow.
 2. Fortran 2023 by area, in the order of ffc.
 3. Lazy Fortran and the printer.
 4. The safety analysis moves to the new tree with the same findings. fluff, fo and fortad change to the new
