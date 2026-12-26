@@ -50,6 +50,7 @@ contains
         type(parser_state_t), intent(inout) :: parser
         type(type_specifier_t), intent(inout) :: type_spec
         type(token_t) :: token
+        integer :: digits, status
 
         if (parser%is_at_end()) return
 
@@ -75,7 +76,12 @@ contains
             type_spec%character_length_expr = "*"
         case default
             if (token%kind == TK_NUMBER) then
-                read (token%text, *) type_spec%kind_value
+                ! Digits with a kind (3_4) are an integer too. What is no integer stays
+                ! unread and is reported by the caller.
+                digits = scan(token%text//"_", "_") - 1
+                if (verify(token%text(1:digits), "0123456789") /= 0) return
+                read (token%text(1:digits), *, iostat=status) type_spec%kind_value
+                if (status /= 0) return
                 type_spec%has_kind = .true.
                 token = parser%consume()
                 type_spec%has_character_length = .true.

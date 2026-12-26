@@ -20,7 +20,6 @@ This directory handles parsing of all Fortran declaration constructs: type speci
 | parser_type_spec_attributes_mod.f90 | Type spec attribute handling |
 | parser_type_spec_result_mod.f90 | Function result type specification |
 | parser_type_spec_tokens_mod.f90 | Type spec token utilities |
-| parser_type_definitions.f90 | Type definition statements |
 | parser_type_hooks.f90 | Type definition extension points |
 | parser_dimension_statements_module.f90 | Dimension statement parsing |
 | parser_parameter_handling.f90 | Parameter statement parsing (`parameter :: pi = 3.14`) |
