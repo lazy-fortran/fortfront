@@ -1,8 +1,0 @@
-program main
-    implicit none
-    integer :: x, y, z
-    x = 5
-    y = 10
-    z = x + y
-    print *, z
-end program main

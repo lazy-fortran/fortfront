@@ -1,9 +1,0 @@
-program main
-    implicit none
-    character(len=5) :: str1, str2
-    character(len=11) :: result
-    str1 = "Hello"
-    str2 = "World"
-    result = str1 //" " //str2
-    print *, result
-end program main

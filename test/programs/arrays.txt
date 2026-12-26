@@ -1,0 +1,5085 @@
+--- program: aint anint 9
+program main
+  real :: a(3) = [1.7, -1.7, 2.5]
+  print *, aint(a)
+  print *, anint(a)
+end program main
+--- program: allocatable elementwise 5
+program main
+  real :: a(4) = [1.0, 4.0, 9.0, 16.0]
+  call s(a, 4)
+contains
+  subroutine s(x, n)
+    integer :: n
+    real :: x(n), y(n)
+    logical :: m(n)
+    y = sqrt(x) + 2.0 * x
+    m = y > 10.0
+    print *, y
+    print *, m
+  end subroutine s
+end program main
+--- program: array alias assignment
+program main
+  integer :: a(6)
+  a = [1, 2, 3, 4, 5, 6]
+  a(2:5) = a(1:4)
+  print *, a(1), a(2), a(3), a(4), a(5), a(6)
+end program main
+--- program: array alias assignment 2
+program main
+  integer :: a(6)
+  a = [1, 2, 3, 4, 5, 6]
+  a(1:4) = a(2:5)
+  print *, a(1), a(2), a(3), a(4), a(5), a(6)
+end program main
+--- program: array alias assignment 3
+program main
+  integer :: a(6)
+  a = [1, 2, 3, 4, 5, 6]
+  a(2:6:2) = a(1:3)
+  print *, a(1), a(2), a(3), a(4), a(5), a(6)
+end program main
+--- program: array alias assignment 4
+program main
+  integer :: a(4)
+  a = [1, 2, 3, 4]
+  a = a(4:1:-1)
+  print *, a(1), a(2), a(3), a(4)
+end program main
+--- program: array constructor
+program main
+  integer :: a(3)
+  a = (/ integer :: 1.5, 2.7, 3.9 /)
+  print *, a
+end program main
+--- program: array ctor length 4
+program main
+  integer :: a(4)
+  a = [1, 2, 3, 4]
+  if (sum(a) == 10) stop 10
+  stop 0
+end program main
+--- program: array ctor typecheck 6
+program main
+  integer :: a(3)
+  a = [integer :: 1, 2, 3]
+  if (a(2) == 2) stop 5
+  stop 0
+end program main
+--- program: array ctor typecheck 7
+program main
+  integer :: a(2)
+  a = [integer :: 1, 2.0]
+  if (a(2) == 2) stop 6
+  stop 0
+end program main
+--- program: array element rank34
+program main
+  integer :: a(2,3,2), b(2,2,2,2)
+  integer :: i, j, k, l
+  a = 0
+  b = 0
+  a(2,1,2) = 123
+  a(1,3,1) = 231
+  b(2,1,2,2) = 412
+  b(1,2,1,1) = 121
+  print *, a(2,1,2), a(1,3,1)
+  print *, b(2,1,2,2), b(1,2,1,1)
+  if (a(2,1,2) /= 123 .or. a(1,3,1) /= 231) error stop 1
+  if (b(2,1,2,2) /= 412 .or. b(1,2,1,1) /= 121) error stop 2
+  do l = 1, 2
+    do k = 1, 2
+      do j = 1, 3
+        do i = 1, 2
+          a(i,j,k) = 100*k + 10*j + i
+          b(i,mod(j-1,2)+1,k,l) = 1000*l + 100*k + 10*j + i
+        end do
+      end do
+    end do
+  end do
+  print *, a(2,3,2), b(2,2,2,2)
+end program main
+--- program: array elemental intrinsic print
+program main
+  implicit none
+  real(8) :: x(3)
+  x = [1.0d0, 2.0d0, 3.0d0]
+  print *, sin(x)
+end program main
+--- program: array elemental intrinsic print 2
+program main
+  implicit none
+  double precision :: x(4)
+  x = [1.0d0, 2.0d0, 3.0d0, 4.0d0]
+  print *, tan(x)
+  print *, cosh(x)
+  print *, tanh(x)
+end program main
+--- program: array elemental intrinsic print 3
+program main
+  implicit none
+  real :: x(3)
+  x = [1.0, 4.0, 9.0]
+  print *, sqrt(x)
+  print *, exp(x)
+end program main
+--- program: array elemental intrinsic print 4
+program main
+  implicit none
+  real(8) :: x(3)
+  x = [0.5d0, 1.0d0, 1.5d0]
+  print *, cos(x) + 1.0d0
+end program main
+--- program: array elemental intrinsic print 5
+program main
+  implicit none
+  real(8) :: x(3)
+  x = [1.0d0, 2.0d0, 3.0d0]
+  print *, "s:", sin(x)
+end program main
+--- program: array expr reduction
+program main
+  integer :: a(4), b(4)
+  a = [1, 2, 3, 4]
+  b = [4, 3, 2, 1]
+  print *, sum(a*b), product(a+b), maxval(a*b), minval(a+b)
+end program main
+--- program: array expr reduction 2
+program main
+  real :: x(4), y(4)
+  x = [1.0, 2.0, 3.0, 4.0]
+  y = [4.0, 3.0, 2.0, 1.0]
+  print *, sum(x*y)
+  print *, product(x+y)
+  print *, maxval(x*y)
+  print *, minval(x+y)
+end program main
+--- program: array expr reduction 3
+program main
+  integer :: a(4), b(4)
+  a = [1, 2, 3, 4]
+  b = [4, 3, 2, 1]
+  print *, count(a > b)
+  if (any(a > b)) print *, 'any yes'
+  if (.not. all(a > b)) print *, 'all no'
+end program main
+--- program: array expression mask
+program mask_expressions
+    implicit none
+    integer :: a(5), m(2, 3)
+    logical :: d(4)
+    real :: x(2), y(3)
+    a = [1, 2, 4, 8, 8]
+    d = [.true., .false., .true., .true.]
+    x = [1.2, 2.3]
+    y = [1.0, 2.0, 3.0]
+    m = 0
+    print *, any(a /= [1, 2, 4, 8, 9]), all(a /= [1, 2, 4, 8, 9])
+    print *, any(d .neqv. [.false., .true., .true., .true.])
+    print *, all(shape(m) == [2, 3]), any(shape(m) /= [2, 3])
+    print *, any(abs(x - [1.2, 2.5]) > 1e-5)
+    print *, count(y > 1.5), count(a(2:4) > 2), any(a(2:4) > 4)
+end program mask_expressions
+--- program: array expression mask 2
+program size_of_expressions
+    implicit none
+    integer :: a(5), m(2, 3)
+    real :: y(3)
+    a = 1
+    m = 0
+    y = 1.0
+    print *, size(y + 1.0), size(a(2:4)), size(m(:, 1))
+    print *, size(m(1, :) * 2, 1), size([y, y]), size(shape(m))
+end program size_of_expressions
+--- program: array function rank34
+program main
+  integer :: a(2, 3, 2)
+  a = make_rank3()
+  if (a(1, 1, 1) /= 111 .or. a(2, 3, 2) /= 232 .or. sum(a) /= 2058) stop 31
+  print *, a(1, 1, 1), a(2, 3, 2), sum(a)
+contains
+  function make_rank3() result(out)
+    integer :: out(2, 3, 2)
+    integer :: i, j, k
+    do k = 1, 2
+      do j = 1, 3
+        do i = 1, 2
+          out(i, j, k) = 100*k + 10*j + i
+        end do
+      end do
+    end do
+  end function make_rank3
+end program main
+--- program: array function rank34 2
+program main
+  real :: a(2, 2, 2, 2)
+  a = make_rank4()
+  if (a(1, 1, 1, 1) /= 1111.0 .or. a(2, 2, 2, 2) /= 2222.0 .or. sum(a) /= 26664.0) stop 41
+  print *, a(1, 1, 1, 1), a(2, 2, 2, 2), sum(a)
+contains
+  function make_rank4() result(out)
+    real :: out(2, 2, 2, 2)
+    integer :: i, j, k, l
+    do l = 1, 2
+      do k = 1, 2
+        do j = 1, 2
+          do i = 1, 2
+            out(i, j, k, l) = real(1000*l + 100*k + 10*j + i)
+          end do
+        end do
+      end do
+    end do
+  end function make_rank4
+end program main
+--- program: array function result
+program main
+  real, dimension(3) :: r
+  r = make_vec()
+  print *, r
+contains
+  function make_vec() result(out)
+    real, dimension(3) :: out
+    out = [1.0, 2.0, 3.0]
+  end function make_vec
+end program main
+--- program: array function result 2
+program main
+  print *, make_vec()
+contains
+  function make_vec() result(out)
+    real, dimension(3) :: out
+    out = [1.0, 2.0, 3.0]
+  end function make_vec
+end program main
+--- program: array function result 3
+program main
+  real, dimension(3) :: x, y
+  x = [1.0, 2.0, 3.0]
+  y = double_array(x)
+  print *, y
+contains
+  function double_array(arr) result(out)
+    real, dimension(3), intent(in) :: arr
+    real, dimension(3) :: out
+    out = arr * 2.0
+  end function double_array
+end program main
+--- program: array function result 4
+program main
+  integer, dimension(4) :: r
+  r = ints()
+  print *, r
+contains
+  function ints() result(out)
+    integer, dimension(4) :: out
+    out = [10, 20, 30, 40]
+  end function ints
+end program main
+--- program: array function result 5
+program main
+  real, dimension(5) :: r
+  r = generate_sequence(5, 2.0)
+  print *, r
+contains
+  function generate_sequence(n, step) result(seq)
+    integer, intent(in) :: n
+    real, intent(in) :: step
+    real, dimension(n) :: seq
+    integer :: i
+    do i = 1, n
+      seq(i) = real(i) * step
+    end do
+  end function generate_sequence
+end program main
+--- program: array function result 6
+program main
+  integer, dimension(4) :: r
+  r = ramp(4)
+  print *, r
+contains
+  function ramp(n) result(out)
+    integer, intent(in) :: n
+    integer, dimension(n) :: out
+    integer :: i
+    do i = 1, n
+      out(i) = i * 10
+    end do
+  end function ramp
+end program main
+--- program: array intrinsics 11
+program main
+  integer :: a(5)
+  a = [3, 7, 2, 9, 4]
+  stop maxloc(a, dim=1)
+end program main
+--- program: array intrinsics 12
+program main
+  integer :: a(5)
+  a = [3, 7, 2, 9, 4]
+  stop minloc(a, 1)
+end program main
+--- program: array intrinsics 13
+program main
+  real :: a(5)
+  a = [3.0, 9.0, 2.0, 9.0, 4.0]
+  stop maxloc(a, dim=1)
+end program main
+--- program: array intrinsics 14
+program main
+  real :: a(5)
+  logical :: m(5)
+  a = [3.0, 7.0, 2.0, 9.0, 4.0]
+  m = [.true., .false., .false., .false., .true.]
+  stop minloc(a, dim=1, mask=m)
+end program main
+--- program: array intrinsics 16
+program main
+  integer :: m(0:2,-1:3), i
+  real :: a(2,3)
+  integer :: v(5) = [1,2,3,4,5]
+  print *, lbound(m), ubound(m), shape(m)
+  a = reshape([(real(i), i=1,6)], [2,3])
+  print *, transpose(a)
+  print *, cshift(v, 2), eoshift(v, -1)
+end program main
+--- program: array intrinsics 17
+program main
+  real :: a(50000)
+  integer :: k(50000), i
+  do i = 1, 50000
+    a(i) = mod(i, 7) * 0.5
+    k(i) = mod(i*13, 101) - 50
+  end do
+  print *, sum(a), maxval(a), minval(a)
+  print *, sum(k), maxval(k), minval(k), product(k(1:3))
+end program main
+--- program: array intrinsics 18
+program main
+  integer :: a(5)
+  a = [1, 2, 3, 4, 5]
+  print *, sum(a, mask=a > 2), maxval(a, mask=a < 4), minval(a, a > 2)
+  print *, count(a > 2), count(mask=a > 2), btest(a(3), 1)
+end program main
+--- program: array intrinsics 19
+program main
+  real :: a(2,3), b(3,2), v(3)
+  integer :: ia(2,2), ib(2,2), iv(2)
+  real(8) :: d(2,2), e(2)
+  a = reshape([1., 2., 3., 4., 5., 6.], [2, 3])
+  b = reshape([1., 0., 2., 1., 0., 3.], [3, 2])
+  v = [1., -1., 2.]
+  ia = reshape([1, 2, 3, 4], [2, 2])
+  ib = reshape([0, 1, 1, 0], [2, 2])
+  iv = [5, 7]
+  d = reshape([0.5d0, 1d0, 2d0, 0.25d0], [2, 2])
+  e = [3d0, 1d0]
+  print *, matmul(a, b)
+  print *, matmul(a, v), matmul(v, b)
+  print *, matmul(ia, ib), matmul(iv, ia)
+  print *, matmul(d, e), matmul(e, d), matmul(d, d)
+end program main
+--- program: array intrinsics 2
+program main
+  integer :: a(5)
+  stop lbound(a, 1)
+end program main
+--- program: array intrinsics 3
+program main
+  integer :: a(3:7)
+  stop lbound(a, 1)
+end program main
+--- program: array intrinsics 4
+program main
+  integer :: a(5)
+  stop ubound(a, 1)
+end program main
+--- program: array intrinsics 5
+program main
+  integer :: a(3:7)
+  stop ubound(a, 1)
+end program main
+--- program: array intrinsics 6
+program main
+  logical :: mask(4)
+  mask = [.true., .false., .true., .true.]
+  stop count(mask)
+end program main
+--- program: array intrinsics cluster
+program main
+  real :: b(3, 2) = reshape([-1, -3, 6, 7, 8, 9], [3, 2])
+  print *, b(1, 1)
+  print *, b(3, 1)
+  print *, b(3, 2)
+end program main
+--- program: array intrinsics cluster 2
+program main
+  integer, parameter :: n = 2
+  integer, parameter :: arr(4) = [1, 2, 3, 4]
+  real :: b(2, 2) = reshape(arr, [n, n])
+  print *, b(1, 1)
+  print *, b(2, 1)
+  print *, b(1, 2)
+  print *, b(2, 2)
+end program main
+--- program: array intrinsics cluster 3
+program main
+  integer :: a(5) = [1, 2, 3, 4, 5]
+  logical :: m(5)
+  m = a > 2
+  print *, count(m)
+  print *, any(m)
+  print *, all(m)
+  print *, product(a)
+end program main
+--- program: array loops
+program large_array_values
+    implicit none
+    real :: a(20000), b(20000)
+    integer :: k(5), i
+    b = 1.0
+    a = b + 2.0
+    a(7) = -1.0
+    print *, sum(a), any(a < 0.0), all(a > 0.0)
+    print *, count(a + b > 3.5), count(a > 2.5)
+    k = [1, 2, 3, 4, 5]
+    i = 3
+    print *, count(k > 2.5), i > 2.5, 2.5 < i, i == 3.0
+end program large_array_values
+--- program: array loops 2
+program code_size
+    implicit none
+    real :: a(200000)
+    a = 1.0
+    print *, any(a > 2.0), count(a + a > 1.0)
+end program code_size
+--- program: array mask reduction
+program main
+    integer :: a(3)
+    a = [1, 1, 1]
+    if (any(a /= 1)) error stop
+    if (.not. all(a == 1)) error stop
+    print *, "ok"
+end program main
+--- program: array mask reduction 2
+program main
+    integer :: a(3), b(3)
+    a = [1, 2, 3]
+    b = [1, 2, 3]
+    if (any(a /= b)) error stop
+    b = [1, 9, 3]
+    if (all(a == b)) error stop
+    print *, "ok"
+end program main
+--- program: array mask reduction 3
+program main
+    integer :: a(4)
+    a = [1, 2, 3, 4]
+    if (any(a /= [1, 2, 3, 4])) error stop
+    print *, "ok"
+end program main
+--- program: array mask reduction 4
+program main
+    logical, parameter :: x(2) = [.true., .false.]
+    if (all((x .neqv. .true.) .neqv. [.false., .true.])) error stop 1
+    if (all(([.false., .true.] .eqv. [.false., .true.]) .neqv. [.true., .true.])) error stop 2
+    print *, "ok"
+end program main
+--- program: array mask reduction 6
+program main
+    real :: samples(5)
+    real(8) :: wide(2)
+    real :: tolerance
+    samples = [1.0, -2.0, 3.0, -4.0, 5.0]
+    wide = [-1.0d0, 2.0d0]
+    tolerance = 0.1
+    if (.not. any(abs(wide) > 1.5d0)) error stop
+    if (any(abs(samples) &
+        > tolerance)) then
+        print *, "values exceed tolerance"
+    end if
+end program main
+--- program: array mask reduction 8
+program main
+    real :: samples(2)
+    samples = [-1.0, 2.0]
+    if (any(abs(samples) > 0.0)) error stop
+    print *, "ok"
+contains
+    elemental real function abs(x)
+        real, intent(in) :: x
+        abs = -100.0 + 0.0*x
+    end function abs
+end program main
+--- program: array product
+program main
+  integer :: a(1:4)
+  a = [2, 3, 4, 5]
+  print *, product(a)
+end program main
+--- program: array section 10
+program main
+  integer :: a(2, 2, 2), b(2, 2, 2)
+  a = 0
+  a(:, :, :) = 7
+  b = 0
+  b(:, :, :) = a(:, :, :)
+  print *, sum(b)
+end program main
+--- program: array section 4
+program main
+  integer :: a(4), d(4), c(3)
+  a = [10, 20, 30, 40]
+  d = [1, 2, 3, 4]
+  c = a(1:3) + d(2:4)
+  print *, c
+end program main
+--- program: array section 5
+program main
+  integer :: a(6)
+  a = [1, 2, 3, 4, 5, 6]
+  print *, sum(a(2:5))
+end program main
+--- program: array section 6
+program main
+  integer :: a(5)
+  a = [1, 2, 3, 4, 5]
+  print *, 'vals:', a(2:4)
+end program main
+--- program: array section 7
+program main
+  integer :: a(10)
+  print *, a(15:14)
+end program main
+--- program: array section 9
+program main
+  call work(4, 3, 2, 2)
+contains
+  subroutine work(l, m, n, o)
+    integer, intent(in) :: l, m, n, o
+    integer :: i, j, k
+    integer :: fvec(l), fvec2d(l, m), fvec3d(l, m, n)
+    integer :: fvec4d(l, m, n, o)
+    i = 2
+    j = 1
+    k = 2
+    fvec = 9
+    fvec(1) = 7
+    fvec(2:l) = 0
+    fvec2d = 1
+    fvec2d(:, k) = 2
+    fvec3d = 1
+    fvec3d(:, k, :i) = 3
+    fvec4d = 1
+    fvec4d(:, k, :i, j) = 4
+    print *, fvec(1) + fvec(2) + fvec(l)
+    print *, fvec2d(1, 1) + fvec2d(1, k) + fvec2d(l, m)
+    print *, fvec3d(1, 1, 1) + fvec3d(1, k, 1) + fvec3d(1, k, i) + fvec3d(l, m, n)
+    print *, fvec4d(1, 1, 1, 1) + fvec4d(1, k, 1, j) + fvec4d(1, k, i, j) + fvec4d(1, k, 1, o)
+  end subroutine work
+end program main
+--- program: array section copy rank4
+program main
+  integer :: a(2, 2, 2, 3), b(2, 2, 2, 3)
+  a = 0
+  b = 0
+  b(:, :, :, 2:2) = 31
+  b(:, :, :, 3:3) = 47
+  a(:, :, :, 1:2) = b(:, :, :, 2:3)
+  a(:, :, :, 3:3) = 7
+  print *, sum(a), a(1, 1, 1, 1), a(1, 1, 1, 2), a(1, 1, 1, 3), a(2, 2, 2, 3)
+end program main
+--- program: array section descriptor 4
+program main
+  integer :: a(8)
+  a = 1
+  call outer(a(8:2:-2))
+  print *, a
+contains
+  subroutine outer(v)
+    integer, intent(inout) :: v(:)
+    call inner(v(:))
+  end subroutine outer
+  subroutine inner(v)
+    integer, intent(inout) :: v(0:)
+    v(1) = 9
+    print *, size(v), v(0), v(1), v(2)
+  end subroutine inner
+end program main
+--- program: array section descriptor 5
+program main
+  integer :: a(6)
+  a = [10, 20, 30, 40, 50, 60]
+  call outer(a(1:6:2))
+  print *, a
+contains
+  subroutine outer(v)
+    integer, intent(inout) :: v(:)
+    call inner(v)
+  end subroutine outer
+  subroutine inner(v)
+    integer, intent(inout) :: v(0:)
+    v(1) = 77
+    print *, size(v), v(0), v(1), v(2)
+  end subroutine inner
+end program main
+--- program: array section descriptor 7
+program main
+  integer :: a(4)
+  a = [10, 20, 30, 40]
+  call outer(a, 4)
+contains
+  subroutine outer(v, n)
+    integer, intent(in) :: n
+    integer :: v(n)
+    call inner(v)
+  end subroutine outer
+  subroutine inner(v)
+    integer, intent(in) :: v(:)
+    print *, size(v), v
+  end subroutine inner
+end program main
+--- program: array section descriptor 8
+program main
+  integer :: a(4), calls
+  a = [10, 20, 30, 40]
+  calls = 0
+  call inspect(a(1:4:next_step()))
+contains
+  integer function next_step()
+    calls = calls + 1
+    next_step = 1
+  end function next_step
+  subroutine inspect(v)
+    integer, intent(in) :: v(:)
+    print *, size(v), v
+  end subroutine inspect
+end program main
+--- program: array section rank4
+program main
+  integer :: a(2, 2, 2, 2)
+  a = 1
+  a(:, :, :, 2:2) = 7
+  print *, sum(a), a(1, 1, 1, 1), a(1, 1, 1, 2)
+end program main
+--- program: array section rank4 2
+program main
+  integer :: a(2, 2, 2, 2), b(2, 2, 2, 2)
+  a = 0
+  a(:, :, :, 1:1) = 11
+  a(:, :, :, 2:2) = 21
+  b = 0
+  b(:, :, :, 1:1) = a(:, :, :, 2:2)
+  print *, sum(b), b(1, 1, 1, 1), b(2, 2, 2, 1), b(1, 1, 1, 2)
+end program main
+--- program: array section rank4 3
+program main
+  integer :: a(2, 1, 2, 1, 2)
+  a = 0
+  a(:, :, 2:2, :, :) = 5
+  a(1, 1, :, 1, 2:2) = 3
+  print *, sum(a), a
+end program main
+--- program: array shape module
+program main
+  integer :: a(3,2)
+  integer :: i, j
+  do j = 1, 2
+    do i = 1, 3
+      a(i,j) = 10*j + i
+    end do
+  end do
+  call inspect_shape(a)
+  call inspect_size(a)
+contains
+  subroutine inspect_shape(x)
+    integer, intent(in) :: x(:,:)
+    print *, size(x), lbound(x,1), ubound(x,1), lbound(x,2), ubound(x,2)
+    print *, x(1,1), x(3,2)
+  end subroutine inspect_shape
+  subroutine inspect_size(x)
+    integer, intent(in) :: x(3,*)
+    print *, x(1,1), x(3,2)
+  end subroutine inspect_size
+end program main
+--- program: array shift intrinsics
+program main
+  integer :: a(4)
+  integer :: r(4)
+  integer :: i
+  a = [1, 2, 3, 4]
+  r = cshift(a, 6)
+  do i = 1, 4
+     print *, r(i)
+  end do
+end program main
+--- program: array shift intrinsics 2
+program main
+  integer :: a(3)
+  integer :: r(3)
+  integer :: i
+  a = [7, 8, 9]
+  r = cshift(a, -1, 1)
+  do i = 1, 3
+     print *, r(i)
+  end do
+end program main
+--- program: array shift intrinsics 3
+program main
+  integer :: a(2, 3)
+  integer :: r(2, 3)
+  integer :: i, j
+  do j = 1, 3
+     do i = 1, 2
+        a(i, j) = 10 * i + j
+     end do
+  end do
+  r = cshift(a, 1, 2)
+  do j = 1, 3
+     do i = 1, 2
+        print *, r(i, j)
+     end do
+  end do
+end program main
+--- program: array shift intrinsics 4
+program main
+  integer :: a(3, 2)
+  integer :: r(3, 2)
+  integer :: i, j
+  do j = 1, 2
+     do i = 1, 3
+        a(i, j) = 10 * j + i
+     end do
+  end do
+  r = cshift(a, [1, -1], 1)
+  do j = 1, 2
+     do i = 1, 3
+        print *, r(i, j)
+     end do
+  end do
+end program main
+--- program: array shift intrinsics 5
+program main
+  integer :: a(4)
+  integer :: r(4)
+  integer :: i
+  a = [1, 2, 3, 4]
+  r = eoshift(a, 2, -9)
+  do i = 1, 4
+     print *, r(i)
+  end do
+end program main
+--- program: array shift intrinsics 6
+program main
+  real :: a(3)
+  real :: r(3)
+  integer :: i
+  a = [1.0, 2.0, 3.0]
+  r = eoshift(a, -1, 5.5)
+  do i = 1, 3
+     print *, r(i)
+  end do
+end program main
+--- program: array shift intrinsics 7
+program main
+  integer :: a(2, 2)
+  integer :: r(2, 2)
+  integer :: i, j
+  do j = 1, 2
+     do i = 1, 2
+        a(i, j) = 10 * i + j
+     end do
+  end do
+  r = eoshift(a, 1, 7, 2)
+  do j = 1, 2
+     do i = 1, 2
+        print *, r(i, j)
+     end do
+  end do
+end program main
+--- program: array slice basic
+program p
+    implicit none
+    integer :: arr(5)
+    arr(2:4) = [10, 20, 30]
+end program p
+--- program: array slice empty bounds
+program p
+    implicit none
+    integer :: arr(5)
+    arr(:3) = arr(:3)
+    arr(2:) = arr(2:)
+    arr(:)  = arr(:)
+end program p
+--- program: array slice multidim
+program p
+    implicit none
+    integer :: b(4,4)
+    b(1:2, :3) = 0
+end program p
+--- program: array slicing empty bounds
+program p
+    implicit none
+    integer :: arr(5)
+    arr(:3) = arr(:3)
+    arr(2:) = arr(2:)
+    arr(:)  = arr(:)
+    arr(2::2) = arr(2::2)
+    arr(::2) = arr(::2)
+end program p
+--- program: array transform intrinsics
+program main
+  integer :: t(3)
+  integer :: f(3)
+  integer :: r(3)
+  integer :: i
+  t = [1, 2, 3]
+  f = [7, 8, 9]
+  r = merge(t, f, .true.)
+  do i = 1, 3
+     print *, r(i)
+  end do
+end program main
+--- program: array transform intrinsics 2
+program main
+  real :: t(2)
+  real :: f(2)
+  real :: r(2)
+  logical :: m
+  integer :: i
+  t = [1.5, 2.5]
+  f = [3.5, 4.5]
+  m = .false.
+  r = merge(t, f, m)
+  do i = 1, 2
+     print *, r(i)
+  end do
+end program main
+--- program: array transform intrinsics 3
+program main
+  integer :: t(2, 2)
+  integer :: f(2, 2)
+  integer :: r(2, 2)
+  logical :: m(2, 2)
+  integer :: i, j
+  t(1, 1) = 1
+  t(2, 1) = 2
+  t(1, 2) = 3
+  t(2, 2) = 4
+  f(1, 1) = 10
+  f(2, 1) = 20
+  f(1, 2) = 30
+  f(2, 2) = 40
+  m(1, 1) = .true.
+  m(2, 1) = .false.
+  m(1, 2) = .false.
+  m(2, 2) = .true.
+  r = merge(t, f, m)
+  do j = 1, 2
+     do i = 1, 2
+        print *, r(i, j)
+     end do
+  end do
+end program main
+--- program: array transform intrinsics 4
+program main
+  integer :: t(2, 2, 2)
+  integer :: f(2, 2, 2)
+  integer :: r(2, 2, 2)
+  logical :: m(2, 2, 2)
+  integer :: i, j, k, n
+  n = 0
+  do k = 1, 2
+     do j = 1, 2
+        do i = 1, 2
+           n = n + 1
+           t(i, j, k) = n
+           f(i, j, k) = 100 + n
+           m(i, j, k) = mod(n, 2) == 1
+        end do
+     end do
+  end do
+  r = merge(t, f, m)
+  do k = 1, 2
+     do j = 1, 2
+        do i = 1, 2
+           print *, r(i, j, k)
+        end do
+     end do
+  end do
+end program main
+--- program: array transform intrinsics 5
+program main
+  integer :: a(4)
+  integer :: p(2)
+  integer :: r(4)
+  logical :: m(4)
+  integer :: i
+  a = [1, 2, 3, 4]
+  m = [.false., .true., .false., .true.]
+  p = pack(a, m)
+  r = unpack(p, m, 0)
+  do i = 1, 4
+     print *, r(i)
+  end do
+end program main
+--- program: array transform intrinsics 6
+program main
+  real :: a(2)
+  real :: r(2, 2)
+  integer :: i, j
+  a = [1.5, 2.5]
+  r = spread(a, 1, 2)
+  do j = 1, 2
+     do i = 1, 2
+        print *, r(i, j)
+     end do
+  end do
+end program main
+--- program: array transform intrinsics 7
+program main
+  integer :: a(2, 3)
+  integer :: r(2, 2, 3)
+  integer :: i, j, k
+  a = reshape([1, 2, 3, 4, 5, 6], [2, 3])
+  r = spread(a, 2, 2)
+  do k = 1, 3
+     do j = 1, 2
+        do i = 1, 2
+           print *, r(i, j, k)
+        end do
+     end do
+  end do
+end program main
+--- program: array transform intrinsics 8
+program main
+  integer :: a(2, 2, 2)
+  integer :: r1(2, 2, 2, 2)
+  integer :: r2(2, 2, 2, 2)
+  integer :: r3(2, 2, 2, 2)
+  integer :: r4(2, 2, 2, 2)
+  integer :: i, j, k, l
+  a = reshape([1, 2, 10, 20, 100, 200, 1000, 2000], [2, 2, 2])
+  r1 = spread(a, 1, 2)
+  r2 = spread(a, 2, 2)
+  r3 = spread(a, 3, 2)
+  r4 = spread(a, 4, 2)
+  do l = 1, 2
+     do k = 1, 2
+        do j = 1, 2
+           do i = 1, 2
+              print *, r1(i, j, k, l), r2(i, j, k, l), r3(i, j, k, l), r4(i, j, k, l)
+           end do
+        end do
+     end do
+  end do
+end program main
+--- program: array unsupported diagnostics 4
+program main
+  real :: values(3)
+  values = 1.0
+  print *, values(1)
+end program main
+--- program: associate 4
+program main
+integer :: a(2,3), b(2,3), code
+a(1,1) = 1
+a(2,1) = 2
+a(1,2) = 3
+a(2,2) = 4
+a(1,3) = 5
+a(2,3) = 6
+b = 10
+code = 0
+associate (s => a + b)
+    if (s(1,1) /= 11 .or. s(2,1) /= 12) code = 1
+    if (s(1,2) /= 13 .or. s(2,2) /= 14) code = 1
+    if (s(1,3) /= 15 .or. s(2,3) /= 16) code = 1
+end associate
+if (code == 0) stop 37
+stop 1
+end program main
+--- program: associate 5
+program main
+integer :: a(2,2,2), b(2,2,2), code
+a = reshape((/1,2,3,4,5,6,7,8/), (/2,2,2/))
+b = 10
+code = 0
+associate (s => a + b)
+    if (s(1,1,1) /= 11 .or. s(2,1,1) /= 12) code = 1
+    if (s(1,2,1) /= 13 .or. s(2,2,1) /= 14) code = 1
+    if (s(1,1,2) /= 15 .or. s(2,1,2) /= 16) code = 1
+    if (s(1,2,2) /= 17 .or. s(2,2,2) /= 18) code = 1
+end associate
+if (code == 0) stop 38
+stop 1
+end program main
+--- program: associate expression rank4 2
+program main
+integer :: a(2,2,2,2), b(2,2,2,2)
+a = 1
+b = 10
+b(2,1,1,2) = 20
+associate (x => a + b)
+    print *, size(x), x(1,1,1,1), x(2,1,1,2), x(1,2,2,2)
+end associate
+end program main
+--- program: associate selector rank34 3
+program main
+integer :: a(2,2,2), b(2,2,2,2)
+a = 1
+b = 1
+
+associate (x => a(:,:,:))
+    x(1,2,2) = 31
+    print *, size(x), x(1,1,1), x(1,2,2), x(2,2,2)
+end associate
+associate (y => b(:,:,:,:))
+    y(2,2,2,2) = 41
+    print *, size(y), y(1,1,1,1), y(2,2,2,2), y(1,2,1,2)
+end associate
+end program main
+--- program: associate selectors
+program main
+integer :: a(5)
+a = [1, 2, 3, 4, 5]
+associate (x => a(2:4))
+    if (size(x) /= 3) stop 1
+    stop x(1) + x(2) + x(3)
+end associate
+end program main
+--- program: associate selectors 2
+program main
+integer :: a(5)
+a = [1, 2, 3, 4, 5]
+associate (x => a(2:4))
+    x(2) = 99
+end associate
+stop a(3)
+end program main
+--- program: associate selectors 3
+program main
+integer :: a(2,4)
+a = reshape([1, 2, 3, 4, 5, 6, 7, 8], [2, 4])
+associate (x => a(:,2:3))
+    if (size(x,1) /= 2 .or. size(x,2) /= 2) stop 1
+    if (lbound(x,1) /= 1 .or. lbound(x,2) /= 1) stop 2
+    if (x(1,1) /= 3 .or. x(2,2) /= 6) stop 3
+    x(2,2) = 99
+end associate
+stop a(2,3)
+end program main
+--- program: assumed rank select rank
+program main
+  real :: a(3)
+  a = [1.0, 2.0, 3.0]
+  call touch(a)
+  print *, nint(sum(a))
+contains
+  subroutine touch(x)
+    real :: x(..)
+    select rank (x)
+    rank (1)
+      x(2) = x(2) + 4.0
+    end select
+  end subroutine touch
+end program main
+--- program: assumed rank select rank2
+program main
+  real :: a(2,3)
+  a = reshape([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+  call touch(a)
+contains
+  subroutine touch(x)
+    real :: x(..)
+    select rank (x)
+    rank (2)
+      x(2,1) = x(2,1) + 10.0
+      x(1,2) = x(1,2) + 20.0
+      print *, nint(x(1,1)), nint(x(2,1)), nint(x(1,2)), nint(x(2,2)), nint(x(1,3)), nint(x(2,3))
+    end select
+  end subroutine touch
+end program main
+--- program: assumed rank select rank2 2
+program main
+  real :: a(2,2,2)
+  call work(a)
+contains
+  subroutine work(x)
+    real :: x(..)
+    select rank (x)
+    rank (2)
+      print *, 2
+    rank default
+      print *, -1
+    end select
+  end subroutine work
+end program main
+--- program: assumed rank select rank3
+program main
+  real :: a(2,3,2)
+  a = 0.0
+  a(1,1,1) = 1.0
+  a(2,1,1) = 2.0
+  a(1,2,1) = 3.0
+  a(2,2,1) = 4.0
+  a(1,3,1) = 5.0
+  a(2,3,1) = 6.0
+  a(1,1,2) = 7.0
+  a(2,1,2) = 8.0
+  a(1,2,2) = 9.0
+  a(2,2,2) = 10.0
+  a(1,3,2) = 11.0
+  a(2,3,2) = 12.0
+  call touch(a)
+contains
+  subroutine touch(x)
+    real :: x(..)
+    select rank (x)
+    rank (3)
+      x(2,1,1) = x(2,1,1) + 10.0
+      x(1,2,1) = x(1,2,1) + 20.0
+      x(2,3,2) = x(2,3,2) + 30.0
+      print *, nint(x(1,1,1)), nint(x(2,1,1)), nint(x(1,2,1)), nint(x(2,3,2))
+    end select
+  end subroutine touch
+end program main
+--- program: assumed rank select rank3 2
+program main
+  real :: a(2,2,2)
+  call work(a)
+contains
+  subroutine work(x)
+    real :: x(..)
+    select rank (x)
+    rank (3)
+      print *, 3
+    rank default
+      print *, -1
+    end select
+  end subroutine work
+end program main
+--- program: assumed rank select rank4
+program main
+  real :: a(2,3,2,2)
+  a = 0.0
+  a(1,1,1,1) = 1.0
+  a(2,1,1,1) = 2.0
+  a(1,2,1,1) = 3.0
+  a(2,3,2,2) = 4.0
+  call touch(a)
+contains
+  subroutine touch(x)
+    real :: x(..)
+    select rank (x)
+    rank (4)
+      x(2,1,1,1) = x(2,1,1,1) + 10.0
+      x(1,2,1,1) = x(1,2,1,1) + 20.0
+      x(2,3,2,2) = x(2,3,2,2) + 30.0
+      print *, nint(x(1,1,1,1)), nint(x(2,1,1,1)), nint(x(1,2,1,1)), nint(x(2,3,2,2))
+    end select
+  end subroutine touch
+end program main
+--- program: assumed rank select rank4 2
+program main
+  real :: a(2,2,2,2)
+  call work(a)
+contains
+  subroutine work(x)
+    real :: x(..)
+    select rank (x)
+    rank (4)
+      print *, 4
+    rank default
+      print *, -1
+    end select
+  end subroutine work
+end program main
+--- program: assumed rank select rank 2
+program main
+  real :: a(2)
+  call work(a)
+contains
+  subroutine work(x)
+    real :: x(..)
+    select rank (x)
+    rank (1)
+      print *, 1
+    rank default
+      print *, -1
+    end select
+  end subroutine work
+end program main
+--- program: assumed shape
+program main
+integer :: arr(4)
+arr = [3, 6, 9, 12]
+call show(arr)
+contains
+subroutine show(a)
+integer, intent(in) :: a(:)
+integer :: i
+print *, size(a)
+do i = 1, size(a)
+print *, a(i)
+end do
+print *, sum(a)
+end subroutine show
+end program main
+--- program: assumed shape 2
+program main
+real :: arr(3)
+arr = [1.5, 2.5, 4.0]
+call show(arr)
+contains
+subroutine show(a)
+real, intent(in) :: a(:)
+print *, size(a)
+print *, sum(a)
+end subroutine show
+end program main
+--- program: assumed shape 3
+program main
+integer :: m(2,2)
+integer :: i, j
+do j = 1, 2
+do i = 1, 2
+m(i,j) = i*10 + j
+end do
+end do
+call show(m)
+contains
+subroutine show(a)
+integer, intent(in) :: a(:,:)
+print *, size(a)
+print *, a(1,1)
+print *, a(2,2)
+end subroutine show
+end program main
+--- program: assumed shape 4
+program main
+integer :: arr(2,2,2)
+arr = 0
+arr(1,1,1) = 111
+arr(2,2,2) = 222
+call outer(arr)
+contains
+subroutine outer(a)
+integer, intent(in) :: a(:,:,:)
+call inner(a)
+end subroutine outer
+subroutine inner(a)
+integer, intent(in) :: a(:,:,:)
+print *, sum(a)
+print *, a(1,1,1)
+print *, a(2,2,2)
+end subroutine inner
+end program main
+--- program: assumed shape module 3
+program main
+integer, parameter :: n = 4
+integer :: x(n)
+x = [10, 20, 30, 40]
+print *, ssum(x)
+contains
+function ssum(a) result(s)
+integer, intent(in) :: a(:)
+integer :: s
+s = a(1) + a(2)
+end function ssum
+end program main
+--- program: assumed shape rank2 runtime 3
+program main
+integer :: p(3), q(5)
+p = 1
+q = 2
+call show(p)
+call show(q)
+contains
+subroutine show(a)
+integer, intent(in) :: a(:)
+print *, size(a), a(1), sum(a)
+end subroutine show
+end program main
+--- program: assumed shape rank2 runtime 5
+program main
+integer :: m(0:1, -1:1)
+integer :: i, j
+do j = -1, 1
+do i = 0, 1
+m(i,j) = (i+1)*10 + (j+2)
+end do
+end do
+call bounds(m)
+contains
+subroutine bounds(a)
+integer, intent(in) :: a(:,:)
+print *, lbound(a,1), lbound(a,2)
+print *, ubound(a,1), ubound(a,2)
+print *, a(1,1), a(2,3)
+end subroutine bounds
+end program main
+--- program: assumed shape section
+program main
+integer :: a(8), b(2,3), i, j, lo, hi, step
+a = [10,20,30,40,50,60,70,80]
+lo = 8
+hi = 2
+step = -2
+call inspect(a(lo:hi:step))
+print *, a
+lo = 2
+hi = 8
+step = 3
+call inspect(a(lo:hi:step))
+print *, a
+do j = 1, 3
+do i = 1, 2
+b(i,j) = 100*j + i
+end do
+end do
+call inspect(b(:,2))
+print *, b
+contains
+subroutine inspect(v)
+integer, intent(inout) :: v(-3:)
+integer :: k, total
+print *, lbound(v,1), ubound(v,1), size(v)
+total = 0
+do k = -3, ubound(v,1)
+total = total + v(k)
+v(k) = v(k) + 1
+end do
+print *, total
+end subroutine inspect
+end program main
+--- program: assumed shape section 3
+program main
+integer :: a(6), s
+a = [10, 20, 30, 40, 50, 60]
+call sum_sec(a(2:4), s)
+print *, s
+contains
+subroutine sum_sec(v, total)
+integer, intent(in) :: v(:)
+integer, intent(out) :: total
+integer :: i
+total = 0
+do i = 1, size(v)
+total = total + v(i)
+end do
+end subroutine sum_sec
+end program main
+--- program: assumed shape section 4
+program main
+integer :: y(2,3), i, j
+do j = 1, 3
+do i = 1, 2
+y(i,j) = i + 10*j
+end do
+end do
+call show(y(:,2))
+contains
+subroutine show(v)
+integer, intent(in) :: v(0:)
+print *, lbound(v,1), ubound(v,1), size(v), v(0), v(1)
+end subroutine show
+end program main
+--- program: assumed shape section 5
+program main
+real :: r(4)
+r = [1.5, 2.5, 3.5, 4.5]
+call rshow(r(2:3))
+contains
+subroutine rshow(v)
+real, intent(in) :: v(:)
+print *, size(v), sum(v)
+end subroutine rshow
+end program main
+--- program: assumed size array
+program main
+integer :: arr(4)
+arr = [3, 6, 9, 12]
+call bump(arr, 4)
+print *, arr(1), arr(4)
+contains
+subroutine bump(a, n)
+integer, intent(inout) :: a(*)
+integer, intent(in) :: n
+integer :: i
+do i = 1, n
+a(i) = a(i) + 1
+end do
+end subroutine bump
+end program main
+--- program: assumed size array 2
+program main
+real :: arr(10, 20)
+call fill(arr)
+print *, arr(1,1), arr(10,2)
+contains
+subroutine fill(a)
+real :: a(10, *)
+if (lbound(a, 1) /= 1) error stop
+if (ubound(a, 1) /= 10) error stop
+if (lbound(a, 2) /= 1) error stop
+a(1,1) = 2.5
+a(10,2) = 7.5
+end subroutine
+end program main
+--- program: assumed size array 3
+program main
+implicit none
+integer, parameter :: lda = 4, ldb = 5, n = 3
+real :: a(lda, n), b(ldb, n)
+integer :: i, j
+do j = 1, n
+do i = 1, lda
+a(i, j) = real(i + (j - 1)*lda)
+end do
+end do
+b = -1.0
+call copy_matrix(lda, n, a, lda, b, ldb)
+print *, b(1, 1), b(4, 3), b(5, 1)
+end program main
+subroutine copy_matrix(m, n, a, lda, b, ldb)
+implicit none
+integer, intent(in) :: m, n, lda, ldb
+real, intent(in) :: a(lda, *)
+real, intent(inout) :: b(ldb, *)
+integer :: i, j
+do j = 1, n
+do i = 1, m
+b(i, j) = a(i, j)
+end do
+end do
+end subroutine
+--- program: char array
+program main
+  character(len=3) :: c(4)
+  c(1) = "aaa"
+  c(2) = "bbb"
+  c(3) = "ccc"
+  c(4) = "ddd"
+  print *, "[", c(1), c(2), c(3), c(4), "]"
+end program main
+--- program: char array 2
+program main
+  character(len=5) :: c(3)
+  integer :: i
+  c(1) = "apple"
+  c(2) = "fig"
+  c(3) = "peach"
+  do i = 1, 3
+    print *, i, len(c(i)), "[", c(i), "]"
+  end do
+end program main
+--- program: char array 3
+program main
+  character(len=5) :: names(3)
+  names(1) = "abc"
+  names(2) = "de"
+  names(3) = "fghij"
+  print *, names(2)
+end program main
+--- program: char array 4
+program main
+  character(len=3) :: v(4)
+  integer :: i
+  do i = 1, 4
+    v(i) = "x"
+  end do
+  v(2) = "yy"
+  print *, v
+end program main
+--- program: char array 5
+program main
+  character(len=4) :: g(2,2)
+  g(1,1) = "aa"
+  g(2,1) = "cc"
+  print *, g(2,1), g(1,1)
+end program main
+--- program: char array 6
+program main
+  character(len=3) :: v(3)
+  v(1) = "a"
+  v(2) = "bb"
+  v(3) = "ccc"
+  print *, "tag:", v
+end program main
+--- program: char array compare 2
+program main
+  character(len=4) :: arr(2)
+  arr(1) = "xy"
+  if (arr(1) /= "xy") error stop 7
+  if (arr(1) == "xy") error stop 7
+end program main
+--- program: char array initializer
+program main
+  character(len=4) :: s(4) = ["sngl", "dble", "xten", "quad"]
+  print *, s
+end program main
+--- program: character array
+program main
+  character(len=4) :: a(2), b(2,2), c(2), d(2,2)
+  character(len=2) :: short
+  character(len=6) :: long
+  short = "xy"
+  long = "abcdef"
+  a = short
+  b = long // "!"
+  c = "x"
+  d = "yz"
+  if (a(2) /= "xy  " .or. b(2,2) /= "abcd") error stop 1
+  if (c(2) /= "x   " .or. d(2,2) /= "yz  ") error stop 1
+  print *, "[", a(1), a(2), b(1,1), b(2,2), c(1), c(2), d(1,1), d(2,2), "]"
+end program main
+--- program: character array rank34
+program main
+  character(len=4) :: a(2,3,2)
+  integer :: i, j, k
+  do k = 1, 2
+    do j = 1, 3
+      do i = 1, 2
+        a(i,j,k) = achar(ichar("A") + 10*i + j + k)
+      end do
+    end do
+  end do
+  a(2,3,1) = "xy"
+  if (a(1,1,1) /= "M   ") error stop 1
+  if (a(2,3,1) /= "xy  ") error stop 2
+  if (a(1,3,2) /= "P   ") error stop 3
+  print *, "[", a(1,1,1), a(2,3,1), a(1,3,2), "]"
+end program main
+--- program: character array rank34 2
+program main
+  character(len=3) :: a(2,2,2,2)
+  integer :: i, j, k, l
+  do l = 1, 2
+    do k = 1, 2
+      do j = 1, 2
+        do i = 1, 2
+          a(i,j,k,l) = "abc"
+        end do
+      end do
+    end do
+  end do
+  a(2,1,2,1) = "longer"
+  a(1,2,1,2) = "q"
+  if (a(2,1,2,1) /= "lon") error stop 4
+  if (a(1,2,1,2) /= "q  ") error stop 5
+  if (a(2,2,2,2) /= "abc") error stop 6
+  print *, "[", a(2,1,2,1), a(1,2,1,2), a(2,2,2,2), "]"
+end program main
+--- program: const fold 2
+program main
+  integer, parameter :: k8 = kind(0_8)
+  integer, parameter :: k4 = kind(0)
+  print *, k8, k4
+end program main
+--- program: const fold 3
+program main
+  integer, parameter :: lo = min(3, 1, 2)
+  integer, parameter :: hi = max(3, 1, 2)
+  print *, lo, hi
+end program main
+--- program: const fold 4
+program main
+  integer, parameter :: x2 = 7
+  integer, parameter :: y2 = int(x2)
+  print *, y2
+end program main
+--- program: const fold 5
+program main
+  integer, parameter :: i1 = huge(0)
+  integer, parameter :: ib1 = huge(0_1)
+  integer, parameter :: ib2 = huge(0_2)
+  print *, i1
+  print *, ib1, ib2
+end program main
+--- program: const fold 6
+program main
+  integer, parameter :: p = precision(1.0d0)
+  integer, parameter :: r = range(0_8)
+  integer, parameter :: b = bit_size(1_4)
+  print *, p, r, b
+end program main
+--- program: const fold 7
+program main
+  integer, parameter :: ascii = selected_char_kind("ascii")
+  integer, parameter :: bogus = selected_char_kind("bogus")
+  print *, ascii, bogus
+end program main
+--- program: const fold intrinsics
+program main
+integer :: a(mod(17, 5))
+integer :: b(modulo(-1, 5))
+integer :: c(abs(-3))
+integer :: d(sign(3, -7) + 8)
+integer :: e(dim(9, 4))
+print *, size(a), size(b), size(c), size(d), size(e)
+end program main
+--- program: const fold intrinsics 3
+program main
+integer, parameter :: i1 = ibits(10, 2, 2)
+integer(8), parameter :: i2 = ibits(10_8, 2, 2)
+print *, i1, i2
+end program main
+--- program: const fold intrinsics 4
+program main
+integer, parameter :: dim = 2
+integer :: a(merge(3, 7, 1 < dim))
+integer :: b(merge(3, 7, 1 > dim))
+print *, size(a), size(b)
+end program main
+--- program: const fold intrinsics 5
+program main
+real :: x
+integer, parameter :: d = digits(x)
+integer, parameter :: r = radix(x)
+integer, parameter :: mn = minexponent(x)
+integer, parameter :: mx = maxexponent(x)
+integer, parameter :: lk = selected_logical_kind(8)
+print *, d, r, mn, mx, lk
+end program main
+--- program: const fold intrinsics 6
+program main
+integer, parameter :: dims(2) = [3, 4]
+real :: a(dims(1)), b(dims(2))
+print *, size(a), size(b)
+end program main
+--- program: const fold intrinsics 7
+program main
+integer, parameter :: v(3) = [1, 2, 3]
+integer :: a(product([2, 3, 4]))
+integer :: b(product(v))
+integer :: c(dot_product(v, [1, 1, 1]))
+print *, size(a), size(b), size(c)
+end program main
+--- program: const fold intrinsics 8
+program main
+integer, parameter :: v(3) = [5, 1, 3]
+integer :: a(sum(v))
+integer :: b(maxval(v))
+integer :: c(minval([4, 9, 2]))
+print *, size(a), size(b), size(c)
+end program main
+--- program: control flow associate construct
+program test
+    real :: x(10), y(10)
+    associate (z => x + y)
+        print *, z
+    end associate
+end program test
+--- program: control flow forall construct
+program test
+    real :: a(10,10)
+    integer :: i, j
+    forall (i=1:10, j=1:10, i==j)
+        a(i,j) = 1.0
+    end forall
+end program test
+--- program: control flow where construct
+program test
+    real :: a(10), b(10)
+    where (a > 0.0)
+        b = sqrt(a)
+    elsewhere
+        b = 0.0
+    end where
+end program test
+--- program: deferred char array 2
+program main
+  character(len=5) :: c(3), d(3)
+  c(1) = "apple"
+  c(2) = "mango"
+  c(3) = "peach"
+  d = c
+  print *, "[", d(1), d(2), d(3), "]"
+end program main
+--- program: dim reduction
+program main
+  integer :: a(2, 3)
+  integer :: s1(3), p2(2)
+  a = reshape([1, 2, 3, 4, 5, 6], [2, 3])
+  s1 = sum(a, 1)
+  p2 = product(a, dim=2)
+  print *, s1
+  print *, p2
+end program main
+--- program: dim reduction 2
+program main
+  integer :: a(2, 3), b(2, 3)
+  integer :: c1(3)
+  logical :: any1(3), all2(2)
+  a = reshape([1, 2, 3, 4, 5, 6], [2, 3])
+  b = reshape([1, 0, 3, 4, 0, 6], [2, 3])
+  c1 = count(a > 3, 1)
+  any1 = any(a == b, 1)
+  all2 = all(a == b, 2)
+  print *, c1
+  print *, any1
+  print *, all2
+end program main
+--- program: dim reduction 3
+program main
+  integer :: s(2, 3)
+  s = reshape([1, 2, 3, 4, 5, 6], shape(s))
+  print *, s(1, 1), s(2, 1), s(1, 3), s(2, 3)
+end program main
+--- program: dim reduction 4
+program main
+  integer :: a(2,3), i
+  a = reshape([(i, i=1,6)], [2,3])
+  print *, sum(a, 2), sum(a, dim=1)
+  print *, maxval(a, dim=2), minval(a, 1), product(a, 1)
+  print *, any(a > 4, dim=1), count(a > 2, dim=1)
+end program main
+--- program: do loop array update
+program do_loop_array_update
+    implicit none
+    integer :: i
+    integer :: arr(5)
+    arr = [1, 2, 3, 4, 5]
+    do i = 1, 5
+        arr(i) = arr(i) + 1
+    end do
+end program do_loop_array_update
+--- program: docs character arrays out
+program main
+    implicit none
+    character(len=7) :: names(3)
+    names = ["alice  ", "bob    ", "charlie"]
+end program main
+--- program: dummy array bound call site
+program main
+real :: a(3), total
+a(1) = 3
+a(2) = 2
+a(3) = 1
+call mysum(size(a), a, total)
+print *, total
+contains
+subroutine mysum(na1, a, r)
+integer, intent(in) :: na1
+real, intent(in) :: a(na1)
+real, intent(out) :: r
+integer :: i
+r = 0
+do i = 1, size(a)
+r = r + a(i)
+end do
+end subroutine mysum
+end program main
+--- program: dummy array bound call site 2
+program main
+real :: a(3), total
+a(1) = 3
+a(2) = 2
+a(3) = 1
+call mysum(size(a, dim=1), a, total)
+print *, total
+contains
+subroutine mysum(na1, a, r)
+integer, intent(in) :: na1
+real, intent(in) :: a(na1)
+real, intent(out) :: r
+integer :: i
+r = 0
+do i = 1, size(a)
+r = r + a(i)
+end do
+end subroutine mysum
+end program main
+--- program: elemental operands
+program parameter_initializers
+    implicit none
+    integer, parameter :: a(3) = ibits([10, 20, 30], 2, 2)
+    integer(8), parameter :: b(3) = modulo([11_8, -2_8, 31_8], 2_8)
+    real, parameter :: c(3) = scale([1.0, 21.0, 13.0], 2)
+    integer :: d(3) = ior([5, 8, 9], [8, 5, 2])
+    print *, a
+    print *, b
+    print *, c
+    print *, d
+end program parameter_initializers
+--- program: elemental operands 2
+program elemental_print_and_masks
+    implicit none
+    integer :: p(3), q(3), x(4), n
+    logical :: flags(2)
+    real :: r(3)
+    p = [5, 8, 9]
+    q = [8, 5, 2]
+    x = [10, 20, 30, 40]
+    flags = [.true., .true.]
+    r = [1.0, 0.0, 1.0]
+    print *, ior(p, q), not(p), dim(p, q)
+    print *, total(x)
+    if (any(flags .neqv. [.true., .false.])) print *, 1
+    if (any(abs(r - [1.0, 0.0, 1.5]) > 1e-5)) print *, 2
+    n = size(x)
+    if (n > 3) then
+        print *, count(p > [1, 8, 3])
+    else
+        print *, any(p /= [5, 8, 9])
+    end if
+    print *, n
+contains
+    integer function total(a)
+        integer, intent(in) :: a(:)
+        total = a(1) + a(2)
+    end function total
+end program elemental_print_and_masks
+--- program: elemental procedure
+program main
+  implicit none
+  integer :: a(3), b(3), c(3)
+  a = [1, 2, 3]
+  b = [10, 20, 30]
+  c = iadd(a, b)
+  print *, c
+  c = iadd(a, 5)
+  print *, c
+  c = iadd(7, b)
+  print *, c
+contains
+  elemental integer function iadd(u, v)
+    integer, intent(in) :: u, v
+    iadd = u + v
+  end function iadd
+end program main
+--- program: elemental procedure 2
+program main
+  implicit none
+  real :: x(4), y(4), z(4)
+  x = [1.0, 2.0, 3.0, 4.0]
+  y = [0.5, 1.5, 2.5, 3.5]
+  z = blend(x, y)
+  print *, z
+  z = blend(x, 2.0)
+  print *, z
+contains
+  elemental real function blend(u, v)
+    real, intent(in) :: u, v
+    blend = u * v + u
+  end function blend
+end program main
+--- program: elemental procedure 3
+program main
+  implicit none
+  integer :: a(3), b(3), c(3)
+  a = [1, 2, 3]
+  b = [4, 5, 6]
+  c = combine(a, b, 2) + 1
+  print *, c
+contains
+  elemental integer function combine(u, v, w)
+    integer, intent(in) :: u, v, w
+    combine = u * w + v
+  end function combine
+end program main
+--- program: fixed size array
+program main
+  integer :: a(3)
+  a = [1, 2, 3]
+  stop a(2)
+end program main
+--- program: fixed size array 10
+program main
+  integer :: a(4)
+  integer :: idx
+  a(1) = 10
+  a(2) = 20
+  a(3) = 30
+  idx = 2
+  print *, a(idx)
+end program main
+--- program: fixed size array 11
+program main
+  integer :: a(1)
+  a(1) = 1
+  call bump(a(1))
+  print *, a(1)
+contains
+  subroutine bump(x)
+    integer :: x
+    x = x + 4
+  end subroutine bump
+end program main
+--- program: fixed size array 12
+program main
+  integer :: a(2)
+  a(1) = 7
+  stop a(1)
+end program main
+--- program: fixed size array 13
+program main
+  call fill()
+contains
+  subroutine fill()
+    integer :: a(2)
+    a(1) = 4
+    a(2) = 5
+    print *, a(1) + a(2)
+  end subroutine fill
+end program main
+--- program: fixed size array 14
+program main
+  print *, fill()
+contains
+  integer function fill()
+    integer :: a(2)
+    a(1) = 4
+    a(2) = 5
+    fill = a(1) + a(2)
+  end function fill
+end program main
+--- program: fixed size array 3
+program main
+  integer :: a(3)
+  integer :: n
+  n = 5
+  a = [n, n * 2, n + 1]
+  stop a(1) + a(2) + a(3)
+end program main
+--- program: fixed size array 4
+program main
+  integer :: a(3)
+  a(1) = 4
+  a(2) = 5
+  print *, a(1) + a(2)
+end program main
+--- program: fixed size array 5
+program main
+  integer, parameter :: n = 3
+  integer :: a(n)
+  a(1) = 2
+  a(n) = 7
+  print *, a(1) + a(n)
+end program main
+--- program: fixed size array 6
+program main
+  integer :: a(2:4)
+  a(2) = 4
+  a(4) = 5
+  print *, a(2) + a(4)
+end program main
+--- program: fixed size array 8
+program main
+  integer :: values(-1:1)
+  values(-1) = 4
+  values(0) = 5
+  values(1) = 6
+  print *, values(-1) + values(0) + values(1)
+end program main
+--- program: fixed size array 9
+program main
+  integer :: a(5)
+  integer :: i
+  integer :: sum
+  sum = 0
+  do i = 1, 5
+    a(i) = i
+    sum = sum + a(i)
+  end do
+  print *, sum
+end program main
+--- program: forall
+program main
+  integer :: i
+  integer :: a(4)
+  forall (i = 1:4) a(i) = i * 3
+  stop sum(a)
+end program main
+--- program: forall alias
+program main
+  integer :: i
+  integer :: b(5)
+  b = [1, 2, 3, 4, 5]
+  forall (i = 2:5) b(i) = b(i - 1)
+  print *, b
+end program main
+--- program: forall alias 2
+program main
+  integer :: i
+  integer :: b(5)
+  b = [1, 2, 3, 4, 5]
+  forall (i = 1:4) b(i) = b(i + 1)
+  print *, b
+end program main
+--- program: forall alias 3
+program main
+  integer :: i
+  integer :: a(4)
+  integer :: c(4)
+  a = [1, 2, 3, 4]
+  c = 0
+  forall (i = 1:3)
+    a(i) = a(i + 1)
+    c(i) = a(i + 1)
+  end forall
+  print *, a
+  print *, c
+end program main
+--- program: host array
+program main
+  implicit none
+  real :: x(4) = [1., 2., 3., 4.]
+  integer :: k(3)
+  k = [5, 6, 7]
+  call twice()
+  print *, x, k, norm()
+contains
+  subroutine twice()
+    integer :: i
+    do i = 1, 3
+      x(i) = x(i) * 2
+      k(i) = k(i) + i
+    end do
+  end subroutine twice
+  real function norm()
+    norm = sqrt(sum(x*x))
+  end function norm
+end program main
+--- program: host dummy 3
+subroutine outer(x, n)
+  real, intent(inout) :: x
+  integer, intent(in) :: n
+  call add()
+contains
+  subroutine add()
+    print *, x
+    x = x + n
+  end subroutine add
+end subroutine outer
+program main
+  real :: y(2)
+  y = [1.5, 7.25]
+  call outer(y(1), 3)
+  print *, y
+end program main
+--- program: host shadowed dummy
+program main
+implicit none
+real :: x(4), y(4)
+integer :: i
+x = [1.0, 2.0, 3.0, 4.0]
+do i = 1, 4
+    y(i) = compute(x(i))
+end do
+print *, y(4)
+contains
+    pure function compute(x) result(r)
+        real, intent(in) :: x
+        real :: r
+        associate (n => 1)
+            associate (z => x + real(n))
+                r = z
+            end associate
+        end associate
+    end function compute
+end program main
+--- program: host shadowed dummy 2
+program main
+implicit none
+real :: x(4)
+x = [1.0, 2.0, 3.0, 4.0]
+print *, compute(x(2))
+contains
+    pure function compute(x) result(r)
+        real, intent(in) :: x
+        real :: r
+        associate (z => x + 1.0)
+            r = z
+        end associate
+    end function compute
+end program main
+--- program: if condition general 5
+program main
+  logical :: flags(2)
+  flags = [.true., .false.]
+  if (.not. flags(2) .and. flags(1)) then
+    print *, "combo"
+  end if
+end program main
+--- program: if merge fixed array
+program main
+  integer :: a(3)
+  integer :: flag
+  a(1) = 0
+  a(2) = 0
+  a(3) = 0
+  flag = 1
+  if (flag == 1) then
+    a(1) = 11
+  else
+    a(2) = 22
+  end if
+  stop a(1) + a(3)
+end program main
+--- program: if multiline guard
+program if_multiline_guard
+    implicit none
+    real :: samples(5)
+    real :: tolerance
+
+    samples = [1.0, -2.0, 3.0, -4.0, 5.0]
+    tolerance = 0.1
+
+    if (any(abs(samples) &
+        > tolerance)) then
+        print *, "values exceed tolerance"
+    else
+        print *, "values within tolerance"
+    end if
+end program if_multiline_guard
+--- program: image inquiry 2
+program main
+  integer :: a(3)
+  real :: r
+  r = size(a) * 2.5
+  print *, r
+end program main
+--- program: implicit function result 3
+program main
+  k = 2.7
+  x = 3
+  print *, k, x
+  call s(4)
+end program main
+subroutine s(n)
+  dimension v(2)
+  y = n / 3
+  do i = 1, 2
+    v(i) = n * i / 3
+  end do
+  print *, y, v
+end subroutine s
+--- program: inquiry fold
+program main
+  integer, parameter :: dp = kind(1.0d0)
+  print *, dp
+end program main
+--- program: inquiry fold 2
+program main
+  integer, parameter :: kr = kind(1.0)
+  integer, parameter :: ki = kind(1)
+  integer, parameter :: kl = kind(.true.)
+  integer, parameter :: kc = kind('a')
+  print *, kr, ki, kl, kc
+end program main
+--- program: inquiry fold 3
+program main
+  real(8) :: x
+  integer, parameter :: k = kind(x)
+  print *, k
+end program main
+--- program: inquiry fold 4
+program main
+  logical(8) :: x8
+  integer, parameter :: k0 = kind(logical(x8))
+  integer, parameter :: k8 = kind(logical(x8, kind=8))
+  integer, parameter :: k4 = kind(logical(x8, kind=4))
+  print *, k0, k8, k4
+end program main
+--- program: inquiry fold 5
+program main
+  integer :: a(3, 4)
+  integer, parameter :: n = size(a)
+  print *, n
+end program main
+--- program: inquiry fold 6
+program main
+  integer :: a(3, 4)
+  integer, parameter :: n1 = size(a, 1)
+  integer, parameter :: n2 = size(a, 2)
+  print *, n1, n2
+end program main
+--- program: inquiry fold 7
+program main
+  integer :: a(5)
+  integer :: b(size(a))
+  b = 7
+  print *, size(b), b(5)
+end program main
+--- program: inquiry fold 8
+program main
+  character(len=5) :: s
+  integer, parameter :: l = len(s)
+  print *, l
+end program main
+--- program: inquiry fold 9
+program main
+  use iso_fortran_env, only: int64
+  integer(int64), parameter :: n = 5
+  integer :: a(n)
+  a = 1
+  print *, size(a)
+end program main
+--- program: integer call real operand 3
+program main
+ implicit none
+ real :: result
+ call test(result)
+ print *, result
+ if (result /= 5.0) stop 91
+contains
+ integer function item(n)
+  integer, intent(in) :: n
+  item = n + 100
+ end function
+ subroutine test(result)
+  real, intent(out) :: result
+  real :: item(2)
+  item = [1.25,2.5]
+  result = 2.0*item(2)
+ end subroutine
+end program
+--- program: integer pow 7
+program main
+  integer, parameter :: ik = selected_int_kind(18)
+  integer(ik) :: n, m
+  integer :: i
+  i = 3
+  m = -2_ik
+  n = 2_ik**40
+  print *, n, m**i, 3_ik**i, 2_ik**(-1), (-1_ik)**i, n**2
+  print *, 3_8 + i, 5_8, i + 4000000000_8
+end program main
+--- program: intrinsics extra
+program main
+  integer :: a(4) = [3, 1, 4, 2]
+  logical :: m(4) = [.false., .true., .true., .false.]
+  character(len=4) :: s
+  s = repeat("ab", 2)
+  print *, lbound(a, 1)
+  print *, ubound(a, 1)
+  print *, count(m)
+  print *, minloc(a, dim=1), maxloc(a, dim=1, mask=m)
+  print *, scan("abcde", "dx"), verify("abc", "abc")
+  print *, s
+end program main
+--- program: io implied do print 10
+program main
+  integer :: a(3)
+  integer :: i
+  a(1) = 10
+  a(2) = 20
+  a(3) = 30
+  print *, (a(i), i=1,3)
+end program main
+--- program: io implied do print 11
+program main
+  character(len=3) :: c(2)
+  integer :: i
+  c(1) = "abc"
+  c(2) = "def"
+  print *, "tag", (c(i), i=1,2), "end"
+end program main
+--- program: io implied do print 12
+program main
+  integer :: a(5)
+  integer :: i
+  do i = 1, 5
+    a(i) = i * 100
+  end do
+  print *, (a(i), i=1,5,2)
+end program main
+--- program: io implied do print 9
+program main
+  character(len=2) :: c(3)
+  integer :: i
+  c(1) = "ab"
+  c(2) = "cd"
+  c(3) = "ef"
+  print *, (c(i), i=1,3)
+end program main
+--- program: forall 2
+! Minimal reproducer for issue #1337: FORALL body assignments dropped
+program test_forall
+    implicit none
+    integer :: i, j
+    integer, dimension(3, 3) :: matrix
+
+    forall (i=1:3, j=1:3)
+        matrix(i, j) = i * 10 + j
+    end forall
+
+    print *, matrix(1, :)
+end program test_forall
+--- program: where
+! Minimal reproducer for issue #1338: WHERE construct body incomplete
+program test_where
+    implicit none
+    real, dimension(5) :: values, modified
+
+    values = (/1.0, -2.0, 3.0, -4.0, 5.0/)
+
+    where (values > 0.0)
+        modified = values * 2.0
+    elsewhere
+        modified = 0.0
+    end where
+
+    print *, modified
+end program test_where
+--- program: array bounds
+! Minimal reproducer: array bounds lost
+program test
+    implicit none
+    real :: arr(0:4)
+    real :: mat(-1:1, 2:4)
+
+    arr(0) = 1.0
+    mat(-1, 2) = 2.0
+
+    print *, arr(0), mat(-1, 2)
+end program test
+--- program: external array
+! Minimal reproducer: array marked external
+program test
+    implicit none
+    real :: arr(5)
+    arr(1) = 1.0
+    print *, arr(1)
+end program test
+--- program: intrinsic external
+program test_intrinsics
+    implicit none
+    integer :: arr(5)
+    integer :: s, m, n
+
+    arr = [1, 5, 3, 9, 2]
+
+    s = sum(arr)
+    m = maxval(arr)
+    n = size(arr)
+
+    print *, 'Sum:', s
+    print *, 'Max:', m
+    print *, 'Size:', n
+end program test_intrinsics
+--- program: implied do array constructor
+program issue_1575
+    implicit none
+    integer :: arr(10)
+    integer :: i
+
+    arr = [(i*2, i=1,10)]
+
+    print *, arr
+end program issue_1575
+--- program: function result
+program test_function_result
+    implicit none
+    real, dimension(3) :: x, result_array
+
+    x = [1.0, 2.0, 3.0]
+    result_array = double_array(x)
+    print *, 'Input:', x
+    print *, 'Output:', result_array
+
+contains
+
+    function double_array(arr) result(out)
+        real, dimension(3), intent(in) :: arr
+        real, dimension(3) :: out
+        out = arr * 2.0
+    end function double_array
+
+end program test_function_result
+--- program: array constructor type spec
+program test_array_constructor_type
+    implicit none
+    real :: real_arr(3)
+
+    real_arr = (/ real :: 1, 2, 3 /)
+
+    print *, real_arr
+end program test_array_constructor_type
+--- program: parameter array allocatable
+program test
+    implicit none
+    integer, parameter :: n = 3
+    real, parameter :: values(n) = [1.0, 2.0, 3.0]
+    integer, parameter :: matrix(2,2) = reshape([1,2,3,4], [2,2])
+    print *, values
+    print *, matrix
+end program test
+--- program: assumed size array 2
+! Issue #1818: assumed-size dummy arguments must stay as x(*)
+program test_assumed_size_array
+    implicit none
+    integer :: arr(5)
+    arr = [1, 2, 3, 4, 5]
+    call print_array(arr, 5)
+contains
+    subroutine print_array(x, n)
+        integer, intent(in) :: n
+        integer, intent(in) :: x(*)
+        integer :: i
+        do i = 1, n
+            print *, x(i)
+        end do
+    end subroutine print_array
+end program test_assumed_size_array
+--- program: nested do print
+program issue_1861_nested_do_print
+    implicit none
+    integer :: i, j
+    integer :: matrix(2, 3)
+
+    do i = 1, 2
+        do j = 1, 3
+            matrix(i, j) = i * 10 + j
+        end do
+    end do
+
+    print *, matrix
+end program issue_1861_nested_do_print
+--- program: typed array constructor
+program typed_array_issue_1897
+    implicit none
+    real :: arr1(5)
+    integer :: arr2(3)
+
+    arr1 = (/ real :: 1, 2, 3, 4, 5 /)
+    arr2 = (/ integer :: 1.5, 2.7, 3.9 /)
+
+    print *, 'Real array:', arr1
+    print *, 'Integer array:', arr2
+end program typed_array_issue_1897
+--- program: implied do array constructor 2
+program issue_1970_implied_do_array_constructor
+    implicit none
+
+    integer :: i
+    real :: halves(5)
+
+    halves = [(real(i) / 2.0, i=1, 5)]
+    print *, 'Halves:', halves
+end program issue_1970_implied_do_array_constructor
+--- program: nested implied do duplicate var
+program test_implied_do_nested
+    implicit none
+    integer :: i, j
+    integer, dimension(12) :: matrix_flat
+
+    ! Create flattened 3x4 matrix using nested implied-do
+    matrix_flat = [(((i - 1) * 4 + j, j = 1, 4), i = 1, 3)]
+
+    print *, 'Flattened matrix:', matrix_flat
+end program test_implied_do_nested
+--- program: elemental function lost
+program test_elemental_function
+    implicit none
+    integer, dimension(5) :: arr
+    integer :: i
+
+    arr = [(i, i = 1, 5)]
+    print *, 'Input:', arr
+    print *, 'Doubled:', double(arr)
+
+contains
+
+    elemental integer function double(x)
+        integer, intent(in) :: x
+        double = x * 2
+    end function double
+
+end program test_elemental_function
+--- program: assumed shape duplicate monomorph
+program test_assumed_shape
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    real(dp), dimension(10) :: arr
+    integer :: i
+
+    arr = [(real(i, dp), i = 1, 10)]
+
+    call print_array(arr)
+    call print_array(arr(3:7))
+
+contains
+
+    subroutine print_array(a)
+        real(dp), dimension(:), intent(in) :: a
+        integer :: n
+
+        n = size(a)
+        print *, 'Array size:', n
+        print *, 'Values:', a
+        print *, 'Sum:', sum(a)
+    end subroutine print_array
+
+end program test_assumed_shape
+--- program: function returns array duplicate var
+program test_function_returns_array
+    implicit none
+    integer :: i
+    real, dimension(5) :: result
+
+    result = generate_sequence(5, 2.0)
+    print *, 'Sequence:', result
+
+contains
+
+    function generate_sequence(n, step) result(seq)
+        integer, intent(in) :: n
+        real, intent(in) :: step
+        real, dimension(n) :: seq
+        integer :: i
+
+        do i = 1, n
+            seq(i) = real(i) * step
+        end do
+    end function generate_sequence
+
+end program test_function_returns_array
+--- program: fixed array to unallocated
+program test_array_scalar_assign
+    implicit none
+    integer, dimension(5) :: arr
+    integer :: i
+
+    ! Assign scalar to entire array
+    arr = 7
+
+    print *, 'Array after scalar assignment:', arr
+
+    ! Multiply entire array by scalar
+    arr = arr * 3
+
+    print *, 'Array after multiplication:', arr
+end program test_array_scalar_assign
+--- program: multi internal proc structure collapse
+program test_combined_features
+    implicit none
+
+    print *, 'Testing combined features'
+    call test_function()
+    call test_subroutine()
+
+contains
+
+    subroutine test_function()
+        integer :: result
+        result = factorial(5)
+        print *, 'Factorial(5) =', result
+    end subroutine test_function
+
+    recursive integer function factorial(n) result(res)
+        integer, intent(in) :: n
+        if (n <= 1) then
+            res = 1
+        else
+            res = n * factorial(n - 1)
+        end if
+    end function factorial
+
+    subroutine test_subroutine()
+        integer, dimension(5) :: arr
+        arr = [1, 2, 3, 4, 5]
+        print *, 'Sum:', sum(arr)
+    end subroutine test_subroutine
+
+end program test_combined_features
+--- program: contains identifier
+program issue_2247_contains_identifier
+    implicit none
+    real :: contains(2)
+
+contains = 2.0
+    contains(2) = contains(1) + 3.0
+    contains(int(contains(1))) = contains(2) - 1.0
+
+    print *, contains(1), contains(2)
+end program issue_2247_contains_identifier
+--- program: identifier dimension
+program issue_2266_identifier_dimension
+    implicit none
+    real :: dimension
+    dimension = 1.0
+    print *, dimension
+end program issue_2266_identifier_dimension
+--- program: where elsewhere
+program issue_2287_where_elsewhere
+    ! Demonstrates valid WHERE/ELSEWHERE construct per F2018 Section 10.2.3.2
+    ! WHERE body may only contain: array assignments, nested WHERE, nested WHERE stmt
+    implicit none
+    integer :: a(4), b(4), c(4)
+
+    a = (/1, 2, 3, 4/)
+    b = (/0, 1, 0, 1/)
+    c = 0
+
+    ! Valid WHERE/ELSEWHERE with array assignments only
+    where (b == 0)
+        c = a * 10 ! Valid: array assignment
+    elsewhere
+        c = a ! Valid: array assignment
+    end where
+
+    ! Valid nested WHERE construct
+    where (a > 2)
+        where (b == 1)
+            c = 99 ! Valid: nested WHERE with array assignment
+        end where
+    end where
+
+    print *, 'c =', c
+end program issue_2287_where_elsewhere
+--- program: minloc with mask
+program test_minloc_timeout
+    implicit none
+    real(8) :: arr(10, 10)
+    integer :: idx(2)
+    logical :: mask(10, 10)
+    integer :: i
+
+    ! Initialize array
+    do i = 1, 100
+        arr(mod(i - 1, 10) + 1, (i - 1)/10 + 1) = real(i, 8)
+    end do
+
+    ! Create mask
+    mask = arr > 50.0d0
+
+    ! This should not timeout - no dim argument returns rank-1 array
+    idx = minloc(arr, mask=mask)
+    print *, "Result:", idx
+end program test_minloc_timeout
+--- program: intrinsic keywords declared
+! Issue #2418: Codegen incorrectly declares intrinsic keyword arguments as variables
+! Original test case demonstrating the bug
+program test_intrinsic_keywords
+    implicit none
+    integer, dimension(3, 3) :: matrix
+    integer, dimension(3) :: min_index
+    logical, dimension(3, 3) :: condition
+
+    ! Initialize test data
+    matrix = reshape([1, 4, 7, 2, 5, 8, 3, 6, 9], [3, 3])
+    condition = matrix > 4
+
+    ! Call intrinsic with keyword arguments
+    ! Bug: fortfront incorrectly emits real :: dim, mask declarations
+    min_index = minloc(matrix, dim=1, mask=condition)
+
+    print *, "Minimum locations:", min_index
+end program test_intrinsic_keywords
+--- program: openacc clauses
+program test_openacc_clauses
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    integer :: i, n
+    real(dp) :: a(100), b(100), c(100)
+
+    n = 100
+
+    !$acc parallel loop copyin(a, b) copyout(c)
+    do i = 1, n
+        c(i) = a(i) + b(i)
+    end do
+    !$acc end parallel loop
+
+    !$acc kernels async(1) wait(2)
+    do i = 1, n
+        a(i) = c(i) * 2.0_dp
+    end do
+    !$acc end kernels
+
+    !$acc update host(a)
+
+    print *, 'Done'
+end program test_openacc_clauses
+--- program: openacc directives
+program test_openacc
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    integer :: i
+    real(dp) :: a(100), b(100), c(100)
+
+    !$acc parallel loop
+    do i = 1, 100
+        c(i) = a(i) + b(i)
+    end do
+    !$acc end parallel loop
+
+    print *, 'Done'
+end program test_openacc
+--- program: roundtrip timeout
+! Test case covering patterns from roundtrip_timeout issue #2452
+! This file tests that complex array intrinsics with nested calls
+! can successfully roundtrip (parse -> emit -> parse again)
+program test_roundtrip_timeout_patterns
+    implicit none
+    integer :: arr(3,3), arr2(3,3)
+    integer :: lb(3), ub(3)
+    integer :: res(3), idx(2)
+
+    ! Pattern 1: lbound/ubound with spread and array slices
+    arr = reshape([1,2,3,4,5,6,7,8,9], [3,3])
+    lb = lbound(spread(arr(:,1:2), dim=2, ncopies=3))
+    ub = ubound(spread(arr(:,1:2), dim=2, ncopies=3))
+
+    ! Pattern 2: maxloc/minloc with dim and mask
+    res = maxloc(arr, dim=1, mask=arr > 5)
+    res = minloc(arr, dim=1, mask=arr < 5)
+
+    ! Pattern 3: maxval/minval with dim and mask
+    res = maxval(arr, dim=1, mask=arr > 3)
+    res = minval(arr, dim=1, mask=arr < 7)
+
+    ! Pattern 4: Nested array operations with padding
+    arr2 = reshape(maxval(arr, dim=1), [3,3], pad=[0])
+
+    ! Pattern 5: Multiple intrinsic arguments
+    idx = maxloc(arr)
+    idx = minloc(arr)
+
+    print *, "lbound:", lb
+    print *, "ubound:", ub
+    print *, "results:", res
+    print *, "indices:", idx
+end program test_roundtrip_timeout_patterns
+--- program: character array constructor
+! Test case for issue #2453: Character array constructor with type specification
+! This tests that the type specification in array constructors is preserved
+! during roundtrip transformation.
+program issue_2453_character_array_constructor
+    implicit none
+    character(len=10) :: strings(3)
+
+    ! Character array constructor with type specification for mixed lengths
+    ! The type spec [character(len=10) ::] ensures all elements are padded/truncated to length 10
+    strings = [character(len=10) :: "short", "medium len", "verylongstring"]
+
+    ! Verify correct padding/truncation
+    print *, trim(strings(1)) ! Expected: "short"
+    print *, trim(strings(2)) ! Expected: "medium len"
+    print *, trim(strings(3)) ! Expected: "verylongst"
+end program issue_2453_character_array_constructor
+--- program: multi variable decl
+! Test multi-variable parameter declaration
+program test_multi_variable_decl
+    implicit none
+    real :: result(3, 3)
+    real :: a(3, 3), b(3, 3)
+    integer :: i, j
+
+    ! Initialize test arrays
+    do i = 1, 3
+        do j = 1, 3
+            a(i, j) = real(i + j)
+            b(i, j) = real(i * j)
+        end do
+    end do
+
+    call compute(a, b, result)
+
+    print *, "Result:", result(1, 1)
+
+contains
+    subroutine compute(a, b, c)
+        real, intent(in) :: a(3, 3), b(3, 3)
+        real, intent(out) :: c(3, 3)
+
+        c = a + b
+    end subroutine compute
+end program test_multi_variable_decl
+--- program: nested array constructor
+! Test nested implicit-do array constructor
+program test_nested_array_constructor
+    implicit none
+    integer :: i, j
+    integer, parameter :: n = size((/((/(i * j, i=1, j)/), j=1, 2)/))
+
+    print *, "Array size:", n
+end program test_nested_array_constructor
+--- program: nested function args
+! Test nested function calls with keyword arguments
+program test_nested_function_args
+    implicit none
+    real :: result
+
+    result = compute(array=[1.0, 2.0, 3.0], scale=2.0, offset=func(10))
+
+    print *, result
+
+contains
+    function compute(array, scale, offset) result(val)
+        real, intent(in) :: array(:)
+        real, intent(in) :: scale
+        real, intent(in) :: offset
+        real :: val
+
+        val = sum(array) * scale + offset
+    end function compute
+
+    function func(x) result(y)
+        integer, intent(in) :: x
+        real :: y
+        y = real(x) * 1.5
+    end function func
+end program test_nested_function_args
+--- part: subroutine only
+! Minimal test case: subroutine with multi-variable declaration
+subroutine test(a, b)
+    real, intent(in) :: a(3), b(3)
+end subroutine test
+--- program: forall missing type
+program test_forall_type
+    implicit none
+    integer :: n = 5
+    integer :: i, j
+    real :: a(5, 5)
+
+    forall (i = 1:n, j = 1:n)
+        a(i, j) = real(i + j)
+    end forall
+
+    print *, a(1, 1)
+end program test_forall_type
+--- program: parameter statement
+program test_parameter_statement
+    implicit none
+    integer :: x
+    character(len=*) :: MY_STRING(1:3)
+    parameter(x=5)
+    parameter(MY_STRING=(/"AC ", "B  ", "C  "/))
+    print *, x, MY_STRING
+end program test_parameter_statement
+--- program: select rank trailing
+! Issue #2811: a statement after end select must be a sibling of the
+! select rank construct, not absorbed into the rank default arm body.
+program issue_2811_select_rank_trailing
+    implicit none
+    integer :: a1(3)
+
+    a1 = 0
+    call probe(a1)
+
+contains
+
+    subroutine probe(arr)
+        integer :: arr(..)
+        integer :: i
+
+        i = 0
+        select rank (arr)
+            rank (1)
+            i = 1
+            rank default
+            i = 2
+        end select
+        print *, i
+    end subroutine probe
+
+end program issue_2811_select_rank_trailing
+--- program: implied do index locality valid
+program implied_do_index_locality_valid
+    implicit none
+    integer :: i, j
+    integer, dimension(12) :: a
+
+    ! Nested implied-DO with distinct, properly scoped indices.
+    a = [(((i - 1) * 4 + j, j=1, 4), i=1, 3)]
+
+    print *, a
+end program implied_do_index_locality_valid
+--- program: dimension statement
+dimension a(5)
+i = 0
+a(1) = 1.0
+end
+--- program: nested character substring
+program issue_669_nested_character_substring
+    character(len=6) :: c(2)
+    character(len=3) :: first
+
+    c(1) = 'abcdef'
+    c(2) = 'ghijkl'
+    first = c(2)(1:3)
+    c(2)(1:3) = c(2)(2:4)
+    call consume(c(2)(1:3))
+
+contains
+
+    subroutine consume(value)
+        character(len=*), intent(in) :: value
+        print *, value
+    end subroutine consume
+
+end program issue_669_nested_character_substring
+--- program: double free complex
+program test
+    implicit none
+    integer :: i, j, n
+    real :: matrix(100, 100)
+    n = 100
+    do i = 1, n
+        do j = 1, n
+            matrix(j, i) = real(i * j)
+        end do
+    end do
+    call some_proc(matrix, n)
+contains
+    subroutine some_proc(mat, size)
+        real, intent(in) :: mat(:,:)
+        integer, intent(in) :: size
+        print *, sum(mat)
+    end subroutine
+end program test
+--- part: playtest5 array parameter rank lost
+subroutine add_arrays(a, b, c, n)
+    implicit none
+    integer, intent(in) :: n
+    real, dimension(n), intent(in) :: a, b
+    real, dimension(n), intent(out) :: c
+
+    c = a + b
+end subroutine add_arrays
+--- program: literal kind parameter 3
+program main
+  integer, parameter :: dk = kind(0.d0)
+  print *, 2.0_dk
+end program main
+--- program: logical array
+program main
+  logical :: flags(3)
+  flags(1) = .true.
+  flags(2) = .false.
+  flags(3) = .true.
+  print *, flags(1), flags(2), flags(3)
+end program main
+--- program: logical array 2
+program main
+  logical :: a(3)
+  logical :: b(3)
+  a = .true.
+  b = a
+  print *, b(1), b(2), b(3)
+end program main
+--- program: logical array 3
+program main
+  logical :: g(2,2)
+  integer :: i, j
+  g(1,1) = .true.
+  g(1,2) = .false.
+  g(2,1) = .false.
+  g(2,2) = .true.
+  do i = 1, 2
+    do j = 1, 2
+      print *, g(i,j)
+    end do
+  end do
+end program main
+--- program: logical not reduction oracle
+program main
+  logical :: a(3)
+  a = [.true., .false., .true.]
+  print *, any(.not. a), any(a)
+end program main
+--- program: logical reduction expression
+program main
+  real :: x(10, 10)
+  x = 6.0
+  if (count(abs(x - 6.0) > 1e-6) /= 0) error stop 1
+  if (any(abs(x - 6.0) > 1e-6)) error stop 2
+  print *, "ok"
+end program main
+--- program: logical reduction expression 2
+program main
+  real(8) :: r(2,3)
+  integer :: a(6), b(6), lo
+  r = reshape([0.1d0, 0.7d0, 0.3d0, 0.9d0, 0.5d0, 0.2d0], [2,3])
+  a = [1,2,3,4,5,6]
+  b = [6,5,4,3,2,1]
+  lo = 2
+  print *, all(r > 0.0d0 .and. r < 1.0d0), any(r > 0.8d0 .and. r < 0.85d0)
+  print *, count(a > lo .and. b > lo), count(a < 2 .or. b < 2)
+  print *, count(.not. (a > 3) .and. b > 4), count(a + b == 7), count(a > 2.5)
+end program main
+--- program: logical transfer
+program main
+  use iso_fortran_env, only: int8, int16, int32, int64
+  logical(int8) :: v1
+  logical(int16) :: v2
+  logical(int32) :: v4
+  logical(int64) :: v8
+  integer(int8) :: b1(1), b2(2), b4(4), b8(8)
+  integer :: i
+  v1 = .true.; v2 = .true.; v4 = .true.; v8 = .true.
+  b1 = transfer(v1, b1)
+  b2 = transfer(v2, b2)
+  b4 = transfer(v4, b4)
+  b8 = transfer(v8, b8)
+  if (b1(1) /= 1) stop 1
+  if (b2(1) /= 1 .or. b2(2) /= 0) stop 2
+  if (b4(1) /= 1) stop 3
+  if (b8(1) /= 1) stop 4
+  do i = 2, 8
+    if (b8(i) /= 0) stop 5
+  end do
+  v1 = .false.; v2 = .false.; v4 = .false.; v8 = .false.
+  b8 = transfer(v8, b8)
+  do i = 1, 8
+    if (b8(i) /= 0) stop 6
+  end do
+  print *, 'PASS: logical kind transfer'
+end program main
+--- program: mask reduction
+program main
+  integer :: a(5) = [1, 2, 3, 4, 5]
+  print *, count(a > 2)
+end program main
+--- program: mask reduction 2
+program main
+  integer :: a(5) = [1, 2, 3, 4, 5]
+  print *, any(a == 0)
+end program main
+--- program: mask reduction 3
+program main
+  integer :: a(5) = [1, 2, 3, 4, 5]
+  print *, all(a >= 0)
+end program main
+--- program: mask reduction 4
+program main
+  real :: a(4) = [1.0, -2.0, 3.0, 0.0]
+  print *, count(a > 0.0)
+end program main
+--- program: mask reduction 5
+program main
+  integer :: a(5) = [1, 2, 3, 4, 5]
+  print *, any(3 < a)
+end program main
+--- program: matmul mixed kinds
+program matmul_mixed_kinds
+  implicit none
+  integer :: a(2, 3), ic(2, 2)
+  real :: b(3, 2), c(2, 2)
+  double precision :: d(3, 2), e(2, 2)
+  a = reshape([1, 2, 3, 4, 5, 6], shape(a))
+  b = reshape([0.5, 1.5, 2.5, 3.5, 4.5, 5.5], shape(b))
+  d = reshape([0.25d0, 1.25d0, 2.25d0, 3.25d0, 4.25d0, 5.25d0], shape(d))
+  c = matmul(a, b)
+  print *, c
+  e = matmul(a, d)
+  print *, e
+  ic = matmul(a, b)
+  print *, ic
+end program matmul_mixed_kinds
+--- program: matmul rank34
+program main
+  integer :: a(2,3,2), b(3,2), c(2,2)
+  integer :: i, j, k
+  do k = 1, 2
+    do j = 1, 3
+      do i = 1, 2
+        a(i,j,k) = 100*k + 10*j + i
+      end do
+    end do
+  end do
+  b = reshape([1, 3, 5, 2, 4, 6], [3, 2])
+  c = matmul(make_left(a), b)
+  print *, c(1,1), c(2,1), c(1,2), c(2,2)
+  if (c(1,1) /= 112 .or. c(2,1) /= 202) error stop 1
+  if (c(1,2) /= 148 .or. c(2,2) /= 268) error stop 2
+  print *, c(1,1), c(2,1), c(1,2), c(2,2)
+contains
+  function make_left(x) result(r)
+    integer :: x(2,3,2)
+    integer :: r(size(x,1),size(x,2))
+    integer :: i, j
+    do j = 1, size(x,2)
+      do i = 1, size(x,1)
+        r(i,j) = 10*i + j
+      end do
+    end do
+  end function make_left
+end program main
+--- program: matmul rank34 2
+program main
+  integer :: a(2,3,2,2), b(3,2), c(2,2)
+  integer :: i, j, k, l
+  do l = 1, 2
+    do k = 1, 2
+      do j = 1, 3
+        do i = 1, 2
+          a(i,j,k,l) = 1000*l + 100*k + 10*j + i
+        end do
+      end do
+    end do
+  end do
+  b = reshape([1, 3, 5, 2, 4, 6], [3, 2])
+  c = matmul(make_left(a), b)
+  print *, c(1,1), c(2,1), c(1,2), c(2,2)
+  if (c(1,1) /= 922 .or. c(2,1) /= 1822) error stop 1
+  if (c(1,2) /= 1228 .or. c(2,2) /= 2428) error stop 2
+  print *, c(1,1), c(2,1), c(1,2), c(2,2)
+contains
+  function make_left(x) result(r)
+    integer :: x(2,3,2,2)
+    integer :: r(size(x,1),size(x,2))
+    integer :: i, j
+    do j = 1, size(x,2)
+      do i = 1, size(x,1)
+        r(i,j) = 100*i + j
+      end do
+    end do
+  end function make_left
+end program main
+--- program: maxloc minloc rank234
+program main
+  integer :: a(2,3), hi(2), lo(2); logical :: m(2,3)
+  a = reshape([4, 9, 9, 2, 7, 1], [2, 3])
+  m = reshape([.true., .false., .false., .true., .true., .false.], [2, 3])
+  hi = maxloc(a)
+  lo = minloc(a)
+  if (any(hi /= [2, 1]) .or. any(lo /= [2, 3])) error stop 1
+  hi = maxloc(a, mask=m)
+  lo = minloc(a, mask=m)
+  if (any(hi /= [1, 3]) .or. any(lo /= [2, 2])) error stop 2
+  print *, hi, lo
+end program main
+--- program: maxloc minloc rank234 2
+program main
+  integer :: a(2,2,2), hi(3), lo(3); logical :: m(2,2,2)
+  a = reshape([5, 1, 8, 8, 2, 7, 3, 7], [2, 2, 2])
+  m = reshape([.false., .true., .false., .true., .false., .true., .false., .false.], [2, 2, 2])
+  hi = maxloc(a)
+  lo = minloc(a)
+  if (any(hi /= [1, 2, 1]) .or. any(lo /= [2, 1, 1])) error stop 3
+  hi = maxloc(a, mask=m)
+  lo = minloc(a, mask=m)
+  if (any(hi /= [2, 2, 1]) .or. any(lo /= [2, 1, 1])) error stop 4
+  print *, hi, lo
+end program main
+--- program: maxloc minloc rank234 3
+program main
+  integer :: a(2,2,2,2), hi(4), lo(4); logical :: m(2,2,2,2)
+  a = 0
+  a(1,1,1,1) = 1; a(2,1,1,1) = 2; a(1,2,1,1) = 3; a(2,2,1,1) = 4
+  a(1,1,2,1) = 9; a(2,1,2,1) = 6; a(1,2,2,1) = 0; a(2,2,2,1) = 8
+  a(1,1,1,2) = 5; a(2,1,1,2) = 10; a(1,2,1,2) = 11; a(2,2,1,2) = 9
+  a(1,1,2,2) = 13; a(2,1,2,2) = 14; a(1,2,2,2) = 15; a(2,2,2,2) = 16
+  m = .false.; m(1,2,2,1) = .true.; m(1,2,1,2) = .true.; m(2,2,1,2) = .true.
+  hi = maxloc(a)
+  lo = minloc(a)
+  if (any(hi /= [2, 2, 2, 2]) .or. any(lo /= [1, 2, 2, 1])) error stop 5
+  hi = maxloc(a, mask=m)
+  lo = minloc(a, mask=m)
+  if (any(hi /= [1, 2, 1, 2]) .or. any(lo /= [1, 2, 2, 1])) error stop 6
+  print *, hi, lo
+end program main
+--- program: maxloc minloc rank234 4
+program main
+  integer :: m(3,2), k(2), j(3)
+  real(8) :: d(2,2)
+  m = reshape([5, 5, 1, 2, 7, 7], [3, 2])
+  d = reshape([1d0, 1d0, -3d0, 2d0], [2, 2])
+  k = maxloc(m, dim=1)
+  j = minloc(m, 2)
+  print *, k, j
+  print *, minloc(m, dim=1), maxloc(m, dim=2), minloc(m, dim=2)
+  print *, maxloc(d, dim=1), minloc(d, dim=1), maxloc(d, dim=2)
+end program main
+--- program: memory corruption
+program test_memory_corruption
+    implicit none
+    real :: a, b, c, matrix(3,3)
+    integer :: i, j, k, n
+    n = 3
+    ! Test nested loops with matrix operations (original crash scenario)
+    do i = 1, n
+        do j = 1, n
+            matrix(i,j) = real(i) * real(j)
+            if (i == j) then
+                matrix(i,j) = matrix(i,j) + 1.0
+            end if
+        end do
+    end do
+    ! Test complex binary expressions
+    a = 1.0
+    b = 2.0
+    c = a + b * 3.0
+    k = i + j - 5
+    c = c + real(k) + matrix(1,1)
+    print *, 'Memory corruption test completed'
+end program test_memory_corruption
+--- program: multi declaration 3
+program main
+  implicit none
+  real :: x(2), y(3)
+  x = 1.0
+  y = 2.0
+  x(2) = 5.0
+  y(3) = 9.0
+  print *, x(1), x(2), y(1), y(3)
+end program main
+--- program: multi declaration 4
+program main
+  implicit none
+  real :: x(2), y(3)
+  x = 1.0
+  y = 2.0
+  call fill(x, y)
+  print *, x(1), y(3)
+contains
+  subroutine fill(p, q)
+    real, intent(inout) :: p(2), q(3)
+    p(1) = 7.0
+    q(3) = 8.0
+  end subroutine fill
+end program main
+--- program: narrow int array
+program main
+  integer(8) :: a(4)
+  integer :: i
+  do i = 1, 4
+    a(i) = i * 100_8
+  end do
+  print *, a(1) + a(4)
+end program main
+--- program: narrow int array 2
+program main
+  integer(8) :: ilist(1, 1)
+  ilist(1, 1) = 1
+  if (ilist(1, 1) /= 1) error stop
+  print *, ilist(1, 1)
+end program main
+--- program: narrow int array 3
+program main
+  integer(8) :: a(3)
+  a(1) = 10
+  a(2) = 20
+  a(3) = 30
+  print *, a
+end program main
+--- program: narrow int array 4
+program main
+  integer(8) :: a(3) = [-14_8, 3_8, 20_8]
+  print *, a(1) + a(2) + a(3)
+end program main
+--- program: narrow int array 5
+program main
+  integer(8) :: a(3)
+  a = 7_8
+  print *, a(1) + a(3)
+end program main
+--- program: narrow int array 6
+program main
+  use iso_fortran_env, only: int8
+  integer(int8) :: a(3)
+  a(1) = 1_int8
+  a(2) = 2_int8
+  a(3) = a(1) + a(2)
+  print *, a(3)
+end program main
+--- program: narrow int array 7
+program main
+  use iso_fortran_env, only: int16
+  integer(int16) :: a(3)
+  a(1) = 1000_int16
+  a(2) = 2000_int16
+  a(3) = a(1) + a(2)
+  print *, a(3)
+end program main
+--- program: narrow int array 8
+program main
+  integer(8) :: a(2)
+  integer :: n
+  a(1) = 7_8
+  a(2) = 9_8
+  if (a(1) /= 7_8) error stop
+  if (a(2) /= 9_8) error stop
+  n = 9
+  stop n
+end program main
+--- program: nested character substring 2
+program main
+  character(len=6) :: c(2)
+  character(len=3) :: first
+  logical :: ok
+  c(1) = "abcdef"
+  c(2) = "ghijkl"
+  first = c(2)(1:3)
+  ok = first == "ghi"
+  c(2)(1:3) = "XYZ"
+  ok = ok .and. c(2) == "XYZjkl"
+  c(2) = "ghijkl"
+  c(2)(1:3) = "Q"
+  ok = ok .and. c(2) == "Q  jkl"
+  c(2)(1:3) = "WXYZ"
+  ok = ok .and. c(2) == "WXYjkl"
+  c(2) = "ghijkl"
+  c(2)(1:3) = c(2)(2:4)
+  ok = ok .and. c(2) == "hijjkl"
+  call consume(c(2)(2:5), ok)
+  if (ok) then
+    print *, "PASS: nested character-array substrings"
+  else
+    print *, "FAIL: nested character-array substrings"
+    stop 1
+  end if
+contains
+  subroutine consume(value, ok)
+    character(len=*), intent(in) :: value
+    logical, intent(inout) :: ok
+    ok = ok .and. value == "ijjk"
+  end subroutine consume
+end program main
+--- program: nested do tail
+program main
+  integer :: n
+  n = 3
+  call work(n)
+contains
+  subroutine work(k)
+    integer, intent(in) :: k
+    integer :: a(3, 2)
+    integer :: i, j
+    print *, 'start'
+    do j = 1, 2
+      print *, 'outer', j
+      do i = 1, 3
+        a(i,j) = i*10 + j
+      end do
+      print *, 'inner done'
+    end do
+    print *, 'end', a(1,1)
+  end subroutine work
+end program main
+--- program: nested implied do
+program main
+  integer :: i, j
+  integer :: a(6)
+  a = [((i + j, j = 1, 2), i = 1, 3)]
+  print *, a
+end program main
+--- program: nested implied do 2
+program main
+  integer :: i, j
+  integer, dimension(12) :: matrix_flat
+  matrix_flat = [(((i - 1) * 4 + j, j = 1, 4), i = 1, 3)]
+  print *, matrix_flat
+end program main
+--- program: norm2
+program main
+  real :: a(3) = [3.0, 4.0, 0.0]
+  print *, norm2(a)
+end program main
+--- program: pack unpack
+program main
+  integer :: a(5) = [1, 2, 3, 4, 5]
+  logical :: m(5) = [.true., .false., .true., .false., .true.]
+  integer :: b(3)
+  b = pack(a, m)
+  print *, b
+end program main
+--- program: pack unpack 2
+program main
+  integer :: a(5) = [1, 2, 3, 4, 5]
+  integer :: b(3)
+  b = pack(a, a > 2)
+  print *, b
+end program main
+--- program: pack unpack 3
+program main
+  real :: a(4) = [1.5, 2.5, 3.5, 4.5]
+  logical :: m(4) = [.true., .false., .true., .true.]
+  real :: b(3)
+  b = pack(a, m)
+  print *, b
+end program main
+--- program: pack unpack 4
+program main
+  integer :: v(3) = [10, 20, 30]
+  logical :: m(5) = [.true., .false., .true., .false., .true.]
+  integer :: field(5) = [0, 0, 0, 0, 0]
+  integer :: r(5)
+  r = unpack(v, m, field)
+  print *, r
+end program main
+--- program: pack unpack 5
+program main
+  integer :: v(2) = [7, 8]
+  logical :: m(4) = [.false., .true., .false., .true.]
+  integer :: r(4)
+  r = unpack(v, m, 9)
+  print *, r
+end program main
+--- program: rank2 array
+program main
+  integer :: a(0:1, 2:4)
+  a(0, 2) = 4
+  a(1, 4) = 5
+  call bump(a(1, 4))
+  stop a(0, 2) + a(1, 4)
+contains
+  subroutine bump(x)
+    integer :: x
+    x = x + 1
+  end subroutine bump
+end program main
+--- program: rank3 array
+program main
+  integer :: a(2, 3, 4)
+  integer :: i, j, k
+  do k = 1, 4
+    do j = 1, 3
+      do i = 1, 2
+        a(i, j, k) = i + 2*j + 4*k
+      end do
+    end do
+  end do
+  stop a(2, 3, 4)
+end program main
+--- program: rank3 array 2
+program main
+  integer :: a(2:4, 0:1, 5)
+  stop lbound(a,1) + ubound(a,1) + lbound(a,2) + ubound(a,2) + ubound(a,3)
+end program main
+--- program: rank3 array 3
+program main
+  integer :: a(2, 3, 4)
+  stop size(a,1)*100 + size(a,2)*10 + size(a,3)
+end program main
+--- program: rank3 array 4
+program main
+  integer :: a(2, 2, 2, 2)
+  a = 0
+  a(2, 2, 2, 2) = 7
+  a(1, 1, 1, 1) = 3
+  stop a(2, 2, 2, 2) + a(1, 1, 1, 1)
+end program main
+--- program: rank3 array 5
+program main
+  real :: r(3, 3, 3)
+  r = 0.0
+  r(2, 3, 1) = 5.0
+  stop int(r(2, 3, 1)) + 1
+end program main
+--- program: rank mismatch arg 3
+program p
+  implicit none
+  integer :: a(3)
+  a = 7
+  call s(a)
+contains
+  subroutine s(x)
+    integer :: x(3)
+    print *, x(1)
+  end subroutine
+end program p
+--- program: real8 function
+program main
+  integer, parameter :: dp = kind(0.d0)
+  integer :: code
+  code = nint(total())
+  stop code
+contains
+  function scaled(x) result(b)
+    real, intent(in) :: x
+    real(8) :: b
+    b = x + 1.0d0
+  end function scaled
+  function total() result(r)
+    real(dp) :: r
+    r = scaled(40.0) + scaled(1.0)
+  end function total
+end program main
+--- program: real array
+program main
+  real :: a(3)
+  a(1) = 1.5
+  a(2) = 2.5
+  a(3) = 3.5
+  print *, a(2)
+end program main
+--- program: real array 10
+program main
+  real(8) :: a(3)
+  a = 2.0d0
+  print *, a(1), a(3)
+end program main
+--- program: real array 11
+program main
+  real(8) :: a(2), b(2), c(2)
+  a = [1.0d0, 2.0d0]
+  b = [10.0d0, 20.0d0]
+  c = a + b
+  print *, c(1), c(2)
+end program main
+--- program: real array 12
+program main
+  real(8) :: a(3)
+  a = [1.0d0, 2.0d0, 3.0d0]
+  print *, sum(a)
+  print *, maxval(a)
+  print *, minval(a)
+end program main
+--- program: real array 2
+program main
+  real :: a(4)
+  a = 3.0
+  print *, a(1), a(4)
+end program main
+--- program: real array 3
+program main
+  real :: a(3)
+  a = [1.0, 2.0, 3.0]
+  print *, a(1), a(2), a(3)
+end program main
+--- program: real array 4
+program main
+  real :: a(3)
+  a = [1.0, 2.0, 3.0]
+  print *, a
+end program main
+--- program: real array 5
+program main
+  real :: a(3), b(3), c(3)
+  a = [1.0, 2.0, 3.0]
+  b = [4.0, 5.0, 6.0]
+  c = a + b
+  print *, c(1), c(2), c(3)
+end program main
+--- program: real array 6
+program main
+  real :: a(3), b(3), c(3)
+  a = [3.0, 6.0, 9.0]
+  b = [1.0, 2.0, 3.0]
+  c = a - b
+  c = c * b
+  print *, c(1), c(2), c(3)
+end program main
+--- program: real array 7
+program main
+  real :: a(4)
+  a = [1.0, 2.0, 3.0, 4.0]
+  print *, sum(a)
+  print *, product(a)
+  print *, maxval(a)
+  print *, minval(a)
+end program main
+--- program: real array 8
+program main
+  real :: a(4)
+  integer :: i
+  do i = 1, 4
+    a(i) = real(i) * 0.5
+  end do
+  print *, a(1), a(4)
+end program main
+--- program: real array 9
+program main
+  real(8) :: a(3)
+  a(1) = 1.5d0
+  a(2) = 2.5d0
+  a(3) = 3.5d0
+  print *, a(2)
+end program main
+--- program: real array b1f
+program main
+  real :: a(2,2)
+  a(1,1) = 1.0
+  a(2,1) = 2.0
+  a(1,2) = 3.0
+  a(2,2) = 4.0
+  print *, a(1,1), a(2,1), a(1,2), a(2,2)
+end program main
+--- program: real array b1f 10
+program main
+  real :: a(3), b(3)
+  a = [1.0, 2.0, 3.0]
+  b = [4.0, 5.0, 6.0]
+  print *, dot_product(a, b)
+end program main
+--- program: real array b1f 11
+program main
+  real(8) :: a(2,2)
+  a(1,1) = 1.0d0
+  a(2,1) = 2.0d0
+  a(1,2) = 3.0d0
+  a(2,2) = 4.0d0
+  print *, a(1,1), a(2,1), a(1,2), a(2,2)
+end program main
+--- program: real array b1f 12
+program main
+  real(8) :: a(4)
+  a = [10.0d0, 20.0d0, 30.0d0, 40.0d0]
+  print *, a(2:3)
+end program main
+--- program: real array b1f 13
+program main
+  real(8) :: a(4), b(2)
+  a = [10.0d0, 20.0d0, 30.0d0, 40.0d0]
+  b = a(2:3)
+  print *, b(1), b(2)
+end program main
+--- program: real array b1f 14
+program main
+  real(8) :: a(2,2), b(2,1), c(2,1)
+  a(1,1) = 1.0d0; a(2,1) = 2.0d0
+  a(1,2) = 3.0d0; a(2,2) = 4.0d0
+  b(1,1) = 1.0d0
+  b(2,1) = 1.0d0
+  c = matmul(a, b)
+  print *, c(1,1), c(2,1)
+end program main
+--- program: real array b1f 15
+program main
+  real(8) :: a(2,2), b(2,2)
+  a(1,1) = 1.0d0; a(2,1) = 2.0d0
+  a(1,2) = 3.0d0; a(2,2) = 4.0d0
+  b = transpose(a)
+  print *, b(1,1), b(2,1), b(1,2), b(2,2)
+end program main
+--- program: real array b1f 16
+program main
+  real(8) :: a(4), b(2,2)
+  a = [1.0d0, 2.0d0, 3.0d0, 4.0d0]
+  b = reshape(a, [2, 2])
+  print *, b(1,1), b(2,1), b(1,2), b(2,2)
+end program main
+--- program: real array b1f 17
+program main
+  real(8) :: a(3), b(3)
+  a = [1.0d0, 2.0d0, 3.0d0]
+  b = [4.0d0, 5.0d0, 6.0d0]
+  print *, dot_product(a, b)
+end program main
+--- program: real array b1f 2
+program main
+  real :: a(2,2)
+  a(1,1) = 1.0
+  a(2,1) = 2.0
+  a(1,2) = 3.0
+  a(2,2) = 4.0
+  print *, sum(a), maxval(a), minval(a)
+end program main
+--- program: real array b1f 3
+program main
+  real :: a(4)
+  a = [10.0, 20.0, 30.0, 40.0]
+  print *, a(2:3)
+end program main
+--- program: real array b1f 4
+program main
+  real :: a(4), b(2)
+  a = [10.0, 20.0, 30.0, 40.0]
+  b = a(2:3)
+  print *, b(1), b(2)
+end program main
+--- program: real array b1f 5
+program main
+  real :: a(4)
+  a = [10.0, 20.0, 30.0, 40.0]
+  print *, a(1:4:2)
+end program main
+--- program: real array b1f 6
+program main
+  real :: a(2,3), b(2)
+  integer :: j
+  do j = 1, 3
+    a(1,j) = real(j)
+    a(2,j) = real(j) * 10.0
+  end do
+  b = a(:,2)
+  print *, b(1), b(2)
+end program main
+--- program: real array b1f 7
+program main
+  real :: a(2,2), b(2,2), c(2,2)
+  a(1,1) = 1.0; a(2,1) = 2.0
+  a(1,2) = 3.0; a(2,2) = 4.0
+  b(1,1) = 1.0; b(2,1) = 0.0
+  b(1,2) = 0.0; b(2,2) = 1.0
+  c = matmul(a, b)
+  print *, c(1,1), c(2,1), c(1,2), c(2,2)
+end program main
+--- program: real array b1f 8
+program main
+  real :: a(2,3), b(3,2)
+  a(1,1) = 1.0; a(2,1) = 2.0
+  a(1,2) = 3.0; a(2,2) = 4.0
+  a(1,3) = 5.0; a(2,3) = 6.0
+  b = transpose(a)
+  print *, b(1,1), b(2,1), b(3,1)
+  print *, b(1,2), b(2,2), b(3,2)
+end program main
+--- program: real array b1f 9
+program main
+  real :: a(6), b(2,3)
+  a = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  b = reshape(a, [2, 3])
+  print *, b(1,1), b(2,1), b(1,2), b(2,2), b(1,3), b(2,3)
+end program main
+--- program: real nan compare
+program p
+  real :: x, z, a(3)
+  real(8) :: y
+  z = 0
+  x = z/z
+  y = x
+  a = [1.0, x, 3.0]
+  print *, x /= x, x /= 1.0, y /= y, y .ne. 2d0, 1.0 /= 1.0, x == x
+  print *, count(a /= a), any(a /= 1.0), merge(1, 0, a /= 3.0)
+end
+--- program: real parameter 2
+program main
+  parameter (ialen = 42)
+  integer :: myarray(ialen)
+  myarray = 0
+  print *, size(myarray)
+  print *, ialen
+end program main
+--- program: real to integer literal
+program main
+  integer :: y(3)
+  real :: x(3)
+  x = 1
+  y = 2.0
+  print *, y
+end program main
+--- program: reject array 01 7
+program main
+  character(6), parameter :: a(1) = ['(a)   ']
+  print a, 'ok'
+  stop 0
+end program main
+--- program: reject array 02 6
+program main
+  implicit none
+  integer :: a(4)
+  a = (/ 1, 2, 3, 4 /)
+  a = [ 1, 2, 3, 4 ]
+  stop a(3)
+end program main
+--- program: reject array 02 8
+program main
+  implicit none
+  real :: a(2)
+  a = [1.0, 2.0]
+  stop int(a(2)) + 3
+end program main
+--- program: reject automatic scope 4
+program main
+  call fill(4)
+contains
+  subroutine fill(n)
+    integer, intent(in) :: n
+    integer :: a(n)
+    a = 5
+    print *, a(2)
+  end subroutine
+end program main
+--- program: reject automatic scope 5
+program main
+  integer, parameter :: n = 3
+  integer :: a(n)
+  a = 7
+  print *, a(1)
+  stop 0
+end program main
+--- program: reject const 01 3
+program main
+  character(len=2), parameter :: xx = "aa"
+  integer, parameter :: n = len(xx)
+  stop n
+end program main
+--- program: reject const 01 5
+program main
+  integer :: fixed(4)
+  integer :: m = size(fixed)
+  fixed = 1
+  stop m
+end program main
+--- program: reject const 01 7
+program main
+  integer :: i
+  integer :: v(3) = [(i, i=1,3)]
+  stop v(3)
+end program main
+--- program: reject const 01 9
+program main
+  integer :: b(huge(1_8) - huge(1_8) + 4) = 0
+  stop size(b)
+end program main
+--- program: reject decl 02 6
+program main
+  character(len=6) :: arr(2)
+  arr = (/ character(len=6) :: "abc", "foobar" /)
+  if (arr(2) == "foobar") stop 4
+end program main
+--- program: reject decl 02 7
+program main
+  character(len=3) :: arr(2)
+  arr = (/ "abc", "def" /)
+  if (arr(2) == "def") stop 5
+end program main
+--- program: reshape 12
+program main
+  integer :: m(2, 3)
+  integer :: i, j
+  m = reshape([1, 2, 3, 4], [2, 3], pad=[9, 8])
+  do j = 1, 3
+     do i = 1, 2
+        print *, m(i, j)
+     end do
+  end do
+end program main
+--- program: reshape 16
+program main
+  integer :: a(2,3), b(3,2), i
+  a = reshape([(i, i=1,6)], [2,3])
+  print *, a
+  b = reshape([(i*10, i=1,6)], [3,2], order=[2,1])
+  print *, b
+end program main
+--- program: reshape rank4
+program main
+  integer :: a(2, 3, 2, 2)
+  integer :: i, j, k, l
+  a = reshape([1, 2, 3, 4, 5], [2, 3, 2, 2], pad=[9, 8, 7], order=[2, 4, 1, 3])
+  do l = 1, 2
+     do k = 1, 2
+        do j = 1, 3
+           do i = 1, 2
+              print *, a(i, j, k, l)
+           end do
+        end do
+     end do
+  end do
+end program main
+--- program: result out keyword
+program p
+contains
+    function test_func(arr) result(out)
+        real, dimension(3), intent(in) :: arr
+        real, dimension(3) :: out
+        out = arr * 2.0
+    end function
+end program p
+--- program: runtime any all 2
+program main
+  call work(2,2,2,2,2)
+contains
+  subroutine work(n,m,k,l,p)
+    integer, intent(in) :: n,m,k,l,p
+    logical :: a(n,m,k,l,p)
+    a = .true.
+    print *, any(a)
+  end subroutine work
+end program main
+--- program: runtime any all 3
+program main
+  call work(2,2,2)
+contains
+  subroutine work(n,m,k)
+    integer, intent(in) :: n,m,k
+    logical :: a(n,m,k)
+    a = .true.
+    print *, any(a,1)
+  end subroutine work
+end program main
+--- program: runtime array section broadcast
+program main
+  integer :: calls
+  calls = 0
+  call work(4)
+contains
+  subroutine work(n)
+    integer, intent(in) :: n
+    integer :: v(n), m(n,2), k
+    v = 1
+    v(2:n) = 0
+    v(2:n:2) = next_value()
+    m = 1
+    k = 2
+    m(:,k) = 2
+    print *, v
+    print *, m
+    print *, calls
+  end subroutine work
+  integer function next_value()
+    calls = calls + 1
+    next_value = 3
+  end function next_value
+end program main
+--- program: runtime array section multidim
+program main
+  integer :: n, m
+  n = 4
+  m = 3
+  call work(n, m)
+contains
+  subroutine work(n, m)
+    integer, intent(in) :: n, m
+    integer :: a(n,m), i, j
+    do j = 1, m
+      do i = 1, n
+        a(i,j) = 10*j + i
+      end do
+    end do
+    a(2:n,1:m) = 7
+    print *, a(1,1), a(2,1), a(1,2), a(4,3)
+  end subroutine work
+end program main
+--- program: runtime array section rank34
+program main
+  call work(4, 3, 2, 2)
+contains
+  subroutine work(n1, n2, n3, n4)
+    integer, intent(in) :: n1, n2, n3, n4
+    integer :: a(n1,n2,n3), b(n1,n2,n3,n4)
+    integer :: i, j, k, l, i0, j0, k0, l0
+    a = 1
+    b = 2
+    i0 = 2
+    j0 = 2
+    k0 = 2
+    l0 = 2
+    a(i0:n1-1,j0:n2-1,k0:n3) = 11
+    b(i0:n1-1,j0:n2-1,k0:n3,l0:n4) = 22
+    if (a(1,1,1) /= 1) stop 11
+    if (a(2,2,2) /= 11) stop 12
+    if (a(4,3,2) /= 1) stop 13
+    if (b(1,1,1,1) /= 2) stop 14
+    if (b(2,2,2,2) /= 22) stop 15
+    if (b(4,3,2,1) /= 2) stop 16
+    print *, a(1,1,1), a(2,1,1), a(2,2,2), a(4,3,2)
+    print *, b(1,1,1,1), b(2,1,1,1), b(2,2,2,2), b(4,3,2,1)
+  end subroutine work
+end program main
+--- program: runtime bound array 4
+program main
+  integer :: r
+  call work(5, r)
+  print *, r
+contains
+  subroutine work(n, out)
+    integer, intent(in) :: n
+    integer, intent(out) :: out
+    integer :: tmp(n), i
+    do i = 1, n
+      tmp(i) = i
+    end do
+    out = sum(tmp)
+  end subroutine work
+end program main
+--- program: runtime count 2
+program main
+  call work(2,2,2,2,2)
+contains
+  subroutine work(n,m,k,l,p)
+    integer, intent(in) :: n,m,k,l,p
+    logical :: a(n,m,k,l,p)
+    a = .true.
+    print *, count(a)
+  end subroutine work
+end program main
+--- program: runtime count 3
+program main
+  call work(2,2,2)
+contains
+  subroutine work(n,m,k)
+    integer, intent(in) :: n,m,k
+    logical :: a(n,m,k)
+    a = .true.
+    print *, count(a,1)
+  end subroutine work
+end program main
+--- program: runtime count 4
+program main
+  call work(2)
+contains
+  subroutine work(n)
+    integer, intent(in) :: n
+    logical :: a(n)
+    a = .true.
+    print *, count(a,kind=8)
+  end subroutine work
+end program main
+--- program: runtime extreme 10
+program main
+  call work(2,2,2,2)
+contains
+  subroutine work(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    real :: values(n,m,k,l)
+    values = 2.0
+    print *, minval(values, 1)
+  end subroutine work
+end program main
+--- program: runtime extreme 11
+program main
+  call work(2, 2, 2, 2, 2)
+contains
+  subroutine work(n, m, k, l, q)
+    integer, intent(in) :: n, m, k, l, q
+    real :: values(n,m,k,l,q)
+    values = 2.0
+    print *, maxval(values)
+  end subroutine work
+end program main
+--- program: runtime extreme 12
+program main
+  call work(2,2,2,2,2)
+contains
+  subroutine work(n,m,k,l,q)
+    integer, intent(in) :: n,m,k,l,q
+    real :: values(n,m,k,l,q)
+    values = 2.0
+    print *, minval(values)
+  end subroutine work
+end program main
+--- program: runtime extreme 14
+program main
+  call work(0)
+contains
+  subroutine work(n)
+    integer, intent(in) :: n
+    integer :: values(n)
+    print *, maxval(values), minval(values)
+  end subroutine work
+end program main
+--- program: runtime extreme 8
+program main
+  call work(2, 2, 2)
+contains
+  subroutine work(n, m, k)
+    integer, intent(in) :: n, m, k
+    real :: values(n,m,k)
+    values = 2.0
+    print *, sum(values, 1)
+  end subroutine work
+end program main
+--- program: runtime extreme 9
+program main
+  call work(2,2,2,2)
+contains
+  subroutine work(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    real :: values(n,m,k,l)
+    values = 2.0
+    print *, maxval(values, 1)
+  end subroutine work
+end program main
+--- program: runtime local array
+program main
+integer :: n
+n = 4
+call go(n)
+contains
+subroutine go(m)
+integer, intent(in) :: m
+integer :: b(m)
+integer :: j
+do j = 1, m
+b(j) = j * 10
+end do
+print *, size(b)
+print *, sum(b)
+print *, b
+end subroutine go
+end program main
+--- program: runtime local array 2
+program main
+integer :: n
+n = 3
+call go(n)
+contains
+subroutine go(m)
+integer, intent(in) :: m
+real :: a(m)
+real :: b(m)
+a = 2.5
+b = a
+print *, a
+print *, b
+end subroutine go
+end program main
+--- program: runtime local array 3
+program main
+integer :: n
+n = 5
+call go(n)
+contains
+subroutine go(m)
+integer, intent(in) :: m
+real(8) :: d(0:m)
+integer :: j
+do j = 0, m
+d(j) = j * 1.0d0
+end do
+print *, size(d), lbound(d, 1), ubound(d, 1)
+print *, d(0), d(5)
+end subroutine go
+end program main
+--- program: runtime local array 4
+program main
+integer :: y = 2
+call temp(y)
+contains
+subroutine temp(x)
+integer, intent(inout) :: x
+integer :: keep(x)
+keep = [1, 2]
+x = 1
+print *, size(keep)
+print *, keep
+if (size(keep) /= 2) error stop
+if (keep(1) /= 1) error stop
+if (keep(2) /= 2) error stop
+end subroutine temp
+end program main
+--- program: runtime local array 5
+program main
+implicit none
+integer :: n, m
+n = 3
+m = 4
+call work(n, m)
+contains
+subroutine work(nn, mm)
+integer, intent(in) :: nn, mm
+integer :: a(0:nn, 2:mm)
+a(0,2) = 2
+a(nn,mm) = 34
+a(1,3) = 13
+print *, size(a), size(a,1), size(a,2)
+print *, lbound(a,1), ubound(a,1), lbound(a,2), ubound(a,2)
+print *, a(0,2), a(nn,mm), a(1,3)
+end subroutine work
+end program main
+--- program: runtime local array 6
+program main
+implicit none
+integer :: n
+n = 3
+call work(n)
+contains
+subroutine work(k)
+integer, intent(in) :: k
+integer :: a(k, 2)
+integer :: i
+do i = 1, k
+a(i,1) = i
+end do
+a(1,2) = 71
+a(k,2) = 79
+print *, size(a), size(a,1), size(a,2)
+print *, a(1,1), a(2,1), a(3,1)
+print *, a(1,2), a(k,2)
+end subroutine work
+end program main
+--- program: runtime norm2
+program main
+  call automatic_rank1(5)
+  call automatic_rank4(2,2,2,2)
+  call assumed_rank4()
+contains
+  subroutine automatic_rank1(n)
+    integer, intent(in) :: n
+    real :: values(n)
+    values = 0.0
+    values(2) = 3.0
+    values(5) = 4.0
+    print *, norm2(values)
+  end subroutine automatic_rank1
+  subroutine automatic_rank4(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    real(8) :: values(n,m,k,l)
+    values = 0.0d0
+    values(2,1,2,2) = 3.0d0
+    values(1,2,1,1) = 4.0d0
+    print *, norm2(values)
+  end subroutine automatic_rank4
+  subroutine assumed_rank4()
+    real :: values(2,2,2,2)
+    values = 0.0
+    values(2,2,2,2) = 3.0
+    values(1,1,1,1) = 4.0
+    call consume(values)
+  end subroutine assumed_rank4
+  subroutine consume(values)
+    real, intent(in) :: values(:,:,:,:)
+    print *, norm2(values)
+  end subroutine consume
+end program main
+--- program: runtime norm2 2
+program main
+  call work(2,2,2,2,2)
+contains
+  subroutine work(n,m,k,l,q)
+    integer, intent(in) :: n,m,k,l,q
+    real :: values(n,m,k,l,q)
+    values = 1.0
+    print *, norm2(values)
+  end subroutine work
+end program main
+--- program: runtime norm2 3
+program main
+  call work(2,2,2,2)
+contains
+  subroutine work(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    real :: values(n,m,k,l)
+    values = 1.0
+    print *, norm2(values, dim=1)
+  end subroutine work
+end program main
+--- program: runtime product 2
+program main
+  call work(2, 2, 2, 2, 2)
+contains
+  subroutine work(n, m, k, l, q)
+    integer, intent(in) :: n, m, k, l, q
+    integer :: values(n,m,k,l,q)
+    values = 2
+    print *, product(values)
+  end subroutine work
+end program main
+--- program: runtime product 4
+program main
+  call work(2)
+contains
+  subroutine work(n)
+    integer, intent(in) :: n
+    integer :: values(n)
+    values = 2
+    print *, product(values, 1)
+  end subroutine work
+end program main
+--- program: runtime rank2 print
+program main
+  implicit none
+  call fill(3, 4)
+contains
+  subroutine fill(n, m)
+    integer, intent(in) :: n, m
+    integer :: a(0:n, 2:m)
+    integer :: i, j
+    do j = 2, m
+      do i = 0, n
+        a(i, j) = 100*j + i
+      end do
+    end do
+    print *, a
+  end subroutine fill
+end program main
+--- program: runtime rank4 array
+program main
+  call work(4, 3, 2, 2)
+contains
+  subroutine work(l, m, n, o)
+    integer, intent(in) :: l, m, n, o
+    integer :: a(l, m, n), b(l, m, n, o)
+    a = 1
+    b = 2
+    print *, a(1, 1, 1), a(l, m, n)
+    print *, b(1, 1, 1, 1), b(l, m, n, o)
+  end subroutine work
+end program main
+--- program: save attribute 5
+subroutine bump()
+  integer, save :: c(3) = (/ 0, 100, 7 /)
+  c(1) = c(1) + 1
+  c(2) = c(2) + 10
+  print *, c(1), c(2), c(3)
+end subroutine bump
+program main
+  call bump()
+  call bump()
+end program main
+--- program: save attribute 6
+subroutine acc(v)
+  real, intent(in) :: v
+  real, save :: s(2)
+  s(1) = s(1) + v
+  print *, s(1)
+end subroutine acc
+program main
+  call acc(1.5)
+  call acc(2.5)
+end program main
+--- program: scalar reduction
+program main
+  logical :: l(4) = [.true., .true., .true., .true.]
+  print *, all(l)
+end program main
+--- program: scalar reduction 2
+program main
+  logical :: k(5) = .false.
+  print *, any(k)
+end program main
+--- program: scalar reduction 4
+program main
+  logical :: d(4) = [.false., .true., .true., .false.]
+  print *, any(d .neqv. [.false., .true., .true., .false.])
+end program main
+--- program: scalar reduction 5
+program main
+  logical :: d(4) = [.false., .true., .true., .false.]
+  print *, all(d .eqv. [.false., .true., .true., .false.])
+end program main
+--- program: scalar reduction 6
+program main
+  integer :: a(4) = [1, 2, 3, 4], b(4) = [1, 9, 3, 9]
+  print *, any(a(2:4) /= b(2:4))
+end program main
+--- program: scalar reduction 7
+program main
+  integer :: a(4) = [1, 2, 3, 4], b(4) = [1, 9, 3, 9]
+  print *, count(a(1:4) == b(1:4))
+end program main
+--- program: scope resolution 6
+program main
+  implicit none
+  integer, parameter :: dp = 4
+  real(dp), target :: a(1)
+  a(1) = 1.5_dp
+  print *, a(1)
+end program main
+--- program: select rank nested
+program select_rank_nested
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+
+    real(dp) :: vector(2), cube(1, 1, 2)
+
+    vector = [1.0_dp, 2.0_dp]
+    cube(1, 1, :) = vector
+    if (.not. matches(vector, vector)) error stop 'equal vectors differ'
+    if (.not. matches(cube, cube)) error stop 'equal cubes differ'
+    if (matches(vector, cube)) error stop 'different ranks match'
+    if (matches(vector, vector + 1.0_dp)) error stop 'different values match'
+    if (matches(vector, vector(1:1))) error stop 'different shapes match'
+    print *, 'PASS: nested SELECT RANK runtime behavior'
+
+contains
+
+    pure logical function matches(actual, expected) result(equal)
+        real(dp), intent(in) :: actual(..), expected(..)
+
+        equal = .false.
+        select case (rank(actual))
+        case (1, 3)
+            select rank (actual)
+            rank (1)
+                select rank (expected)
+                rank (1)
+                    if (any(shape(actual) /= shape(expected))) return
+                    equal = all(actual == expected)
+                rank default
+                    equal = .false.
+                end select
+            rank (3)
+                select rank (expected)
+                rank (3)
+                    if (any(shape(actual) /= shape(expected))) return
+                    equal = all(actual == expected)
+                rank default
+                    equal = .false.
+                end select
+            rank default
+                equal = .false.
+            end select
+        case default
+            equal = .false.
+        end select
+    end function matches
+
+end program select_rank_nested
+--- program: select rank trailing 2
+program main
+  integer :: a1(3)
+  a1 = 0
+  call probe(a1)
+contains
+  subroutine probe(arr)
+    integer :: arr(..)
+    integer :: i
+    i = 0
+    select rank (arr)
+    rank (1)
+      i = 1
+    rank default
+      i = 2
+    end select
+    print *, i
+  end subroutine probe
+end program main
+--- program: select rank trailing 2
+program main
+  integer :: a2(2, 2)
+  a2 = 0
+  call probe(a2)
+contains
+  subroutine probe(arr)
+    integer :: arr(..)
+    integer :: i
+    i = 0
+    select rank (arr)
+    rank (1)
+      i = 1
+    rank default
+      i = 2
+    end select
+    print *, i
+  end subroutine probe
+end program main
+--- program: selected kind 6
+program main
+  integer, parameter :: ik = selected_int_kind(9)
+  stop ik
+end program main
+--- program: shift merge
+program main
+  integer :: a(4)
+  integer :: r(4)
+  integer :: i
+  a = [1, 2, 3, 4]
+  r = cshift(a, 1)
+  do i = 1, 4
+     print *, r(i)
+  end do
+end program main
+--- program: shift merge 2
+program main
+  integer :: a(4)
+  integer :: r(4)
+  integer :: i
+  a = [1, 2, 3, 4]
+  r = cshift(a, -1)
+  do i = 1, 4
+     print *, r(i)
+  end do
+end program main
+--- program: shift merge 3
+program main
+  integer :: a(4)
+  integer :: r(4)
+  integer :: i
+  a = [1, 2, 3, 4]
+  r = eoshift(a, 1)
+  do i = 1, 4
+     print *, r(i)
+  end do
+end program main
+--- program: shift merge 4
+program main
+  integer :: a(3)
+  integer :: b(3)
+  integer :: r(3)
+  logical :: m(3)
+  integer :: i
+  a = [1, 2, 3]
+  b = [4, 5, 6]
+  m = [.true., .false., .true.]
+  r = merge(a, b, m)
+  do i = 1, 3
+     print *, r(i)
+  end do
+end program main
+--- program: shift merge 5
+program main
+  real :: a(2)
+  real :: b(2)
+  real :: r(2)
+  logical :: m(2)
+  a = [1.5, 2.5]
+  b = [3.5, 4.5]
+  m = [.false., .true.]
+  r = merge(a, b, m)
+  print *, r(1)
+  print *, r(2)
+end program main
+--- program: shift rank34
+program main
+  integer :: a(2,3,2), r(2,3,2)
+  integer :: b(2,2,3,2), q(2,2,3,2), t(2,2,3,2)
+  integer :: i, j, k, l
+  do k = 1, 2
+     do j = 1, 3
+        do i = 1, 2
+           a(i,j,k) = 100*k + 10*j + i
+        end do
+     end do
+  end do
+  r = cshift(a, 1, 2)
+  if (r(1,1,1) /= 121 .or. r(2,1,1) /= 122) stop 11
+  if (r(1,2,1) /= 131 .or. r(2,2,1) /= 132) stop 12
+  if (r(1,3,1) /= 111 .or. r(2,3,1) /= 112) stop 13
+  if (r(1,1,2) /= 221 .or. r(2,1,2) /= 222) stop 14
+  if (r(1,2,2) /= 231 .or. r(2,2,2) /= 232) stop 15
+  if (r(1,3,2) /= 211 .or. r(2,3,2) /= 212) stop 16
+  do l = 1, 2
+     do k = 1, 3
+        do j = 1, 2
+           do i = 1, 2
+              b(i,j,k,l) = 1000*l + 100*k + 10*j + i
+           end do
+        end do
+     end do
+  end do
+  q = eoshift(b, 1, 99, 3)
+  t = cshift(b, -1, 4)
+  if (q(1,1,1,1) /= 1211 .or. q(2,2,1,2) /= 2222) stop 21
+  if (q(1,1,2,1) /= 1311 .or. q(2,2,2,2) /= 2322) stop 22
+  if (q(1,1,3,1) /= 99 .or. q(2,2,3,2) /= 99) stop 23
+  if (t(1,1,1,1) /= 2111 .or. t(2,2,3,1) /= 2322) stop 24
+  if (t(1,1,1,2) /= 1111 .or. t(2,2,3,2) /= 1322) stop 25
+  print *, r
+  print *, q
+  print *, t
+end program main
+--- program: spec expression scope 3
+program main
+  integer, parameter :: n = 3
+  integer :: outer(n)
+  block
+    integer, parameter :: n = 7
+    integer :: inner(n)
+    inner = 1
+    print *, size(inner)
+  end block
+  outer = 1
+  print *, size(outer)
+end program main
+--- program: spread
+program main
+  integer :: a(3)
+  integer :: r(3, 2)
+  integer :: i, j
+  a = [1, 2, 3]
+  r = spread(a, 2, 2)
+  do j = 1, 2
+     do i = 1, 3
+        print *, r(i, j)
+     end do
+  end do
+end program main
+--- program: spread 2
+program main
+  integer :: a(3)
+  integer :: s(2, 3)
+  integer :: i, j
+  a = [1, 2, 3]
+  s = spread(a, 1, 2)
+  do j = 1, 3
+     do i = 1, 2
+        print *, s(i, j)
+     end do
+  end do
+end program main
+--- program: spread 3
+program main
+  real :: a(2)
+  real :: r(2, 2)
+  integer :: i, j
+  a = [1.5, 2.5]
+  r = spread(a, 2, 2)
+  do j = 1, 2
+     do i = 1, 2
+        print *, r(i, j)
+     end do
+  end do
+end program main
+--- program: structured control 4
+program main
+  integer :: x(3), flag(3)
+  x = 5
+  flag = 1
+  where (flag > 0) x = 99
+  stop x(1)
+end program main
+--- program: structured control 5
+program main
+  integer :: x(3), flag(3)
+  x = 5
+  flag = 0
+  where (flag > 0) x = 99
+  stop x(1)
+end program main
+--- program: structured control 6
+program main
+  integer :: x(3), y(3), flag(3)
+  x = 5
+  y = 0
+  flag = 1
+  where (flag > 0)
+    x = 10
+    y = 20
+  elsewhere
+    x = 99
+    y = 99
+  end where
+  stop x(1) + y(1)
+end program main
+--- program: structured control 7
+program main
+  integer :: x(3), flag(3)
+  x = 5
+  flag = 0
+  where (flag > 0)
+    x = 99
+  elsewhere
+    x = 42
+  end where
+  stop x(1)
+end program main
+--- program: structured control 8
+program main
+  integer :: a(4), b(4), c(4)
+  a = [1, 2, 3, 4]
+  b = [0, 1, 0, 1]
+  c = 0
+  where (a > 2)
+    where (b == 1)
+      c = 99
+    end where
+  end where
+  stop c(1) + c(2) + c(3) + c(4)
+end program main
+--- program: structured control 9
+program main
+  integer :: a(4), i, s
+  forall (i = 1:4) a(i) = i * 3
+  s = a(1) + a(2) + a(3) + a(4)
+  stop s
+end program main
+--- program: timing intrinsics 4
+program main
+  integer :: vals(8)
+  character(8) :: d
+  character(10) :: t
+  character(5) :: z
+  call date_and_time(d, t, z, vals)
+  print *, len_trim(d), len_trim(t), vals(1) > 2000, vals(2) <= 12
+  print *, t(7:7), z(1:1) == '+' .or. z(1:1) == '-'
+  print *, vals(4) == 60*(ichar(z(2:2)) - 48)*10 + 60*(ichar(z(3:3)) - 48) + (ichar(z(4:4)) - 48)*10 + ichar(z(5:5)) - 48 .or. z(1:1) == '-'
+  call date_and_time(values=vals)
+  print *, vals(8) >= 0 .and. vals(8) < 1000
+end program main
+--- program: transfer array
+program main
+  implicit none
+  real :: r(2)
+  integer :: a(2)
+  r(1) = 1.0
+  r(2) = 2.0
+  a = transfer(r, a)
+  print *, a(1)
+  print *, a(2)
+end program main
+--- program: transfer array 2
+program main
+  implicit none
+  real :: r
+  integer :: a(1)
+  r = 1.0
+  a = transfer(r, a)
+  print *, a(1)
+end program main
+--- program: transfer array 3
+program main
+  implicit none
+  real :: r(2)
+  integer :: i
+  r(1) = 2.0
+  r(2) = 1.0
+  i = transfer(r, i)
+  print *, i
+end program main
+--- program: transfer array 4
+program main
+  implicit none
+  integer :: n(3)
+  real :: r(2)
+  n(1) = 1065353216
+  n(2) = 1073741824
+  n(3) = 0
+  r = transfer(n, 0.0, 2)
+  print *, r(1)
+  print *, r(2)
+end program main
+--- program: transfer array 5
+program main
+  implicit none
+  integer(8) :: n(2)
+  real(8) :: d(2)
+  n(1) = 4607182418800017408_8
+  n(2) = 4611686018427387904_8
+  d = transfer(n, d)
+  print *, d(1)
+  print *, d(2)
+end program main
+--- program: transfer scalar
+program transfer_scalar
+  use iso_fortran_env, only: int32, int64
+  implicit none
+  integer, parameter :: i8 = selected_int_kind(15)
+  integer(int32) :: i
+  integer(int64) :: k
+  real :: r
+  real(8) :: d
+  i = transfer(epsilon(1.0) * 2.0, i)
+  r = transfer(transfer(1_int32, 1.0), 1.0)
+  k = transfer(1.5d0 * 2d0, 1_i8)
+  print *, i, r, k, kind(1_i8), kind(.true._i8)
+  print *, transfer(nearest(0.0, 1.0), 1_int32), transfer(42.0d0, 1_int32)
+  d = huge(1d0)
+  print *, d, epsilon(1d0), huge(1_8)
+end program transfer_scalar
+--- program: typed array parameter 2
+program main
+  integer, parameter :: base(3) = [4, 5, 6]
+  real(8), parameter :: rc(2) = [1.0d0, 2.0d0]
+  logical, parameter :: lc(2) = [.true., .false.]
+  character(len=2), parameter :: cc(2) = ['ab', 'cd']
+  integer(8), parameter :: ic(2) = [7_8, 8_8]
+  print *, base(2), rc(1), lc(1), lc(2), cc(2)
+  print *, ic(1) + ic(2)
+end program main
+--- program: typed array parameter 4
+program main
+  integer, parameter :: dims(2) = [2, 3]
+  integer :: m(dims(1)*dims(2))
+  integer :: a(dims(2))
+  print *, size(m), size(a)
+end program main
+--- program: undefined source oracles
+program assoc_expr
+  real :: x(10), y(10)
+  integer :: i
+  do i = 1, 10
+    x(i) = real(i)
+    y(i) = real(i) * 0.5
+  end do
+  associate (z => x + y)
+    print *, z(1), z(5), z(10)
+  end associate
+end program assoc_expr
+--- program: vector subscript
+program main
+  implicit none
+  integer :: src(-1:3), index_vector(4), out(4)
+  src = [10, 20, 30, 40, 50]
+  index_vector = [3, 0, 3, -1]
+  out = src(index_vector)
+  print *, out
+end program main
+--- program: vector subscript assignment
+program main
+  integer :: a(5), v(3)
+  a = [1, 2, 3, 4, 5]
+  v = [5, 1, 3]
+  a(v) = [10, 20, 30]
+  print *, a
+end program main
+--- program: vector subscript assignment 2
+program main
+  integer :: a(4), v(3)
+  a = 0
+  v = [2, 2, 4]
+  a(v) = [7, 8, 9]
+  print *, a
+end program main
+--- program: vector subscript assignment 3
+program main
+  integer :: a(4), v(4), w(4)
+  a = [1, 2, 3, 4]
+  v = [1, 2, 3, 4]
+  w = [2, 1, 4, 3]
+  a(v) = a(w)
+  print *, a
+end program main
+--- program: vector subscript assignment 4
+program main
+  integer :: a(5), v(3), b(3)
+  a = [10, 20, 30, 40, 50]
+  v = [3, 1, 2]
+  b = [1, 2, 3]
+  a(v) = a(v) + 1
+  print *, a
+  a(v) = b * 2 + a(1:3)
+  print *, a
+end program main
+--- program: vector subscript assignment 5
+program main
+  integer :: a(5), v(2)
+  a = [1, 2, 3, 4, 5]
+  v = [4, 2]
+  a(v) = 99
+  print *, a
+end program main
+--- program: vector subscript assignment 6
+program main
+  real(8) :: a(3)
+  integer :: v(2)
+  a = [1.0d0, 2.0d0, 3.0d0]
+  v = [3, 1]
+  a(v) = [7.5d0, 8.5d0]
+  print *, a(1) + a(2) + a(3)
+end program main
+--- program: vector subscript assignment 7
+program main
+  integer :: a(4)
+  a = [1, 2, 3, 4]
+  a([4, 2]) = [70, 80]
+  print *, a
+end program main
+--- program: vector subscript sections
+program vector_operands
+  implicit none
+  integer :: a1(3,3), a(4), v(2), i
+  a1 = reshape([(i, i = 1, 9)], [3, 3])
+  a = [1, 2, 3, 4]
+  v = [3, 1]
+  print *, a([3, 1]), a1([2, 1], 1) + 1, a1(3, [1, 2]) + a([4, 2])
+  print *, sum(a([3, 1])), maxval(a1(2, v)), count(a([3, 1]) > 1)
+  print *, a1([1, 3], [2, 3]), a1(v, :), sum(a1([3, 1], 2:3))
+  print *, reshape([1, 2, 3, 4], [2, 2]) + 1
+end program vector_operands
+--- program: vector subscript sections 2
+program vector_targets
+  implicit none
+  integer :: a1(3,3), a(4), b(4), v(2), i
+  a1 = reshape([(i, i = 1, 9)], [3, 3])
+  a = [1, 2, 3, 4]
+  b = 0
+  v = [2, 3]
+  a1([1, 2], 1) = a1(1, [2, 3])
+  a([4, 1]) = a([1, 4])
+  b([4, 1]) = a1(2, [1, 3]) + a([2, 3])
+  b(2:3) = a1([1, 3], 2)
+  print *, a1, a, b
+  a1([1, 2], [2, 3]) = a1([2, 1], [2, 3])
+  a1(2:3, [1, 3]) = reshape([10, 20, 30, 40], [2, 2])
+  a1([3, 1], 2:3) = -a1([3, 1], 2:3)
+  print *, a1
+end program vector_targets
+--- program: vector subscript sections 3
+program section_aliasing
+  implicit none
+  integer :: a1(3,3), a(4), i
+  real :: v(6)
+  a1 = reshape([(i, i = 1, 9)], [3, 3])
+  a = [1, 2, 3, 4]
+  v = [1.0, 3.0, 9.0, 27.0, 81.0, 243.0]
+  a = a([3, 1, 2, 4])
+  a1 = a1 * a1(1, 1) + a1(:, [3, 2, 1])
+  v(2:5) = v(1:4) + v(3:6)
+  print *, a, a1, v
+  call dummy(a1)
+  print *, a1
+contains
+  subroutine dummy(x)
+    integer, intent(inout) :: x(0:, :)
+    x(0, 1:2) = x(0, [2, 1]) - 1
+    x([1, 2], [3, 1]) = 0
+  end subroutine dummy
+end program section_aliasing
+--- program: where 2
+program main
+  integer :: a(5), b(5)
+  a = (/1, -2, 3, -4, 5/)
+  b = 0
+  where (a > 0)
+     b = a * 10
+  end where
+  print *, b
+end program main
+--- program: whole array arithmetic 2
+program main
+  integer :: a(2,2) = reshape([1,-2,3,4], [2,2])
+  real :: x(2,2), y(3) = [1.6, -2.5, 3.4]
+  double precision :: d(3)
+  integer :: k(3)
+  x = a
+  print *, x
+  x = a / 2
+  print *, x
+  x = real(a) / 2 + 0.25
+  print *, x
+  k = y * 2
+  print *, k
+  k = int(y)
+  print *, k
+  d = dble(k) / 4
+  print *, d
+  print *, a / 2.0, real(k)
+end program main
+--- program: whole array arithmetic 3
+program main
+  real :: a(200000), b(200000)
+  integer :: k(200000)
+  a = 1.5
+  b = 2.0*a + 1.0
+  k = int(b) - 1
+  print *, b(1), b(200000), k(7)
+end program main
+--- program: whole array arithmetic 4
+program main
+  call sub()
+contains
+  subroutine sub()
+    real :: s(3)
+    integer :: j(3)
+    j = [7, 8, 9]
+    s = j - 1
+    print *, s / 2
+    print *, j + 0.5
+    print *, j
+  end subroutine sub
+end program main
+--- program: whole array div pow
+program main
+  integer :: a(3), b(3), c(3)
+  b = [6, 8, 9]
+  c = [2, 4, 3]
+  a = b / c
+  print *, a(1), a(2), a(3)
+end program main
+--- program: whole array div pow 2
+program main
+  integer :: a(3), b(3)
+  b = [2, 3, 4]
+  a = b ** 2
+  print *, a(1), a(2), a(3)
+end program main
+--- program: whole array div pow 3
+program main
+  real :: a(2), b(2)
+  b = [2.0, 3.0]
+  a = b ** 2
+  print *, a(1), a(2)
+end program main
+--- program: whole array div pow 4
+program main
+  integer :: a(3), b(3)
+  b = [1, 2, 3]
+  a = b + [10, 20, 30]
+  print *, a(1), a(2), a(3)
+end program main
+--- program: whole array div pow 5
+program main
+  real :: a(3)
+  integer :: i
+  i = 4
+  a = real(i)
+  print *, a(1), a(2), a(3)
+end program main
+--- program: whole array not
+program main
+  logical :: a(3), b(3)
+  b = [.true., .false., .true.]
+  a = .not. b
+  print *, a(1), a(2), a(3)
+end program main
+--- program: whole array not 2
+program main
+  logical :: a(2, 2), b(2, 2)
+  b = reshape([.true., .false., .true., .false.], [2, 2])
+  a = .not. b
+  print *, a(1, 1), a(2, 1), a(1, 2), a(2, 2)
+end program main
+--- program: whole array not 3
+program main
+  logical :: a(4)
+  integer :: b(4), c(4)
+  b = [1, 2, 3, 4]
+  c = [4, 2, 1, 4]
+  a = .not. (b > c)
+  print *, a(1), a(2), a(3), a(4)
+end program main
+--- program: whole array not 5
+program main
+  real :: a(3), b(3)
+  b = [2.0, 4.0, 5.0]
+  a = 10.0 / b
+  print *, a(1), a(2), a(3)
+end program main
+--- program: whole array ops
+program main
+  integer :: a(3), b(3), c(3)
+  a = [10, 20, 30]
+  b = [2, 4, 5]
+  c = a / b
+  print *, c(1), c(2), c(3)
+end program main
+--- program: whole array ops 2
+program main
+  integer :: a(3), c(3)
+  a = [10, 20, 30]
+  c = a / 2
+  print *, c(1), c(2), c(3)
+end program main
+--- program: whole array ops 3
+program main
+  integer :: a(3), c(3)
+  a = [10, -20, 30]
+  c = -a
+  print *, c(1), c(2), c(3)
+end program main
+--- program: whole array ops 4
+program main
+  real :: a(3), b(3), c(3)
+  a = [10.0, 20.0, 30.0]
+  b = [2.0, 4.0, 5.0]
+  c = a / b
+  print *, c(1), c(2), c(3)
+end program main
+--- program: whole array ops 5
+program main
+  real :: a(3), c(3)
+  a = [10.0, 20.0, 30.0]
+  c = a / 2.0
+  print *, c(1), c(2), c(3)
+end program main
+--- program: whole array ops 6
+program main
+  real :: a(3), c(3)
+  a = [10.0, -20.0, 30.0]
+  c = -a
+  print *, c(1), c(2), c(3)
+end program main
+--- program: whole array ops 7
+program main
+  integer :: a(2, 2), b(2, 2), c(2, 2)
+  a = reshape([10, 20, 30, 40], [2, 2])
+  b = reshape([2, 4, 5, 8], [2, 2])
+  c = a / b
+  print *, c(1, 1), c(2, 1), c(1, 2), c(2, 2)
+  c = -a
+  print *, c(1, 1), c(2, 1), c(1, 2), c(2, 2)
+end program main
+--- program: whole array print loop
+program main
+  integer :: a(20000), i
+  real :: r(20000)
+  integer(1) :: b1(-1:1)
+  integer(2) :: b2(3)
+  integer(8) :: b8(3)
+  logical :: l(2, 2)
+  do i = 1, 20000
+    a(i) = i
+    r(i) = real(i) / 4.0
+  end do
+  b1 = [1_1, -2_1, 3_1]
+  b2 = [100_2, -200_2, 300_2]
+  b8 = [huge(1_8), -5_8, 6_8]
+  l = reshape([.true., .false., .false., .true.], [2, 2])
+  print *, a
+  print *, r
+  print *, a + 1
+  print *, b1
+  print *, b2
+  print *, b8
+  print *, l, .not. l
+end program main

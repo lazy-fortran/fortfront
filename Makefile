@@ -1,122 +1,50 @@
-.PHONY: all build test test-small-stack check-duplication check-duplication-gate check-doc-links check-rejection-gate check-reject-regression check-root-cleanliness clean help libfortfront.a
+# Builds the front end with F1 of FortOS and with gfortran, and tests it. FortOS and the standard stand beside FortFront or are given.
+FORTOS := ../../fortos
+STANDARD := ../standard
+CHAIN := $(FORTOS)/build/x86_64
+RUN := $(CHAIN)/starter
+B := build/front_end
+PROGRAM_FOLDERS :=
+vpath %.f90 src
+.DELETE_ON_ERROR:
 
-# Default target
-all: build
+PARSER := buffers.f90 names.f90 fortran_tokens.f90 tree.f90 expressions.f90 syntax.f90
+TREE := $(PARSER) syntax_rules.f90 messages.f90 front_end.f90
+MEANING := symbols.f90 intrinsics.f90 expression_types.f90 declarations.f90 program_units.f90
+PROGRAMS := make_syntax_rules fortran_to_tree check_fortran
+RULES := $(STANDARD)/syntax/fortran-2023.txt src/syntax_changes.txt
 
-# Build the project (convenience wrapper)
-build:
-	fpm build
+all: $(PROGRAMS:%=$(B)/%) $(PROGRAMS:%=$(B)/host-%)
 
-libfortfront.a:
-	@echo "Building fortfront static library..."
-	fpm build --no-prune
-	@lib_path=$$(find build -type f -path 'build/gfortran_*/fortfront/libfortfront.a' 2>/dev/null | xargs ls -t 2>/dev/null | head -n 1); \
-	if [ -z "$$lib_path" ]; then \
-	    echo "ERROR: no libfortfront.a produced by fpm build"; \
-	    exit 1; \
-	fi; \
-	lib_dir=$$(dirname "$$lib_path"); \
-	echo "Found library build directory: $$lib_dir"; \
-	build_root=$$(dirname "$$lib_dir"); \
-	mod_dir=""; \
-	if ls "$$build_root"/*.mod >/dev/null 2>&1; then \
-	    mod_dir="$$build_root"; \
-	else \
-	    mod_dir=$$(for d in $$(ls -dt build/gfortran_* 2>/dev/null); do \
-	        if ls "$$d"/*.mod >/dev/null 2>&1; then echo "$$d"; break; fi; \
-	    done); \
-	fi; \
-	if [ -z "$$mod_dir" ]; then \
-	    echo "ERROR: no module files produced by fpm build"; \
-	    exit 1; \
-	fi; \
-	echo "Found module build directory: $$mod_dir"; \
-	rm -rf build/fortfront_modules; \
-	mkdir -p build/fortfront_modules; \
-	find "$$mod_dir" -maxdepth 1 -name '*.mod' -exec cp {} build/fortfront_modules/ \; ; \
-	if ! ls build/fortfront_modules/*.mod >/dev/null 2>&1; then \
-	    echo "ERROR: no module files copied into build/fortfront_modules"; \
-	    exit 1; \
-	fi; \
-	rm -f libfortfront.a; \
-	cp "$$lib_path" libfortfront.a
+$(B)/make_syntax_rules.f90: $(PARSER) make_syntax_rules.f90
+$(B)/fortran_to_tree.f90: $(TREE) fortran_to_tree.f90
+$(B)/check_fortran.f90: $(TREE) $(MEANING) check_fortran.f90
+$(B)/%.f90:
+	@mkdir -p $(B)
+	cat $^ > $@
 
+# After a change of the rules
+syntax-rules: $(B)/host-make_syntax_rules
+	cat $(RULES) | $< > $(B)/syntax_rules.new
+	mv $(B)/syntax_rules.new src/syntax_rules.f90
 
-# Run tests (convenience wrapper)
-test:
-	fpm test
+# By the chain
+$(PROGRAMS:%=$(B)/%): $(B)/%: $(B)/%.f90
+	$(RUN) $(CHAIN)/f1 < $< > $@.a2
+	cat $@.a2 $(FORTOS)/chain/runtime.a2 | $(RUN) $(CHAIN)/a2 > $@
 
-# Run tests with a small stack limit (simulate Windows)
-# Override with: make test-small-stack TEST_STACK_KB=1536
-TEST_STACK_KB ?= 1024
-test-small-stack:
-	ulimit -s $(TEST_STACK_KB); fpm test
+# By gfortran, with all checks
+$(PROGRAMS:%=$(B)/host-%): $(B)/host-%: $(B)/%.f90 $(FORTOS)/tests/host/bytes.f90
+	@mkdir -p $@-files
+	gfortran -std=f2018 -Wall -Werror -O1 -g -fcheck=all -fsanitize=undefined -fno-sanitize-recover -J $@-files -o $@ $^
 
-# Check canonical end-to-end test fixtures
-check-duplication:
-	@python3 scripts/check_test_duplication.py
+test: test-compilers test-rules test-front-end
+test-compilers: all
+	sh test/compilers.sh $(B)
+test-rules: all
+	cat $(RULES) | $(RUN) $(B)/make_syntax_rules | cmp - src/syntax_rules.f90
+	cat $(RULES) | $(B)/host-make_syntax_rules | cmp - src/syntax_rules.f90
+test-front-end: all
+	python3 test/front_end.py $(B) $(CHAIN) $(PROGRAM_FOLDERS)
 
-# Negative control (issue #2910): prove the duplication gate can still fail.
-check-duplication-gate:
-	@bash scripts/test_check_test_duplication.sh
-
-# Corpus rejection gate (issue #2924): no example may become newly rejected.
-# Run the same script with --corpus <gfortran.dg> for the full conformance diff.
-check-rejection-gate:
-	@bash scripts/corpus_rejection_gate.sh \
-	    --out build/corpus_rejection_current.tsv \
-	    --corpus examples \
-	    --baseline test/fixtures/corpus_rejection_baseline.tsv
-
-# One-command before/after corpus rejection diff (issue #2924): build the
-# branch under test and a baseline, and fail on newly rejected corpus files.
-check-reject-regression:
-	@bash scripts/reject_regression_check.sh
-
-# Check repository Markdown files for broken relative links
-check-doc-links:
-	@python3 scripts/check_doc_links.py
-
-# Check project root cleanliness (issue #2148)
-check-root-cleanliness:
-	@echo "Checking project root for polluting files..."
-	@polluting_count=$$(ls -1 | grep -E '\.(mod|lf|f90|txt|a|o)$$' 2>/dev/null | wc -l); \
-	if [ "$$polluting_count" -gt 0 ]; then \
-	    echo "❌ FAILURE: Project root is polluted with $$polluting_count files"; \
-	    echo "Found the following polluting files:"; \
-	    ls -1 | grep -E '\.(mod|lf|f90|txt|a|o)$$'; \
-	    echo ""; \
-	    echo "Project root must be clean - see issue #2148"; \
-	    echo "Please clean up: rm -f *.mod *.a *.o *.lf *.f90 *.txt"; \
-	    exit 1; \
-	else \
-	    echo "✅ Project root is clean (0 polluting files)"; \
-	fi
-
-clean:
-	fpm clean --all
-	@echo "Cleaning root directory artifacts..."
-	@find . -maxdepth 1 -name "*.mod" -type f -delete
-	@find . -maxdepth 1 -name "*.smod" -type f -delete
-	@find . -maxdepth 1 -name "*.o" -type f -delete
-	@find . -maxdepth 1 -name "*.a" -type f -delete
-	@find . -maxdepth 1 -name "*.lf" -type f -delete
-	@find . -maxdepth 1 -name "*.f90" -type f -delete
-	@find . -maxdepth 1 -name "*.txt" -type f -delete
-	@rm -f a.out
-	@echo "Clean complete."
-
-# Help target
-help:
-	@echo "Available targets:"
-	@echo "  make          - Build the project (default)"
-	@echo "  make build    - Build the project"
-	@echo "  make test     - Run tests"
-	@echo "  make test-small-stack [TEST_STACK_KB=1024] - Run tests with small stack"
-	@echo "  make check-duplication - Check for test duplication violations"
-	@echo "  make check-duplication-gate - Negative control for the duplication gate"
-	@echo "  make check-rejection-gate - Fail on newly rejected corpus files"
-	@echo "  make check-reject-regression - Before/after corpus rejection diff for the current branch"
-	@echo "  make check-doc-links - Check repository Markdown for broken relative links"
-	@echo "  make check-root-cleanliness - Check project root for polluting files (issue #2148)"
-	@echo "  make clean    - Clean build artifacts"
+.PHONY: all syntax-rules test test-compilers test-rules test-front-end

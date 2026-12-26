@@ -1,0 +1,682 @@
+--- program: boz output
+program main
+  print "(B8,1X,O5,1X,Z4)", 5, 15, 15
+  write(*,"(2(Z4))") 15, 255
+end program main
+--- program: boz output 2
+program main
+  print "(B0.0,O4.0,Z0.5)", 0, 0, 0
+  print "(B3,O1,Z1)", 15, 8, 16
+  print "(Z8.5)", 15
+end program main
+--- program: boz output 3
+program main
+  integer(1) :: a
+  integer(2) :: b
+  integer(4) :: c
+  integer(8) :: d
+  a=-1_1
+  b=-1_2
+  c=-1_4
+  d=-1_8
+  print "(Z2,1X,Z4,1X,Z8,1X,Z16)", a, b, c, d
+  print "(B8,1X,O3,1X,Z4)", a, a, c
+end program main
+--- program: boz output 4
+program main
+  integer(8) :: n
+  n=4294967296_8
+  print "(Z0)", n+1_8
+  print "(Z2,Z16)", -1_1, -1_8
+end program main
+--- program: character intrinsics 20
+program l2
+  implicit none
+  character(len=10) :: s
+  character(len=:), allocatable :: t
+  s = 'a' // new_line('a') // 'b'
+  print '(a)', trim(s)
+  t = 'x' // new_line('x')
+  print *, len(t), iachar(t(2:2))
+  if (llt('apple', 'banana')) print *, 'llt ok'
+  if (.not. lgt('a', 'a ')) print *, 'lgt blank padding ok'
+  print *, lle('abc', 'abc'), lge('', 'a')
+end program
+--- program: command argument 2
+program main
+  character(len=32) :: arg
+  call get_command_argument(1, arg)
+  print '(A)', trim(arg)
+end program main
+--- program: command argument 3
+program main
+  character(len=8) :: arg
+  call get_command_argument(1, arg)
+  print '(A)', arg
+end program main
+--- program: e descriptor
+program main
+  print '(E15.4)', 12345.678
+  print '(E12.3)', 0.000123
+  print '(E13.5)', 0.0
+  print '(E15.4)', -12345.678
+end program main
+--- program: e descriptor 2
+program main
+  print '(EN15.4)', 12345.678
+  print '(EN15.4)', 12345678.0
+  print '(EN12.3)', 0.000123
+end program main
+--- program: e descriptor 3
+program main
+  write(*,'(ES0.0)') 3.14159
+  write(*,'(ES12.0)') 30.14159
+  write(*,'(EN12.0)') 3141.59
+end program main
+--- program: empty print
+program main
+  print *, "before"
+  print *
+  write (*, *)
+  print *, "after"
+end program main
+--- program: formatted output
+program main
+  integer :: i
+  i = 42
+  print '(I5)', i
+end program main
+--- program: formatted output 10
+program main
+  integer :: i
+  i = 7
+  print '("I''m",I3/"next")', i
+end program main
+--- program: formatted output 11
+program main
+  integer :: a, b, c
+  a = 1
+  b = 2
+  c = 3
+  print '(A,I3)', 'X', a, 'Y', b, 'Z', c
+end program main
+--- program: formatted output 12
+program main
+  integer :: i
+  i = 99
+  write(*, '(I6)') i
+end program main
+--- program: formatted output 2
+program main
+  real :: x
+  x = 3.25
+  print '(F8.3)', x
+end program main
+--- program: formatted output 3
+program main
+  real :: x
+  x = 3.14159
+  print '(ES12.4)', x
+end program main
+--- program: formatted output 4
+program main
+  print '(A)', 'hello'
+end program main
+--- program: formatted output 5
+program main
+  logical :: t, f
+  t = .true.
+  f = .false.
+  print '(L3,L3)', t, f
+end program main
+--- program: formatted output 6
+program main
+  integer :: a, b
+  a = 1
+  b = 2
+  print '(I3,3X,I3)', a, b
+end program main
+--- program: formatted output 7
+program main
+  integer :: a, b
+  a = 1
+  b = 2
+  print '(2I4)', a, b
+end program main
+--- program: formatted output 8
+program main
+  real :: x, y
+  x = 1.0
+  y = 2.0
+  write(*, '(2(f5.2,'',''))') x, y
+end program main
+--- program: formatted output 9
+program main
+  print '(F20.14)', 3.14159265358979d0
+  print '(ES22.14)', 3.14159265358979d0
+end program main
+--- program: formatted print
+program main
+  integer :: i
+  i = 42
+  print '(I0)', i
+end program main
+--- program: formatted print 2
+program main
+  character(len=5) :: s
+  s = 'hello'
+  print '(A)', s
+end program main
+--- program: formatted print 3
+program main
+  integer :: i
+  real :: x
+  i = 7
+  x = 3.25
+  print '(I5,2X,F8.3)', i, x
+end program main
+--- program: formatted print 4
+program main
+  integer :: n
+  character(len=5) :: s
+  s = 'count'
+  n = 42
+  print '(A,A,I5)', s, ' = ', n
+end program main
+--- program: formatted print 5
+program main
+  integer :: i
+  i = 7
+  print '(A8,I3)', 'tag', i
+end program main
+--- program: function result output item
+program main
+  implicit none
+  integer :: x
+  x = f()
+  print *, x
+contains
+  integer function f() result(r)
+    r = 41
+    write (*, *) r
+  end function f
+end program main
+--- program: internal ex format
+program main
+  character(len=32) :: res
+  real(kind=8) :: x
+  integer :: n
+  x = 12345.678d0
+  n = 7
+  write(res, '(E12.4,2X,I3)') x, n
+  print '(A)', '['//trim(res)//']'
+end program main
+--- program: internal ex format 2
+program main
+  character(len=32) :: res
+  real(kind=8) :: x
+  x = 12345.678d0
+  write(res, '(E15.4E3)') x
+  print '(A)', '['//trim(res)//']'
+end program main
+--- program: internal ex format 3
+program main
+  character(len=20) :: res
+  real(kind=8) :: x
+  x = 12345.678d0
+  write(res, '(E12.4,4X)') x
+  print '(A)', '['//res//']'
+end program main
+--- program: internal read
+program main
+  character(len=20) :: buf
+  integer :: v
+  buf = '   42'
+  read (buf, '(I5)') v
+  stop v
+end program main
+--- program: internal read 3
+program main
+  character(len=20) :: buf
+  real :: x, y
+  buf = '1.5  12345'
+  read (buf, '(F5.2,F5.2)') x, y
+  print '(f6.2,1x,f7.2)', x, y
+end program main
+--- program: internal read list directed
+program main
+  character(len=20) :: buf
+  integer :: v
+  buf = '  42'
+  read (buf, *) v
+  print *, v
+end program main
+--- program: internal read list directed 2
+program main
+  character(len=20) :: buf
+  real :: x
+  buf = '2.5'
+  read (buf, *) x
+  print *, x
+end program main
+--- program: internal read list directed 3
+program main
+  character(len=10) :: buf
+  character(len=4) :: v
+  buf = 'ab'
+  read (buf, *) v
+  print '(A)', '['//v//']'
+end program main
+--- program: internal write
+program main
+  character(len=20) :: buf
+  write (buf, '(I0)') 42
+  print '(A)', buf
+end program main
+--- program: internal write 2
+program main
+  character(len=20) :: buf
+  write (buf, '(I5)') 42
+  print '(A)', buf
+end program main
+--- program: internal write 3
+program main
+  character(len=20) :: buf
+  write (buf, '(A)') 'hello'
+  print '(A)', buf
+end program main
+--- program: internal write compound
+program main
+  character(len=24) :: res
+  integer :: n
+  n = 42
+  write(res, '(A,I0)') 'via entry: ', n
+  print '(A)', trim(res)
+end program main
+--- program: internal write compound 2
+program main
+  character(len=24) :: res
+  integer :: n
+  n = 7
+  write(res, '(I0,A)') n, ' items'
+  print '(A)', trim(res)
+end program main
+--- program: io char spec 6
+program main
+  write(*,'(a)',advance='no') 'x'
+  write(*,'(a)') 'y'
+  stop 3
+end program main
+--- program: io implied do objects
+program io_implied_do_objects
+    implicit none
+    integer :: i, j, a(2, 2)
+    character(len=32) :: record
+
+    a = reshape([1, 2, 3, 4], [2, 2])
+    print '(4(I0,1X))', ((a(i, j), i=1, 2), j=1, 2)
+    write (record, '(4(I0,1X))') (i, -i, i=2, 1, -1)
+    read (record, *) ((a(i, j), i=1, 2), j=1, 2)
+    if (any(a /= reshape([2, -2, 1, -1], [2, 2]))) error stop 1
+end program io_implied_do_objects
+--- program: io implied do print
+program main
+integer :: i
+print *, (i, -i, i=2,1,-1)
+write(*, *) (i, -i, i=2,1,-1)
+end program main
+--- program: io implied do print 3
+program main
+integer :: i, j
+print "(I0)", (i, -i, i=1,2)
+end program main
+--- program: io implied do print 4
+program main
+integer :: i, j
+print "(I0)", ((i, i=1,2), j=1,2)
+end program main
+--- program: io implied do print 5
+program main
+integer :: i, j
+print "()", (i, -i, i=1,2)
+end program main
+--- program: io implied do print 6
+program main
+integer :: i, j
+print "(I0)", 9, (i, -i, i=1,2)
+end program main
+--- program: io implied do print 7
+program main
+integer :: i, j
+write(*, "(I0)") (i, -i, i=1,2)
+end program main
+--- program: io implied do print 8
+program main
+integer :: i, a(2)
+read *, (a(i), i=1,2)
+print *, a
+end program main
+--- program: free form continuation
+program issue_2254_free_form_continuation
+    implicit none
+    integer :: x
+
+    x = 1 + &
+        2
+
+    write (*, "(a,',',i0,',', &
+        es12.4)") "value", x, real(x)
+    print *, x
+end program issue_2254_free_form_continuation
+--- program: openmp directives
+program issue_2285_openmp_directives
+    implicit none
+    integer :: i
+    !$omp parallel do
+    do i = 1, 2
+        call emit_value(i)
+    end do
+    !$omp end parallel do
+contains
+    subroutine emit_value(value)
+        use, intrinsic :: iso_fortran_env, only: output_unit
+        implicit none
+        integer, intent(in) :: value
+        write (output_unit, '(I0)') value
+    end subroutine emit_value
+end program issue_2285_openmp_directives
+--- program: openacc internal
+program issue_2286_openacc_internal
+    implicit none
+    call run_parallel_loop()
+contains
+    subroutine run_parallel_loop()
+        integer :: i
+        !$acc parallel loop
+        do i = 1, 3
+            call emit_value(i)
+        end do
+        !$acc end parallel loop
+    end subroutine run_parallel_loop
+
+    subroutine emit_value(value)
+        use, intrinsic :: iso_fortran_env, only: output_unit
+        implicit none
+        integer, intent(in) :: value
+        write (output_unit, '(I0)') value
+    end subroutine emit_value
+end program issue_2286_openacc_internal
+--- program: io iostat iomsg
+program test_io_iostat
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    integer :: unit, iostat_val
+    character(len=100) :: iomsg_val
+    real(dp) :: value
+
+    unit = 10
+    value = 42.0_dp
+
+    write (unit, "(f10.5)", iostat=iostat_val, iomsg=iomsg_val) value
+    read (unit, iostat=iostat_val, iomsg=iomsg_val) value
+end program test_io_iostat
+--- program: char array constructor
+! Test case for issue #2493: Character array constructor string literals
+! must NOT be padded with spaces during roundtrip transformation.
+!
+! Per ISO/IEC 1539-1:2018 Section 7.8, character array constructors require
+! all elements to have the same length-type-parameter. The compiler enforces
+! this requirement, not the source code transformation tool.
+!
+! Strings must be emitted exactly as written in the source code.
+
+program issue_2493_char_array_constructor
+    implicit none
+    character(len=1), dimension(2) :: arr
+
+    ! Single character strings - must NOT be padded
+    arr = (/'1', '2'/)
+    print *, arr
+
+    ! Array in expression context - must NOT be padded
+    write(*, '(2A3)') 'X' // (/'1', '2'/) // 'Y'
+
+    ! Modern array syntax - must NOT be padded
+    print *, ['a', 'b', 'c']
+end program issue_2493_char_array_constructor
+--- program: line continuation strings
+program test_long_print_line
+    integer :: array(50)
+    array = 1
+    print "(a, i8)", "Line 1", array(2), "Line 3", array(4), "Line 5", array(6), &
+        "Line 7", array(8), "Line 9", array(10), "Line 11", array(12), &
+        "Line 13", array(14)
+end program
+--- program: doubled quotes format string
+! Test for doubled quotes in format strings
+! Fortran uses '' to represent a literal ' inside single-quoted strings
+program test_doubled_quotes
+    implicit none
+    integer :: i
+    real :: a(4)
+    a = (/1.0, 2.0, 3.0, 4.0/)
+    write(*, '(4(f5.2,'',''))') (a(i), i = 1, 4)
+    write(*, '("Hello, I''m Fortran")')
+end program test_doubled_quotes
+--- program: io expression format
+program issue_2836_io_expression_format
+    implicit none
+    character(20) :: buffer
+    character(4) :: fmt
+    integer :: stat, value
+    value = 5
+    fmt = 'i4'
+    write (buffer, '('//fmt//')', iostat=stat) value
+end program issue_2836_io_expression_format
+--- program: module array variable 9
+module m
+  real(8) :: v(3)
+end module m
+program main
+  use m
+  v = 2.0d0
+  print "(f6.2)", sum(v)
+end program main
+--- program: namelist
+program main
+  real :: temperature
+  namelist /weather/ temperature
+  temperature = 285.5
+  print *, temperature
+end program main
+--- program: namelist read
+subroutine s(x)
+  integer, intent(inout) :: x
+  real :: y
+  namelist /n/ x, y
+  y = 0
+  read(*, n)
+  print *, x, y
+end subroutine s
+program main
+  integer :: k
+  k = 1
+  call s(k)
+end program main
+--- program: read stdin
+program main
+  integer :: x
+  read (*, *) x
+  write (*, *) x
+end program main
+--- program: recursive function
+program main
+  print '(I0)', fact(5)
+  print '(I0)', triple(7)
+contains
+  recursive function fact(n) result(r)
+    integer, intent(in) :: n
+    integer :: r
+    if (n <= 1) then
+      r = 1
+    else
+      r = n * fact(n - 1)
+    end if
+  end function fact
+  pure function triple(n) result(r)
+    integer, intent(in) :: n
+    integer :: r
+    r = n * 3
+  end function triple
+end program main
+--- program: reject const 01 13
+program main
+  write(*,*,asynchronous="no") 7
+end program main
+--- program: reject format 01 2
+program main
+  character(len=*), parameter :: a = "(A)"
+  write(*,a) "test"
+  stop 0
+end program main
+--- program: reject format 01 6
+program main
+  write(*,*,asynchronous="no") 1
+  stop 0
+end program main
+--- program: reject format 01 8
+program main
+  character(10) :: var
+  var = "x"
+  read ('(A') // ')', var
+  stop 0
+end program main
+--- program: reject namelist 01 14
+module ma
+  implicit none
+  type :: ta
+    integer :: array(4)
+  end type ta
+end module ma
+program main
+  use ma
+  type(ta) :: x
+  namelist /nml/ x
+  write(*, nml)
+end program main
+--- program: reject namelist 01 15
+module mb
+  implicit none
+  type :: tb
+    integer :: i
+  end type tb
+end module mb
+program main
+  use mb
+  type(tb) :: x
+  namelist /nml/ x
+  read(*, nml)
+end program main
+--- program: runtime array io
+program main
+  implicit none
+  integer :: a(3,4), i, j
+  real :: r(6)
+  character(len=4) :: c(4)
+  integer, allocatable :: al(:,:)
+  do j = 1, 4
+    do i = 1, 3
+      a(i,j) = 10*i + j
+    end do
+  end do
+  r = [(real(i)/2, i=1,6)]
+  c = ['ab  ', 'cd  ', 'ef  ', 'gh  ']
+  print '(4i4)', a(2,:)
+  print '(3i4)', a(:,3)
+  print '(*(i3))', a(1:3:2, 2:4:2)
+  print '(3f5.1)', r(6:1:-2)
+  print '(2a)', c(2:3)
+  allocate(al(2,2))
+  al = 7
+  al(2,1) = 3
+  print '(4i2)', al
+  write(*, '(2i3)') ((a(i,j), j=1,2), i=1,2)
+end program
+--- program: runtime format 2
+program main
+  character(len=12) :: fmt
+  integer :: i
+  fmt = '(a,"=",i3)'
+  print fmt, 'k', 42
+  do i = 1, 3
+    write(*, '(i0,1x)', advance='no') i
+  end do
+  write(*, '(a)') 'end'
+end program main
+--- program: runtime format 3
+program main
+  character(len=10) :: a(2)
+  character(len=16) :: buf
+  a(1) = 'left'
+  a(2) = 'right'
+  print '(a,"|",a5,"|")', a(2), a(1)
+  write(buf, '(f8.3,i4)') 3.14159, 12
+  print '(a,"|")', buf
+  print '(g12.4,"|",g12.4,"|")', 0.5, 1234567.0
+  print '(*(i0,:,","))', 1, 22, 333
+end program main
+--- program: runtime read
+program main
+  implicit none
+  integer :: i, j, k
+  real :: x
+  logical :: l
+  character(len=6) :: s, t
+  character(len=40) :: b
+  i = -1
+  j = -2
+  k = -3
+  b = '1, , 3'
+  read(b, *) i, j, k
+  print *, i, j, k
+  b = '2*7 8'
+  read(b, *) i, j, k
+  print *, i, j, k
+  b = '4 / 9'
+  read(b, *) i, j
+  print *, i, j
+  b = ' .true. ''ab''''c'' xyz,'
+  read(b, *) l, s, t
+  print *, l, '[', s, ']', '[', t, ']'
+  b = '1 2  12345'
+  read(b, '(bz,i2,i2,f6.2)') i, j, x
+  print *, i, j, x
+  b = 'abcdefgh ff'
+  read(b, '(a3,1x,a,t10,z2)') s, t, k
+  print *, '[', s, ']', '[', t, ']', k
+end program main
+--- program: write stdout
+program main
+  integer :: x
+  x = 7
+  write (*, *) x
+end program main
+--- program: write stdout 2
+program main
+  integer :: x
+  x = 42
+  write (*, '(I0)') x
+end program main
+--- program: write stdout 3
+program main
+  integer :: x
+  x = 99
+  write (6, *) x
+end program main
+--- program: write stdout 4
+program main
+  use, intrinsic :: iso_fortran_env, only: output_unit
+  integer :: x
+  x = 5
+  write (output_unit, '(I0)') x
+end program main

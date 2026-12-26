@@ -1,0 +1,2714 @@
+--- program: alloc array function result
+program main
+  integer, allocatable :: r(:)
+  r = make()
+  print *, r
+contains
+  function make() result(out)
+    integer, allocatable :: out(:)
+    out = [7, 8, 9]
+  end function make
+end program main
+--- program: alloc array function result 2
+program main
+  real, allocatable :: r(:)
+  r = mk()
+  print *, size(r), r(2)
+contains
+  function mk() result(x)
+    real, allocatable :: x(:)
+    allocate(x(4))
+    x = 2.5
+  end function mk
+end program main
+--- program: alloc array function result 3
+program main
+  real(8), allocatable :: r(:)
+  r = dg()
+  print *, r
+contains
+  function dg() result(d)
+    real(kind=8), allocatable :: d(:)
+    allocate(d(3))
+    d = 2.0_8
+  end function dg
+end program main
+--- program: alloc array function result 4
+program main
+  integer, allocatable :: inp(:)
+  integer :: k
+  do k = 1, 3
+    inp = grow()
+    print *, size(inp)
+  end do
+contains
+  function grow() result(ret)
+    integer, allocatable :: ret(:)
+    allocate(ret(2))
+    ret = [1, 2]
+  end function grow
+end program main
+--- program: allocatable constructor
+program main
+  integer, allocatable :: a(:)
+  allocate(a(3))
+  a = [10, 20, 30]
+  stop a(2)
+end program main
+--- program: allocatable constructor 2
+program main
+  integer, allocatable :: a(:)
+  allocate(a(3))
+  a = [10, 20, 30]
+  a = [5, 6]
+  stop a(1)
+end program main
+--- program: allocatable constructor 3
+program main
+  integer, allocatable :: a(:)
+  integer, allocatable :: b(:)
+  allocate(a(3))
+  allocate(b(3))
+  b = [10, 20, 30]
+  a = b
+  stop a(2)
+end program main
+--- program: allocatable constructor 4
+program main
+  integer, allocatable :: x(:)
+  integer, allocatable :: y(:)
+  integer, allocatable :: z(:)
+  x = [1, 2]
+  y = [3, 4]
+  z = [5, 6]
+  x = [x, 3]
+  y = [y, 7]
+  z = [z, 8]
+  print *, x
+  print *, y
+  print *, z
+end program main
+--- program: allocatable constructor 5
+program main
+  real(8), allocatable :: x(:)
+  real(8), allocatable :: y(:)
+  x = [1.0_8, 2.0_8]
+  y = [3.0_8, 4.0_8]
+  x = [x, 5.0_8]
+  y = [y, 6.0_8]
+  print *, x
+  print *, y
+end program main
+--- program: allocatable constructor 6
+program main
+  integer, allocatable :: a(:), b(:)
+  integer :: n, i
+  n = 4
+  allocate(b(n))
+  do i = 1, n
+    b(i) = i * 10
+  end do
+  allocate(a(2))
+  a = [-1, -2]
+  a = b
+  print *, allocated(a), size(a), sum(a), a(1), a(4)
+  deallocate(b)
+  n = 2
+  allocate(b(n))
+  do i = 1, n
+    b(i) = i + 6
+  end do
+  a = b
+  print *, allocated(a), size(a), sum(a), a(1), a(2)
+  b(1) = 99
+  print *, a(1), b(1)
+end program main
+--- program: allocatable constructor 7
+program main
+  integer, allocatable :: ai(:,:), bi(:,:)
+  real, allocatable :: ar(:,:), br(:,:)
+  logical, allocatable :: al(:,:), bl(:,:)
+  integer :: m, n, i, j
+  m = 2
+  n = 3
+  allocate(bi(m,n), br(m,n), bl(m,n))
+  do j = 1, n
+    do i = 1, m
+      bi(i,j) = i * 10 + j
+      br(i,j) = i * 10.0 + j
+      bl(i,j) = mod(i + j, 2) == 0
+    end do
+  end do
+  allocate(ai(1,1), ar(1,1), al(1,1))
+  al(1,1) = .false.
+  ai = bi
+  ar = br
+  al = bl
+  print *, allocated(ai), size(ai,1), size(ai,2), ai(1,1), ai(2,3)
+  print *, allocated(ar), size(ar,1), size(ar,2), ar(1,1), ar(2,3)
+  print *, allocated(al), size(al,1), size(al,2), al(1,1), al(2,3)
+  deallocate(bi, br, bl)
+  m = 3
+  n = 2
+  allocate(bi(m,n), br(m,n), bl(m,n))
+  do j = 1, n
+    do i = 1, m
+      bi(i,j) = 100 + i * 10 + j
+      br(i,j) = 100.0 + i * 10.0 + j
+      if (i + j == 2) then
+        bl(i,j) = .false.
+      else
+        bl(i,j) = .true.
+      end if
+    end do
+  end do
+  ai = bi
+  ar = br
+  al = bl
+  print *, allocated(ai), size(ai,1), size(ai,2), ai(1,1), ai(3,2)
+  print *, allocated(ar), size(ar,1), size(ar,2), ar(1,1), ar(3,2)
+  print *, allocated(al), size(al,1), size(al,2), al(1,1), al(3,2)
+  bi(1,1) = -999
+  br(1,1) = -999.0
+  bl(1,1) = .not. bl(1,1)
+  print *, ai(1,1), bi(1,1)
+  print *, ar(1,1), br(1,1)
+  print *, al(1,1), bl(1,1)
+end program main
+--- program: allocatable dummy array 2
+program main
+  implicit none
+  integer, allocatable :: a(:)
+  allocate(a(3))
+  a(1) = 42
+  call touch(a)
+  print *, a(1)
+contains
+  subroutine touch(x)
+    integer, allocatable, intent(inout) :: x(:)
+    integer :: v
+    v = x(1)
+    x(1) = v + 1
+  end subroutine touch
+end program main
+--- program: allocatable dummy array 4
+program main
+implicit none
+integer, allocatable :: m(:,:)
+integer :: i, j
+allocate(m(2,3))
+do j = 1, 3
+do i = 1, 2
+m(i,j) = i*10 + j
+end do
+end do
+call show(m)
+print *, size(m), m(2,3), m(1,1)
+deallocate(m)
+contains
+subroutine show(a)
+integer, intent(in) :: a(:,:)
+print *, size(a), size(a,1), size(a,2), a(size(a,1), size(a,2))
+end subroutine show
+end program main
+--- program: allocatable dummy array 5
+program main
+implicit none
+integer, allocatable :: v(:)
+allocate(v(4))
+v(1) = 7
+print *, size(v), v(1)
+deallocate(v)
+deallocate(v)
+print *, 42
+end program main
+--- program: allocatable element
+program main
+  integer, allocatable :: a(:)
+  allocate(a(5))
+  a(3) = 7
+  stop a(3)
+end program main
+--- program: allocatable element 2
+program main
+  integer, allocatable :: a(:)
+  integer :: i, total
+  allocate(a(4))
+  do i = 1, 4
+    a(i) = i
+  end do
+  total = 0
+  do i = 1, 4
+    total = total + a(i)
+  end do
+  stop total
+end program main
+--- program: allocatable element 3
+program main
+  integer, allocatable :: a(:)
+  allocate(a(3))
+  a(2) = 4 * 2 + 1
+  stop a(2)
+end program main
+--- program: allocatable elementwise
+program main
+  integer, allocatable :: a(:), b(:), c(:)
+  allocate(a(3))
+  allocate(b(3))
+  allocate(c(3))
+  b = [1, 2, 3]
+  c = [4, 5, 6]
+  a = b + c
+  print *, a(1), a(2), a(3)
+end program main
+--- program: allocatable elementwise 2
+program main
+  integer, allocatable :: a(:)
+  allocate(a(3))
+  a = [1, 2, 3]
+  a = a * 3
+  print *, a(1), a(2), a(3)
+end program main
+--- program: allocatable elementwise 3
+program main
+  integer, allocatable :: a(:)
+  real, allocatable :: r(:)
+  integer :: n, i
+  n = 1
+  do i = 1, 3
+    n = n + 1
+  end do
+  allocate(a(n))
+  do i = 1, n
+    a(i) = i
+  end do
+  a = a * 3 - 1
+  r = a / 2.0 + 1
+  print *, size(r), a
+  print *, r
+end program main
+--- program: allocatable elementwise 4
+program main
+  real, allocatable :: x(:,:), y(:,:)
+  integer :: n
+  n = 1
+  n = n + 1
+  allocate(x(n,3))
+  x = 1.5
+  y = 2.0 * x - 1.0
+  x = x + y
+  print *, size(y, 1), size(y, 2), x(2,3), y(1,2)
+end program main
+--- program: allocatable function result rank34
+program main
+  implicit none
+  integer, allocatable :: r3(:,:,:), r4(:,:,:,:)
+  r3 = make3()
+  r4 = make4()
+  if (size(r3) /= 12 .or. size(r3,1) /= 2 .or. size(r3,2) /= 3 .or. size(r3,3) /= 2) error stop 1
+  if (r3(2,1,2) /= 212 .or. r3(1,3,1) /= 131) error stop 2
+  if (size(r4) /= 24 .or. size(r4,1) /= 2 .or. size(r4,2) /= 2 .or. size(r4,3) /= 2 .or. size(r4,4) /= 3) error stop 3
+  if (r4(2,2,1,3) /= 2213 .or. r4(1,2,2,1) /= 1221) error stop 4
+  print *, size(r3), r3(2,1,2), r3(1,3,1)
+  print *, size(r4), r4(2,2,1,3), r4(1,2,2,1)
+contains
+  function make3() result(out)
+    integer, allocatable :: out(:,:,:)
+    integer :: i, j, k
+    allocate(out(2,3,2))
+    do k = 1, 2
+      do j = 1, 3
+        do i = 1, 2
+          out(i,j,k) = 100*i + 10*j + k
+        end do
+      end do
+    end do
+  end function make3
+  function make4() result(out)
+    integer, allocatable :: out(:,:,:,:)
+    integer :: i, j, k, l
+    allocate(out(2,2,2,3))
+    do l = 1, 3
+      do k = 1, 2
+        do j = 1, 2
+          do i = 1, 2
+            out(i,j,k,l) = 1000*i + 100*j + 10*k + l
+          end do
+        end do
+      end do
+    end do
+  end function make4
+end program main
+--- program: allocatable lifecycle 4
+program main
+  integer, allocatable :: a(:)
+  deallocate(a)
+  stop 0
+end program main
+--- program: allocatable lifecycle 7
+program main
+  real, allocatable :: a(:)
+  allocate(a(3))
+  a = [1.0, 2.0, 3.0]
+  print *, a
+  deallocate(a)
+end program main
+--- program: allocatable lower bounds
+program issue762_constructor
+    implicit none
+    integer, allocatable :: a(:)
+    allocate(a(2:4))
+    a = [10, 20, 30]
+    print *, a(2), a(4), lbound(a, 1), ubound(a, 1), size(a)
+end program issue762_constructor
+--- program: allocatable lower bounds 10
+program default_bounds_control
+    implicit none
+    integer, allocatable :: a(:)
+    allocate(a(3))
+    a = [10, 20, 30]
+    print *, lbound(a, 1), ubound(a, 1), size(a)
+    print *, a(1), a(2), a(3)
+    deallocate(a)
+    allocate(a(1:3))
+    a = [40, 50, 60]
+    print *, lbound(a, 1), ubound(a, 1), size(a)
+    print *, a(1), a(2), a(3)
+end program default_bounds_control
+--- program: allocatable lower bounds 11
+program higher_rank_bounds
+    implicit none
+    integer, allocatable :: a(:, :), c(:, :, :)
+    real(8), allocatable :: r(:, :), y(:, :)
+    integer :: n
+    n = 3
+    allocate(a(2:5, 5:10), r(n, 2:n))
+    allocate(c(0:1, n, -1:0))
+    a = 7
+    r = 1.5d0
+    print *, size(a), lbound(a), ubound(a), sum(a)
+    print *, shape(c), lbound(c), ubound(c)
+    y = r
+    print *, lbound(y), ubound(y), sum(y)
+    deallocate(a)
+    allocate(a(4, 0))
+    print *, size(a), shape(a), lbound(a), ubound(a)
+end program higher_rank_bounds
+--- program: allocatable lower bounds 2
+program zero_negative_integer
+    implicit none
+    integer, allocatable :: a(:), b(:)
+    allocate(a(0:2))
+    a(0) = 7
+    a(1) = 11
+    a(2) = 13
+    print *, lbound(a, 1), ubound(a, 1), size(a), size(a, 1)
+    print *, a(0), a(1), a(2)
+    allocate(b(-2:0))
+    b(-2) = 17
+    b(-1) = 19
+    b(0) = 23
+    print *, lbound(b, 1), ubound(b, 1), size(b), size(b, 1)
+    print *, b(-2), b(-1), b(0)
+end program zero_negative_integer
+--- program: allocatable lower bounds 3
+program real_kinds
+    implicit none
+    real, allocatable :: a(:)
+    real(kind=8), allocatable :: b(:)
+    allocate(a(-1:1))
+    a(-1) = 1.25
+    a(0) = 2.50
+    a(1) = -0.75
+    print *, lbound(a, 1), ubound(a, 1), size(a)
+    print *, int(4*a(-1)), int(4*a(0)), int(4*a(1))
+    allocate(b(2:4))
+    b(2) = 1.50_8
+    b(3) = -2.25_8
+    b(4) = 3.00_8
+    print *, lbound(b, 1), ubound(b, 1), size(b)
+    print *, int(4*b(2)), int(4*b(3)), int(4*b(4))
+end program real_kinds
+--- program: allocatable lower bounds 4
+program logical_bounds
+    implicit none
+    logical, allocatable :: a(:)
+    integer :: first, middle, last
+    allocate(a(0:2))
+    a(0) = .true.
+    a(1) = .false.
+    a(2) = .true.
+    first = 0
+    middle = 0
+    last = 0
+    if (a(0)) first = 1
+    if (a(1)) middle = 1
+    if (a(2)) last = 1
+    print *, lbound(a, 1), ubound(a, 1), size(a)
+    print *, first, middle, last
+end program logical_bounds
+--- program: allocatable lower bounds 5
+program dynamic_bound_variables
+    implicit none
+    integer, allocatable :: a(:)
+    integer :: lower, upper, i
+    lower = -3
+    upper = 0
+    allocate(a(lower:upper))
+    do i = lower, upper
+        a(i) = i + 33
+    end do
+    lower = 99
+    upper = 100
+    print *, lbound(a, 1), ubound(a, 1), size(a), size(a, 1)
+    print *, a(-3), a(-2), a(-1), a(0)
+    a(-2) = a(-3) + a(0)
+    print *, a(-2), lower, upper
+end program dynamic_bound_variables
+--- program: allocatable lower bounds 6
+program assumed_shape_dummy_writeback
+    implicit none
+    integer, allocatable :: a(:)
+    allocate(a(2:4))
+    a(2) = 10
+    a(3) = 20
+    a(4) = 30
+    call shifted(a)
+    print *, lbound(a, 1), ubound(a, 1), size(a)
+    print *, a(2), a(3), a(4)
+    call rebased(a)
+    print *, a(2), a(3), a(4)
+contains
+    subroutine shifted(v)
+        integer, intent(inout) :: v(-5:)
+        print *, lbound(v, 1), ubound(v, 1), size(v)
+        v(-5) = 101
+        v(-3) = 303
+    end subroutine shifted
+    subroutine rebased(v)
+        integer, intent(inout) :: v(:)
+        print *, lbound(v, 1), ubound(v, 1), size(v)
+        v(1) = v(1) + 7
+        v(3) = v(3) + 9
+    end subroutine rebased
+end program assumed_shape_dummy_writeback
+--- program: allocatable lower bounds 7
+program allocatable_dummy_writeback
+    implicit none
+    integer, allocatable :: a(:)
+    allocate(a(2:4))
+    a(2) = 10
+    a(3) = 20
+    a(4) = 30
+    call mutate(a)
+    print *, lbound(a, 1), ubound(a, 1), size(a)
+    print *, a(2), a(3), a(4)
+contains
+    subroutine mutate(v)
+        integer, allocatable, intent(inout) :: v(:)
+        print *, lbound(v, 1), ubound(v, 1), size(v)
+        v(2) = 42
+        v(4) = 84
+    end subroutine mutate
+end program allocatable_dummy_writeback
+--- program: allocatable lower bounds 8
+program empty_bounds
+    implicit none
+    integer, allocatable :: a(:)
+    allocate(a(2:1))
+    print *, lbound(a, 1), ubound(a, 1), size(a), size(a, 1)
+end program empty_bounds
+--- program: allocatable lower bounds 9
+program constructor_preserve_reset
+    implicit none
+    integer, allocatable :: a(:)
+    allocate(a(2:4))
+    a(2) = 10
+    a(3) = 20
+    a(4) = 30
+    a = [a(4), a(2), a(3)]
+    print *, lbound(a, 1), ubound(a, 1), size(a)
+    print *, a(2), a(3), a(4)
+    a = [1, 2]
+    print *, lbound(a, 1), ubound(a, 1), size(a)
+    print *, a(1), a(2)
+end program constructor_preserve_reset
+--- program: allocatable move alloc
+program main
+  integer, allocatable :: src(:), dst(:)
+  allocate(src(3))
+  src(2) = 7
+  call move_alloc(src, dst)
+  stop dst(2)
+end program main
+--- program: allocatable move alloc 2
+program main
+  integer, allocatable :: src(:), dst(:)
+  integer :: i, total
+  allocate(src(4))
+  do i = 1, 4
+    src(i) = i
+  end do
+  call move_alloc(src, dst)
+  total = 0
+  do i = 1, 4
+    total = total + dst(i)
+  end do
+  stop total
+end program main
+--- program: allocatable rank2
+program main
+  integer, allocatable :: a(:,:)
+  allocate(a(3,4))
+  a(2,3) = 17
+  stop a(2,3)
+end program main
+--- program: allocatable rank2 2
+program main
+  integer, allocatable :: a(:,:)
+  integer :: i, j, total
+  allocate(a(2,3))
+  do j = 1, 3
+    do i = 1, 2
+      a(i,j) = i * 3 + j
+    end do
+  end do
+  total = 0
+  do j = 1, 3
+    do i = 1, 2
+      total = total + a(i,j)
+    end do
+  end do
+  stop total
+end program main
+--- program: allocatable rank2 3
+program main
+  real, allocatable :: x(:,:)
+  integer, allocatable :: m(:,:), c(:,:,:)
+  integer :: n, i, j
+  allocate(x(2,2), m(3,2))
+  x = 1.5
+  do j = 1, 2
+    do i = 1, 3
+      m(i,j) = 10*i + j
+    end do
+  end do
+  print *, x
+  print *, 'm', m, 'end'
+  n = 2
+  allocate(c(n,1,2))
+  c = 7
+  c(2,1,2) = 9
+  print *, c
+end program main
+--- program: allocatable rank2 typed
+program main
+  real(8), allocatable :: a(:,:)
+  allocate(a(3,4))
+  a(2,3) = 17.0d0
+  stop int(a(2,3))
+end program main
+--- program: allocatable rank2 typed 2
+program main
+  real(8), allocatable :: a(:,:)
+  integer :: i, j, total
+  allocate(a(2,3))
+  do j = 1, 3
+    do i = 1, 2
+      a(i,j) = real(i * 3 + j, 8)
+    end do
+  end do
+  total = 0
+  do j = 1, 3
+    do i = 1, 2
+      total = total + int(a(i,j))
+    end do
+  end do
+  stop total
+end program main
+--- program: allocatable rank2 typed 3
+program main
+  logical, allocatable :: a(:,:)
+  allocate(a(2,3))
+  a(2,3) = .true.
+  if (a(2,3)) then
+    stop 17
+  end if
+end program main
+--- program: allocatable rank3
+program main
+  implicit none
+  integer, allocatable :: iv(:,:,:)
+  real, allocatable :: rv(:,:,:)
+  logical, allocatable :: lv(:,:,:)
+  integer :: i, j, k, m, n, p, isum, lsum
+  real :: rsum
+  m = 2
+  n = 2
+  p = 3
+  if (allocated(iv)) error stop 1
+  allocate(iv(m,n,p))
+  allocate(rv(m,n,p))
+  allocate(lv(m,n,p))
+  if (.not. allocated(iv)) error stop 2
+  if (size(iv) /= m*n*p) error stop 3
+  if (size(iv,1) /= m .or. size(iv,2) /= n .or. size(iv,3) /= p) error stop 4
+  do k = 1, p
+    do j = 1, n
+      do i = 1, m
+        iv(i,j,k) = 100*i + 10*j + k
+        rv(i,j,k) = real(i) + 0.25*real(j) + 0.5*real(k)
+        lv(i,j,k) = mod(i+j+k, 2) == 0
+      end do
+    end do
+  end do
+  isum = iv(1,1,1) + iv(2,2,3)
+  rsum = rv(1,1,1) + rv(2,2,3)
+  lsum = 0
+  do k = 1, p
+    do j = 1, n
+      do i = 1, m
+        if (lv(i,j,k)) lsum = lsum + 1
+      end do
+    end do
+  end do
+  call touch(iv)
+  print *, size(iv), size(iv,1), size(iv,2), size(iv,3), isum
+  print *, rsum, lsum, iv(2,2,3)
+  deallocate(iv)
+  deallocate(rv)
+  deallocate(lv)
+  if (allocated(iv) .or. allocated(rv) .or. allocated(lv)) error stop 5
+contains
+  subroutine touch(x)
+    integer, allocatable, intent(inout) :: x(:,:,:)
+    x(2,2,3) = x(2,2,3) + 1
+  end subroutine touch
+end program main
+--- program: allocatable rank3 2
+program main
+  implicit none
+  integer, allocatable :: src(:,:,:), dst(:,:,:)
+  integer :: i, j, k, m, n, p
+  m = 2
+  n = 3
+  p = 2
+  allocate(src(m,n,p))
+  allocate(dst(1,1,1))
+  do k = 1, p
+    do j = 1, n
+      do i = 1, m
+        src(i,j,k) = 100*i + 10*j + k
+      end do
+    end do
+  end do
+  dst = src
+  print *, allocated(dst), size(dst), size(dst,1), size(dst,2), size(dst,3)
+  print *, dst(1,1,1), dst(2,3,2)
+  deallocate(src)
+  deallocate(dst)
+end program main
+--- program: allocatable rank3 8
+program main
+  integer, allocatable :: a(:,:,:)
+  allocate(a(2,2,2))
+  associate(b => a)
+    print *, size(b)
+  end associate
+end program main
+--- program: allocatable rank4
+program main
+  implicit none
+  integer, allocatable :: iv(:,:,:,:)
+  real, allocatable :: rv(:,:,:,:)
+  logical, allocatable :: lv(:,:,:,:)
+  integer :: i, j, k, l, m, n, p, q, isum
+  real :: rsum
+  logical :: lval
+  m = 2
+  n = 2
+  p = 2
+  q = 2
+  if (allocated(iv)) error stop 1
+  allocate(iv(m,n,p,q))
+  allocate(rv(m,n,p,q))
+  allocate(lv(m,n,p,q))
+  if (.not. allocated(iv)) error stop 2
+  if (size(iv) /= m*n*p*q) error stop 3
+  if (size(iv,1) /= m .or. size(iv,2) /= n .or. size(iv,3) /= p .or. size(iv,4) /= q) error stop 4
+  do l = 1, q
+    do k = 1, p
+      do j = 1, n
+        do i = 1, m
+          iv(i,j,k,l) = 1000*i + 100*j + 10*k + l
+          rv(i,j,k,l) = real(i) + 0.25*real(j) + 0.5*real(k) + 0.75*real(l)
+          lv(i,j,k,l) = mod(i+j+k+l, 2) == 0
+        end do
+      end do
+    end do
+  end do
+  call touch(iv, rv, lv)
+  isum = iv(2,2,2,2)
+  rsum = rv(1,1,1,1)
+  lval = lv(1,1,1,1)
+  print *, size(iv), size(iv,1), size(iv,2), size(iv,3), size(iv,4), isum
+  print *, rsum, lval
+  deallocate(iv)
+  deallocate(rv)
+  deallocate(lv)
+  if (allocated(iv) .or. allocated(rv) .or. allocated(lv)) error stop 5
+contains
+  subroutine touch(x, y, z)
+    integer, allocatable, intent(inout) :: x(:,:,:,:)
+    real, allocatable, intent(inout) :: y(:,:,:,:)
+    logical, allocatable, intent(inout) :: z(:,:,:,:)
+    x(2,2,2,2) = x(2,2,2,2) + 1
+    y(1,1,1,1) = y(1,1,1,1) + 1.0
+    z(1,1,1,1) = .not. z(1,1,1,1)
+  end subroutine touch
+end program main
+--- program: allocatable rank4 2
+program main
+  implicit none
+  integer, allocatable :: src(:,:,:,:), dst(:,:,:,:)
+  integer :: i, j, k, l, m, n, p, q
+  m = 2
+  n = 3
+  p = 2
+  q = 2
+  allocate(src(m,n,p,q))
+  allocate(dst(1,1,1,1))
+  do l = 1, q
+    do k = 1, p
+      do j = 1, n
+        do i = 1, m
+          src(i,j,k,l) = 1000*i + 100*j + 10*k + l
+        end do
+      end do
+    end do
+  end do
+  dst = src
+  print *, allocated(dst), size(dst), size(dst,1), size(dst,2), size(dst,3), size(dst,4)
+  print *, dst(1,1,1,1), dst(2,3,2,2)
+  deallocate(src)
+  deallocate(dst)
+end program main
+--- program: allocatable rank4 6
+program main
+  integer, allocatable :: a(:,:,:,:)
+  allocate(a(2,2,2,2))
+  associate(b => a)
+    print *, size(b)
+  end associate
+end program main
+--- program: allocatable reduction
+program main
+  integer, allocatable :: a(:)
+  allocate(a(10))
+  a = 42
+  print *, sum(a)
+  deallocate(a)
+end program main
+--- program: allocatable reduction 2
+program main
+  real, allocatable :: a(:)
+  integer :: i
+  allocate(a(4))
+  do i = 1, 4
+    a(i) = real(i)
+  end do
+  print *, sum(a)
+  print *, product(a)
+  deallocate(a)
+end program main
+--- program: allocatable reduction 3
+program main
+  integer, allocatable :: a(:)
+  allocate(a(3))
+  a = [3, 1, 2]
+  print *, minval(a), maxval(a)
+  deallocate(a)
+end program main
+--- program: allocatable reduction 4
+program main
+  integer, allocatable :: a(:,:)
+  allocate(a(2,3))
+  a(1,1) = 1; a(2,1) = 2
+  a(1,2) = 3; a(2,2) = 4
+  a(1,3) = 5; a(2,3) = 6
+  print *, sum(a), product(a)
+  print *, minval(a), maxval(a)
+  deallocate(a)
+end program main
+--- program: allocatable reduction 5
+program main
+  integer, allocatable :: a(:,:)
+  integer :: m, n, i, j
+  m = 2; n = 3
+  allocate(a(m,n))
+  do j = 1, n
+    do i = 1, m
+      a(i,j) = (j-1)*m + i
+    end do
+  end do
+  print *, sum(a), product(a)
+  print *, minval(a), maxval(a)
+  deallocate(a)
+end program main
+--- program: allocatable reduction 6
+program main
+  integer, allocatable :: a(:), b(:)
+  allocate(a(2))
+  a = [9, 9]
+  print *, size(a), sum(a)
+  allocate(b(4))
+  b = [1, 2, 3, 4]
+  a = b + 1
+  print *, size(a), sum(a)
+  deallocate(a)
+  deallocate(b)
+end program main
+--- program: allocatable reduction 7
+program main
+  integer, allocatable :: a(:), b(:)
+  allocate(b(3))
+  b = [7, 8, 9]
+  a = b
+  print *, size(a), sum(a)
+  deallocate(a)
+  deallocate(b)
+end program main
+--- program: allocate mold source
+program main
+  integer, allocatable :: a(:), b(:)
+  allocate(a(3))
+  allocate(b, mold=a)
+  stop size(b)
+end program main
+--- program: allocate mold source 2
+program main
+  integer, allocatable :: a(:), c(:)
+  allocate(a(3))
+  a = 2
+  allocate(c, source=a)
+  stop c(1) + c(2) + c(3)
+end program main
+--- program: allocate mold source 3
+program main
+  integer, allocatable :: a(:,:), b(:,:)
+  allocate(a(2,3))
+  allocate(b, mold=a)
+  stop size(b) + 10 * (size(b, 1) - 2) +        100 * (size(b, 2) - 3)
+end program main
+--- program: allocate mold source 4
+program main
+  integer, allocatable :: a(:,:), c(:,:)
+  allocate(a(2,3))
+  a = 1
+  a(2,2) = 4
+  a(2,3) = 6
+  allocate(c, source=a)
+  stop c(1,1) + 10 * c(2,2) + 100 * c(2,3)
+end program main
+--- program: allocate mold source 5
+program main
+  integer, allocatable :: a(:,:,:), b(:,:,:), c(:,:,:)
+  integer :: n, m, p
+  n = 2
+  m = 2
+  p = 3
+  allocate(a(n,m,p))
+  a(1,1,1) = 11
+  a(2,1,1) = 12
+  a(1,2,1) = 21
+  a(2,2,1) = 22
+  a(1,1,2) = 31
+  a(2,1,2) = 32
+  a(1,2,2) = 41
+  a(2,2,2) = 42
+  a(1,1,3) = 51
+  a(2,1,3) = 52
+  a(1,2,3) = 61
+  a(2,2,3) = 62
+  allocate(b, mold=a)
+  allocate(c, source=a)
+  print *, size(b,1), size(b,2), size(b,3)
+  print *, c(1,1,1), c(2,1,1), c(1,2,1), c(2,2,1), c(1,1,2), c(2,1,2), c(1,2,2), c(2,2,2), c(1,1,3), c(2,1,3), c(1,2,3), c(2,2,3)
+end program main
+--- program: allocate mold source 6
+program main
+  integer, allocatable :: a(:,:,:,:), b(:,:,:,:), c(:,:,:,:)
+  integer :: n, m, p, q, i, j, k, l, value
+  n = 2
+  m = 2
+  p = 2
+  q = 2
+  allocate(a(n,m,p,q))
+  value = 101
+  do l = 1, q
+    do k = 1, p
+      do j = 1, m
+        do i = 1, n
+          a(i,j,k,l) = value
+          value = value + 1
+        end do
+      end do
+    end do
+  end do
+  allocate(b, mold=a)
+  allocate(c, source=a)
+  print *, size(b,1), size(b,2), size(b,3), size(b,4)
+  print *, c(1,1,1,1), c(2,1,1,1), c(1,2,1,1), c(2,2,1,1), c(1,1,2,1), c(2,1,2,1), c(1,2,2,1), c(2,2,2,1)
+  print *, c(1,1,1,2), c(2,1,1,2), c(1,2,1,2), c(2,2,1,2), c(1,1,2,2), c(2,1,2,2), c(1,2,2,2), c(2,2,2,2)
+end program main
+--- program: allocate mold source 7
+program main
+  integer, allocatable :: a(:), b(:), c(:)
+  allocate(a(3))
+  a = 1
+  allocate(b, mold=a)
+  allocate(c, source=a)
+  print *, size(b), c
+end program main
+--- program: allocate mold source rank34
+program main
+  integer, allocatable :: src(:,:,:), shape_target(:,:,:), copy(:,:,:)
+  integer :: i, j, k
+  allocate(src(2,3,2))
+  do k = 1, 2
+    do j = 1, 3
+      do i = 1, 2
+        src(i,j,k) = 100*i + 10*j + k
+      end do
+    end do
+  end do
+  allocate(shape_target, mold=src)
+  allocate(copy, source=src)
+  if (size(shape_target) /= 12 .or. size(shape_target,1) /= 2) error stop 1
+  if (size(shape_target,2) /= 3 .or. size(shape_target,3) /= 2) error stop 2
+  if (copy(1,1,1) /= 111 .or. copy(2,3,2) /= 232) error stop 3
+  print *, size(shape_target,1), size(shape_target,2), size(shape_target,3)
+  print *, copy(1,1,1), copy(2,3,2)
+end program main
+--- program: allocate mold source rank34 2
+program main
+  integer, allocatable :: src(:,:,:,:), shape_target(:,:,:,:), copy(:,:,:,:)
+  integer :: i, j, k, l
+  allocate(src(2,2,2,3))
+  do l = 1, 3
+    do k = 1, 2
+      do j = 1, 2
+        do i = 1, 2
+          src(i,j,k,l) = 1000*i + 100*j + 10*k + l
+        end do
+      end do
+    end do
+  end do
+  allocate(shape_target, mold=src)
+  allocate(copy, source=src)
+  if (size(shape_target) /= 24 .or. size(shape_target,1) /= 2) error stop 4
+  if (size(shape_target,2) /= 2 .or. size(shape_target,3) /= 2) error stop 5
+  if (size(shape_target,4) /= 3) error stop 6
+  if (copy(1,1,1,1) /= 1111 .or. copy(2,2,2,3) /= 2223) error stop 7
+  print *, size(shape_target,1), size(shape_target,2), size(shape_target,3), size(shape_target,4)
+  print *, copy(1,1,1,1), copy(2,2,2,3)
+end program main
+--- program: allocate source expression rank234
+program main
+  integer :: src(2,3)
+  integer, allocatable :: copy(:,:)
+  src(1,1) = 1
+  src(2,3) = 6
+  allocate(copy, source=src)
+  if (size(copy,1) /= 2 .or. size(copy,2) /= 3) error stop 1
+  if (copy(1,1) /= 1 .or. copy(2,3) /= 6) error stop 2
+  print *, size(copy,1), size(copy,2)
+  print *, copy(1,1), copy(2,3)
+end program main
+--- program: allocate source expression rank234 2
+program main
+  integer :: src(2,2,2)
+  integer, allocatable :: copy(:,:,:)
+  src(1,1,1) = 1
+  src(2,2,2) = 8
+  allocate(copy, source=src)
+  if (size(copy,1) /= 2 .or. size(copy,2) /= 2 .or. size(copy,3) /= 2) error stop 3
+  if (copy(1,1,1) /= 1 .or. copy(2,2,2) /= 8) error stop 4
+  print *, size(copy,1), size(copy,2), size(copy,3)
+  print *, copy(1,1,1), copy(2,2,2)
+end program main
+--- program: allocate source expression rank234 3
+program main
+  integer :: src(2,2,2,2)
+  integer, allocatable :: copy(:,:,:,:)
+  src(1,1,1,1) = 1
+  src(2,2,2,2) = 8
+  allocate(copy, source=src)
+  if (size(copy,1) /= 2 .or. size(copy,2) /= 2 .or. size(copy,3) /= 2 .or. size(copy,4) /= 2) error stop 5
+  if (copy(1,1,1,1) /= 1 .or. copy(2,2,2,2) /= 8) error stop 6
+  print *, size(copy,1), size(copy,2), size(copy,3), size(copy,4)
+  print *, copy(1,1,1,1), copy(2,2,2,2)
+end program main
+--- program: allocate typespec
+program main
+  character(len=:), allocatable :: str
+  integer :: n
+  n = 15
+  allocate(character(len=n) :: str)
+  str = 'Hello, World!'
+  print *, 'String: ', str
+  print *, 'Length: ', len(str)
+  deallocate(str)
+end program main
+--- program: allocate typespec 2
+program main
+  character(len=:), allocatable :: str
+  allocate(character(len=8) :: str)
+  str = 'abcdefgh'
+  print *, str
+end program main
+--- program: allocate typespec 3
+program main
+  call process("Hello")
+contains
+  subroutine process(input)
+    character(len=*), intent(in) :: input
+    character(len=:), allocatable :: local_copy
+    allocate(character(len=len(input)) :: local_copy)
+    local_copy = input
+    print *, trim(local_copy)
+  end subroutine process
+end program main
+--- program: array expression mask 3
+program runtime_shaped_operand
+    implicit none
+    integer, allocatable :: b(:)
+    allocate(b(3))
+    b = [1, 2, 3]
+    print *, any(b /= [1, 2, 3]), all(b == [1, 2, 3])
+end program runtime_shaped_operand
+--- program: array function operand
+program array_function_operand
+  implicit none
+  real :: x(2), d(2), z(5)
+  x = [1.0, 2.0]
+  z = 0.0
+  d = sol() - x
+  print *, d, sol()
+  d = 2.0 * sol()
+  print *, d, sum(sol() + 1.0), maxval(sol() * x)
+  d = sol()
+  z = shift(z) + 1.0
+  print *, d, z, scal(x)
+  z = scal(x)
+  print *, z
+contains
+  pure function sol() result(r)
+    real, allocatable :: r(:)
+    allocate(r(2))
+    r = [3.0, 5.0]
+  end function sol
+  function shift(a) result(r)
+    real, intent(in) :: a(:)
+    real, allocatable :: r(:)
+    r = a + 0.5
+  end function shift
+  real function scal(a)
+    real, intent(in) :: a(:)
+    scal = sum(a)
+  end function scal
+end program array_function_operand
+--- program: array intrinsics 15
+program main
+  integer :: m(0:2,-1:3), b(2), c(1)
+  integer, allocatable :: x(:)
+  b = lbound(m)
+  print *, b
+  b = ubound(m)
+  print *, b
+  b = shape(m(1:2, 0:3:2))
+  print *, b, lbound(m(1:2, 0:3:2))
+  allocate(x(2:4))
+  c = lbound(x)
+  print *, c
+  c = ubound(x)
+  print *, c
+end program main
+--- program: array mask reduction 10
+program main
+    integer, allocatable :: a(:,:), empty(:,:)
+    allocate(a(2,3), empty(0,3))
+    a(1,1) = 1; a(2,1) = 3; a(1,2) = 5
+    a(2,2) = 2; a(1,3) = 4; a(2,3) = 6
+    if (count(a > 2) /= 4) error stop 1
+    if (.not. any(a == 5)) error stop 2
+    if (.not. all(a > 0)) error stop 3
+    if (count(empty > 2) /= 0) error stop 4
+    if (any(empty > 2)) error stop 5
+    if (.not. all(empty > 2)) error stop 6
+    print *, "ok"
+end program main
+--- program: array mask reduction 11
+program main
+    integer, allocatable :: a(:,:,:), empty(:,:,:)
+    allocate(a(2,2,2), empty(0,2,2))
+    a(1,1,1) = 1; a(2,1,1) = 2; a(1,2,1) = 3; a(2,2,1) = 4
+    a(1,1,2) = 5; a(2,1,2) = 6; a(1,2,2) = 7; a(2,2,2) = 8
+    if (count(a > 4) /= 4) error stop 1
+    if (.not. any(a == 7)) error stop 2
+    if (.not. all(a > 0)) error stop 3
+    if (count(empty > 4) /= 0) error stop 4
+    if (any(empty > 4)) error stop 5
+    if (.not. all(empty > 4)) error stop 6
+    print *, "ok"
+end program main
+--- program: array mask reduction 12
+program main
+    integer, allocatable :: a(:,:,:,:), empty(:,:,:,:)
+    allocate(a(2,2,2,2), empty(0,2,2,2))
+    a(1,1,1,1) = 1; a(2,1,1,1) = 2
+    a(1,2,1,1) = 3; a(2,2,1,1) = 4
+    a(1,1,2,1) = 5; a(2,1,2,1) = 6
+    a(1,2,2,1) = 7; a(2,2,2,1) = 8
+    a(1,1,1,2) = 9; a(2,1,1,2) = 10
+    a(1,2,1,2) = 11; a(2,2,1,2) = 12
+    a(1,1,2,2) = 13; a(2,1,2,2) = 14
+    a(1,2,2,2) = 15; a(2,2,2,2) = 16
+    print *, count(a > 8)
+    print *, any(a == 16)
+    print *, all(a > 0)
+    print *, count(empty > 0)
+    print *, any(empty > 0)
+    print *, all(empty > 0)
+end program main
+--- program: array mask reduction 5
+program main
+    real :: x(3)
+    integer, allocatable :: k(:)
+    x = [1.0, 2.0, 3.0]
+    if (any(x > 3.5)) error stop
+    allocate(k(3))
+    k = 5
+    if (any(k /= 5)) error stop
+    print *, "ok"
+end program main
+--- program: array mask reduction 7
+program main
+    complex(8), allocatable :: z(:)
+    real(8) :: tolerance, magnitude
+    allocate(z(3))
+    z = [(1.0d0, 2.0d0), (3.0d0, 4.0d0), (5.0d0, 6.0d0)]
+    tolerance = 1.0d-6
+    if (.not. any(aimag(z) > tolerance * abs(abs(z)))) error stop 1
+    magnitude = abs(z(1))
+    if (abs(magnitude - sqrt(5.0d0)) > tolerance) error stop 2
+    if (any(abs(abs(z)) < 0.0d0)) error stop 3
+    print *, "ok"
+end program main
+--- program: array mask reduction 9
+program main
+    integer, allocatable :: a(:)
+    allocate(a(4))
+    a = [1, 3, 5, 2]
+    if (count(a > 2) /= 2) error stop 1
+    if (.not. any(a == 5)) error stop 2
+    if (all(a > 2)) error stop 3
+    print *, "ok"
+end program main
+--- program: assumed shape rank2 runtime
+program main
+integer, allocatable :: m(:,:)
+integer :: i, j
+allocate(m(2,3))
+do j = 1, 3
+do i = 1, 2
+m(i,j) = i*10 + j
+end do
+end do
+call use_it(m)
+contains
+subroutine use_it(a)
+integer, intent(in) :: a(:,:)
+print *, size(a,1), size(a,2), size(a)
+print *, ubound(a,1), ubound(a,2)
+print *, a(1,1), a(2,3), a(2,1)
+end subroutine use_it
+end program main
+--- program: assumed shape rank2 runtime 2
+program main
+real, allocatable :: b(:,:)
+allocate(b(3,4))
+call fill(b)
+print *, b(1,1), b(3,4), b(2,3)
+contains
+subroutine fill(a)
+real, intent(inout) :: a(:,:)
+integer :: i, j
+do j = 1, size(a,2)
+do i = 1, size(a,1)
+a(i,j) = real(i*10 + j)
+end do
+end do
+end subroutine fill
+end program main
+--- program: assumed shape rank2 runtime 4
+program main
+integer, allocatable :: m(:,:)
+integer :: i, j
+allocate(m(4, 3))
+do j = 1, 3
+do i = 1, 4
+m(i,j) = i*10 + j
+end do
+end do
+call report(m)
+contains
+subroutine report(a)
+integer, intent(in) :: a(:,:)
+print *, size(a,1), size(a,2)
+print *, a(size(a,1), size(a,2))
+end subroutine report
+end program main
+--- program: assumed shape runtime extent
+program main
+integer, allocatable :: arr(:)
+allocate(arr(5))
+arr = [1, 2, 3, 4, 5]
+call show(arr)
+contains
+subroutine show(a)
+integer, intent(in) :: a(:)
+integer :: i
+print *, size(a)
+print *, ubound(a, 1)
+do i = 1, size(a)
+print *, a(i)
+end do
+print *, sum(a)
+end subroutine show
+end program main
+--- program: assumed shape runtime extent 2
+program main
+real, allocatable :: arr(:)
+allocate(arr(3))
+arr = [1.5, 2.5, 4.0]
+call show(arr)
+contains
+subroutine show(a)
+real, intent(in) :: a(:)
+integer :: i
+print *, size(a)
+print *, ubound(a, 1)
+do i = 1, size(a)
+print *, a(i)
+end do
+end subroutine show
+end program main
+--- program: character allocatable
+program main
+  character(len=10), allocatable :: a(:)
+  allocate(a(2))
+  a(1) = "hello"
+  a(2) = "world"
+  print *, a(1)
+  print *, a(2)
+  deallocate(a)
+end program main
+--- program: character allocatable 2
+program main
+  character(len=5), allocatable :: a(:)
+  allocate(a(3))
+  a(1) = "ab"
+  a(2) = "cd"
+  a(3) = "ef"
+  print *, a
+  deallocate(a)
+end program main
+--- program: character allocatable 3
+program main
+  character(len=4), allocatable :: a(:)
+  allocate(a(2))
+  a(1) = "hi"
+  print *, a(2)
+  deallocate(a)
+end program main
+--- program: character function result 10
+program main
+  character(len=:), allocatable :: t
+  t = greet("Ann") // "!"
+  print *, len(t), t
+  t = "x" // greet("Bo")
+  print *, len(t), t
+  deallocate(t)
+contains
+  function greet(n) result(s)
+    character(len=*), intent(in) :: n
+    character(len=len(n)+3) :: s
+    s = "Hi " // n
+  end function greet
+end program main
+--- program: character function result 12
+program main
+  character(len=:), allocatable :: r
+  r = make(4)
+  print *, len(r), r
+  r = make(2)
+  print *, len(r), r
+  deallocate(r)
+  stop 0
+contains
+  function make(k) result(s)
+    integer, intent(in) :: k
+    character(len=k) :: s
+    s = repeat("Z", k)
+  end function make
+end program main
+--- program: character function result 13
+program main
+  character(len=:), allocatable :: s
+  s = trim(pad(3))
+  print *, len(s), "[", s, "]"
+  deallocate(s)
+contains
+  function pad(k) result(t)
+    integer, intent(in) :: k
+    character(len=8) :: t
+    t = repeat("z", k)
+  end function pad
+end program main
+--- program: character function result 14
+program main
+  character(len=:), allocatable :: s
+  character(len=8) :: f
+  s = trim(pad(3))
+  print *, len(s)
+  f = trim(pad(4))
+  print *, "[", f, "]"
+  print *, trim(pad(5))
+  print *, len_trim(pad(6))
+  if (trim(pad(3)) == "zzz") print *, "eq"
+  deallocate(s)
+  stop 0
+contains
+  function pad(k) result(t)
+    integer, intent(in) :: k
+    character(len=8) :: t
+    t = repeat("z", k)
+  end function pad
+end program main
+--- program: character function result 15
+program main
+  character(len=:), allocatable :: s
+  s = tag(2) // tag(3)
+  print *, len(s), "[", s, "]"
+  deallocate(s)
+contains
+  function tag(k) result(t)
+    integer, intent(in) :: k
+    character(len=k) :: t
+    t = repeat("z", k)
+  end function tag
+end program main
+--- program: character function result 16
+program main
+  character(len=:), allocatable :: s
+  s = tag(2) // tag(3)
+  print *, len(s)
+  deallocate(s)
+  stop 0
+contains
+  function tag(k) result(t)
+    integer, intent(in) :: k
+    character(len=k) :: t
+    t = repeat("z", k)
+  end function tag
+end program main
+--- program: character function result 17
+program main
+  character(len=:), allocatable :: s
+  integer :: i
+  do i = 1, 4
+    s = trim(pad(i))
+    print *, len(s)
+  end do
+  deallocate(s)
+  stop 0
+contains
+  function pad(k) result(t)
+    integer, intent(in) :: k
+    character(len=8) :: t
+    t = repeat("z", k)
+  end function pad
+end program main
+--- program: character function result 2
+program main
+  character(len=:), allocatable :: r
+  r = make(4)
+  print *, r
+  if (len(r) /= 4) stop 11
+  if (r /= "ZZZZ") stop 12
+  deallocate(r)
+contains
+  function make(k) result(s)
+    integer, intent(in) :: k
+    character(len=k) :: s
+    s = repeat("Z", k)
+  end function make
+end program main
+--- program: character function result 7
+program main
+  character(len=:), allocatable :: r
+  r = outer()
+  print *, len(r), r
+contains
+  function inner() result(s)
+    character(len=:), allocatable :: s
+    s = "ab"
+  end function inner
+  function outer() result(t)
+    character(len=:), allocatable :: t
+    t = inner() // "cde"
+  end function outer
+end program main
+--- program: character function result 8
+program main
+  character(len=:), allocatable :: r
+  r = make(4)
+  print *, len(r), r
+  r = make(2)
+  print *, len(r), r
+  deallocate(r)
+contains
+  function make(k) result(s)
+    integer, intent(in) :: k
+    character(len=k) :: s
+    s = repeat("Z", k)
+  end function make
+end program main
+--- program: character function result 9
+program main
+  character(len=:), allocatable :: a, b
+  a = make(3)
+  b = a
+  print *, len(a), a, " ", len(b), b
+  a = make(6)
+  print *, len(a), a, " ", len(b), b
+  deallocate(a)
+contains
+  function make(k) result(s)
+    integer, intent(in) :: k
+    character(len=k) :: s
+    s = repeat("Q", k)
+  end function make
+end program main
+--- program: character intrinsics
+program main
+  character(len=:), allocatable :: s
+  s = "hello"
+  stop len(s)
+end program main
+--- program: character intrinsics 7
+program main
+  character(len=8) :: s
+  character(len=:), allocatable :: t
+  s = "hey"
+  t = trim(s)
+  stop len(t)
+end program main
+--- program: character prefix
+program main
+  integer :: n
+  character(:), allocatable :: s
+  n = 5
+  s = prefix()
+  print *, len(s), "[", s, "]"
+  s = declared()
+  print *, len(s), "[", s, "]"
+  n = 2
+  s = prefix()
+  print *, len(s), "[", s, "]"
+  s = declared()
+  print *, len(s), "[", s, "]"
+  s = implicit_result(4)
+  print *, len(s), "[", s, "]"
+  s = implicit_result(0)
+  print *, len(s), "[", s, "]"
+  s = fixed()
+  print *, len(s), "[", s, "]"
+  deallocate(s)
+contains
+  character(n) function prefix() result(r)
+    r = "abc"
+  end function prefix
+  function declared() result(r)
+    character(len=n) :: r
+    r = "abc"
+  end function declared
+  CHARACTER ( LEN = n ) FUNCTION implicit_result(n)
+    integer, intent(in) :: n
+    implicit_result = "xyz"
+  end function implicit_result
+  character(5) function fixed() result(r)
+    r = "ab"
+  end function fixed
+end program main
+--- program: concat literal and deferred
+program main
+  character(len=:), allocatable :: a
+  character(len=:), allocatable :: s
+  a = "hi"
+  s = a // "!"
+  print *, s
+end program main
+--- program: concat literal and deferred 2
+program main
+  character(len=:), allocatable :: a
+  character(len=:), allocatable :: s
+  a = "world"
+  s = "hello " // a
+  print *, s
+end program main
+--- program: concat three distinct deferred variables
+program main
+  character(len=:), allocatable :: a
+  character(len=:), allocatable :: b
+  character(len=:), allocatable :: s
+  a = "he"
+  b = "llo"
+  s = a // b
+  print *, s
+end program main
+--- program: deferred char
+program main
+  character(len=:), allocatable :: s
+  s = "ab"
+  print *, len(s), s
+  s = "abcdefgh"
+  print *, len(s), s
+  s = "z"
+  print *, len(s), s
+  deallocate(s)
+  allocate(character(len=3) :: s)
+  s = "xyz"
+  print *, len(s), s
+  deallocate(s)
+  stop 0
+end program main
+--- program: deferred char 12
+program main
+  character(len=:), allocatable :: a, b, s
+  a = "AB"
+  b = "CD"
+  s = a // "-" // b
+  print *, len(s), "[", s, "]"
+  s = a // b // a // b
+  print *, len(s), "[", s, "]"
+  deallocate(a)
+  deallocate(b)
+  deallocate(s)
+end program main
+--- program: deferred char 13
+program main
+  character(len=:), allocatable :: d
+  character(len=4) :: f
+  d = "xy"
+  f = "PQ"
+  call show(d, f)
+  deallocate(d)
+contains
+  subroutine show(dd, ff)
+    character(len=*), intent(in) :: dd
+    character(len=*), intent(in) :: ff
+    character(len=:), allocatable :: s
+    s = dd // "-" // ff // "-" // dd
+    print *, len(s), "[", s, "]"
+    deallocate(s)
+  end subroutine show
+end program main
+--- program: deferred char 14
+program main
+  character(len=:), allocatable :: s, t
+  s = "ab"
+  t = "cd"
+  s = s // "-" // t
+  print *, len(s), "[", s, "]"
+  s = s // s
+  print *, len(s), "[", s, "]"
+  deallocate(s)
+  deallocate(t)
+end program main
+--- program: deferred char 15
+program main
+  character(len=:), allocatable :: a, b
+  character(len=5) :: short
+  character(len=14) :: wide
+  a = "ABC"
+  b = "DEF"
+  short = a // "-" // b
+  print *, "[", short, "]"
+  wide = a // "-" // b
+  print *, "[", wide, "]"
+  deallocate(a)
+  deallocate(b)
+end program main
+--- program: deferred char 16
+program main
+  character(len=:), allocatable :: a, b, s
+  integer :: i
+  a = "AB"
+  b = "CD"
+  do i = 1, 4
+    s = a // "-" // b // "-" // a
+    print *, len(s)
+  end do
+  deallocate(a)
+  deallocate(b)
+  deallocate(s)
+  stop 0
+end program main
+--- program: deferred char 19
+program main
+  character(len=:), allocatable :: s
+  s = "hello world"
+  call print_it(s)
+  stop 0
+contains
+  subroutine print_it(arg)
+    character(len=*), intent(in) :: arg
+    stop len_trim(arg)
+  end subroutine print_it
+end program main
+--- program: deferred char 2
+program main
+  character(len=:), allocatable :: s
+  integer :: n
+  n = 5
+  allocate(character(len=n) :: s)
+  s = "hello"
+  s = "world!!"
+  print *, len(s), s
+  deallocate(s)
+  stop 0
+end program main
+--- program: deferred char 23
+program main
+  character(len=:), allocatable :: s
+  s = "hello"
+  print *, s
+end program main
+--- program: deferred char 24
+program main
+  character(len=:), allocatable :: s
+  s = "hi"
+  s = "world"
+  print *, s
+end program main
+--- program: deferred char 26
+program main
+  character(len=:), allocatable :: s
+  s = "he" // "llo"
+  stop len(s)
+end program main
+--- program: deferred char 27
+program main
+  character(len=:), allocatable :: s
+  s = "a" // "b" // "c"
+  stop len(s)
+end program main
+--- program: deferred char 28
+program main
+  implicit none
+  character(len=:), allocatable :: r, s
+  r = helper()
+  s = r // "cd"
+  print *, s
+contains
+  function helper() result(res)
+    character(len=:), allocatable :: res
+    res = "a" // "b"
+  end function helper
+end program main
+--- program: deferred char 29
+program main
+  implicit none
+  character(len=:), allocatable :: r, s
+  r = append_bang("hi")
+  s = r // "x"
+  print *, s
+contains
+  function append_bang(arg) result(res)
+    character(len=*), intent(in) :: arg
+    character(len=:), allocatable :: res
+    res = arg // "!"
+  end function append_bang
+end program main
+--- program: deferred char 3
+program main
+  character(len=:), allocatable :: s
+  allocate(character(len=4) :: s)
+  s = "abcd"
+  deallocate(s)
+  deallocate(s)
+  stop 0
+end program main
+--- program: deferred char 30
+program main
+  implicit none
+  print *, greet("world")
+contains
+  function greet(name) result(res)
+    character(len=*), intent(in) :: name
+    character(len=:), allocatable :: res
+    res = "hello, " // name
+  end function greet
+end program main
+--- program: deferred char 4
+program main
+  character(len=:), allocatable :: a
+  a = "hello world"
+  print *, a(1:5)
+  print *, a(7:11)
+  print *, a(1:1)
+  print *, len(a(3:9))
+  deallocate(a)
+end program main
+--- program: deferred char 6
+program main
+  character(len=:), allocatable :: a
+  integer :: i, j
+  a = "hello world"
+  i = 3
+  j = 9
+  print *, a(i:j)
+  print *, len(a(i:j))
+  deallocate(a)
+end program main
+--- program: deferred char 8
+program main
+  character(len=:), allocatable :: a, b
+  character(len=8) :: f
+  a = "hello world"
+  b = a(1:5)
+  print *, len(b), b
+  f = a(7:11)
+  print *, "[", f, "]"
+  b = a(1:5) // a(7:11)
+  print *, len(b), b
+  deallocate(a)
+  deallocate(b)
+end program main
+--- program: deferred char 9
+program main
+  character(len=:), allocatable :: a, b
+  a = "hello world"
+  b = a(1:5)
+  print *, len(b), b
+  deallocate(b)
+  deallocate(a)
+  stop 0
+end program main
+--- program: deferred char array
+program main
+  character(len=:), allocatable :: c(:)
+  integer :: i
+  allocate(character(len=4) :: c(3))
+  c(1) = "ab"
+  c(2) = "cdef"
+  c(3) = "gh"
+  do i = 1, 3
+    print *, i, len(c(i)), "[", c(i), "]"
+  end do
+  print *, size(c)
+  deallocate(c)
+end program main
+--- program: deferred char array 4
+program main
+  character(len=:), allocatable :: c(:)
+  allocate(character(len=5) :: c(3))
+  c(1) = "apple"
+  c(2) = "mango"
+  c(3) = "peach"
+  print *, c(2)
+end program main
+--- program: deferred char array 5
+program main
+  character(:), allocatable :: c(:)
+  allocate(character(5) :: c(3))
+  c(1) = "apple"
+  c(2) = "mango"
+  c(3) = "peach"
+  if (c(1) /= "apple") error stop 2
+  if (c(3) /= "peach") error stop 3
+  print *, c
+end program main
+--- program: deferred char array 6
+program main
+  character(:), allocatable :: c(:)
+  allocate(character(5) :: c(3))
+  c(1) = "apple"
+  if (.not. allocated(c)) error stop 1
+  deallocate(c)
+  if (allocated(c)) error stop 2
+  print *, "OK"
+end program main
+--- program: deferred intent out
+program main
+  character(len=:), allocatable :: msg
+  call make_msg(msg)
+  stop len(msg)
+contains
+  subroutine make_msg(msg)
+    character(len=:), allocatable, intent(out) :: msg
+    msg = "hello"
+  end subroutine make_msg
+end program main
+--- program: deferred intent out 2
+program main
+  character(len=:), allocatable :: msg
+  call build(msg)
+  stop len_trim(msg)
+contains
+  subroutine build(msg)
+    character(len=:), allocatable, intent(out) :: msg
+    msg = "ab" // "cde"
+  end subroutine build
+end program main
+--- program: if merge character
+program main
+  character(len=:), allocatable :: s
+  integer :: flag
+  flag = 1
+  s = "init"
+  if (flag == 1) then
+    s = "hello"
+  else
+    s = "world"
+  end if
+  print *, s
+end program main
+--- program: if merge character 2
+program main
+  character(len=:), allocatable :: s
+  integer :: flag
+  flag = 0
+  s = "init"
+  if (flag == 1) then
+    s = "hello"
+  else
+    s = "world"
+  end if
+  print *, s
+end program main
+--- program: integer character width
+program main
+  character(:), allocatable :: r
+  r = make(4294967297_8)
+  print *, len(r)
+contains
+  function make(k) result(s)
+    integer(8), intent(in) :: k
+    character(len=k) :: s
+    s = "a"
+  end function make
+end program main
+--- program: 2456
+program test_char
+    implicit none
+    call process("Hello")
+contains
+    subroutine process(input)
+        character(len=*), intent(in) :: input
+        character(len=:), allocatable :: local_copy
+        allocate (character(len=len(input)) :: local_copy)
+        local_copy = input
+        print *, trim(local_copy)
+    end subroutine process
+end program test_char
+--- program: character deferred length
+program test_case_2
+    implicit none
+    character(len=:), allocatable :: dynamic_str
+    dynamic_str = "Test"
+end program test_case_2
+--- program: character mixed attributes
+program test_case_5
+    implicit none
+    integer, parameter :: n = 10
+    character(len=:), allocatable :: str1
+    character(len=n), dimension(5) :: str_array
+    character(len=*), parameter :: greeting = "Hello"
+    str1 = "Test"
+    str_array(1) = "Item"
+end program test_case_5
+--- program: deferred char allocatable
+program test_allocatable_character
+    implicit none
+    character(len=:), allocatable :: str
+    integer :: n
+
+    n = 15
+    allocate(character(len=n) :: str)
+    str = 'Hello, World!'
+    print *, 'String: ', str
+    print *, 'Length: ', len(str)
+    deallocate(str)
+end program test_allocatable_character
+--- program: allocatable function
+! Regression test for issue #2394: uppercase PURE FUNCTION with allocatable result
+PROGRAM UPPERCASE_ALLOCATABLE_FUNCTION
+    IMPLICIT NONE
+
+    CHARACTER(LEN=:), ALLOCATABLE :: STR
+    STR = "ABCdef"
+    IF (STR /= "ABCdef" .OR. LEN(STR) /= 6) STOP 1
+END PROGRAM UPPERCASE_ALLOCATABLE_FUNCTION
+--- program: assumed char length
+! ISO/IEC 1539-1:2018 Section 7.4.4.4:
+! Assumed-length character (len=*) only valid for:
+! - Dummy arguments (procedure parameters)
+! - Named constants (PARAMETER)
+! NOT valid for local variables
+
+program test_assumed_length_valid
+    implicit none
+
+    call process_string("Hello World")
+
+contains
+    subroutine process_string(input)
+        ! VALID: len=* for dummy argument
+        character(len=*), intent(in) :: input
+
+        ! Local variable must use allocatable or explicit length
+        character(len=:), allocatable :: local_copy
+
+        allocate (character(len=len(input)) :: local_copy)
+        local_copy = input
+        print *, trim(local_copy)
+    end subroutine process_string
+end program test_assumed_length_valid
+--- program: standalone allocatable
+program main
+    real :: one
+    allocatable :: one(:)
+end program
+--- program: allocate mold source 2
+! Issue #2820: ALLOCATE with MOLD= and SOURCE= must round-trip.
+program issue_2820_allocate_mold_source
+    implicit none
+    integer, allocatable :: a(:), b(:), c(:)
+
+    allocate (a(3))
+    a = 1
+    allocate (b, mold=a)
+    allocate (c, source=a)
+    print *, size(b), c
+end program issue_2820_allocate_mold_source
+--- program: playtest5 array type changed real to int
+program issue_playtest5_array_type_changed_real_to_int
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+
+    integer, parameter :: n = 5
+    integer :: i
+    real(dp), allocatable :: arr(:)
+
+    allocate(arr(n))
+    do i = 1, n
+        arr(i) = real(i, kind=dp) * 2.0_dp
+    end do
+
+    print *, arr
+
+end program issue_playtest5_array_type_changed_real_to_int
+--- program: logical allocatable
+program main
+  logical, allocatable :: a(:)
+  allocate(a(3))
+  a = [.true., .false., .true.]
+  print *, a
+  deallocate(a)
+end program main
+--- program: logical allocatable 2
+program main
+  logical, allocatable :: a(:)
+  allocate(a(3))
+  a(1) = .true.
+  a(2) = .false.
+  a(3) = .true.
+  print *, a(1), a(2), a(3)
+  deallocate(a)
+end program main
+--- program: logical allocatable 3
+program main
+  logical, allocatable :: a(:)
+  allocate(a(2))
+  a(1) = .false.
+  a(2) = .true.
+  if (a(2)) then
+    stop 1
+  end if
+end program main
+--- program: minimal ext1
+program main
+  integer, allocatable :: a(:,:)
+  allocate(a(2,3))
+  a(1,1) = 4
+  a(1,2) = 5
+  stop a(1,1)
+end program main
+--- program: minimal ext1 2
+program main
+  integer, allocatable :: a(:,:)
+  allocate(a(2,3))
+  a(2,1) = 7
+  a(2,2) = 8
+  stop a(2,1)
+end program main
+--- program: multi allocate
+program main
+  integer, allocatable :: a(:), b(:), c(:)
+  integer :: ierr
+  allocate(a(3), b(3), c(3), stat=ierr)
+  a = 5
+  b = 7
+  c = 1
+  stop a(1) + a(2) + a(3) + b(2) + ierr
+end program main
+--- program: multi allocate 2
+program main
+  integer, allocatable :: a(:), b(:)
+  integer :: total
+  allocate(a(4), b(4))
+  total = size(a) + size(b)
+  deallocate(a, b)
+  stop total
+end program main
+--- program: multi allocate 3
+program main
+  integer, allocatable :: m(:,:)
+  allocate(m(3,4))
+  m = 9
+  stop m(1,1) + m(3,4)
+end program main
+--- program: multi allocate 4
+program main
+  integer, allocatable :: a(:), b(:)
+  integer :: n
+  n = 555
+  allocate(a(n), b(1000))
+  stop size(a) / 5 + size(b) / 100
+end program main
+--- program: rank2 loop debug
+program main
+  integer, allocatable :: a(:,:)
+  integer :: total
+  allocate(a(2,3))
+  a(1,1) = 4
+  a(2,1) = 7
+  a(1,2) = 5
+  a(2,2) = 8
+  a(1,3) = 6
+  a(2,3) = 9
+  total = a(1,1)+a(2,1)+a(1,2)+a(2,2)+a(1,3)+a(2,3)
+  stop total
+end program main
+--- program: real allocatable
+program main
+  real, allocatable :: a(:)
+  integer :: i
+  allocate(a(4))
+  do i = 1, 4
+    a(i) = real(i)
+  end do
+  print *, a(2)
+  print *, a
+  deallocate(a)
+end program main
+--- program: real allocatable 2
+program main
+  use, intrinsic :: iso_fortran_env, only: dp => real64
+  real(dp), allocatable :: a(:)
+  allocate(a(2))
+  a = [1.5d0, 2.5d0]
+  print *, a
+  deallocate(a)
+end program main
+--- program: real allocatable 3
+program main
+  real, allocatable :: a(:)
+  integer :: n
+  n = 3
+  allocate(a(n))
+  a(1) = 7.0
+  print *, a(1)
+  deallocate(a)
+end program main
+--- program: reduction expr oracle
+program main
+  implicit none
+  integer :: calls, total
+  calls = 0
+  total = sum(make())
+  print *, calls, total
+contains
+  function make() result(v)
+    integer, allocatable :: v(:)
+    calls = calls + 1
+    allocate(v(3))
+    v = [1, 2, 3]
+  end function make
+end program main
+--- program: reject alloc 01 10
+program main
+  integer, allocatable :: m(:)
+  call grow(m)
+  stop size(m)
+contains
+  subroutine grow(x)
+    integer, allocatable, intent(inout) :: x(:)
+    allocate(x(3))
+  end subroutine grow
+end program main
+--- program: reject alloc 01 5
+program main
+  character(len=:), allocatable :: s
+  s = 'ok'
+  stop len(s)
+end program main
+--- program: reject alloc 02 5
+program main
+  integer :: ier = 7
+  integer, dimension(:), allocatable :: a
+  allocate (a(16), stat = ier)
+  stop ier + 3
+end program main
+--- program: reject alloc 02 6
+program main
+  integer :: ier = 7
+  character(len=30) :: er
+  integer, dimension(:), allocatable :: a
+  allocate (a(14), stat=ier, errmsg=er)
+  stop ier + 5
+end program main
+--- program: runtime allocation helpers 2
+program main
+  integer, allocatable :: a(:)
+  allocate(a(3))
+  a(1) = 1
+  print *, a(1)
+  deallocate(a)
+end program main
+--- program: runtime allocation state
+program allocate_in_branches
+    implicit none
+    integer, allocatable :: a(:)
+    integer :: i
+    do i = 1, 3
+        if (i == 2) then
+            allocate(a(5))
+        else
+            allocate(a(2))
+        end if
+        a = i
+        print *, size(a), sum(a)
+        deallocate(a)
+    end do
+end program allocate_in_branches
+--- program: runtime allocation state 2
+program move_alloc_growth
+    implicit none
+    integer, allocatable :: a(:), tmp(:)
+    integer :: i
+    allocate(a(1))
+    a = 0
+    do i = 2, 4
+        print *, size(a)
+        allocate(tmp(i))
+        tmp = i
+        call move_alloc(tmp, a)
+        print *, size(a), sum(a)
+    end do
+    print *, size(a)
+end program move_alloc_growth
+--- program: runtime any all
+program main
+  logical, allocatable :: mask(:,:,:), mask4(:,:,:,:)
+  allocate(mask(2,3,2))
+  allocate(mask4(2,2,2,2))
+  mask = .false.
+  mask4 = .false.
+  mask(1,1,1) = .true.
+  mask(2,3,2) = .true.
+  mask4(2,2,2,2) = .true.
+  call consume(mask)
+  call consume_rank4(mask4)
+  call automatic(2,3,2)
+  call automatic_rank4(2,2,2,2)
+contains
+  subroutine consume(a)
+    logical, intent(in) :: a(:,:,:)
+    print *, any(a), all(a)
+  end subroutine consume
+  subroutine consume_rank4(a)
+    logical, intent(in) :: a(:,:,:,:)
+    print *, any(a), all(a)
+  end subroutine consume_rank4
+  subroutine automatic(n,m,k)
+    integer, intent(in) :: n,m,k
+    logical :: a(n,m,k)
+    a = .true.
+    a(1,1,1) = .false.
+    print *, any(a), all(a)
+  end subroutine automatic
+  subroutine automatic_rank4(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    logical :: a(n,m,k,l)
+    a = .true.
+    a(1,1,1,1) = .false.
+    print *, any(a), all(a)
+  end subroutine automatic_rank4
+end program main
+--- program: runtime bound array 3
+program main
+  real, allocatable :: r(:)
+  integer :: n, i
+  n = 3
+  allocate(r(n))
+  do i = 1, n
+    r(i) = real(i) + 0.5
+  end do
+  print *, r
+  deallocate(r)
+end program main
+--- program: runtime count
+program main
+  logical, allocatable :: mask(:,:), mask3(:,:,:), mask4(:,:,:,:)
+  allocate(mask(2,3))
+  allocate(mask3(2,2,3))
+  allocate(mask4(2,2,2,2))
+  mask = .false.
+  mask3 = .false.
+  mask4 = .false.
+  mask(1,1) = .true.
+  mask(2,3) = .true.
+  mask3(1,1,1) = .true.
+  mask3(2,2,3) = .true.
+  mask4(1,1,1,1) = .true.
+  mask4(2,2,2,2) = .true.
+  call consume_rank3(mask3)
+  call consume_rank4(mask4)
+  call consume(mask)
+  call automatic(5)
+  call automatic_rank3(2,3,2)
+  call automatic_rank4(2,2,2,2)
+contains
+  subroutine consume(a)
+    logical, intent(in) :: a(:,:)
+    print *, count(a)
+  end subroutine consume
+  subroutine consume_rank3(a)
+    logical, intent(in) :: a(:,:,:)
+    print *, count(a)
+  end subroutine consume_rank3
+  subroutine consume_rank4(a)
+    logical, intent(in) :: a(:,:,:,:)
+    print *, count(a)
+  end subroutine consume_rank4
+  subroutine automatic(n)
+    integer, intent(in) :: n
+    logical :: a(n)
+    a = .false.
+    a(1) = .true.
+    a(n) = .true.
+    print *, count(a)
+  end subroutine automatic
+  subroutine automatic_rank3(n,m,k)
+    integer, intent(in) :: n,m,k
+    logical :: a(n,m,k)
+    a = .false.
+    a(1,1,1) = .true.
+    a(n,m,k) = .true.
+    a(1,2,1) = .true.
+    print *, count(a)
+  end subroutine automatic_rank3
+  subroutine automatic_rank4(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    logical :: a(n,m,k,l)
+    a = .false.
+    a(1,1,1,1) = .true.
+    a(n,m,k,l) = .true.
+    print *, count(a)
+  end subroutine automatic_rank4
+end program main
+--- program: runtime extreme
+program main
+  integer, allocatable :: one(:), two(:,:)
+  integer :: i, j
+  allocate(one(3), two(2,3))
+  one = [7, -2, 5]
+  do j = 1, 3
+    do i = 1, 2
+      two(i,j) = 10*j + i
+    end do
+  end do
+  call consume_one(one)
+  call consume_two(two)
+  call automatic(4)
+  call automatic64(3)
+contains
+  subroutine consume_one(values)
+    integer, intent(in) :: values(:)
+    print *, maxval(values), minval(values)
+  end subroutine consume_one
+  subroutine consume_two(values)
+    integer, intent(in) :: values(:,:)
+    print *, maxval(values), minval(values)
+  end subroutine consume_two
+  subroutine automatic(n)
+    integer, intent(in) :: n
+    real :: values(n)
+    values = 2.0
+    values(2) = -5.0
+    values(4) = 7.0
+    print *, maxval(values), minval(values)
+  end subroutine automatic
+  subroutine automatic64(n)
+    integer, intent(in) :: n
+    real(8) :: values(n)
+    values = 3.0d0
+    values(2) = -8.0d0
+    values(3) = 4.0d0
+    print *, maxval(values), minval(values)
+  end subroutine automatic64
+end program main
+--- program: runtime extreme 13
+program main
+  logical, allocatable :: mask(:,:,:)
+  allocate(mask(2,2,2))
+  mask = .false.
+  call work(mask)
+contains
+  subroutine work(values)
+    logical, intent(in) :: values(:,:,:)
+    print *, count(values)
+  end subroutine work
+end program main
+--- program: runtime extreme 2
+program main
+  integer, allocatable :: actual(:,:,:)
+  integer :: i, j, k
+  allocate(actual(2,3,2))
+  do k = 1, 2
+    do j = 1, 3
+      do i = 1, 2
+        actual(i,j,k) = 100*k + 10*j + i
+      end do
+    end do
+  end do
+  call consume(actual)
+  call automatic(2, 2, 2)
+contains
+  subroutine consume(values)
+    integer, intent(in) :: values(:,:,:)
+    print *, maxval(values), minval(values), sum(values)
+  end subroutine consume
+  subroutine automatic(n, m, k)
+    integer, intent(in) :: n, m, k
+    real :: values(n,m,k)
+    values = 3.0
+    values(2,1,2) = -9.0
+    values(1,2,1) = 8.0
+    print *, maxval(values), minval(values), sum(values)
+  end subroutine automatic
+end program main
+--- program: runtime extreme 3
+program main
+  integer, allocatable :: actual(:,:,:,:)
+  allocate(actual(2, 2, 2, 2))
+  actual = 2
+  call consume(actual)
+  call work(2, 2, 2, 2)
+contains
+  subroutine consume(values)
+    integer, intent(in) :: values(:,:,:,:)
+    print *, sum(values)
+  end subroutine consume
+  subroutine work(n, m, k, l)
+    integer, intent(in) :: n, m, k, l
+    integer :: values(n,m,k,l)
+    values = 2
+    print *, sum(values)
+  end subroutine work
+end program main
+--- program: runtime extreme 4
+program main
+  integer, allocatable :: actual(:,:,:,:)
+  real, allocatable :: real_actual(:,:,:,:)
+  real(8), allocatable :: double_actual(:,:,:,:)
+  allocate(actual(2,2,2,2), real_actual(2,2,2,2), double_actual(2,2,2,2))
+  actual = 2
+  actual(2,1,2,2) = -12
+  actual(1,2,1,1) = 17
+  real_actual = 2.0
+  real_actual(2,1,2,2) = -9.0
+  real_actual(1,2,1,1) = 8.0
+  double_actual = 3.0d0
+  double_actual(2,1,2,2) = -11.0d0
+  double_actual(1,2,1,1) = 13.0d0
+  call consume(actual)
+  call consume_real(real_actual)
+  call consume_double(double_actual)
+  call automatic(2,2,2,2)
+  call automatic_real(2,2,2,2)
+  call automatic_double(2,2,2,2)
+  call empty4(0)
+contains
+  subroutine consume(values)
+    integer, intent(in) :: values(:,:,:,:)
+    print *, maxval(values), minval(values)
+  end subroutine consume
+  subroutine consume_real(values)
+    real, intent(in) :: values(:,:,:,:)
+    print *, maxval(values), minval(values)
+  end subroutine consume_real
+  subroutine consume_double(values)
+    real(8), intent(in) :: values(:,:,:,:)
+    print *, maxval(values), minval(values)
+  end subroutine consume_double
+  subroutine automatic(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    integer :: values(n,m,k,l)
+    values = 2
+    values(2,1,2,2) = -10
+    values(1,2,1,1) = 19
+    print *, maxval(values), minval(values)
+  end subroutine automatic
+  subroutine automatic_real(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    real :: values(n,m,k,l)
+    values = 2.0
+    values(2,1,2,2) = -7.0
+    values(1,2,1,1) = 6.0
+    print *, maxval(values), minval(values)
+  end subroutine automatic_real
+  subroutine automatic_double(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    real(8) :: values(n,m,k,l)
+    values = 3.0d0
+    values(2,1,2,2) = -5.0d0
+    values(1,2,1,1) = 14.0d0
+    print *, maxval(values), minval(values)
+  end subroutine automatic_double
+  subroutine empty4(n)
+    integer, intent(in) :: n
+    integer :: values(n,2,2,2)
+    print *, maxval(values), minval(values)
+  end subroutine empty4
+end program main
+--- program: runtime extreme 6
+program main
+  integer(8), allocatable :: actual(:,:,:,:)
+  allocate(actual(2,2,2,2))
+  call work(actual)
+contains
+  subroutine work(values)
+    integer(8), intent(in) :: values(:,:,:,:)
+    print *, maxval(values)
+  end subroutine work
+end program main
+--- program: runtime extreme 7
+program main
+  integer(8), allocatable :: actual(:,:,:,:)
+  allocate(actual(2,2,2,2))
+  call work(actual)
+contains
+  subroutine work(values)
+    integer(8), intent(in) :: values(:,:,:,:)
+    print *, minval(values)
+  end subroutine work
+end program main
+--- program: runtime mn
+program main
+  integer, allocatable :: a(:,:)
+  integer :: m, n
+  m = 2
+  n = 3
+  allocate(a(m,n))
+  a(1,1) = 4
+  a(1,2) = 5
+  stop a(1,1)
+end program main
+--- program: runtime product
+program main
+  integer, allocatable :: input(:,:,:)
+  real, allocatable :: real_input(:,:,:)
+  integer, allocatable :: rank4_input(:,:,:,:)
+  integer :: i, j, k
+  allocate(input(2,2,2))
+  allocate(real_input(2,2,2))
+  allocate(rank4_input(2,2,2,2))
+  do j = 1, 2
+    do k = 1, 2
+      do i = 1, 2
+        input(i,k,j) = i + j + k
+        real_input(i,k,j) = real(i + j + k)
+      end do
+    end do
+  end do
+  call consume(input)
+  call consume_real(real_input)
+  rank4_input = 2
+  call consume4(rank4_input)
+  call automatic(2,2,2)
+  call automatic_real(2,2,2)
+  call automatic4(2,2,2,2)
+  call automatic4_real(2,2,2,2)
+  call automatic64(3)
+  deallocate(input)
+  deallocate(real_input)
+  deallocate(rank4_input)
+contains
+  subroutine consume(values)
+    integer, intent(in) :: values(:,:,:)
+    print *, product(values)
+  end subroutine consume
+  subroutine consume_real(values)
+    real, intent(in) :: values(:,:,:)
+    print *, product(values)
+  end subroutine consume_real
+  subroutine consume4(values)
+    integer, intent(in) :: values(:,:,:,:)
+    print *, product(values)
+  end subroutine consume4
+  subroutine automatic(n,m,k)
+    integer, intent(in) :: n,m,k
+    integer :: values(n,m,k)
+    values = 2
+    print *, product(values)
+  end subroutine automatic
+  subroutine automatic_real(n,m,k)
+    integer, intent(in) :: n,m,k
+    real :: values(n,m,k)
+    values = 2.0
+    print *, product(values)
+  end subroutine automatic_real
+  subroutine automatic4(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    integer :: values(n,m,k,l)
+    values = 2
+    print *, product(values)
+  end subroutine automatic4
+  subroutine automatic4_real(n,m,k,l)
+    integer, intent(in) :: n,m,k,l
+    real :: values(n,m,k,l)
+    values = 2.0
+    print *, product(values)
+  end subroutine automatic4_real
+  subroutine automatic64(n)
+    integer, intent(in) :: n
+    real(8) :: values(n)
+    values = 3.0d0
+    print *, product(values)
+  end subroutine automatic64
+end program main
+--- program: runtime product 3
+program main
+  integer(kind=8), allocatable :: actual(:,:,:)
+  allocate(actual(2,2,2))
+  actual(1,1,1) = 2_8
+  call work(actual)
+contains
+  subroutine work(values)
+    integer(kind=8), intent(in) :: values(:,:,:)
+    print *, product(values)
+  end subroutine work
+end program main
+--- program: runtime rank2 sum
+program main
+  integer, allocatable :: values(:,:)
+  integer :: i, j
+  allocate(values(2,3))
+  do j = 1, 3
+    do i = 1, 2
+      values(i,j) = 10*j + i
+    end do
+  end do
+  call consume(values)
+  call automatic(2, 3)
+contains
+  subroutine consume(a)
+    integer, intent(in) :: a(:,:)
+    print *, sum(a)
+  end subroutine consume
+  subroutine automatic(n, m)
+    integer, intent(in) :: n, m
+    integer :: a(n,m), i, j
+    do j = 1, m
+      do i = 1, n
+        a(i,j) = 10*j + i
+      end do
+    end do
+    print *, sum(a)
+  end subroutine automatic
+end program main
+--- program: runtime rank2 sum 2
+program main
+  integer, allocatable :: values(:,:,:)
+  allocate(values(2,2,2))
+  values = 3
+  call consume(values)
+  call automatic(2,2,2)
+contains
+  subroutine consume(a)
+    integer, intent(in) :: a(:,:,:)
+    print *, sum(a)
+  end subroutine consume
+  subroutine automatic(n,m,k)
+    integer, intent(in) :: n,m,k
+    integer :: a(n,m,k)
+    a = 2
+    print *, sum(a)
+  end subroutine automatic
+end program main
+--- program: scalar allocatable 2
+program main
+  integer, allocatable :: x
+  allocate(x)
+  x = 10
+  print *, x
+end program main
+--- program: scope resolution 5
+program main
+  implicit none
+  integer, parameter :: dp = 4
+  real(dp), allocatable :: a(:)
+  allocate(a(1))
+  a(1) = 1.5_dp
+  print *, a(1)
+end program main
+--- program: self concat appends literal
+program main
+  character(len=:), allocatable :: s
+  s = "hi"
+  s = s // "!"
+  print *, s
+end program main
+--- program: self concat three times
+program main
+  character(len=:), allocatable :: s
+  s = "x"
+  s = s // "."
+  s = s // "."
+  s = s // "."
+  print *, s
+end program main
+--- program: whole array not 4
+program main
+  logical :: a(3)
+  real, allocatable :: b(:)
+  allocate(b(3))
+  b = [0.0, 1.0, 0.0]
+  a = .not. (b > 0.0)
+  print *, a
+end program main

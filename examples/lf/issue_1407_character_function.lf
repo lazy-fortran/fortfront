@@ -1,9 +1,0 @@
-! Issue #1407: Character function result mishandled
-function greet(name)
-    implicit none
-    character(len=*), intent(in) :: name
-    character(len=len(name)+7) :: greet
-    greet = 'Hello, ' // name
-end function greet
-
-print *, greet('Ada')

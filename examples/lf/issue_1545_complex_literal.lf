@@ -1,3 +1,0 @@
-! Issue #1545: Complex literals with kind parameter were broken
-w = (1.0d0, 2.0d0)
-print *, w

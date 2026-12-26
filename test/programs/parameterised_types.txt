@@ -1,0 +1,34 @@
+--- program: pdt 30 ok
+! Corrected neighbour: a non-empty parameter list.
+program p
+  type :: q8 (k)
+    integer, kind :: k
+    real :: pj
+  end type q8
+  type(q8(4)) :: ki
+  ki%pj = 1.0
+  print *, ki%pj
+end program p
+--- program: pdt constant
+program main
+  type :: box_t(n, k)
+    integer, len :: n
+    integer, kind :: k = 4
+    character(len=n) :: label
+    real(k) :: value
+    integer :: items(n)
+  end type box_t
+  type(box_t(3, 4)) :: a
+  type(box_t(5, 8)) :: b
+  a%label = "abc"
+  b%label = "hello"
+  a%value = 0.5
+  b%value = 0.25
+  a%items(3) = 30
+  b%items(5) = 50
+  print *, len(a%label), len(b%label)
+  print *, a%label, " ", b%label
+  print *, a%items(3) + b%items(5)
+  if (abs(a%value - 0.5) > 1.0e-6) error stop 3
+  if (abs(b%value - 0.25d0) > 1.0d-12) error stop 4
+end program main

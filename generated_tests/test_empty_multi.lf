@@ -1,3 +1,0 @@
-print *, matrix(:, 5)
-print *, matrix(2:, :)
-print *, matrix(:3, 2:4)
