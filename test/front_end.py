@@ -88,15 +88,16 @@ def test_programs(name, program):
 
 def test_languages():
     """Blocks behind --- LANGUAGE...: TITLE. The other languages have to reject the program"""
-    languages = '1990 1995 2003 2008 2018 2023 2028 core lfortran'.split()
+    languages = '1956 1958 1966 1977 1990 1995 2003 2008 2018 2023 2028 core lfortran'.split()
     blocks = open(HERE + '/languages.txt').read().split('--- ')[1:]
     for block in blocks:
         title, source = block.split('\n', 1)
         for language in languages:
-            accepted, text = read(f'!$fo language({language})\n{source}'.encode())
+            form = ' form(fixed)' if title.startswith('fixed') else ''
+            accepted, text = read(f'!$fo language({language}){form}\n{source}'.encode())
             if accepted != (language in title.split(':')[0].split()):
                 raise SystemExit(f'{title}: language {language}: {"accepted" if accepted else text}')
-    if read(b'!$fo language(1966)\nend\n')[0]:
+    if read(b'!$fo language(1967)\nend\n')[0]:
         raise SystemExit('a language that does not exist was accepted')
     print(len(blocks), 'programs read in', len(languages), 'languages')
 

@@ -2,8 +2,9 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24223531.svg)](https://doi.org/10.5281/zenodo.24223531)
 
-The front end of the compiler [ffc](https://github.com/lazy-fortran/ffc). It reads Fortran in free form and builds the tree of the program.
-The syntax is that of Fortran 2023, or of the language in the first line, such as `!$fo language(2008)`: 1990, 1995, 2003, 2008, 2018, 2028, `core` or `lfortran`.
+The front end of the compiler [ffc](https://github.com/lazy-fortran/ffc). It reads Fortran and builds the tree of the program.
+The syntax is that of Fortran 2023, or of the language in the first line, such as `!$fo language(2008)`: 1956, 1958 (Fortran II), 1966, 1977, 1990, 1995, 2003, 2008, 2018, 2028, `core` or `lfortran`.
+The languages before 1990 are read in fixed form, the others with `!$fo language(1995) form(fixed)`.
 Names, types and checks cover [Core](https://github.com/lazy-fortran/standard/blob/main/docs/core.md) so far, everything else is rejected.
 It is written in Core itself, so F1 of [FortOS](https://github.com/lazy-fortran/fortos) translates it as well as gfortran, Flang and LFortran.
 
@@ -13,6 +14,8 @@ It is written in Core itself, so F1 of [FortOS](https://github.com/lazy-fortran/
 | File | Task |
 |---|---|
 | `buffers.f90`, `names.f90` | growing texts, table of names. Also used by the C mode of ffc |
+| `languages.f90` | the languages and what their expressions have, a generated file |
+| `fixed_form.f90` | fixed form to free form, where blanks count |
 | `fortran_tokens.f90` | characters to tokens and statements |
 | `tree.f90` | the nodes: rule, token, parts |
 | `expressions.f90` | expressions and variables, by precedence |
@@ -30,7 +33,8 @@ It is written in Core itself, so F1 of [FortOS](https://github.com/lazy-fortran/
 The rules come from the [standard](https://github.com/lazy-fortran/standard), where each way to read a rule has the editions that contain it.
 [`rules/app/write_syntax_rules.f90`](rules/app/write_syntax_rules.f90) writes one table for all languages with
 [fortgram](https://github.com/lazy-fortran/fortgram). It also has the few places where a parser needs another form, with the reason.
-Inside of expressions all languages are read the same way: `[1, 2]` is accepted in Fortran 95 too.
+What the languages have in expressions comes from the same rules. Not checked is what the old texts say about the inside of a subscript
+(`2*I+1` in Fortran 66) and about the length of names.
 
 ```sh
 make -j test                                        # needs FortOS beside FortFront
@@ -39,6 +43,7 @@ make test-front-end PROGRAM_FOLDERS=FOLDER             # every program there tha
 ```
 
 The parser reads 7,368 of 7,371 valid integration programs of LFortran and 5,280 of 5,292 of gfortran.
+Of 1,469 files in fixed form that gfortran accepts, from ScaLAPACK, LIBSTELL and its own tests, it reads 1,467, and 1,468 give the same tree without their blanks.
 [test/programs](test/programs) is a collection of 1,916 small valid programs, sorted by area, for this parser and for ffc. [`test/unread.txt`](test/unread.txt) has the reasons for the others. It reads 800,000 lines per second.
 
 ## License

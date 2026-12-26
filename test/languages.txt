@@ -1,4 +1,5 @@
-! Programs and the languages that have their syntax. All others have to reject it.
+! Programs and the languages that have their syntax. All others have to reject it. `fixed` says that the program is in fixed form, which the
+! languages before 1990 always have.
 --- 1990: statements that Fortran 95 deleted
 program p
   integer i
@@ -125,3 +126,153 @@ contains
     deallocate (b)
   end subroutine s
 end module m
+--- fixed 1956: the statements of the first Fortran
+C     AREA UNDER A CURVE, AND EVERY STATEMENT OF THE IBM 704
+      DIMENSION A(10), B(5,15)
+      EQUIVALENCE (A(3), X, B(4)), (Y, Z)
+      FREQUENCY 30(1,2,1), 40(10)
+   10 FORMAT (I5, 2F10.2, 3(E12.4)/15HAREA (X)) IS 1 )
+   20 READ 10, N, (A(I), I=1,N)
+      READ INPUT TAPE 5, 10, X, Y
+      READ TAPE 6, ((B(I,J), J=1,15), I=1,5)
+      READ DRUM 2, 100, X
+      IF (X - SINF(Y)**2) 30, 40, 40
+   30 X = -X*(Y + 2.5E-3)/A(2*I+1)
+   40 DO 50 I = 1, N, 2
+   50 A(I) = X
+      ASSIGN 20 TO K
+      GO TO K, (20, 30)
+      GO TO (20, 30, 40), I
+      SENSE LIGHT 3
+      IF (SENSE LIGHT 3) 20, 30
+      IF (SENSE SWITCH 1) 20, 30
+      IF ACCUMULATOR OVERFLOW 20, 30
+      IF QUOTIENT OVERFLOW 20, 30
+      IF DIVIDE CHECK 20, 30
+      PRINT 10, N
+      PUNCH 10, N, X
+      WRITE OUTPUT TAPE 6, 10, N
+      WRITE TAPE 6, X, Y
+      WRITE DRUM 2, 100, X
+      END FILE 6
+      REWIND 6
+      BACKSPACE 6
+      PAUSE 777
+      CONTINUE
+      STOP 1
+--- fixed 1956: blanks mean nothing, and columns behind 72 neither
+      DIM ENSION A(10)
+      DO10I=1,1 0
+      D O 1 0 J = 1 , 5                                                 NOTE 001
+   10 A(I)=1
+     1    + X
+      IF(SENSELIGHT3)10,10
+      READINPUTTAPE5,10,X
+      GOTO10
+--- fixed 1958: functions and subroutines of Fortran II
+      SUBROUTINE MATMPY (A, N, B)
+      DIMENSION A(10,10), B(10,10)
+      COMMON X, Y
+      SECONDF(U, V) = U*V + 1.0
+      CALL DUMP (4HA) (, N)
+      CALL EXIT
+      IF (N) 10, 20, 10
+   10 PUNCH 30, X
+   20 RETURN
+   30 FORMAT (O12, 3X, 1P)
+      END (0,1,2,1,0)
+--- fixed 1958 1966 1977 1990 1995 2003 2008: a function
+      FUNCTION SUM (A, N)
+      DIMENSION A(10)
+      SUM = 0.0
+      DO 10 I = 1, N
+   10 SUM = SUM + A(I)
+      RETURN
+      END
+--- fixed 1966: Hollerith texts, types, logical expressions
+      LOGICAL FUNCTION FULL (A, N)
+      REAL A(N)
+      INTEGER TITLE(2)
+      DOUBLE PRECISION D
+      COMMON /BLOCK/ X, Y // Z(3)
+      EXTERNAL F
+      DATA TITLE /4HIT'S, 4H (( /, D /1.0D0/
+      WRITE (6, 10) (A(I), I = 1, N)
+   10 FORMAT (1H1, 5HDON'T, 3F10.2/(1X, G12.4))
+      IF (A(1) .GT. 0.0 .AND. .NOT. FULL) CALL S (3HA,B, A)
+      IF (N .EQ. 0) RETURN
+      FULL = .TRUE.
+      RETURN
+      END
+      BLOCK DATA
+      COMMON /BLOCK/ X, Y
+      DATA X, Y /2*0.0/
+      END
+--- fixed 1977 1990 1995 2003 2008 2018 2023 2028 lfortran: the new statements of Fortran 77
+      PROGRAM MAIN
+      IMPLICIT DOUBLE PRECISION (A-H, O-Z), INTEGER (I-N)
+      CHARACTER*8 NAME, WORDS(3)*4
+      PARAMETER (N = 10, M = N + 1)
+      SAVE /B/, X
+      COMMON /B/ C
+      INTRINSIC SIN
+      DATA (WORDS(I), I = 1, 3) /3*'A!B'/
+      OPEN (UNIT = 10, FILE = 'DATA', STATUS = 'OLD', IOSTAT = I)
+      READ (10, *, END = 20, ERR = 20) X
+      IF (X .GT. 0) THEN
+         NAME(1:3) = 'IT''S' // WORDS(1)(2:)
+      ELSE IF (X .EQ. 0 .EQV. I .LT. 3) THEN
+         WRITE (*, '(A)') NAME
+      ELSE
+         PRINT *, X
+      END IF
+   20 CLOSE (10)
+      END
+      CHARACTER*(*) FUNCTION F (X)
+      CHARACTER*(*) X
+      F = X
+      ENTRY G (X)
+      END
+--- fixed 1977 1990: a statement of Fortran 77 that Fortran 95 deleted
+      ASSIGN 10 TO I
+   10 PAUSE 'A'
+      END
+--- fixed 1990 1995 2003 2008 2018 2023 2028 lfortran: statements of Fortran 90 in fixed form, without blanks
+      MODULE M; IMPLICIT NONE
+      INTEGER, PARAMETER :: DP = KIND(1.0D0)
+      CONTAINS
+      RECURSIVE FUNCTION F(X) RESULT(Y)
+      REAL(DP), INTENT(IN) :: X
+      REAL(DP) Y
+      DO I=1,3
+      SELECTCASE(I)
+      CASEDEFAULT
+      OUTER:DOWHILE(X<1)                     ! a note
+      ENDDOOUTER
+      ENDSELECT
+      ENDDO
+      ENDFUNCTIONF
+      ENDMODULEM
+--- 2003 2008 2018 2023 2028 lfortran core: square brackets
+program p
+  integer :: a(2) = [1, 2]
+end program p
+--- 1990 1995 2003 2008 2018 2023 2028 lfortran: the old brackets and signs for relations
+program p
+  integer :: a(2) = (/1, 2/)
+  if (a(1) == 1) a(:) = a(2:1:-1)
+end program p
+--- 2008 2018 2023 2028 lfortran: images
+program p
+  integer :: a[*]
+  a[1] = 2
+end program p
+--- 2023 2028 lfortran: a choice in an expression
+program p
+  i = (i > 1 ? 2 : 3)
+end program p
+--- fixed: a label on a continued line, letters in the columns of the label
+      A = 1
+   10+B
+X     B = 1
+      END

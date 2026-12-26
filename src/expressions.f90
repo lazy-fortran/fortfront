@@ -1,7 +1,12 @@
 ! Expressions and variables (J3/24-007, clauses 9.4 and 10.1). a(i) may be an array element, a substring, a function call or a value of a
 ! derived type. The names decide this later.
 module expressions
-  use fortran_tokens, only: token, spelling, symbol_code, k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted
+  use languages, only: all_languages, with_alternate, with_array_section, with_boz, with_bracket, &
+                       with_choice, with_complex, with_defined_operator, with_dotted_relation, with_equivalence, &
+                       with_hollerith, with_image, with_join, with_keyword, with_kind, with_logic, with_member, &
+                       with_old_bracket, with_power, with_quote, with_real, with_relation, with_substring, with_text
+  use fortran_tokens, only: source_text, token, spelling, symbol_code, k_name, k_integer, k_real, k_text, k_boz, k_symbol, &
+                            k_dotted, k_hollerith
   use names, only: enter_text
   use tree, only: syntax_node, node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, &
                   e_empty, e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses
@@ -16,11 +21,19 @@ module expressions
   integer, parameter :: op_and = 13, op_or = 14, op_equivalent = 15, op_different = 16, op_defined = 17
   integer, parameter :: operator_strength(op_defined) = [11, 10, 10, 9, 9, 8, 7, 7, 7, 7, 7, 7, 5, 4, 3, 3, 1]     ! table 10.1
 
+  ! What a language needs for the operator
+  integer, parameter :: operator_languages(op_defined) = [with_power, all_languages, all_languages, all_languages, all_languages, &
+    with_join, with_dotted_relation, with_dotted_relation, with_dotted_relation, with_dotted_relation, with_dotted_relation, &
+    with_dotted_relation, with_logic, with_logic, with_equivalence, with_equivalence, with_defined_operator]
+  integer :: chosen                                  ! language
+
   integer :: w_not, w_and, w_or, w_eqv, w_neqv, w_eq, w_ne, w_lt, w_le, w_gt, w_ge, w_true, w_false
 
 contains
 
-  subroutine open_expressions()
+  subroutine open_expressions(language)
+    integer, intent(in) :: language
+    chosen = language
     call enter_text(spelling, 'not', w_not)
     call enter_text(spelling, 'and', w_and)
     call enter_text(spelling, 'or', w_or)
@@ -35,6 +48,12 @@ contains
     call enter_text(spelling, 'true', w_true)
     call enter_text(spelling, 'false', w_false)
   end subroutine open_expressions
+
+  function has(feature) result(r)                    ! one of with_... in languages.f90
+    integer, intent(in) :: feature
+    logical :: r
+    r = iand(feature, chosen) /= 0
+  end function has
 
   function is_symbol(at, a, b) result(r)
     integer, intent(in) :: at
@@ -79,9 +98,13 @@ contains
 
   function strength(at) result(r)                    ! of the operator, 0 if there is none
     integer, intent(in) :: at
-    integer :: r
-    r = operator_at(at)
-    if (r > 0) r = operator_strength(r)
+    integer :: r, op
+    r = 0
+    op = operator_at(at)
+    if (op == 0) return
+    if (.not. has(operator_languages(op))) return
+    if (op >= op_equal .and. op <= op_greater_equal .and. token(at)%kind == k_symbol .and. .not. has(with_relation)) return
+    r = operator_strength(op)
   end function strength
 
   subroutine add_child(parent, child)
@@ -121,11 +144,13 @@ contains
     if (is_symbol(at, '+', ' ') .or. is_symbol(at, '-', ' ')) then
       call read_unary(at, 10, behind)
     else if (token(at)%kind == k_dotted) then
+      behind = 0
+      if (.not. has(with_logic)) return
       if (token(at)%value == w_not) then
         call read_unary(at, 6, behind)
       else if (token(at)%value == w_true .or. token(at)%value == w_false) then
         call read_primary(at, behind)
-      else
+      else if (has(with_defined_operator)) then
         call read_unary(at, 12, behind)
       end if
     else
@@ -175,12 +200,14 @@ contains
       call new_node(e_name, at, n)
       behind = at + 1
       call read_parts(n, behind)
-    case (k_integer, k_real, k_boz, k_text)
+    case (k_integer, k_real, k_boz, k_text, k_hollerith)
+      if (.not. has_literal(at)) return
       call new_node(e_literal, at, n)
       behind = at + 1
       if (token(at)%kind == k_text) call read_parts(n, behind)
     case (k_dotted)
       if (token(at)%value /= w_true .and. token(at)%value /= w_false) return
+      if (token(at)%suffix > 0 .and. .not. has(with_kind)) return
       call new_node(e_literal, at, n)
       behind = at + 1
     case (k_symbol)
@@ -193,13 +220,30 @@ contains
     end select
   end subroutine read_primary
 
+  function has_literal(at) result(r)                 ! whether the language has this form of a constant
+    integer, intent(in) :: at
+    logical :: r
+    r = token(at)%suffix == 0 .or. has(with_kind)
+    select case (token(at)%kind)
+    case (k_real)
+      r = r .and. has(with_real)
+    case (k_boz)
+      r = r .and. has(with_boz)
+    case (k_hollerith)
+      r = has(with_hollerith)
+    case (k_text)
+      r = r .and. has(with_text)
+      if (source_text%c(token(at)%place) == '"') r = r .and. has(with_quote)
+    end select
+  end function has_literal
+
   recursive subroutine read_parts(n, behind)         ! %name (...) [...]
     integer, intent(in) :: n
     integer, intent(inout) :: behind
     integer :: child, next
     do
       if (is_symbol(behind, '%', ' ')) then
-        if (token(behind + 1)%kind /= k_name) return
+        if (token(behind + 1)%kind /= k_name .or. .not. has(with_member)) return
         call put_above(n, e_member, behind)
         call new_node(e_name, behind + 1, child)
         call add_child(n, child)
@@ -208,7 +252,7 @@ contains
         call read_list(n, e_arguments, behind, symbol_code(')', ' '), next)
         if (next == 0) return
         behind = next
-      else if (is_symbol(behind, '{', ' ') .and. node(n)%kind /= e_literal) then
+      else if (is_symbol(behind, '{', ' ') .and. node(n)%kind /= e_literal .and. has(with_image)) then
         call read_list(n, e_images, behind, symbol_code('}', ' '), next)
         if (next == 0) return
         behind = next
@@ -256,6 +300,7 @@ contains
     integer :: n, child
     behind = 0
     if (token(at)%kind == k_name .and. is_symbol(at + 1, '=', ' ')) then
+      if (.not. has(with_keyword)) return
       call new_node(e_named, at, n)
       child = nodes + 1
       call read_argument(at + 2, behind)
@@ -264,6 +309,7 @@ contains
       node(n)%behind = behind
       return
     else if (is_symbol(at, '*', ' ') .or. is_symbol(at, '@', ' ')) then
+      if (is_symbol(at, '*', ' ') .and. .not. has(with_alternate)) return
       call new_node(e_alternate, at, n)
       if (token(at + 1)%kind == k_integer .or. token(at + 1)%kind == k_name .or. is_symbol(at + 1, '{', ' ')) then
         child = nodes + 1
@@ -283,6 +329,8 @@ contains
       if (behind == 0) return
       if (.not. (is_symbol(behind, ':', ' ') .or. is_symbol(behind, ':', ':'))) return
     end if
+    if (.not. (has(with_array_section) .or. (has(with_substring) .and. is_symbol(behind, ':', ' ')))) behind = 0
+    if (behind == 0) return
     call put_above(n, e_section, at)
     if (is_symbol(behind, ':', ':')) then            ! a(::2)
       call new_node(e_empty, behind, child)
@@ -291,7 +339,7 @@ contains
     else
       call read_bound(n, behind)
       if (behind == 0) return
-      if (is_symbol(behind, ':', ' ')) call read_bound(n, behind)
+      if (is_symbol(behind, ':', ' ') .and. has(with_array_section)) call read_bound(n, behind)
     end if
     if (behind > 0) node(n)%behind = behind
   end subroutine read_argument
@@ -335,7 +383,7 @@ contains
       if (next == 0) return
       call add_child(n, child)
       count = count + 1
-      if (is_symbol(next, '?', ' ')) then
+      if (is_symbol(next, '?', ' ') .and. has(with_choice)) then
         node(n)%kind = e_choice
         call read_choice(n, next)
         if (next == 0) return
@@ -346,7 +394,7 @@ contains
     end do
     if (.not. is_symbol(next, ')', ' ')) return
     if (node(n)%kind == e_parentheses .and. count > 1) then
-      if (count > 2) return
+      if (count > 2 .or. .not. has(with_complex)) return
       node(n)%kind = e_complex
     end if
     behind = next + 1
@@ -395,10 +443,12 @@ contains
     integer, intent(out) :: behind
     integer :: n, child, here, next
     behind = 0
+    if (token(at)%length == 1 .and. .not. has(with_bracket)) return
+    if (token(at)%length == 2 .and. .not. has(with_old_bracket)) return
     call new_node(e_constructor, at, n)
     here = at + 1
     call find_type_end(here, next)
-    if (next > 0) then                               ! the type is read by the rules, later
+    if (next > 0 .and. has(with_bracket)) then       ! the type is read by the rules, later
       call new_node(e_typed, here, child)
       node(child)%behind = next
       call add_child(n, child)
