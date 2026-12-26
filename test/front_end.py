@@ -86,6 +86,21 @@ def test_programs(name, program):
     print(f"{name}: {counts['valid']} valid programs accepted, {counts['invalid']} invalid ones rejected")
 
 
+def test_languages():
+    """Blocks behind --- LANGUAGE...: TITLE. The other languages have to reject the program"""
+    languages = '1990 1995 2003 2008 2018 2023 2028 core lfortran'.split()
+    blocks = open(HERE + '/languages.txt').read().split('--- ')[1:]
+    for block in blocks:
+        title, source = block.split('\n', 1)
+        for language in languages:
+            accepted, text = read(f'!$fo language({language})\n{source}'.encode())
+            if accepted != (language in title.split(':')[0].split()):
+                raise SystemExit(f'{title}: language {language}: {"accepted" if accepted else text}')
+    if read(b'!$fo language(1966)\nend\n')[0]:
+        raise SystemExit('a language that does not exist was accepted')
+    print(len(blocks), 'programs read in', len(languages), 'languages')
+
+
 def test_collection():
     """Every program in programs/ is valid Fortran 2023 and has to be read"""
     blocks = []
@@ -104,10 +119,10 @@ def test_collection():
 def test_own_source():
     paths = [path for path in glob.glob(BUILD + '/*.f90') + [CHAIN + '/../../chain/f1.f90'] if os.path.exists(path)]
     for path in paths:
-        accepted, text = read(open(path, 'rb').read(), 'check_fortran')
+        accepted, text = read(b'!$fo language(core)\n' + open(path, 'rb').read(), 'check_fortran')
         if not accepted:
             raise SystemExit(f'{path}: {text}')
-    print('accepted:', *sorted(map(os.path.basename, paths)))
+    print('accepted as Core:', *sorted(map(os.path.basename, paths)))
 
 
 def test_folder(folder):
@@ -137,6 +152,7 @@ def test_folder(folder):
 test_trees()
 test_programs('programs.txt', 'fortran_to_tree')
 test_programs('meaning.txt', 'check_fortran')
+test_languages()
 test_collection()
 test_own_source()
 for name in sys.argv[3:]:

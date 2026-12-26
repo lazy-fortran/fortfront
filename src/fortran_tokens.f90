@@ -510,7 +510,7 @@ contains
     select case (a)
     case ('*', '/', '=', ':')
       if (a == b) length = 2
-      if ((a == '=' .and. b == '>') .or. (a == '/' .and. b == '=')) length = 2
+      if ((a == '=' .and. b == '>') .or. (a == '/' .and. b == '=') .or. (a == ':' .and. b == '=')) length = 2
       if (a == '/' .and. b == ')') then
         if (.not. (token(tokens)%kind == k_symbol .and. token(tokens)%value == symbol_code('(', ' '))) length = 2
       end if
@@ -529,6 +529,7 @@ contains
         length = 1
       end if
     end if
+    if (a == '{' .or. a == '}') code = symbol_code(a, a)       ! the single ones stand for [ and ] in the rules
     if (a == '[' .or. (a == '(' .and. length == 2)) code = symbol_code('{', ' ')
     if (a == ']' .or. (a == '/' .and. b == ')' .and. length == 2)) code = symbol_code('}', ' ')
     call add_token(k_symbol, code, i, length)
