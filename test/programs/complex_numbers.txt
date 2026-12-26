@@ -1,0 +1,577 @@
+--- program: compiler resolved expression kinds
+program compiler_resolved_expression_kinds
+    implicit none
+
+    integer, parameter :: dp = 8
+    integer, parameter :: wp = 16
+    integer(1) :: i1
+    integer(2) :: i2
+    integer(4) :: i4
+    integer(8) :: i8
+    real(4) :: r4
+    real(dp) :: r8
+    real(wp) :: r16
+    real(8) :: r8_explicit
+    real(16) :: r16_explicit
+    real(wp) :: mixed
+    complex(8) :: z8
+    real(8) :: real_z8
+    real(4) :: real_z4
+    real(8) :: imag_z8
+    real(8) :: abs_z8
+
+    i1 = 1_1
+    i2 = 2_2
+    i4 = 4_4
+    i8 = 8_8
+    r4 = 1.0_4
+    r8 = 1.0_dp
+    r16 = -1.0_wp
+    r8_explicit = 2.0_8
+    r16_explicit = 2.0_16
+    mixed = r4 + r16
+    z8 = cmplx(1.0_8, 2.0_8, kind=8)
+    real_z8 = real(z8)
+    real_z4 = real(z8, kind=4)
+    imag_z8 = aimag(z8)
+    abs_z8 = abs(z8)
+    print *, f16(r4)
+
+contains
+
+    real(wp) function f16(x)
+        real(4), intent(in) :: x
+
+        f16 = x + 0.0_wp
+    end function f16
+end program compiler_resolved_expression_kinds
+--- program: complex
+program main
+  complex :: z
+  z = (1.0, 2.0)
+  print *, z
+end program main
+--- program: complex 2
+program main
+  complex :: z
+  z = (3.5, -1.25)
+  print *, z
+end program main
+--- program: complex 3
+program main
+  complex :: z
+  z = (0.0, 0.0)
+  print *, z
+end program main
+--- program: complex 4
+program main
+  complex :: z
+  z = (1.5e10, -2.3e-5)
+  print *, z
+end program main
+--- program: complex 5
+program main
+  complex(8) :: z
+  z = (1.0d0, 2.0d0)
+  print *, z
+end program main
+--- program: complex 6
+program main
+  complex(8) :: z
+  z = (1.0d10, -2.5d-5)
+  print *, z
+end program main
+--- program: complex arith
+program main
+  complex :: a, b, r
+  a = (2.0, 3.0)
+  b = (1.0, -1.0)
+  r = a * b
+  print *, r
+end program main
+--- program: complex arith 2
+program main
+  complex :: a, b, r
+  a = (2.0, 3.0)
+  b = (1.0, -1.0)
+  r = a / b
+  print *, r
+end program main
+--- program: complex arith 3
+program main
+  complex :: a, r
+  a = (2.0, 3.0)
+  r = a * (1.0, -1.0)
+  print *, r
+end program main
+--- program: complex arith 4
+program main
+  complex(8) :: a, b, r
+  a = (2.0d0, 3.0d0)
+  b = (1.0d0, -1.0d0)
+  r = a * b
+  print *, r
+end program main
+--- program: complex arith 5
+program main
+  complex(8) :: a, b, r
+  a = (2.0d0, 3.0d0)
+  b = (1.0d0, -1.0d0)
+  r = a / b
+  print *, r
+end program main
+--- program: complex arith 6
+program main
+  complex(8) :: a, b, r
+  a = (2.0d0, 3.0d0)
+  b = (1.0d0, -1.0d0)
+  r = a * b * b
+  print *, r
+end program main
+--- program: complex array
+program main
+  complex :: a(3)
+  a(1) = (1.0, 2.0)
+  a(2) = (3.0, -1.0)
+  a(3) = a(1) + a(2)
+  print *, a(3)
+end program main
+--- program: complex array 2
+program main
+  complex(8) :: m(2, 2)
+  m(1, 1) = (1.0d0, 0.0d0)
+  m(1, 2) = (2.0d0, 0.0d0)
+  m(2, 1) = (0.0d0, 3.0d0)
+  m(2, 2) = (0.0d0, 4.0d0)
+  print *, m(2, 2)
+end program main
+--- program: complex array 3
+program main
+  complex :: a(2), b
+  a(1) = (2.0, 3.0)
+  a(2) = (1.0, 1.0)
+  b = a(1) * a(2)
+  print *, b
+end program main
+--- program: complex array 4
+program main
+  complex :: a(2)
+  a(1) = (5.0, -2.0)
+  a(2) = (1.0, 1.0)
+  print *, a(1)
+end program main
+--- program: complex array 5
+program main
+  complex :: a(2), b
+  a(1) = (4.0, 2.0)
+  a(2) = (2.0, 0.0)
+  b = a(1) / a(2)
+  print *, b
+end program main
+--- program: complex array rank34
+program main
+  complex(4) :: a(2,2,2), b(2,2,2)
+  a = (1.0, -1.0)
+  a(2,1,2) = (4.0, 5.0)
+  b = a
+  b(1,2,1) = b(2,1,2) + (2.0, -1.0)
+  if (real(a(1,1,1)) /= 1.0 .or. aimag(a(1,1,1)) /= -1.0) error stop 1
+  if (real(a(2,1,2)) /= 4.0 .or. aimag(a(2,1,2)) /= 5.0) error stop 2
+  if (real(b(1,1,1)) /= 1.0 .or. aimag(b(1,1,1)) /= -1.0) error stop 3
+  if (real(b(1,2,1)) /= 6.0 .or. aimag(b(1,2,1)) /= 4.0) error stop 4
+  print *, a(2,1,2), b(1,2,1)
+end program main
+--- program: complex array rank34 2
+program main
+  complex(8) :: a(2,2,2,2), b(2,2,2,2)
+  a = (1.0d0, 2.0d0)
+  a(2,1,2,1) = (5.0d0, -4.0d0)
+  b = a
+  b(1,2,1,2) = b(2,1,2,1) + (3.0d0, 6.0d0)
+  if (real(a(1,1,1,1)) /= 1.0d0 .or. aimag(a(1,1,1,1)) /= 2.0d0) error stop 5
+  if (real(a(2,1,2,1)) /= 5.0d0 .or. aimag(a(2,1,2,1)) /= -4.0d0) error stop 6
+  if (real(b(1,1,1,1)) /= 1.0d0 .or. aimag(b(1,1,1,1)) /= 2.0d0) error stop 7
+  if (real(b(1,2,1,2)) /= 8.0d0 .or. aimag(b(1,2,1,2)) /= 2.0d0) error stop 8
+  print *, a(2,1,2,1), b(1,2,1,2)
+end program main
+--- program: complex array whole
+program main
+  complex(8) :: a(3), b(3), c(3)
+  integer :: i
+  do i = 1, 3
+    a(i) = (1.0d0, 2.0d0)
+    b(i) = (3.0d0, 4.0d0)
+  end do
+  c = a + b
+  print *, c(2)
+end program main
+--- program: complex array whole 2
+program main
+  complex(8) :: a(2), b(2), d(2)
+  a(1) = (5.0d0, 1.0d0)
+  a(2) = (2.0d0, 2.0d0)
+  b(1) = (1.0d0, 1.0d0)
+  b(2) = (1.0d0, 0.0d0)
+  d = a - b
+  print *, d(1)
+end program main
+--- program: complex array whole 3
+program main
+  complex(8) :: a(2), b(2), e(2)
+  a(1) = (5.0d0, 1.0d0)
+  a(2) = (2.0d0, 2.0d0)
+  b(1) = (1.0d0, 1.0d0)
+  b(2) = (1.0d0, 0.0d0)
+  e = a * b
+  print *, e(2)
+end program main
+--- program: complex array whole 4
+program main
+  complex(8) :: a(3), c(3)
+  a(1) = (7.0d0, -1.0d0)
+  a(2) = (0.0d0, 0.0d0)
+  a(3) = (0.0d0, 0.0d0)
+  c = a
+  print *, c(1)
+end program main
+--- program: complex array whole 5
+program main
+  complex(8) :: c(3)
+  c = (2.0d0, 3.0d0)
+  print *, c(3)
+end program main
+--- program: complex array whole 6
+program main
+  complex(4) :: a(2), b(2), c(2)
+  a(1) = (2.0, 3.0)
+  a(2) = (1.0, 1.0)
+  b(1) = (1.0, 1.0)
+  b(2) = (4.0, 4.0)
+  c = a + b
+  print *, c(1)
+end program main
+--- program: complex assignment literals
+! Complex assignment should preserve literal imaginary parts
+program complex_assignment_literals
+    implicit none
+    complex :: z1, z2, result, zsum
+    z1 = (3.0, 4.0)
+    z2 = (1.0, 2.0)
+    result = z1 + z2
+    zsum = (3.0, 4.0) + z2
+end program complex_assignment_literals
+--- program: complex cast
+program main
+  integer :: i = 5
+  real :: x = 2.5
+  complex :: z
+  z = cmplx(i, x)
+  print *, z
+end program main
+--- program: complex cast 2
+program main
+  integer :: i = 7
+  complex :: z
+  z = i
+  print *, z
+end program main
+--- program: complex cast 3
+program main
+  real(8) :: r = 6.5d0
+  integer :: i = 3
+  complex(8) :: z
+  z = cmplx(r, i, kind=8)
+  print *, z
+end program main
+--- program: complex cast 4
+program main
+  complex :: a
+  complex(8) :: b
+  a = (1.5, 2.5)
+  b = a
+  print *, real(b), aimag(b)
+end program main
+--- program: complex cast 5
+program main
+  complex(8) :: a
+  complex :: b
+  a = (3.5d0, 4.5d0)
+  b = a
+  print *, real(b), aimag(b)
+end program main
+--- program: complex cast 6
+program main
+  integer :: i = 1
+  complex :: z
+  z = i + 10
+  print *, real(z), aimag(z)
+end program main
+--- program: complex function result
+program main
+  print *, make_c()
+contains
+  function make_c() result(z)
+    complex :: z
+    z = (1.0, 2.0)
+  end function make_c
+end program main
+--- program: complex function result 2
+program main
+  print *, make_c()
+contains
+  function make_c() result(z)
+    complex :: z
+    z = (3.5, -1.25)
+  end function make_c
+end program main
+--- program: complex function result 3
+program main
+  print *, make_c()
+contains
+  function make_c() result(z)
+    complex(8) :: z
+    z = (3.5d0, -1.25d0)
+  end function make_c
+end program main
+--- program: complex function result 4
+program main
+  complex :: a
+  complex(8) :: b
+  a = (3.0, 4.0)
+  b = (1.0d0, 2.0d0)
+  print *, id4(a), id8(b)
+contains
+  function id4(v) result(z)
+    complex, intent(in) :: v
+    complex :: z
+    z = v
+  end function id4
+  function id8(v) result(z)
+    complex(8), intent(in) :: v
+    complex(8) :: z
+    z = v
+  end function id8
+end program main
+--- program: complex intrinsics
+program main
+  complex :: a, r
+  a = (3.0, 4.0)
+  r = conjg(a)
+  print *, r
+end program main
+--- program: complex intrinsics 10
+program main
+  complex :: z
+  real(8) :: d
+  z = (3.0, 4.0)
+  d = 0.5d0
+  print *, z*2
+  print *, abs(z)
+  print *, -z, conjg(z)*2
+  print *, z*d
+end program main
+--- program: complex intrinsics 2
+program main
+  complex :: a
+  real :: r
+  a = (3.0, 4.0)
+  r = abs(a)
+  print *, r
+end program main
+--- program: complex intrinsics 3
+program main
+  complex(8) :: a
+  real(8) :: r
+  a = (3.0d0, 4.0d0)
+  r = abs(a)
+  print *, r
+end program main
+--- program: complex intrinsics 5
+program main
+  complex(8) :: r
+  r = cmplx(5.0d0, 6.0d0, kind=8)
+  print *, r
+end program main
+--- program: complex intrinsics 6
+program main
+  complex(8) :: r
+  r = cmplx(1.0d0, 2.0d0, 8)
+  print *, r
+end program main
+--- program: complex intrinsics 7
+program main
+  complex :: r
+  r = cmplx(7.0)
+  print *, r
+end program main
+--- program: complex literal
+program main
+  complex(kind=8) :: w = (1.0d0, 2.0d0)
+  print *, w
+end program main
+--- program: complex literal 2
+program main
+  complex :: z1, z2, z3
+  z1 = (1.0, 2.0)
+  z2 = cmplx(3.0, 4.0)
+  z3 = z1 + z2
+  print *, z3
+  print *, real(z3)
+  print *, aimag(z3)
+end program main
+--- program: complex literal kind
+! Complex literal with kind parameter should retain both parts
+program complex_literal_kind
+    implicit none
+    complex(kind=8) :: w = (1.0d0, 2.0d0)
+    print *, w
+end program complex_literal_kind
+--- program: complex real mixed
+program main
+  implicit none
+  real, parameter :: a = 3.0, b = 4.0
+  complex, parameter :: i_ = (0, 1)
+  complex :: z = a + i_*b
+  complex :: w = a+b + i_*(a-b)
+  print *, z, w
+end program main
+--- program: complex real mixed 2
+program main
+  implicit none
+  real :: r
+  complex :: c, s
+  r = 2.0
+  c = (1.0, 3.0)
+  s = c + r
+  print *, s
+end program main
+--- program: complex real mixed 3
+program main
+  implicit none
+  real(8) :: r
+  complex(8) :: c, s
+  r = 2.0d0
+  c = (1.0d0, 3.0d0)
+  s = c * (r - 1.0d0)
+  print *, s
+end program main
+--- program: intrinsic dispatch
+program main
+  complex :: z
+  real(8) :: r
+  z = (3.5, 4.0)
+  r = real(z, kind=8)
+  print *, r
+end program main
+--- program: intrinsic dispatch 2
+program main
+  complex(8) :: z
+  real :: r
+  z = (3.5d0, 4.0d0)
+  r = real(z, kind=4)
+  print *, r
+end program main
+--- program: intrinsic dispatch 3
+program main
+  complex(8) :: z
+  real(8) :: r
+  z = (3.5d0, 4.0d0)
+  r = real(z)
+  print *, r
+end program main
+--- program: intrinsic dispatch 4
+program main
+  complex :: z
+  real :: r
+  z = (3.5, 4.25)
+  r = aimag(z)
+  print *, r
+end program main
+--- program: cmplx intrinsic
+program test_complex_numbers
+    implicit none
+    complex :: z1, z2, z3
+    z1 = (1.0, 2.0)
+    z2 = cmplx(3.0, 4.0)
+    z3 = z1 + z2
+    print *, z1
+    print *, z2
+    print *, z3
+    print *, real(z3)
+    print *, aimag(z3)
+end program test_complex_numbers
+--- program: optional scalar kinds 4
+program main
+  integer :: total
+  complex :: z
+  total = 0
+  z = (3.0, 4.0)
+  call sub(total, z)
+  call sub(total)
+  stop total
+contains
+  subroutine sub(total, x)
+    integer, intent(inout) :: total
+    complex, optional, intent(in) :: x
+    if (present(x)) then
+      total = total + int(real(x)) + int(aimag(x))
+    else
+      total = total + 40
+    end if
+  end subroutine sub
+end program main
+--- program: real conversion kind 4
+program main
+  complex(8) :: z = (1.0d0, 2.0d0)
+  print *, real(z)
+end program main
+--- program: scalar procedure call
+program main
+  complex :: value
+  value = cmplx(1.0, 2.0)
+  call shift(value)
+  stop int(real(value) + aimag(value))
+contains
+  subroutine shift(x)
+    complex, intent(inout) :: x
+    x = x + cmplx(2.0, 3.0)
+  end subroutine shift
+end program main
+--- program: typed array parameter
+program main
+  integer(8), parameter :: big = 5_8
+  real(8), parameter :: r = 2.5d0
+  logical, parameter :: flag = .true.
+  character(len=3), parameter :: tag = 'abc'
+  complex, parameter :: z = (1.0, 2.0)
+  print *, big, r, flag, tag, z
+end program main
+--- program: typed array parameter 3
+program main
+  complex, parameter :: zc(2) = [(1.0, 0.0), (0.0, 1.0)]
+  complex(8), parameter :: dz(2) = [(1.5d0, 2.5d0), (3.5d0, 4.5d0)]
+  print *, zc(1), zc(2)
+  print *, dz(2)
+end program main
+--- program: unsupported kind rejection 4
+program main
+  integer(1) :: a
+  integer(2) :: b
+  integer(4) :: c
+  integer(8) :: d
+  real(4) :: r4
+  real(8) :: r8
+  real(16) :: r16
+  complex(4) :: c4
+  complex(8) :: c8
+  a = 1
+  b = 2
+  c = 3
+  d = 4
+  r4 = 1.0
+  r8 = 2.0d0
+  r16 = 3.0_16
+  c4 = (1.0, 0.0)
+  c8 = (2.0d0, 0.0d0)
+  stop 7
+end program main

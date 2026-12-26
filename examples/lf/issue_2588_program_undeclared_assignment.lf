@@ -1,4 +1,0 @@
-program main
-    implicit none
-    x = 5
-end program main

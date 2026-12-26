@@ -1,2 +1,0 @@
-vector = matrix(:, 1)
-matrix(2:4, :) = vector(1:3)

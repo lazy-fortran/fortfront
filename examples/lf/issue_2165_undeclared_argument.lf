@@ -1,5 +1,0 @@
-function double(x)
-    double = x * 2
-end function
-
-print *, double(uninitialized_var)

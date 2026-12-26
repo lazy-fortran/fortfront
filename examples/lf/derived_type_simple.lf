@@ -1,3 +1,0 @@
-type :: person_t
-    integer :: age
-end type person_t

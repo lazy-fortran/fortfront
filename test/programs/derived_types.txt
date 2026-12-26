@@ -1,0 +1,2074 @@
+--- program: alloc array component
+program main
+  type :: vec_t
+    integer, allocatable :: v(:)
+  end type vec_t
+  type(vec_t) :: a
+  integer :: i, s, n
+  n = 3
+  allocate(a%v(n))
+  do i = 1, n
+    a%v(i) = i * 10
+  end do
+  s = 0
+  do i = 1, size(a%v)
+    s = s + a%v(i)
+  end do
+  print *, s
+end program main
+--- program: alloc derived array component
+program main
+  type :: vertex_t
+    integer :: id
+  end type vertex_t
+  type :: graph_t
+    type(vertex_t), allocatable :: v(:)
+  end type graph_t
+  type(graph_t) :: g
+  integer :: i, s
+  allocate(g%v(4))
+  do i = 1, 4
+    g%v(i)%id = i * 10
+  end do
+  s = 0
+  do i = 1, size(g%v)
+    s = s + g%v(i)%id
+  end do
+  print *, s
+end program main
+--- program: alloc rank2 component
+program main
+  type :: box_t
+    integer, allocatable :: iv(:,:)
+    real, allocatable :: rv(:,:)
+    logical, allocatable :: lv(:,:)
+  end type box_t
+  type(box_t) :: x
+  integer :: i, j, m, n, isum, lsum
+  real :: rsum
+  m = 2
+  n = 3
+  if (allocated(x%iv)) error stop 1
+  if (allocated(x%rv)) error stop 2
+  if (allocated(x%lv)) error stop 3
+  allocate(x%iv(m,n))
+  allocate(x%rv(m,n))
+  allocate(x%lv(m,n))
+  if (.not. allocated(x%iv)) error stop 4
+  if (.not. allocated(x%rv)) error stop 5
+  if (.not. allocated(x%lv)) error stop 6
+  if (size(x%iv) /= 6) error stop 7
+  if (size(x%iv, 1) /= m) error stop 8
+  if (size(x%iv, 2) /= n) error stop 9
+  if (size(x%rv, 1) /= m .or. size(x%rv, 2) /= n) error stop 10
+  if (size(x%lv) /= m*n) error stop 11
+  do j = 1, n
+    do i = 1, m
+      x%iv(i,j) = 10*i + j
+      x%rv(i,j) = real(i) + 0.25*real(j)
+      x%lv(i,j) = mod(i+j, 2) == 0
+    end do
+  end do
+  isum = x%iv(1,1) + x%iv(2,1) + x%iv(1,2) + x%iv(2,2) + x%iv(1,3) + x%iv(2,3)
+  rsum = x%rv(1,1) + x%rv(2,1) + x%rv(1,2) + x%rv(2,2) + x%rv(1,3) + x%rv(2,3)
+  lsum = 0
+  do j = 1, n
+    do i = 1, m
+      if (x%lv(i,j)) lsum = lsum + 1
+    end do
+  end do
+  print *, size(x%iv), size(x%iv,1), size(x%iv,2), isum
+  print *, rsum, lsum, x%iv(2,3), x%lv(1,1)
+  deallocate(x%iv)
+  deallocate(x%rv)
+  deallocate(x%lv)
+  if (allocated(x%iv)) error stop 12
+  if (allocated(x%rv)) error stop 13
+  if (allocated(x%lv)) error stop 14
+end program main
+--- program: alloc rank2 component 2
+program main
+  type :: box_t
+    integer, allocatable :: v(:,:)
+  end type box_t
+  type(box_t) :: obj
+  integer :: i, j
+  allocate(obj%v(2,3))
+  obj%v(:,:) = 7
+  do j = 1, 3
+    do i = 1, 2
+      if (obj%v(i,j) /= 7) error stop 1
+    end do
+  end do
+  print *, size(obj%v,1), size(obj%v,2), obj%v(1,1), obj%v(2,3)
+end program main
+--- program: alloc rank2 component 3
+program main
+  type :: t
+    integer, allocatable :: a(:,:)
+  end type t
+  type(t) :: x
+  integer :: rhs(2,3)
+  integer :: i, j
+  allocate(x%a(2,3))
+  x%a = 7
+  if (x%a(1,1) /= 7 .or. x%a(2,3) /= 7) error stop 1
+  do j = 1, 3
+    do i = 1, 2
+      rhs(i,j) = 10*i + j
+    end do
+  end do
+  x%a = rhs
+  if (x%a(1,1) /= rhs(1,1) .or. x%a(2,1) /= rhs(2,1)) error stop 2
+  if (x%a(1,2) /= rhs(1,2) .or. x%a(2,3) /= rhs(2,3)) error stop 3
+  print *, size(x%a,1), size(x%a,2), x%a(1,1), x%a(2,3)
+end program main
+--- program: alloc rank3 component
+program main
+  type :: box_t
+    integer, allocatable :: iv(:,:,:)
+    real, allocatable :: rv(:,:,:)
+    logical, allocatable :: lv(:,:,:)
+  end type box_t
+  type(box_t) :: x
+  integer :: i, j, k, m, n, p, isum, lsum
+  real :: rsum
+  m = 2
+  n = 2
+  p = 3
+  if (allocated(x%iv)) error stop 1
+  allocate(x%iv(m,n,p))
+  allocate(x%rv(m,n,p))
+  allocate(x%lv(m,n,p))
+  if (.not. allocated(x%iv)) error stop 2
+  if (size(x%iv) /= m*n*p) error stop 3
+  if (size(x%iv,1) /= m) error stop 4
+  if (size(x%iv,2) /= n) error stop 5
+  if (size(x%iv,3) /= p) error stop 6
+  if (size(x%rv) /= m*n*p .or. size(x%lv,3) /= p) error stop 7
+  do k = 1, p
+    do j = 1, n
+      do i = 1, m
+        x%iv(i,j,k) = 100*i + 10*j + k
+        x%rv(i,j,k) = real(i) + 0.25*real(j) + 0.5*real(k)
+        x%lv(i,j,k) = mod(i+j+k, 2) == 0
+      end do
+    end do
+  end do
+  isum = x%iv(1,1,1) + x%iv(2,2,3)
+  rsum = x%rv(1,1,1) + x%rv(2,2,3)
+  lsum = 0
+  do k = 1, p
+    do j = 1, n
+      do i = 1, m
+        if (x%lv(i,j,k)) lsum = lsum + 1
+      end do
+    end do
+  end do
+  if (isum /= 334) error stop 8
+  if (abs(rsum - 5.75) > 1.0e-6) error stop 9
+  if (lsum /= 6) error stop 10
+  print *, size(x%iv), size(x%iv,1), size(x%iv,2), size(x%iv,3), isum, lsum, x%iv(2,2,3)
+  print *, x%lv(1,1,1), x%lv(2,1,1), x%lv(1,2,1), x%lv(2,2,1), x%lv(1,1,2), x%lv(2,1,2), x%lv(1,2,2), x%lv(2,2,2), x%lv(1,1,3), x%lv(2,1,3), x%lv(1,2,3), x%lv(2,2,3)
+  deallocate(x%iv)
+  deallocate(x%rv)
+  deallocate(x%lv)
+  if (allocated(x%iv) .or. allocated(x%rv) .or. allocated(x%lv)) error stop 11
+end program main
+--- program: alloc rank3 component 2
+program main
+  type :: t
+    integer, allocatable :: a(:,:,:)
+  end type t
+  type(t) :: x
+  integer :: b(2,1,2), i, j, k
+  do k = 1, 2
+    do j = 1, 1
+      do i = 1, 2
+        b(i,j,k) = 100*i + 10*j + k
+      end do
+    end do
+  end do
+  x%a = b
+  if (size(x%a) /= 4 .or. size(x%a,1) /= 2 .or. size(x%a,2) /= 1 .or. size(x%a,3) /= 2) error stop 1
+  print *, x%a(1,1,1), x%a(2,1,1), x%a(1,1,2), x%a(2,1,2)
+  if (x%a(1,1,1) /= 111 .or. x%a(2,1,2) /= 212) error stop 2
+  x%a = 7
+  if (x%a(1,1,1) /= 7 .or. x%a(2,1,1) /= 7 .or. x%a(1,1,2) /= 7 .or. x%a(2,1,2) /= 7) error stop 3
+  print *, size(x%a), size(x%a,1), size(x%a,2), size(x%a,3), x%a(1,1,1), x%a(2,1,2)
+end program main
+--- program: alloc rank4 component
+program main
+  type :: box_t
+    integer, allocatable :: iv(:,:,:,:)
+    real, allocatable :: rv(:,:,:,:)
+    logical, allocatable :: lv(:,:,:,:)
+  end type box_t
+  type(box_t) :: x
+  integer :: i, j, k, l, m, n, p, q, isum, lsum
+  integer :: rhs(2,2,2,3)
+  real :: rsum
+  m = 2
+  n = 2
+  p = 2
+  q = 3
+  if (allocated(x%iv)) error stop 1
+  allocate(x%iv(m,n,p,q), x%rv(m,n,p,q), x%lv(m,n,p,q))
+  if (.not. allocated(x%iv)) error stop 2
+  if (size(x%iv) /= m*n*p*q) error stop 3
+  if (size(x%iv,1) /= m .or. size(x%iv,2) /= n .or. size(x%iv,3) /= p .or. size(x%iv,4) /= q) error stop 4
+  x%iv = 7
+  if (x%iv(1,1,1,1) /= 7 .or. x%iv(2,2,2,3) /= 7) error stop 6
+  do l = 1, q
+    do k = 1, p
+      do j = 1, n
+        do i = 1, m
+          rhs(i,j,k,l) = 1000*i + 100*j + 10*k + l
+          x%rv(i,j,k,l) = real(i) + 0.25*real(j) + 0.5*real(k) + 0.75*real(l)
+          x%lv(i,j,k,l) = mod(i+j+k+l, 2) == 0
+        end do
+      end do
+    end do
+  end do
+  x%iv = rhs
+  if (x%iv(1,1,1,1) /= 1111 .or. x%iv(2,2,2,3) /= 2223) error stop 7
+  call touch(x)
+  isum = x%iv(1,1,1,1) + x%iv(2,2,2,3)
+  rsum = x%rv(1,1,1,1) + x%rv(2,2,2,3)
+  lsum = 0
+  do l = 1, q
+    do k = 1, p
+      do j = 1, n
+        do i = 1, m
+          if (x%lv(i,j,k,l)) lsum = lsum + 1
+        end do
+      end do
+    end do
+  end do
+  print *, size(x%iv), size(x%iv,1), size(x%iv,2), size(x%iv,3), size(x%iv,4), isum
+  print *, rsum, lsum, x%iv(2,2,2,3), x%lv(1,1,1,1)
+  deallocate(x%iv, x%rv, x%lv)
+  if (allocated(x%iv) .or. allocated(x%rv) .or. allocated(x%lv)) error stop 5
+contains
+  subroutine touch(y)
+    type(box_t), intent(inout) :: y
+    y%iv(2,2,2,3) = y%iv(2,2,2,3) + 1
+  end subroutine touch
+end program main
+--- program: allocatable rank4 3
+program main
+  implicit none
+  type :: box_t
+    integer :: value
+  end type box_t
+  type(box_t), allocatable :: a(:,:,:,:)
+  allocate(a(2,2,2,2))
+  a(1,1,1,1)%value = 7
+  a(2,2,2,2)%value = 9
+  print *, size(a), a(1,1,1,1)%value, a(2,2,2,2)%value
+  deallocate(a)
+  print *, allocated(a)
+end program main
+--- program: allocate typespec 4
+program main
+  type :: circle
+    real :: radius
+  end type circle
+  type(circle), allocatable :: c
+  allocate(circle :: c)
+  c%radius = 5.0
+  print *, c%radius
+end program main
+--- program: associate selectors 5
+program main
+type :: point_t
+    integer :: x
+end type point_t
+type(point_t) :: a
+a%x = 5
+associate (s => a%x)
+    stop s
+end associate
+end program main
+--- program: associate selectors 6
+program main
+type :: point_t
+    integer :: x
+end type point_t
+type(point_t) :: a
+a%x = 5
+associate (s => a%x)
+    s = 42
+end associate
+stop a%x
+end program main
+--- program: associate selectors 7
+program main
+type :: level1_t
+    integer :: n
+    integer, allocatable :: values(:)
+end type level1_t
+type :: outer_t
+    integer :: n
+    type(level1_t), allocatable :: levels(:)
+end type outer_t
+type(outer_t) :: outer
+integer :: f
+allocate(outer%levels(2))
+outer%n = 2
+do f = 1, 2
+    outer%levels(f)%n = f
+    allocate(outer%levels(f)%values(1))
+    outer%levels(f)%values(1) = f
+end do
+associate (l1 => outer%levels)
+    do f = 1, outer%n
+        associate (l2 => l1(f)%values)
+            l2(1) = l2(1) + f
+        end associate
+    end do
+end associate
+stop outer%levels(1)%values(1) + outer%levels(2)%values(1)
+end program main
+--- program: assumed shape derived bounds
+program main
+  type :: item_t
+    integer :: x, y
+  end type item_t
+  type(item_t) :: fixed(2,3), small(1,2)
+  type(item_t), allocatable :: dynamic(:,:)
+  integer :: i, j, n
+  n = 3 + command_argument_count()
+  allocate(dynamic(n,1))
+  do j = 1, 3
+    do i = 1, 2
+      fixed(i,j)%x = 10*i + j
+      fixed(i,j)%y = 100*i + j
+    end do
+  end do
+  small(1,1)%x = 41
+  small(1,1)%y = 401
+  small(1,2)%x = 42
+  small(1,2)%y = 402
+  do i = 1, n
+    dynamic(i,1)%x = 50 + i
+    dynamic(i,1)%y = 500 + i
+  end do
+  call outer(fixed)
+  call outer(small)
+  call outer(dynamic)
+  print *, fixed(2,3)%x, fixed(1,3)%x
+  print *, small(1,2)%x, small(1,1)%x
+  print *, dynamic(n,1)%x, dynamic(1,1)%x
+  deallocate(dynamic)
+contains
+  subroutine outer(values)
+    type(item_t), intent(inout) :: values(4:,7:)
+    print *, values(4,7)%x
+    call inner(values)
+  end subroutine outer
+  subroutine inner(values)
+    type(item_t), intent(inout) :: values(0:,-1:)
+    integer :: last_i, last_j
+    last_i = size(values,1) - 1
+    last_j = size(values,2) - 2
+    print *, size(values,1), size(values,2)
+    print *, values(0,-1)%x, values(last_i,last_j)%y
+    values(last_i,last_j)%x = values(last_i,last_j)%x + 900
+  end subroutine inner
+end program main
+--- program: assumed shape derived bounds 2
+program main
+  type :: item_t
+    integer :: x, y
+  end type item_t
+  type(item_t) :: fixed(-3:-1)
+  type(item_t), allocatable :: dynamic(:)
+  integer :: i, n
+  n = 3 + command_argument_count()
+  allocate(dynamic(n))
+  do i = -3, -1
+    fixed(i)%x = i + 13
+    fixed(i)%y = i + 103
+  end do
+  do i = 1, n
+    dynamic(i)%x = i + 20
+    dynamic(i)%y = i + 200
+  end do
+  call outer(fixed)
+  call outer(dynamic)
+  print *, fixed(-3)%x, fixed(-2)%x, fixed(-1)%y
+  print *, dynamic(1)%x, dynamic(2)%x, dynamic(n)%y
+  deallocate(dynamic)
+contains
+  subroutine outer(values)
+    type(item_t), intent(inout) :: values(0:)
+    print *, values(0)%x, values(1)%y
+    call inner(values)
+  end subroutine outer
+  subroutine inner(values)
+    type(item_t), intent(inout) :: values(-2:)
+    print *, values(-2)%x, values(size(values)-3)%y
+    values(-1)%x = 99
+  end subroutine inner
+end program main
+--- program: assumed shape derived component rank234
+program main
+type item_t
+integer :: value
+end type item_t
+type(item_t) :: items(2,3)
+integer :: i, j
+do j = 1, 3
+do i = 1, 2
+items(i,j)%value = 100*i + 10*j
+end do
+end do
+call inspect(items%value)
+contains
+subroutine inspect(a)
+integer, intent(in) :: a(:,:)
+print *, size(a,1), size(a,2)
+print *, a(1,1), a(2,3), a(2,1)
+end subroutine inspect
+end program main
+--- program: assumed shape derived component rank234 2
+program main
+type item_t
+integer :: value
+end type item_t
+type(item_t) :: items(2,2,2)
+integer :: i, j, k
+do k = 1, 2
+do j = 1, 2
+do i = 1, 2
+items(i,j,k)%value = 100*i + 10*j + k
+end do
+end do
+end do
+call inspect(items%value)
+contains
+subroutine inspect(a)
+integer, intent(in) :: a(:,:,:)
+print *, a(1,1,1), a(2,2,2), a(2,1,2)
+end subroutine inspect
+end program main
+--- program: assumed shape derived component rank234 3
+program main
+type item_t
+integer :: value
+end type item_t
+type(item_t) :: items(2,1,2,2)
+integer :: i, j, k, l
+do l = 1, 2
+do k = 1, 2
+do j = 1, 1
+do i = 1, 2
+items(i,j,k,l)%value = 1000*i + 100*j + 10*k + l
+end do
+end do
+end do
+end do
+call inspect(items%value)
+contains
+subroutine inspect(a)
+integer, intent(in) :: a(:,:,:,:)
+print *, a(1,1,1,1), a(2,1,2,2), a(2,1,1,2)
+end subroutine inspect
+end program main
+--- program: derived alloc array
+program main
+  type :: box_t
+    integer :: id
+  end type box_t
+  type(box_t), allocatable :: a(:)
+  integer :: i, total
+  allocate(a(3))
+  do i = 1, 3
+    a(i)%id = 10 * i
+  end do
+  total = 0
+  do i = 1, size(a)
+    total = total + a(i)%id
+  end do
+  print *, size(a), total
+end program main
+--- program: derived alloc array 2
+program main
+  type :: box_t
+    integer :: id
+  end type box_t
+  type(box_t), allocatable :: a(:, :)
+  integer :: i, j, total
+  allocate(a(1:2, 1:4))
+  total = 0
+  a(1,1)%id = 1
+  a(2,1)%id = 2
+  a(1,2)%id = 101
+  a(2,2)%id = 102
+  a(1,3)%id = 201
+  a(2,3)%id = 202
+  a(1,4)%id = 301
+  a(2,4)%id = 302
+  total = a(1,1)%id + a(2,1)%id + a(1,2)%id + a(2,2)%id + a(1,3)%id + a(2,3)%id + a(1,4)%id + a(2,4)%id
+  print *, lbound(a, 1), ubound(a, 1), lbound(a, 2), ubound(a, 2), size(a), total
+  print *, a(1,1)%id, a(2,1)%id, a(1,2)%id, a(2,2)%id
+end program main
+--- program: derived alloc array 3
+program main
+  type :: box_t
+    integer :: id
+  end type box_t
+  type(box_t), allocatable :: a(:)
+  allocate(a(2))
+  a(1)%id = 7
+  a(2)%id = 8
+  deallocate(a)
+  if (allocated(a)) error stop 1
+  allocate(a(1))
+  a(1)%id = 9
+  print *, allocated(a), size(a), a(1)%id
+end program main
+--- program: derived alloc array 4
+program main
+  type :: box_t
+    integer :: id
+    integer, allocatable :: values(:)
+  end type box_t
+  type(box_t), allocatable :: a(:), b(:)
+  allocate(a(2))
+  allocate(a(1)%values(2))
+  allocate(a(2)%values(2))
+  a(1)%id = 11
+  a(2)%id = 22
+  a(1)%values = [101, 102]
+  a(2)%values = [201, 202]
+  b = a
+  a(1)%id = 99
+  a(1)%values(1) = 999
+  print *, size(b), b(1)%id, b(2)%id, b(1)%values(1), b(1)%values(2), b(2)%values(1), b(2)%values(2), allocated(b)
+end program main
+--- program: derived alloc array 5
+program main
+  type :: box_t
+    integer :: id
+  end type box_t
+  type(box_t), allocatable :: a(:, :, :)
+  allocate (a(2, 2, 2))
+  a(1, 1, 1)%id = 5
+  a(2, 2, 2)%id = 9
+  print *, a(1, 1, 1)%id, a(2, 2, 2)%id
+  deallocate (a)
+  print *, allocated(a)
+end program main
+--- program: derived alloc array 6
+program main
+  type :: box_t
+    integer :: id
+  end type box_t
+  type(box_t), allocatable :: a(:, :, :)
+  integer :: sq(3)
+  allocate (a(2, 2, 2))
+  print *, rank(a)
+  sq = shape(a)
+  print *, sq(1), sq(2), sq(3)
+  deallocate (a)
+  print *, rank(a)
+end program main
+--- program: derived alloc array dummy
+program main
+  type :: box_t
+    integer, allocatable :: v(:)
+  end type box_t
+  type(box_t) :: b(3)
+  integer :: i
+  do i = 1, 3
+    allocate(b(i)%v(i))
+    b(i)%v(1) = i * 100
+  end do
+  call show(b)
+contains
+  subroutine show(arr)
+    type(box_t), intent(in) :: arr(:)
+    integer :: k, s
+    s = 0
+    do k = 1, size(arr)
+      s = s + 1000 * size(arr(k)%v) + arr(k)%v(1)
+    end do
+    print *, size(arr), s
+  end subroutine show
+end program main
+--- program: derived alloc array dummy 3
+program main
+  type :: box_t
+    integer, allocatable :: v(:)
+  end type box_t
+  type(box_t) :: b(2, 3)
+  integer :: i, j
+  do j = 1, 3
+    do i = 1, 2
+      allocate(b(i, j)%v(3))
+      b(i, j)%v(1) = 10 * i + j
+    end do
+  end do
+  call show(b)
+contains
+  subroutine show(arr)
+    type(box_t), intent(in) :: arr(:, :)
+    integer :: p, s
+    s = 0
+    do p = 1, 2
+      s = s + arr(p, 3)%v(1) + size(arr(p, 3)%v)
+    end do
+    print *, size(arr), s
+  end subroutine show
+end program main
+--- program: derived alloc char component
+program main
+  type :: box_t
+    character(len=:), allocatable :: s
+  end type box_t
+  type(box_t) :: b, c
+  if (allocated(b%s)) error stop 1
+  b%s = "ab"
+  c%s = "seventy"
+  if (.not. allocated(b%s)) error stop 2
+  if (len(b%s) /= 2) error stop 3
+  if (len(c%s) /= 7) error stop 4
+  if (b%s /= "ab") error stop 5
+  print *, b%s, "|", c%s
+  b%s = "abcde"
+  if (len(b%s) /= 5) error stop 6
+  print *, b%s
+end program main
+--- program: derived alloc char component 2
+program main
+  type :: box_t
+    character(len=:), allocatable :: s
+  end type box_t
+  type(box_t) :: b, c
+  b%s = "ab"
+  c = b
+  if (len(c%s) /= 2) error stop 1
+  b%s = "seventy"
+  if (len(c%s) /= 2) error stop 2
+  if (c%s /= "ab") error stop 3
+  if (len(b%s) /= 7) error stop 4
+  print *, c%s, "|", b%s
+end program main
+--- program: derived alloc char component 3
+program main
+  type :: box_t
+    character(len=:), allocatable :: s
+  end type box_t
+  type(box_t) :: b
+  b%s = "hello"
+  deallocate(b%s)
+  if (allocated(b%s)) error stop 1
+  deallocate(b%s)
+  if (allocated(b%s)) error stop 2
+  b%s = "again"
+  if (len(b%s) /= 5) error stop 3
+  print *, b%s
+end program main
+--- program: derived alloc component
+program main
+  type :: box_t
+    integer, allocatable :: v
+  end type box_t
+  type(box_t) :: b
+  if (allocated(b%v)) error stop 1
+  allocate(b%v)
+  if (.not. allocated(b%v)) error stop 2
+  b%v = 42
+  b%v = b%v + 1
+  print *, b%v
+  deallocate(b%v)
+end program main
+--- program: derived alloc component assignment
+program main
+  type :: box_t
+    integer, allocatable :: v
+  end type box_t
+  type(box_t) :: a, b
+  allocate(a%v)
+  a%v = 5
+  b = a
+  if (.not. allocated(b%v)) error stop 1
+  a%v = 7
+  print *, b%v
+  print *, a%v
+end program main
+--- program: derived alloc component assignment 2
+program main
+  type :: box_t
+    integer, allocatable :: v(:)
+  end type box_t
+  type(box_t) :: a, b
+  allocate(a%v(3))
+  a%v(1) = 1
+  a%v(2) = 2
+  a%v(3) = 3
+  b = a
+  if (.not. allocated(b%v)) error stop 1
+  if (size(b%v) /= 3) error stop 2
+  a%v(1) = 99
+  print *, b%v(1), b%v(2), b%v(3)
+  print *, a%v(1)
+end program main
+--- program: derived alloc component assignment 3
+program main
+  type :: box_t
+    integer :: id
+    integer, allocatable :: v(:)
+  end type box_t
+  type(box_t) :: a, b
+  a%id = 11
+  b = a
+  if (allocated(b%v)) error stop 1
+  allocate(b%v(2))
+  b%v(1) = 4
+  b%v(2) = 6
+  if (allocated(a%v)) error stop 2
+  print *, b%id, b%v(1), b%v(2)
+end program main
+--- program: derived alloc component assignment 5
+program p
+  type :: leaf
+    character(len=:), allocatable :: name
+    real, allocatable :: w(:)
+    integer, allocatable :: s
+  end type
+  type :: tree
+    type(leaf) :: kids(2)
+    type(leaf) :: top
+    integer :: n = 0
+  end type
+  type(tree) :: a, b
+  a%top%name = "root"
+  allocate(a%top%w(3)); a%top%w = [1.0, 2.0, 3.0]
+  allocate(a%top%s); a%top%s = 5
+  a%kids(1)%name = "k1"
+  allocate(a%kids(2)%w(1)); a%kids(2)%w = 9.0
+  b = a
+  a%top%name = "changed"
+  a%top%w(1) = -1.0
+  a%top%s = 6
+  a%kids(2)%w(1) = -9.0
+  a%kids(1)%name = "zz"
+  print *, b%top%name, " ", b%top%w, b%top%s
+  print *, b%kids(1)%name, " ", b%kids(2)%w
+  b = b
+  print *, b%top%name, " ", a%top%name, a%top%w(1), a%top%s
+  b = a
+  print *, b%kids(1)%name, b%kids(2)%w, b%top%s
+end program
+--- program: derived alloc component stack
+program main
+  type :: t
+    integer, allocatable :: v(:)
+  end type t
+  type(t) :: x
+  x%v = [1, 2, 3]
+  if (.not. allocated(x%v)) error stop 1
+  if (size(x%v) /= 3) error stop 2
+  print *, sum(x%v)
+end program main
+--- program: derived alloc component stack 2
+program main
+  type :: key_t
+    integer, allocatable :: value(:)
+  end type key_t
+  type(key_t) :: key
+  integer :: test(5) = [1, 2, 3, 4, 5]
+  key%value = test
+  if (size(key%value) /= 5) error stop 1
+  if (key%value(1) /= 1) error stop 2
+  if (key%value(5) /= 5) error stop 3
+  print *, key%value(1) + key%value(5)
+end program main
+--- program: derived array component
+program main
+  type :: t
+    integer :: v(3)
+  end type t
+  type(t) :: x
+  x%v(1) = 10
+  x%v(2) = 20
+  x%v(3) = 30
+  print *, x%v(1) + x%v(2) + x%v(3)
+end program main
+--- program: derived array component 2
+program main
+  type :: inner_t
+    integer :: value
+  end type inner_t
+  type :: t
+    integer :: v(2)
+    type(inner_t) :: c
+  end type t
+  type(t) :: x
+  x%v(1) = 3
+  x%v(2) = 4
+  x%c%value = 5
+  print *, x%v(1) + x%v(2) + x%c%value
+end program main
+--- program: derived array component 3
+program main
+  type :: t
+    real :: r(2)
+  end type t
+  type(t) :: x
+  x%r(1) = 1.5
+  x%r(2) = 2.0
+  print *, x%r(1) + x%r(2)
+end program main
+--- program: derived array component 4
+program main
+  type :: t
+    real(8) :: d(2)
+  end type t
+  type(t) :: x
+  x%d(1) = 3.25d0
+  x%d(2) = 4.75d0
+  print *, x%d(1) + x%d(2)
+end program main
+--- program: derived array component 5
+program main
+  type :: t
+    logical :: f(2)
+  end type t
+  type(t) :: x
+  x%f(1) = .true.
+  x%f(2) = .false.
+  if (x%f(1) .and. .not. x%f(2)) print *, x%f(1), x%f(2)
+end program main
+--- program: derived array component 6
+program main
+  type :: t
+    integer :: v(3)
+  end type t
+  type(t) :: x
+  x%v = [10, 20, 30]
+  print *, x%v(1) + x%v(2) + x%v(3)
+end program main
+--- program: derived array component 7
+program main
+  type :: t
+    integer :: v(3)
+  end type t
+  type(t) :: x
+  x%v = 7
+  print *, x%v(1) + x%v(2) + x%v(3)
+end program main
+--- program: derived array component 8
+program main
+  type :: t
+    integer :: v(3)
+  end type t
+  type(t) :: x
+  integer :: a(3)
+  x%v = [10, 20, 30]
+  a = x%v
+  print *, a(1) + a(2) + a(3)
+end program main
+--- program: derived array component 9
+program main
+  type :: t
+    integer :: v(3)
+  end type t
+  type(t) :: x, y
+  x%v = [10, 20, 30]
+  y%v = x%v
+  print *, y%v(1) + y%v(2) + y%v(3)
+end program main
+--- program: derived array section
+program main
+  type :: t
+    integer :: a
+  end type t
+  type(t) :: g(2,4)
+  g(1,1)%a = 11
+  g(2,3)%a = 23
+  print *, g(1,1)%a + g(2,3)%a
+end program main
+--- program: derived array section 2
+program main
+  type :: field_t
+    integer :: k
+  end type field_t
+  type :: holder_t
+    type(field_t) :: fieldset(2,4)
+  end type holder_t
+  type(holder_t) :: myfields
+  myfields%fieldset(2,3)%k = 7
+  myfields%fieldset(1,4)%k = 5
+  print *, myfields%fieldset(2,3)%k*myfields%fieldset(1,4)%k
+end program main
+--- program: derived array section 3
+program main
+  type :: t
+    integer :: a
+  end type t
+  type(t) :: g(4)
+  g(1)%a = 1
+  call bump(g)
+  print *, g(1)%a
+contains
+  subroutine bump(x)
+    type(t), intent(inout) :: x(1:4)
+    x(1)%a = x(1)%a + 41
+  end subroutine bump
+end program main
+--- program: derived array section 4
+program main
+  type :: t
+    integer :: a
+  end type t
+  type(t) :: g(4)
+  g(2)%a = 3
+  call bump(g(2:3))
+  print *, g(2)%a
+contains
+  subroutine bump(x)
+    type(t), intent(inout) :: x(1:2)
+    x(1)%a = x(1)%a + 4
+  end subroutine bump
+end program main
+--- program: derived array section 5
+program main
+  type :: t
+    integer :: a
+    integer :: b
+  end type t
+  type(t) :: g(2,4)
+  integer :: i, j
+  do j = 1, 4
+    do i = 1, 2
+      g(i,j)%a = 10*i + j
+      g(i,j)%b = 0
+    end do
+  end do
+  call setfields(g(1:2,3))
+  print *, g(1,3)%b, g(2,3)%b, g(1,4)%b
+contains
+  subroutine setfields(fieldset)
+    type(t), intent(inout) :: fieldset(1:2)
+    fieldset(1)%b = fieldset(1)%a + 100
+    fieldset(2)%b = fieldset(2)%a + 200
+  end subroutine setfields
+end program main
+--- program: derived character component
+program main
+  type :: person_t
+    integer :: age
+    character(len=20) :: name
+    real :: height
+  end type person_t
+  type(person_t) :: p
+  p%age = 7
+  print *, p%age
+end program main
+--- program: derived character component 2
+program main
+  type :: address_t
+    integer :: street_num
+    character(len=30) :: city
+  end type address_t
+  type :: person_t
+    character(len=20) :: name
+    type(address_t) :: address
+  end type person_t
+  type(person_t) :: p
+  print *, "ok"
+end program main
+--- program: derived character component 3
+program main
+  type :: person_t
+    integer :: age
+    character(len=8) :: name
+  end type person_t
+  type(person_t) :: p
+  p%age = 7
+  p%name = "Ada"
+  if (p%name /= "Ada") error stop
+  print *, p%age
+  print *, p%name
+  p%name = "Grace Hopper"
+  print *, p%name
+end program main
+--- program: derived character component 4
+program main
+  type :: person_t
+    character(len=8) :: name
+  end type person_t
+  type(person_t) :: p
+  character(len=8) :: copy
+  p%name = "Ada"
+  copy = p%name
+  if (copy /= "Ada") error stop
+  print *, copy
+end program main
+--- program: derived character component 5
+program main
+  type :: person_t
+    character(len=8) :: name
+    integer :: age
+  end type person_t
+  type(person_t) :: p
+  p = person_t("Ada", 7)
+  print *, p%name, p%age
+end program main
+--- program: derived character component 6
+program main
+  type :: person_t
+    character(len=8) :: name
+  end type person_t
+  type(person_t) :: p
+  p%name = "Ada"
+  call greet(p%name)
+contains
+  subroutine greet(s)
+    character(len=*), intent(in) :: s
+    print *, "Hello, ", trim(s)
+  end subroutine greet
+end program main
+--- program: derived character component 7
+program main
+  type :: roster_t
+    character(len=4) :: tags(2)
+  end type roster_t
+  type(roster_t) :: r
+  print *, size(r%tags)
+end program main
+--- program: derived component index rank34
+program main
+  type :: box_t
+    integer, allocatable :: values(:,:,:)
+  end type box_t
+  type(box_t) :: box
+  integer :: i, j, k
+  allocate(box%values(2,3,4))
+  if (size(box%values) /= 24) error stop 2
+  if (size(box%values,1) /= 2 .or. size(box%values,2) /= 3) error stop 3
+  if (size(box%values,3) /= 4) error stop 4
+  box%values(:,:,:) = 0
+  box%values(2,3,4) = 234
+  box%values(1,2,3) = 123
+  if (box%values(2,3,4) /= 234) error stop 5
+  if (box%values(1,2,3) /= 123) error stop 6
+  do k = 1, 4
+    do j = 1, 3
+      do i = 1, 2
+        if (box%values(i,j,k) /= 0 .and. box%values(i,j,k) /= 123 .and. box%values(i,j,k) /= 234) error stop 7
+      end do
+    end do
+  end do
+  print *, box%values(2,3,4), size(box%values), size(box%values,3)
+end program main
+--- program: derived component index rank34 2
+program main
+  type :: box_t
+    integer, allocatable :: values(:,:,:,:)
+  end type box_t
+  type(box_t) :: box
+  allocate(box%values(2,2,3,4))
+  box%values(:,:,:,:) = 17
+  box%values(2,2,3,4) = 474
+  if (size(box%values) /= 48) error stop 1
+  if (size(box%values,1) /= 2 .or. size(box%values,2) /= 2) error stop 2
+  if (size(box%values,3) /= 3 .or. size(box%values,4) /= 4) error stop 3
+  print *, box%values(2,2,3,4), size(box%values), size(box%values,4)
+end program main
+--- program: derived component section rank34
+program main
+  type :: box_t
+    integer, allocatable :: values(:,:,:)
+  end type box_t
+  type(box_t) :: box
+  integer :: i, j, k
+  allocate(box%values(2,3,2))
+  box%values(:,:,:) = 7
+  do k = 1, 2
+    do j = 1, 3
+      do i = 1, 2
+        if (box%values(i,j,k) /= 7) error stop 2
+      end do
+    end do
+  end do
+  print *, box%values(1,1,1), box%values(2,3,2)
+end program main
+--- program: derived component section rank34 2
+program main
+  type :: box_t
+    integer, allocatable :: values(:,:,:,:)
+  end type box_t
+  type(box_t) :: box
+  integer :: i, j, k, l
+  allocate(box%values(2,2,2,3))
+  box%values(:,:,:,:) = 11
+  do l = 1, 3
+    do k = 1, 2
+      do j = 1, 2
+        do i = 1, 2
+          if (box%values(i,j,k,l) /= 11) error stop 1
+        end do
+      end do
+    end do
+  end do
+  print *, box%values(1,1,1,1), box%values(2,2,2,3), box%values(1,1,1,2)
+end program main
+--- program: derived constructor
+program main
+  type :: t
+    integer :: a
+    integer :: b
+  end type t
+  type(t) :: x
+  x = t(3, 4)
+  stop x%a + x%b
+end program main
+--- program: derived constructor 2
+program main
+  type :: pt
+    real :: x
+    real :: y
+  end type pt
+  type(pt) :: p
+  p = pt(1.5, 2.5)
+  print *, p%x, p%y
+end program main
+--- program: derived constructor 3
+program main
+  integer, parameter :: dp = kind(0.d0)
+  type :: t
+    logical :: flag
+    real(dp) :: d
+    integer :: n
+  end type t
+  type(t) :: x
+  x = t(.true., 3.25_dp, 9)
+  if (.not. x%flag) error stop
+  if (x%d /= 3.25_dp) error stop
+  stop x%n
+end program main
+--- program: derived constructor 4
+program main
+  type :: t
+    integer :: a
+    integer :: b = 7
+  end type t
+  type(t) :: x
+  x = t(3)
+  if (x%a /= 3) error stop
+  stop x%b
+end program main
+--- program: derived constructor 5
+program main
+  type :: t
+    integer :: a
+    integer :: b
+  end type t
+  type(t) :: x, y
+  x%a = 5
+  x%b = 6
+  y = x
+  stop y%a + y%b
+end program main
+--- program: derived constructor 7
+program main
+  type :: inner
+    integer :: a
+  end type inner
+  type :: outer
+    type(inner) :: i
+    integer :: b
+  end type outer
+  type(outer) :: o
+  o = outer(inner(1), 2)
+  stop o%b
+end program main
+--- program: derived element rank234
+program main
+  type box_t
+    integer, allocatable :: values(:,:)
+  end type box_t
+  type(box_t) :: box
+  integer :: i, j
+  allocate(box%values(2,3))
+  do j = 1, 3
+    do i = 1, 2
+      box%values(i,j) = 100*i + 10*j
+    end do
+  end do
+  box%values(2,3) = 999
+  print *, box%values(1,1), box%values(2,3), box%values(2,1)
+end program main
+--- program: derived element rank234 2
+program main
+  type box_t
+    integer, allocatable :: values(:,:,:)
+  end type box_t
+  type(box_t) :: box
+  integer :: i, j, k
+  allocate(box%values(2,2,2))
+  do k = 1, 2
+    do j = 1, 2
+      do i = 1, 2
+        box%values(i,j,k) = 100*i + 10*j + k
+      end do
+    end do
+  end do
+  box%values(2,2,2) = 888
+  print *, box%values(1,1,1), box%values(2,2,2), box%values(2,1,2)
+end program main
+--- program: derived element rank234 3
+program main
+  type box_t
+    integer, allocatable :: values(:,:,:,:)
+  end type box_t
+  type(box_t) :: box
+  integer :: i, j, k, l
+  allocate(box%values(2,1,2,2))
+  do l = 1, 2
+    do k = 1, 2
+      do j = 1, 1
+        do i = 1, 2
+          box%values(i,j,k,l) = 1000*i + 100*j + 10*k + l
+        end do
+      end do
+    end do
+  end do
+  box%values(2,1,2,2) = 777
+  print *, box%values(1,1,1,1), box%values(2,1,2,2), box%values(2,1,1,2)
+end program main
+--- program: derived empty type
+program main
+  type :: mt
+  end type mt
+  type(mt) :: x
+  integer :: v
+  v = 3
+  stop v
+end program main
+--- program: derived nested array component
+program main
+  type :: inner_t
+    integer :: id
+  end type inner_t
+  type :: outer_t
+    type(inner_t) :: arr(3)
+  end type outer_t
+  type(outer_t) :: x
+  x%arr(1)%id = 10
+  x%arr(2)%id = 20
+  x%arr(3)%id = 30
+  print *, x%arr(1)%id + x%arr(2)%id + x%arr(3)%id
+end program main
+--- program: derived nested array component 2
+program main
+  type :: inner_t
+    integer :: id = 7
+  end type inner_t
+  type :: outer_t
+    type(inner_t) :: arr(3)
+  end type outer_t
+  type(outer_t) :: x
+  print *, x%arr(1)%id + x%arr(2)%id + x%arr(3)%id
+end program main
+--- program: derived nested array component 3
+program main
+  type :: a1
+    integer, allocatable :: x(:)
+  end type
+  type :: a2
+    type(a1) :: y(4)
+  end type
+  type :: a3
+    type(a2) :: z(3)
+  end type
+  type :: a4
+    type(a3) :: w(2)
+  end type
+  type(a4) :: obj
+  allocate(obj%w(1)%z(2)%y(3)%x(50))
+  print *, size(obj%w(1)%z(2)%y(3)%x)
+end program main
+--- program: derived real component
+program main
+  type :: point_t
+    real :: x
+    real :: y
+  end type point_t
+  type(point_t) :: p
+  p%x = 3.0
+  p%y = 5.0
+  print *, p%x
+  print *, p%y
+end program main
+--- program: derived real component 2
+program main
+  use, intrinsic :: iso_fortran_env, only: real64
+  type :: vec_t
+    real(real64) :: a
+    real(real64) :: b
+  end type vec_t
+  type(vec_t) :: v
+  v%a = 10.0_real64
+  v%b = 4.0_real64
+  print *, v%a
+  print *, v%b
+end program main
+--- program: derived real component 3
+program main
+  type :: flag_t
+    logical :: on
+  end type flag_t
+  type(flag_t) :: f
+  f%on = .true.
+  print *, f%on
+end program main
+--- program: derived real component 4
+program main
+  type :: rec_t
+    integer :: n
+    real :: x
+  end type rec_t
+  type(rec_t) :: r
+  r%n = 42
+  r%x = 1.5
+  print *, r%n
+  print *, r%x
+end program main
+--- program: derived real component 5
+program p
+  type :: vec
+    real :: x = 0
+    real(8) :: d = 0
+    integer :: k = 0
+  end type
+  type(vec) :: c
+  integer :: n
+  real :: r
+  n = 7
+  r = 2.5
+  c%x = n
+  c%d = n
+  c%k = r
+  print *, c%x, c%d, c%k
+  c%x = n + 1
+  c%d = r
+  print *, c%x, c%d
+  call conv
+end program
+subroutine conv
+  integer :: n
+  integer(8) :: k8
+  real :: r
+  real(8) :: d
+  n = 7
+  d = -3.5d0
+  k8 = n
+  r = d
+  d = r
+  print *, k8, r, d
+  r = n*2
+  d = n/2
+  print *, r, d
+  n = d
+  r = k8
+  print *, n, r
+end subroutine conv
+--- program: derived scalar initializer
+program main
+  type t
+    integer :: x
+    real :: r
+  end type t
+  type(t) :: v = t(3, 2.5)
+  print *, v%x, v%r
+end program main
+--- program: derived scalar initializer 2
+program main
+  type t
+    integer :: x
+    integer :: y = 9
+  end type t
+  type(t) :: v = t(4)
+  print *, v%x, v%y
+end program main
+--- program: derived scalar initializer 3
+program main
+  type t
+    logical :: b = .true.
+    real :: r = 1.5
+  end type t
+  type(t) :: a
+  print *, a%b, a%r
+end program main
+--- program: derived scalar initializer 4
+program main
+  type inner
+    integer :: a
+  end type inner
+  type outer
+    type(inner) :: i
+  end type outer
+  type(outer) :: v = outer(inner(2))
+  print *, v%i%a
+end program main
+--- program: derived scalar initializer 5
+program main
+  type t
+    integer :: x = 1
+    integer :: y = 1
+  end type t
+  type(t), parameter :: p = t(2, 3)
+  print *, p%x, p%y
+end program main
+--- program: derived section assumed shape
+program main
+  type :: item_t
+    integer :: x, y
+  end type item_t
+  type(item_t) :: fixed(2,3), small(1,2), line(3)
+  type(item_t), allocatable :: dynamic(:,:)
+  integer :: i, j, n
+  n = 3 + command_argument_count()
+  allocate(dynamic(n,1))
+  do j = 1, 3
+    do i = 1, 2
+      fixed(i,j)%x = 10*i + j
+      fixed(i,j)%y = 100*i + j
+    end do
+  end do
+  small(1,1)%x = 41
+  small(1,1)%y = 401
+  small(1,2)%x = 42
+  small(1,2)%y = 402
+  do i = 1, n
+    dynamic(i,1)%x = 50 + i
+    dynamic(i,1)%y = 500 + i
+  end do
+  do i = 1, 3
+    line(i)%x = i
+    line(i)%y = 10*i
+  end do
+  call outer(fixed(:,:))
+  call outer(small(:,:))
+  call outer(dynamic(:,:))
+  call rank_one(line(:))
+  print *, fixed(2,3)%x, fixed(1,3)%x
+  print *, small(1,2)%x, small(1,1)%x
+  print *, dynamic(n,1)%x, dynamic(1,1)%x
+  print *, line(2)%x, line(1)%y, line(3)%y
+  deallocate(dynamic)
+contains
+  subroutine outer(values)
+    type(item_t), intent(inout) :: values(:,:)
+    call inner(values(:,:))
+  end subroutine outer
+  subroutine inner(values)
+    type(item_t), intent(inout) :: values(:,:)
+    integer :: last_i, last_j
+    last_i = size(values,1)
+    last_j = size(values,2)
+    print *, size(values,1), size(values,2)
+    print *, values(1,1)%x, values(last_i,last_j)%y
+    values(last_i,last_j)%x = values(last_i,last_j)%x + 900
+  end subroutine inner
+  subroutine rank_one(values)
+    type(item_t), intent(inout) :: values(:)
+    print *, size(values), values(3)%y
+    values(2)%x = 99
+  end subroutine rank_one
+end program main
+--- program: derived type 12
+program main
+  type :: t
+    integer :: x = 5
+  end type t
+  type(t) :: a
+  stop a%x
+end program main
+--- program: derived type 13
+program main
+  type :: t
+    integer :: x = 5
+    integer :: y = 10
+  end type t
+  type(t) :: a
+  a%x = 1
+  stop a%x + a%y
+end program main
+--- program: derived type 14
+program main
+  type :: t
+    integer :: a(3)
+  end type t
+  type(t) :: x
+  x%a(1) = 7
+  x%a(2) = 8
+  x%a(3) = 9
+  stop x%a(2)
+end program main
+--- program: derived type 15
+program main
+  integer, parameter :: n = 3
+  type :: t
+    integer :: a(n)
+  end type t
+  type(t) :: x
+  x%a(1) = 4
+  x%a(3) = 6
+  stop x%a(1) + x%a(3)
+end program main
+--- program: derived type 16
+program main
+  type :: t
+    integer :: a(2)
+    integer :: s
+  end type t
+  type(t) :: x
+  x%a(1) = 1
+  x%a(2) = 2
+  x%s = 100
+  stop x%a(1) + x%a(2) + x%s
+end program main
+--- program: derived type 17
+program main
+  type :: point_t
+    integer :: x
+    integer :: y
+  end type point_t
+  type(point_t) :: q
+  q = make_point()
+  stop q%x + q%y
+contains
+  function make_point() result(p)
+    type(point_t) :: p
+    p%x = 1
+    p%y = 2
+  end function make_point
+end program main
+--- program: derived type 18
+program main
+  type :: box_t
+    integer :: lo
+    integer :: hi
+  end type box_t
+  type(box_t) :: b
+  b = make_box(5)
+  stop b%lo + b%hi
+contains
+  function make_box(n) result(r)
+    integer, intent(in) :: n
+    type(box_t) :: r
+    r%lo = n
+    r%hi = n * 2
+  end function make_box
+end program main
+--- program: derived type 21
+program main
+  type :: ansi
+    integer :: m = 44
+  end type
+  type :: term
+    type(ansi) :: black
+  end type
+  type(term) :: t
+  stop t%black%m
+end program main
+--- program: derived type 22
+program main
+  type :: inside
+    integer :: m = 7
+  end type
+  type :: wrapper
+    type(inside) :: i = inside()
+  end type
+  type(wrapper) :: w
+  w = wrapper()
+  stop w%i%m
+end program main
+--- program: derived type 4
+program main
+  type :: cell_t
+    integer :: lo
+    integer :: mid
+    integer :: hi
+  end type cell_t
+  type(cell_t) :: node
+  node%lo = 4
+  node%mid = 6
+  node%hi = node%lo + node%mid
+  print *, node%lo + node%mid + node%hi
+end program main
+--- program: derived type 5
+program main
+  type :: pair_t
+    integer :: left
+    integer :: right
+  end type pair_t
+  type(pair_t) :: first
+  type(pair_t) :: second
+  first%left = 3
+  first%right = 8
+  second%left = 11
+  second%right = 13
+  print *, first%left + second%right
+end program main
+--- program: derived type 6
+program main
+  type :: status_t
+    integer :: code
+  end type status_t
+  type(status_t) :: result
+  result%code = 7
+  stop result%code
+end program main
+--- program: derived type 7
+program main
+  type :: sample_t
+    real :: value
+  end type sample_t
+  type(sample_t) :: s
+  s%value = 7.0
+  print *, s%value
+end program main
+--- program: derived type 8
+program main
+  type :: inner_t
+    integer :: value
+  end type inner_t
+  type :: outer_t
+    type(inner_t) :: inner
+    integer :: tag
+  end type outer_t
+  type(outer_t) :: obj
+  obj%inner%value = 42
+  obj%tag = 7
+  print *, obj%inner%value + obj%tag
+end program main
+--- program: derived type 9
+program main
+  type :: item_t
+    integer :: count
+  end type item_t
+  type(item_t) :: item
+  item = item_t(4)
+  stop item%count
+end program main
+--- program: fixed size array 2
+program main
+  type :: point_t
+    integer :: x
+    integer :: y
+  end type point_t
+  type(point_t) :: ps(3)
+  ps(1)%x = 7
+  ps(2)%y = 8
+  stop ps(1)%x + ps(2)%y
+end program main
+--- program: if merge derived
+program main
+  type :: point_t
+    integer :: x
+    integer :: y
+  end type point_t
+  type(point_t) :: p
+  integer :: flag
+  flag = 1
+  if (flag == 1) then
+    p%x = 7
+  else
+    p%x = 9
+  end if
+  stop p%x
+end program main
+--- program: if merge derived 2
+program main
+  type :: point_t
+    integer :: x
+    integer :: y
+  end type point_t
+  type(point_t) :: p
+  integer :: flag
+  flag = 0
+  if (flag == 1) then
+    p%x = 7
+  else
+    p%x = 9
+  end if
+  stop p%x
+end program main
+--- program: derived type
+! Minimal reproducer for issue #1353: Derived type definitions completely mangled
+program test_derived_type
+    implicit none
+
+    type :: point_t
+        real :: x
+        real :: y
+    end type point_t
+
+    type(point_t) :: p
+
+    p%x = 1.0
+    p%y = 2.0
+    print *, p%x, p%y
+end program test_derived_type
+--- program: nested types
+! Minimal reproducer: nested types broken
+program test
+    implicit none
+
+    type :: pair_t
+        real :: start
+        real :: end
+    end type pair_t
+
+    type(pair_t) :: p
+    p%start = 1.0
+    p%end = 2.0
+    print *, p%start, p%end
+end program test
+--- program: allocate type typespec
+! Issue #1611: allocate(type() :: var) must be preserved
+program test_allocate_type
+    implicit none
+
+    type :: circle
+        real :: radius
+    end type circle
+
+    type(circle), allocatable :: c
+    allocate(circle :: c)
+    c%radius = 5.0
+end program test_allocate_type
+--- program: derived type allocatable
+! Reproducer for issue #1738: derived type with allocatable component
+program test_derived_type_alloc
+    implicit none
+
+    type :: vector_t
+        integer :: size
+        real, allocatable :: values(:)
+    end type vector_t
+
+    type(vector_t) :: v
+    integer :: i
+
+    v%size = 3
+    allocate (v%values(v%size))
+
+    do i = 1, v%size
+        v%values(i) = real(i) * 1.5
+    end do
+
+    print *, "Vector size:", v%size
+    print *, "Vector values:", v%values
+
+    deallocate (v%values)
+end program test_derived_type_alloc
+--- program: optional assumed rank bridge
+! Regression reproducer for issue 2236: optional assumed-rank argument handling
+program optional_rank_bridge
+    implicit none
+
+    integer :: payload(1)
+
+    payload = 5
+
+    if (echo() /= 1) stop 1
+    if (echo(payload) /= 2) stop 2
+contains
+
+    integer function echo(sample)
+        type(*), optional, dimension(..) :: sample
+
+        if (present(sample)) then
+            echo = 2
+        else
+            echo = 1
+        end if
+    end function echo
+end program optional_rank_bridge
+--- program: implicit main with type contains
+type :: config_t
+    integer :: value
+end type config_t
+
+type(config_t) :: cfg
+
+cfg%value = 42
+print *, cfg%value
+
+contains
+
+    subroutine helper()
+        implicit none
+        print *, 'Helper called'
+    end subroutine helper
+    end
+--- program: playtest5 derived type field lost
+! Issue #2164: Derived type field lost in definition, assignment targets wrong object
+program test_derived_field_lost
+    implicit none
+
+    type :: inner_type
+        integer :: value
+    end type inner_type
+
+    type :: outer_type
+        type(inner_type) :: inner
+        real :: data
+    end type outer_type
+
+    type(outer_type) :: obj
+
+    obj%inner%value = 42
+    obj%data = 3.14
+
+    print *, obj%inner%value
+    print *, obj%data
+end program test_derived_field_lost
+--- program: optional scalar kinds 6
+program main
+  type :: point_t
+    integer :: a
+  end type point_t
+  type(point_t) :: p
+  integer :: total
+  total = 0
+  p%a = 8
+  call sub(total, p)
+  call sub(total)
+  stop total
+contains
+  subroutine sub(total, x)
+    integer, intent(inout) :: total
+    type(point_t), optional, intent(in) :: x
+    if (present(x)) then
+      total = total + x%a
+    else
+      total = total + 60
+    end if
+  end subroutine sub
+end program main
+--- program: placement sections corrected
+! Corrected neighbours for the statement-placement rules: SEQUENCE appears in
+! a derived-type definition, ELSE in an IF construct, and the program unit
+! openers stay at file level.
+program placement_sections_corrected
+    implicit none
+
+    type :: point_t
+        sequence
+        real :: x
+        real :: y
+    end type point_t
+
+    type(point_t) :: p
+
+    p = point_t(1.0, 2.0)
+    if (p%x > 0.0) then
+        print *, 'right'
+    else
+        print *, 'left'
+    end if
+end program placement_sections_corrected
+--- program: plain derived value
+program main
+  type :: leaf_t
+    integer :: value
+  end type leaf_t
+  type :: outer_t
+    type(leaf_t) :: leaf
+    integer :: tag
+  end type outer_t
+  type(outer_t) :: original, copy
+  original = outer_t(leaf_t(4), 6)
+  original%leaf%value = original%leaf%value + 2
+  copy = original
+  stop copy%leaf%value + copy%tag
+end program main
+--- program: plain derived value 2
+program main
+  type :: short_t
+    integer :: value
+  end type short_t
+  type :: long_t
+    integer :: value
+    integer :: extra
+  end type long_t
+  type(short_t) :: short_value
+  type(long_t) :: long_value
+  short_value = short_t(3)
+  long_value = long_t(4, 9)
+  stop short_value%value + long_value%value + long_value%extra
+end program main
+--- program: pr91660 1 ok
+! Corrected neighbor of pr91660_1.f90: the type-spec parenthesis is closed.
+program pr91660_1_ok
+    type t
+        integer :: i
+    end type t
+    type(t) :: x
+    x%i = 1
+    print *, x%i
+end program pr91660_1_ok
+--- program: reject charlen 01 3
+program main
+  type t
+    character(2) :: c
+  end type
+  type(t) :: v
+  v%c = 'ab'
+  stop len(v%c)
+end program main
+--- program: reject derived 01 10
+program main
+  type t
+    integer, allocatable :: a(:)
+  end type t
+  type(t) :: z
+  allocate (z%a(1))
+  z%a(1) = 6
+  stop z%a(1)
+end program main
+--- program: reject derived 01 12
+program main
+  type t
+    integer :: i
+  end type t
+  type(t) :: r
+  r = f()
+  stop r%i
+contains
+  function f() result(z)
+    type(t) :: z
+    z%i = 9
+  end function f
+end program main
+--- program: reject derived type name 2
+program main
+  type integer_t
+    integer :: y
+  end type integer_t
+  type(integer_t) :: x
+  x%y = 3
+  stop x%y
+end program main
+--- program: scalar allocatable derived
+program main
+  type :: point_t
+    integer :: x
+    integer :: y
+  end type
+  type(point_t), allocatable :: p
+  allocate(p)
+  p%x = 7
+  p%y = 11
+  print *, p%x + p%y
+end program main
+--- program: scalar allocatable derived 4
+program main
+  type :: pair_t
+    integer :: a
+    integer :: b
+  end type
+  type(pair_t), allocatable :: q
+  allocate(pair_t :: q)
+  q%a = 4
+  q%b = 5
+  print *, q%a * q%b
+end program main
+--- program: scalar allocatable derived 5
+program main
+  type :: rec_t
+    integer :: n
+  end type
+  type(rec_t), allocatable :: s, t
+  allocate(s)
+  s%n = 42
+  allocate(t)
+  t = s
+  print *, t%n
+end program main
+--- program: scalar procedure call 3
+program main
+  type :: pair_t
+    integer :: left, right
+  end type pair_t
+  type(pair_t) :: value, result_value
+  value%left = 2
+  value%right = 3
+  result_value = add_pair(value)
+  stop result_value%left + result_value%right
+contains
+  function add_pair(x) result(y)
+    type(pair_t), intent(in) :: x
+    type(pair_t) :: y
+    y%left = x%left + 10
+    y%right = x%right + 20
+  end function add_pair
+end program main
+--- program: select case
+program main
+  type :: t
+    character(len=4) :: tag
+  end type
+  character(len=5) :: w(3) = ['apple', 'kiwi ', 'zebra']
+  type(t) :: v
+  integer :: i
+  v%tag = 'wxyz'
+  do i = 1, 3
+    select case (w(i))
+    case ('apple')
+      print *, 'A'
+    case ('b':'l')
+      print *, 'b-l'
+    case ('m':)
+      print *, 'm+'
+    end select
+  end do
+  select case (w(3)(1:1))
+  case ('z')
+    print *, 'z'
+  end select
+  select case (v%tag)
+  case ('abcd', 'wxyz')
+    print *, 'tag'
+  end select
+end program main
+--- program: type intrinsic spec
+program main
+  type(integer) :: a
+  a = 25
+  stop a
+end program main
+--- program: type intrinsic spec 2
+program main
+  type(real) :: b
+  b = 3.5
+  print *, b
+end program main
+--- program: type intrinsic spec 3
+program main
+  type(logical) :: flag
+  flag = .true.
+  print *, flag
+end program main
+--- program: type intrinsic spec 4
+program main
+  type(character(len=4)) :: s
+  s = "abcd"
+  print *, s
+end program main
+--- program: type intrinsic spec 5
+program main
+  type(real(kind=4)) :: x
+  x = 1.25
+  print *, x
+end program main

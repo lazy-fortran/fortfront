@@ -1,0 +1,760 @@
+--- program: bindc module scalar
+module m
+  use iso_c_binding
+  real(c_double), bind(c) :: v = 42.0d0
+end module m
+program main
+  use m
+  if (v > 0.0d0) stop int(v)
+  stop 1
+end program main
+--- program: bindc module scalar 2
+module m
+  use iso_c_binding
+  integer(c_int), bind(c) :: n = 7
+end module m
+program main
+  use m
+  stop n
+end program main
+--- program: c interop
+program main
+use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_f_pointer, c_associated, c_int
+integer(c_int), target :: x
+integer(c_int), pointer :: p
+type(c_ptr) :: cp
+x = 5
+cp = c_loc(x)
+if (.not. c_associated(cp)) stop 1
+call c_f_pointer(cp, p)
+stop p
+end program main
+--- program: c interop 10
+function impl_sum(x, n) bind(c, name="impl_sum") result(s)
+use iso_c_binding
+integer(c_int), value :: n
+real(c_double), intent(in) :: x(n)
+real(c_double) :: s
+s = sum(x)
+end function
+subroutine impl_fill(x, n) bind(c, name="impl_fill")
+use iso_c_binding
+integer(c_int), value :: n
+integer(c_int) :: x(n)
+integer :: i
+do i = 1, n
+x(i) = (i-1)*(i-1)
+end do
+end subroutine
+program main
+use iso_c_binding
+implicit none
+interface
+function sum_arr(x, n) bind(c, name="impl_sum") result(s)
+import :: c_double, c_int
+real(c_double), intent(in) :: x(*)
+integer(c_int), value :: n
+real(c_double) :: s
+end function
+subroutine fill_arr(x, n) bind(c, name="impl_fill")
+import :: c_int
+integer(c_int) :: x(*)
+integer(c_int), value :: n
+end subroutine
+end interface
+real(c_double) :: v(4)
+integer(c_int) :: w(5)
+v = [1d0, 2d0, 3d0, 4d0]
+print *, sum_arr(v, 4_c_int)
+call fill_arr(w, 5_c_int)
+print *, w
+end program
+--- program: c interop 11
+program main
+use iso_c_binding
+implicit none
+integer(c_int), target :: a, b
+type(c_ptr) :: pa, pb
+pa = c_loc(a)
+pb = c_loc(b)
+print *, c_associated(pa, pb), c_associated(pa, c_loc(a)), c_associated(c_null_ptr)
+print *, c_associated(pb)
+end program main
+--- program: c interop 14
+program main
+use iso_c_binding
+implicit none
+type, bind(c) :: rec_t
+integer(c_int) :: i
+real(c_double) :: d
+character(kind=c_char) :: c
+end type
+real(c_double) :: d(10)
+real(c_float) :: m(3,4)
+complex(c_double_complex) :: z
+character(kind=c_char) :: s(7)
+type(rec_t) :: r, rs(3)
+integer(c_size_t) :: n
+integer :: k
+n = c_sizeof(d) + c_sizeof(k)
+k = c_sizeof(m)
+print *, c_sizeof(d), c_sizeof(m(1,1)), c_sizeof(1.0_c_float), n, k
+print *, c_sizeof(z), c_sizeof(s), c_sizeof(r), c_sizeof(rs)
+print *, storage_size(r), storage_size(z)
+end program main
+--- program: c interop 15
+program main
+use iso_c_binding
+implicit none
+interface
+integer(c_size_t) function strlen(s) bind(c)
+import :: c_char, c_size_t
+character(kind=c_char) :: s(*)
+end function
+end interface
+character(len=8) :: s
+character(len=:), allocatable :: t
+s = 'ab'//c_null_char//'cd'
+t = 'x'//c_horizontal_tab//'y'//c_new_line
+print *, len(t), iachar(t(2:2)), iachar(t(4:4)), iachar(s(3:3)), s(4:5)
+print *, strlen('hello'//c_null_char), strlen(s)
+print *, iachar(c_alert), iachar(c_backspace), iachar(c_form_feed), &
+  iachar(c_carriage_return), iachar(c_vertical_tab), len(c_new_line)
+end program main
+--- program: c interop 2
+program main
+use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_f_pointer, c_associated, c_int
+integer(c_int), target :: x
+integer(c_int), pointer :: p
+type(c_ptr) :: cp
+x = 7
+cp = c_loc(x)
+if (c_associated(cp)) then
+call c_f_pointer(cp, p)
+print *, p
+end if
+end program main
+--- program: c interop 20
+program main
+use iso_c_binding
+implicit none
+interface
+integer(c_size_t) function strlen(p) bind(c)
+import :: c_ptr, c_size_t
+type(c_ptr), value :: p
+end function
+end interface
+character(kind=c_char, len=8), target :: s
+character(kind=c_char), pointer :: c
+s = 'abc'//c_null_char
+print *, strlen(c_loc(s))
+call c_f_pointer(c_loc(s), c)
+print *, c
+end program main
+--- program: c interop 27
+module m
+use iso_c_binding
+implicit none
+real(c_double), target, save :: store(3) = [1d0, 2d0, 3d0]
+contains
+type(c_ptr) function get_store() bind(c)
+get_store = c_loc(store)
+end function
+function second() result(p)
+type(c_ptr) :: p
+p = c_loc(store(2))
+end function
+end module
+program main
+use m
+implicit none
+real(c_double), pointer :: v
+type(c_ptr) :: cp
+cp = get_store()
+call c_f_pointer(cp, v)
+print *, v
+call c_f_pointer(second(), v)
+print *, v
+end program main
+--- program: c interop 30
+module m
+use iso_c_binding
+implicit none
+abstract interface
+real(c_double) function fn_t(x) bind(c)
+import :: c_double
+real(c_double), value :: x
+end function
+end interface
+contains
+real(c_double) function sq(x) bind(c)
+real(c_double), value :: x
+sq = x*x
+end function
+end module
+program p
+use m
+type(c_funptr) :: fp
+procedure(fn_t), pointer :: f
+fp = c_funloc(sq)
+call c_f_procpointer(fp, f)
+print *, f(3d0)
+f => sq
+print *, f(2d0)
+end program
+--- program: c interop 8
+function d1(x) bind(c) result(r)
+use iso_c_binding
+real(c_double), value :: x
+real(c_double) :: r
+r = 2*x
+end function
+function f1(y) bind(c)
+use iso_c_binding
+real(c_float), value :: y
+real(c_float) :: f1
+f1 = y * 2
+end function
+program main
+use iso_c_binding
+implicit none
+interface
+function d1(x) bind(c) result(r)
+import :: c_double
+real(c_double), value :: x
+real(c_double) :: r
+end function
+function f1(y) bind(c)
+import :: c_float
+real(c_float), value :: y
+real(c_float) :: f1
+end function
+end interface
+print *, d1(1.5d0)
+print *, f1(1.25)
+end program main
+--- program: c interop 9
+module m
+use iso_c_binding
+implicit none
+contains
+subroutine show(i, x, y, n) bind(c)
+integer(c_int), value :: i
+real(c_double), value :: x
+real(c_float), value :: y
+integer(c_int) :: n
+n = i + int(x*10) + int(y*100)
+end subroutine
+integer(c_long) function big(k) bind(c)
+integer(c_long), value :: k
+big = k * 3_c_long
+end function
+end module
+program main
+use m
+integer(c_int) :: n, j
+integer(c_long) :: r
+real(c_double) :: z
+j = 1
+z = 2.5d0
+call show(j, z, 0.5, n)
+print *, n
+call show(2_c_int, 1d0, 0.25, n)
+print *, n
+r = big(5000000000_c_long)
+print *, r
+end program main
+--- program: c pointer
+program main
+  use, intrinsic :: iso_c_binding
+  integer, target :: x
+  integer, pointer :: p
+  type(c_ptr) :: cp
+  x = 11
+  cp = c_loc(x)
+  call c_f_pointer(cp, p)
+  stop p
+end program main
+--- program: c pointer 2
+program main
+  use, intrinsic :: iso_c_binding
+  integer, dimension(3), target :: a
+  integer, pointer :: p(:)
+  type(c_ptr) :: cp
+  a(1) = 4
+  a(2) = 5
+  a(3) = 6
+  cp = c_loc(a)
+  call c_f_pointer(cp, p, [3])
+  stop p(2) + size(p)
+end program main
+--- program: c pointer 3
+program main
+  use, intrinsic :: iso_c_binding
+  integer, target :: x
+  type(c_ptr) :: cp, cq
+  x = 1
+  cp = c_loc(x)
+  cq = c_loc(x)
+  if (c_associated(cp, cq)) then
+    stop 5
+  else
+    stop 6
+  end if
+end program main
+--- program: c pointer 4
+program main
+  use, intrinsic :: iso_c_binding
+  integer, target :: x, y
+  type(c_ptr) :: cp, cq
+  x = 1
+  y = 2
+  cp = c_loc(x)
+  cq = c_loc(y)
+  if (c_associated(cp, cq)) then
+    stop 5
+  else
+    stop 6
+  end if
+end program main
+--- program: c ptr module
+program main
+  use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_f_pointer, c_associated, c_int
+  integer(c_int), target :: a(2)
+  integer(c_int), pointer :: p(:)
+  type(c_ptr) :: cp
+  a(1) = 7
+  a(2) = 9
+  cp = c_loc(a)
+  if (.not. c_associated(cp)) stop 1
+  call c_f_pointer(cp, p, [2])
+  print *, p(1), p(2), size(p), lbound(p,1), ubound(p,1)
+end program main
+--- program: character module intrinsics
+module m
+contains
+  integer elemental function len_trim(s) result(n)
+    character(len=*), intent(in) :: s
+    integer :: i
+    n = 0
+    do i = 1, len(s)
+      if (s(i:i) /= " ") n = i
+    end do
+  end function len_trim
+  function trim(s) result(t)
+    character(len=*), intent(in) :: s
+    character(len=len_trim(s)) :: t
+    if (len(t) > 0) t = s(1:len(t))
+  end function trim
+  subroutine f_string0(value)
+    character(len=*), intent(in) :: value
+    if (len(value) < 1 .or. value(1:1) /= "x") error stop 4
+  end subroutine f_string0
+end module m
+program main
+  use m
+  use iso_c_binding, only: c_null_char
+  character(len=*), parameter :: p = " A B "
+  character(len=5) :: s
+  s = " A B "
+  if (len_trim(p) /= 4) error stop 10
+  if (trim(p) /= " A B") error stop 11
+  if (len_trim(s) /= 4) error stop 1
+  if (trim(s) /= " A B") error stop 2
+  if (len(trim(s)) /= 4) error stop 3
+  call f_string0("x" // c_null_char)
+  print *, trim(s)
+end program main
+--- program: const fold
+program main
+  use iso_c_binding, only: c_bool
+  integer, parameter :: lp = c_bool
+  stop lp
+end program main
+--- program: derived typed defaults
+program main
+  use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr
+  type :: h_t
+    type(c_ptr) :: p = c_null_ptr
+    integer :: n = 5
+  end type h_t
+  type(h_t) :: h
+  print *, h%n
+end program main
+--- program: enum
+program main
+    enum, bind(c)
+        enumerator :: RED = 1
+        enumerator :: GREEN = 2
+    end enum
+    integer :: color
+    color = RED
+    print *, color, GREEN
+end program main
+--- program: integer kind compare 4
+program main
+  use, intrinsic :: iso_c_binding, only: c_size_t
+  integer(c_size_t) :: n
+  n = 5000000000_c_size_t
+  print *, n
+end program main
+--- program: iso c binding
+program main
+  use iso_c_binding
+  integer(c_int32_t) :: x
+  x = 7
+  stop x
+end program main
+--- program: iso c binding 10
+program main
+  use iso_c_binding
+  integer :: r
+  interface
+    integer(c_int) function abs_c(x) bind(c, name="abs")
+      import :: c_int
+      integer(c_int), value :: x
+    end function abs_c
+  end interface
+  r = abs_c(-3) + abs_c(10)
+  stop r
+end program main
+--- program: iso c binding 13
+program main
+  use iso_c_binding
+  integer, target :: x
+  type(c_ptr) :: p
+  x = 42
+  p = c_loc(x)
+  if (c_associated(p)) then
+    stop 1
+  else
+    stop 2
+  end if
+end program main
+--- program: iso c binding 14
+program main
+  use iso_c_binding
+  type(c_ptr) :: p
+  p = c_null_ptr
+  if (c_associated(p)) then
+    stop 1
+  else
+    stop 2
+  end if
+end program main
+--- program: iso c binding 2
+program main
+  use, intrinsic :: iso_c_binding
+  integer(c_int32_t) :: x
+  x = 7
+  stop x
+end program main
+--- program: iso c binding 3
+program main
+  use iso_c_binding
+  integer(c_int) :: x
+  x = 5
+  stop x
+end program main
+--- program: iso c binding 6
+program main
+  use iso_c_binding
+  type, bind(c) :: pair_t
+    integer(c_int32_t) :: a
+    type(c_ptr) :: b
+  end type pair_t
+  type(pair_t) :: p
+  p%a = 42
+  p%b = c_null_ptr
+  stop p%a
+end program main
+--- program: type public attribute
+! Reproducer for issue #1353: derived type attributes in a program
+program attr_type_test
+    use, intrinsic :: iso_c_binding, only: c_double
+    implicit none
+
+    type, bind(c) :: point_t
+        real(c_double) :: x
+        real(c_double) :: y
+    end type point_t
+
+    type(point_t) :: p
+
+    p%x = 1.0_c_double
+    p%y = 2.0_c_double
+
+    print *, p%x, p%y
+end program attr_type_test
+--- program: enum module
+! Issue #1826: enum construct inside a module body
+module colors_enum
+    enum, bind(c)
+    enumerator :: RED = 1
+    enumerator :: GREEN = 2
+    enumerator :: BLUE = 3
+    end enum
+contains
+    subroutine report()
+        print *, RED
+    end subroutine report
+end module colors_enum
+
+program demo_enum
+    use colors_enum
+    call report()
+end program demo_enum
+--- program: enum program
+! Issue #1826: enum construct inside a program
+program test_enum
+    enum, bind(c)
+    enumerator :: RED = 1
+    enumerator :: GREEN = 2
+    end enum
+    integer :: color
+    color = RED
+    print *, color
+end program test_enum
+--- part: use preservation
+subroutine reorder(a)
+    use iso_c_binding, only: c_ptr
+    implicit none
+    integer :: i
+    type(c_ptr), intent(in) :: a
+    integer :: j
+
+    i = 0
+    j = 1
+end subroutine reorder
+--- program: bind c interface
+! Regression test for issue #2394: uppercase keywords in BIND(C) interface
+PROGRAM UPPERCASE_BIND_C
+    USE ISO_C_BINDING
+    IMPLICIT NONE
+
+    INTEGER(C_INT) :: R
+    R = 0_C_INT
+END PROGRAM UPPERCASE_BIND_C
+--- program: c f pointer
+! Regression test for issue #2394: uppercase C_F_POINTER usage
+PROGRAM UPPERCASE_C_F_POINTER
+    USE ISO_C_BINDING
+    IMPLICIT NONE
+
+    TYPE(C_PTR) :: CPTR
+END PROGRAM UPPERCASE_C_F_POINTER
+--- part: enum 2
+module enum_demo
+    implicit none
+    enum, bind(c)
+    enumerator :: red, green = 5, blue
+    end enum
+end module enum_demo
+--- part: value attribute
+module issue_2813_value_attribute
+    use iso_c_binding, only: c_int, c_double
+    implicit none
+
+contains
+
+    integer(c_int) function add(a, b)
+        integer(c_int), value :: a, b
+        add = a + b
+    end function add
+
+    subroutine scale_value(n, factor)
+        integer(c_int), value :: n
+        real(c_double), value :: factor
+        print *, n, factor
+    end subroutine scale_value
+
+end module issue_2813_value_attribute
+--- program: c f procpointer
+program test_c_f_procpointer
+    use, intrinsic :: iso_c_binding
+    implicit none
+    type(c_funptr) :: cfptr
+
+    abstract interface
+        subroutine sub()
+        end subroutine
+    end interface
+
+    procedure(sub), pointer :: fsub
+    call c_f_procpointer(cfptr, fsub)
+end program test_c_f_procpointer
+--- part: c funloc
+program test_c_funloc
+    use, intrinsic :: iso_c_binding
+    implicit none
+
+    interface
+        subroutine c_sub() bind(c)
+        end subroutine
+    end interface
+
+    type(c_funptr) :: fptr
+    fptr = c_funloc(c_sub)
+end program test_c_funloc
+--- part: bind c interop
+module c_structs
+    use iso_c_binding
+    implicit none
+
+    type, bind(c) :: particle_t
+        integer(c_int) :: id
+        real(c_double) :: mass
+        real(c_double) :: position(3)
+        type(c_ptr) :: payload
+    end type particle_t
+
+    type, bind(c) :: pair_t
+        type(particle_t) :: a
+        type(particle_t) :: b
+    end type pair_t
+
+contains
+
+    subroutine scale_mass(p, factor) bind(c)
+        type(particle_t), intent(inout) :: p
+        real(c_double), intent(in) :: factor
+        p%mass = p%mass*factor
+    end subroutine scale_mass
+
+end module c_structs
+--- program: c interop pointers
+! Issue #2820: ISO_C_BINDING pointer intrinsics (C_LOC, C_F_POINTER,
+! C_ASSOCIATED) must round-trip in user code, including the SHAPE argument
+! of C_F_POINTER and the two-argument form of C_ASSOCIATED.
+program issue_2820_c_interop_pointers
+    use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_f_pointer, &
+        c_associated, c_int
+    implicit none
+    integer(c_int), target :: x
+    integer(c_int), target :: a(4)
+    integer(c_int), pointer :: p
+    integer(c_int), pointer :: parr(:)
+    type(c_ptr) :: cp, cp2
+
+    x = 5
+    cp = c_loc(x)
+    if (c_associated(cp)) then
+        call c_f_pointer(cp, p)
+        print *, p
+    end if
+
+    a = [1, 2, 3, 4]
+    cp2 = c_loc(a)
+    if (c_associated(cp2, cp2)) then
+        call c_f_pointer(cp2, parr, [4])
+        print *, parr
+    end if
+end program issue_2820_c_interop_pointers
+--- program: interface type return
+program issue_2837_interface_type_return
+    use iso_c_binding
+    implicit none
+
+    type, bind(C) :: point_t
+        real(c_float) :: x, y
+    end type
+
+    type, bind(C) :: rect_t
+        type(point_t) :: origin
+        real(c_float) :: width, height
+    end type
+
+    interface
+        type(point_t) function make_point(x, y) bind(C)
+            import :: c_float, point_t
+            real(c_float), value :: x, y
+        end function
+
+        type(rect_t) function make_rect(ox, oy, w, h) bind(C)
+            import :: c_float, rect_t
+            real(c_float), value :: ox, oy, w, h
+        end function
+    end interface
+end program issue_2837_interface_type_return
+--- program: kind prefixed character literals
+program kind_prefixed_character_literals
+    use, intrinsic :: iso_c_binding, only: c_char
+    implicit none
+    integer, parameter :: ascii = selected_char_kind('ascii')
+    character(kind=c_char, len=2) :: a
+    character(kind=ascii, len=1) :: b
+    a = c_char_'ab'
+    b = ascii_"y"
+    print *, a, b, 1_'z'
+end program kind_prefixed_character_literals
+--- program: module constant scope 2
+module colors
+    enum, bind(c)
+        enumerator :: RED = 1, GREEN = 2, BLUE = 3
+    end enum
+contains
+    subroutine report()
+        print *, RED, BLUE
+    end subroutine report
+end module colors
+program main
+    use colors
+    call report()
+end program main
+--- program: reject c pointer 01 3
+program main
+  use, intrinsic :: iso_c_binding
+  integer, target :: my_value
+  integer, pointer :: my_ptr
+  type(c_ptr) :: cptr
+  my_value = 7
+  cptr = c_loc(my_value)
+  call c_f_pointer(cptr, my_ptr)
+  stop my_ptr
+end program main
+--- program: reject derived 01 2
+program main
+  use, intrinsic :: iso_c_binding, only: c_int
+  type, bind(C) :: t
+    integer(c_int) :: i
+  end type t
+  type(t) :: x
+  x%i = 5
+  stop x%i
+end program main
+--- program: submodule bind c name valid
+! Corrected neighbour of pr89943_3.f90 / pr89943_4.f90: the separate module
+! subprograms repeat the binding label of their interface bodies.
+module submodule_bind_mod
+    implicit none
+    interface
+        module subroutine run_foo(ndim) bind(c, name="runFoo")
+            integer, intent(in) :: ndim
+        end subroutine run_foo
+        module function scale_foo(ndim) bind(c, name="scaleFoo")
+            integer, intent(in) :: ndim
+            integer :: scale_foo
+        end function scale_foo
+    end interface
+end module submodule_bind_mod
+
+submodule (submodule_bind_mod) submodule_bind_sub
+contains
+    module subroutine run_foo(ndim) bind(c, name="runFoo")
+        integer, intent(in) :: ndim
+        print *, 'run_foo', ndim
+    end subroutine run_foo
+
+    module function scale_foo(ndim) bind(c, name="scaleFoo")
+        integer, intent(in) :: ndim
+        integer :: scale_foo
+        scale_foo = 2 * ndim
+    end function scale_foo
+end submodule submodule_bind_sub
+
+program submodule_bind_c_name_valid
+    use submodule_bind_mod, only: run_foo, scale_foo
+    implicit none
+    call run_foo(3)
+    print *, scale_foo(21)
+end program submodule_bind_c_name_valid

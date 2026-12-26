@@ -2,98 +2,43 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24223531.svg)](https://doi.org/10.5281/zenodo.24223531)
 
-> **Note**: This project is experimental. The main implementation of a Fortran variant for "lazy" developers is now in [LFortran](https://github.com/lfortran/lfortran) via its interactive mode and planned `infer` mode.
+The front end of the compiler [ffc](https://github.com/lazy-fortran/ffc). It reads Fortran 2023 in free form and builds the tree of the program.
+Names, types and checks cover [Core](https://github.com/lazy-fortran/standard/blob/main/docs/core.md) so far, everything else is rejected.
+It is written in Core itself, so F1 of [FortOS](https://github.com/lazy-fortran/fortos) translates it as well as gfortran, Flang and LFortran.
 
-A Fortran frontend that transforms Lazy Fortran to standard-conforming
-Fortran and exposes AST/tooling APIs for downstream tools.
+[ROADMAP.md](ROADMAP.md) gives the next steps. The first front end with its analysis, tools interface and Lazy Fortran is the tag
+[`old-compiler`](https://github.com/lazy-fortran/fortfront/tree/old-compiler). fo, fluff and fortad use it until this one can replace it.
 
-FortFront is not a complete compiler backend. It does not emit backend IR,
-objects, or executables. Compiler work belongs in downstream drivers such as
-[ffc](https://github.com/lazy-fortran/ffc), which consumes FortFront through
-compiler-facing APIs and lowers the supported subset to native code.
+| File | Task |
+|---|---|
+| `buffers.f90`, `names.f90` | growing texts, table of names. Also used by the C mode of ffc |
+| `fortran_tokens.f90` | characters to tokens and statements |
+| `tree.f90` | the nodes: rule, token, parts |
+| `expressions.f90` | expressions and variables, by precedence |
+| `syntax.f90` | the parser. It follows the rules and knows no statement by itself |
+| `syntax_rules.f90` | the rules, a generated file |
+| `make_syntax_rules.f90` | makes it from the two tables below |
+| `front_end.f90` | input to tree |
+| `messages.f90` | line, reason and text of a mistake |
+| `symbols.f90` | types, names and scopes |
+| `intrinsics.f90` | table of the intrinsic procedures |
+| `expression_types.f90` | names, types and constant values in expressions |
+| `declarations.f90` | specification parts and interfaces |
+| `program_units.f90` | modules, programs, procedures and the checks of statements |
+| `fortran_to_tree.f90`, `check_fortran.f90` | programs for the tests: the tree, the first mistake |
 
-## Features
-
-- Pipeline of lexing, parsing, semantic analysis and standard Fortran emission
-- Lazy Fortran to standard Fortran conversion with type inference
-- Semantic checks such as duplicate local declarations, type/entity name
-  collisions, assignments to named constants and mismatched closing construct
-  names, while preserving legal shadowing
-- CLI and library APIs for scripting, pipelines and embedding in other tools
-
-Current limits:
-
-- Cross-file inference and specialization are not implemented here.
-- The C API is a small validation/status bridge, not a full AST or semantic API.
-- Nested internal procedures and some newer/legacy Fortran constructs remain
-  unsupported.
-- Fortran 2023 conditional expressions and conditional arguments are diagnosed
-  as unsupported.
-
-## Lazy Fortran vs Standard Fortran
-
-Lazy Fortran omits boilerplate that fortfront infers automatically:
-
-- **Type declarations**: `x = 5` becomes `integer :: x`
-- **Function return types**: inferred from usage
-- **Array bounds**: automatic shape inference for allocatables
-- **Program structure**: wraps bare statements in `program main ... end program`
-
-Example:
-```fortran
-! input.lf
-function add(a, b)
-    result = a + b
-end function
-x = add(5, 3)
-```
-
-## Build and run
+The rules come from [`syntax/fortran-2023.txt`](https://github.com/lazy-fortran/standard/blob/main/syntax/fortran-2023.txt),
+the table of all syntax rules of the standard. `syntax_changes.txt` holds the few places where a parser needs another form, with the reason.
+A new statement is a new line in one of the tables, then `make syntax-rules`.
 
 ```sh
-fpm build
-fpm run --target fortfront -- input.lf > output.f90
-echo "x = 5" | fpm run --target fortfront > output.f90
+make -j test                                        # needs FortOS and the standard beside FortFront
+make test-front-end PROGRAM_FOLDERS=FOLDER             # every program there that gfortran accepts has to be read
 ```
 
-### Options
-- `-h, --help` Show help
-- `-v, --version` Show version
-- `--infer` Infer mode (default): accepts top-level statements and infers missing structure
-- `--std=lf`, `--std lf` Strict mode: require explicit `program`/`module`/procedure units (rejects bare statements)
-- `--trace[=on|off]` Enable/disable tracing
-- `--trace-file <path>` Trace output path
-- `--` End of options (for filenames starting with `-`)
+The parser reads 7,368 of 7,371 valid integration programs of LFortran and 5,280 of 5,292 of gfortran.
+[test/programs](test/programs) is a collection of 1,916 small valid programs, sorted by area, for this parser and for ffc. [`test/unread.txt`](test/unread.txt) has the reasons for the others. It reads 800,000 lines per second.
 
-## Library API
+## License
 
-FortFront provides a modular API for integration into downstream tools such as
-linters and formatters. Compiler drivers should use `fortfront_compiler`; more
-specialized semantic query helpers are still a roadmap item.
-
-- `fortfront_lexer` - Tokenization and lexical analysis
-- `fortfront_ast` - AST node types and traversal utilities
-- `fortfront_semantic` - Type inference and semantic validation
-- `fortfront_transform` - High-level transformation pipeline
-- `fortfront_tooling` - Convenience functions for tool developers
-- `fortfront_compiler` - Compiler-facing parse and semantic result API
-
-See [docs/guides/LIBRARY_USAGE.md](docs/guides/LIBRARY_USAGE.md) for worked examples.
-
-## Related projects
-
-- [ffc](https://github.com/lazy-fortran/ffc): compiler driver that lowers the fortfront AST to native code
-- [fluff](https://github.com/lazy-fortran/fluff): linter and formatter built on fortfront
-- [fortrun](https://github.com/lazy-fortran/fortrun): experimental build/run helper (on hold)
-
-See [support and limitations](docs/STATUS.md), the [documentation index](docs/README.md),
-[contribution guide](CONTRIBUTING.md) and [changelog](CHANGELOG.md).
-FortFront is released under the MIT licence, see [LICENSE](LICENSE). Some test programs in `examples/f90` come from GCC and are under the GPL, see [examples/GCC_TESTS.md](examples/GCC_TESTS.md).
-
-## Citation
-
-Cite fortfront through its Zenodo record,
-[doi:10.5281/zenodo.24223531](https://doi.org/10.5281/zenodo.24223531), which
-always resolves to the latest release; release 0.2.0 is
-[doi:10.5281/zenodo.24223532](https://doi.org/10.5281/zenodo.24223532).
-[CITATION.cff](CITATION.cff) holds the full citation metadata.
+MIT, see [LICENSE](LICENSE). To cite FortFront, use its [Zenodo record](https://doi.org/10.5281/zenodo.24223531).

@@ -1,0 +1,992 @@
+--- program: allocatable rank3 6
+program main
+  implicit none
+  integer, target :: values(2,2,2,2)
+  integer, pointer :: a(:,:,:,:)
+  values = 3
+  a => values
+  a(2,2,2,2) = 9
+  print *, size(a), a(1,1,1,1), values(2,2,2,2)
+  nullify(a)
+  print *, associated(a)
+end program main
+--- program: allocatable rank3 7
+program main
+  integer, allocatable, target :: a(:,:,:,:)
+  integer, pointer :: p(:,:,:,:)
+  allocate(a(2,2,2,2))
+  a = 3
+  p => a
+  p(2,1,2,1) = 8
+  print *, sum(a), a(2,1,2,1), size(p)
+end program main
+--- program: array section descriptor 6
+program main
+  integer, target :: a(4)
+  integer, pointer :: p(:)
+  a = [10, 20, 30, 40]
+  p => a
+  call inspect(p)
+contains
+  subroutine inspect(v)
+    integer, intent(in) :: v(:)
+    print *, size(v), v
+  end subroutine inspect
+end program main
+--- part: associate selector facts
+module associate_selector_facts
+    implicit none
+
+    type :: payload_t
+        integer :: value
+    end type payload_t
+
+    type :: item_t
+        type(payload_t) :: payload
+        integer, allocatable :: values(:)
+        integer, pointer :: pointer_values(:)
+    end type item_t
+
+contains
+
+    subroutine exercise(item, items, value)
+        type(item_t), intent(inout) :: item
+        type(item_t), intent(inout) :: items(:)
+        integer, intent(in) :: value
+
+        associate (component => items(1)%payload, &
+                   element => items(1)%values, &
+                   pointer => item%pointer_values, &
+                   expression => value + 1)
+            component%value = value
+            element = [value]
+            pointer = [value]
+            print *, expression
+        end associate
+    end subroutine exercise
+
+end module associate_selector_facts
+--- program: assumed shape section 2
+program main
+integer, target :: a(8)
+a = [10,20,30,40,50,60,70,80]
+call touch(a(8:2:-2))
+print *, a
+contains
+subroutine touch(v)
+integer, target, intent(inout) :: v(:)
+integer, pointer :: p(:)
+p => v
+print *, p(1), p(2), p(3), p(4)
+p(2) = 99
+print *, v(2)
+end subroutine touch
+end program main
+--- program: attribute conflicts corrected
+module attribute_conflicts_corrected_mod
+    implicit none
+
+    integer, public :: shared_counter = 0
+    integer, parameter :: limit = 4
+    integer, save :: counter = 0
+    integer, protected :: buffer = 0
+    real, allocatable :: pool(:)
+    real, contiguous, pointer :: view(:) => null()
+end module attribute_conflicts_corrected_mod
+
+program attribute_conflicts_corrected
+    use attribute_conflicts_corrected_mod, only: limit, counter, buffer, &
+        shared_counter
+    implicit none
+
+    print *, limit, counter, buffer, shared_counter
+end program attribute_conflicts_corrected
+--- program: compiler expression queries
+program expression_queries
+    implicit none
+
+    type :: box_t
+        integer :: value
+    end type box_t
+
+    integer, target :: values(5)
+    integer, target :: scalar_target
+    integer, pointer :: ptr
+    integer :: selected(3)
+    integer :: bounded(2:6)
+    type(box_t) :: box
+
+    selected = [integer :: 1, 2, 3]
+    selected = values(1:5:2)
+    box%value = selected(1)
+    ptr => scalar_target
+    nullify (ptr)
+contains
+    subroutine consume(items)
+        integer :: items(*)
+    end subroutine consume
+end program expression_queries
+--- program: corpus gaps 609 3
+program main
+  integer, pointer :: res
+  allocate (res)
+  res = 42
+  stop res
+end program main
+--- program: defined operator query
+module defined_operator_query_fixture
+    implicit none
+
+    type :: vector_t
+        real(8) :: x, y
+    end type vector_t
+
+    type(vector_t), save :: global_vector
+
+    interface operator(.plus.)
+        module procedure add_vector, add_vector_scalar
+    end interface
+
+    interface operator(.neg.)
+        module procedure negate_vector
+    end interface
+
+contains
+
+    function add_vector(left, right) result(value)
+        type(vector_t), intent(in) :: left, right
+        type(vector_t) :: value
+
+        value%x = left%x + right%x
+        value%y = left%y + right%y
+    end function add_vector
+
+    function add_vector_scalar(left, right) result(value)
+        type(vector_t), intent(in) :: left
+        real(8), intent(in) :: right
+        type(vector_t) :: value
+
+        value%x = left%x + right
+        value%y = left%y + right
+    end function add_vector_scalar
+
+    function negate_vector(value) result(negated)
+        type(vector_t), intent(in) :: value
+        type(vector_t) :: negated
+
+        negated%x = -value%x
+        negated%y = -value%y
+    end function negate_vector
+
+end module defined_operator_query_fixture
+
+program defined_operator_query_driver
+    use defined_operator_query_fixture, only: vector_t, global_vector, &
+        operator(.plus.), operator(.neg.)
+    implicit none
+
+    type(vector_t) :: left, right
+    type(vector_t), target :: target_left
+    type(vector_t), pointer :: pointer_vector
+    type(vector_t) :: result, unary_input
+
+    left = vector_t(1.0d0, 2.0d0)
+    right = vector_t(3.0d0, 4.0d0)
+    global_vector = vector_t(5.0d0, 6.0d0)
+    unary_input = vector_t(7.0d0, 8.0d0)
+    target_left = vector_t(9.0d0, 10.0d0)
+    pointer_vector => target_left
+    result = left .plus. right
+    result = global_vector .plus. right
+    result = pointer_vector .plus. right
+    result = .neg. unary_input
+    print *, result%x, result%y
+end program defined_operator_query_driver
+--- program: derived pointer component
+program main
+type box_t
+integer, pointer :: p
+end type box_t
+type(box_t) :: b
+integer, target :: t
+t = 5
+b%p => t
+if (.not. associated(b%p)) stop 1
+b%p = 42
+nullify(b%p)
+if (associated(b%p)) stop 2
+stop t
+end program main
+--- program: derived pointer component 2
+program main
+type box_t
+integer, pointer :: p
+end type box_t
+type(box_t) :: b
+integer, target :: t
+b%p => t
+t = 9
+stop b%p
+end program main
+--- program: derived pointer component 3
+program main
+type box_t
+integer, pointer :: p
+end type box_t
+type(box_t) :: b, c
+integer, target :: t
+t = 1
+b%p => t
+c = b
+c%p = 33
+stop t
+end program main
+--- program: pointer
+! Minimal reproducer for issue #1348: Pointer assignment operator => becomes = >
+program test_pointer
+    implicit none
+    integer, target :: x
+    integer, pointer :: p
+
+    x = 42
+    p => x
+    print *, p
+end program test_pointer
+--- program: target attribute
+module target_attribute_module
+    implicit none
+    private
+
+    public :: Array, array_init, test_target_attribute
+
+    type :: Array
+        real, allocatable :: values(:)
+    end type Array
+
+contains
+
+    subroutine array_init(this, n)
+        type(Array), target, intent(inout) :: this
+        integer, intent(in) :: n
+        allocate (this%values(n))
+    end subroutine array_init
+
+    subroutine pointer_association_test(arr_target, arr_ptr)
+        type(Array), target, intent(inout) :: arr_target
+        type(Array), pointer, intent(out) :: arr_ptr
+        arr_ptr => arr_target
+    end subroutine pointer_association_test
+
+    subroutine test_target_attribute()
+        type(Array) :: my_array
+        type(Array), pointer :: array_ptr
+
+        call array_init(my_array, 5)
+        my_array%values = [1.0, 2.0, 3.0, 4.0, 5.0]
+
+        call pointer_association_test(my_array, array_ptr)
+
+        if (associated(array_ptr)) then
+            print *, "Pointer association successful"
+            print *, "First value:", array_ptr%values(1)
+        end if
+    end subroutine test_target_attribute
+
+end module target_attribute_module
+
+program test_target
+    use target_attribute_module
+    implicit none
+
+    call test_target_attribute()
+
+end program test_target
+--- program: target attribute 2
+program issue_1959_target_attribute
+    implicit none
+    integer, target :: x, y
+    integer, pointer :: p
+
+    x = 10
+    y = 20
+    p => x
+end program issue_1959_target_attribute
+--- program: pointer assignment if
+program issue_1960_pointer_assignment_if
+    implicit none
+    integer, pointer :: p
+    integer, target :: values(2)
+
+    if (.not. associated(p)) then
+        p => values(1)
+        print *, 'p is now null'
+    end if
+end program issue_1960_pointer_assignment_if
+--- program: data variable in allocate
+! Test for issue #2419 - parser incorrectly treats variable named data
+! as DATA statement keyword inside allocate() statement
+program test_data_variable
+    implicit none
+    type :: foo
+        integer, pointer :: a => null()
+    end type foo
+    type(foo), allocatable :: data(:,:)
+
+    ! This should parse correctly - data is a variable name, not DATA statement
+    allocate(data(1:1, 1))
+
+    deallocate(data)
+end program test_data_variable
+--- program: data null intrinsic
+program issue_2495_data_null_intrinsic
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    integer, pointer :: ptr1 => null()
+    real(dp), pointer :: ptr2
+    data ptr2 /null()/
+    if (associated(ptr1)) error stop 'ptr1 should be null'
+    if (associated(ptr2)) error stop 'ptr2 should be null'
+    print *, 'PASS: DATA with null() works correctly'
+end program issue_2495_data_null_intrinsic
+--- program: nullify basic
+program test_nullify_basic
+    implicit none
+    integer, pointer :: ptr1, ptr2
+
+    nullify (ptr1, ptr2)
+    print *, 'Done'
+end program test_nullify_basic
+--- program: nullify in if block
+program test_nullify_if
+    implicit none
+    integer, pointer :: ptr
+    logical :: reset
+
+    reset = .true.
+    if (reset) then
+        nullify (ptr)
+    end if
+end program test_nullify_if
+--- program: operand aliasing
+program al
+  implicit none
+  integer, target :: a(3,3)
+  logical :: p(4), q(4)
+  integer :: i
+  a = reshape([(i, i = 1, 9)], [3, 3])
+  call views(a)
+  p = [.true., .false., .true., .false.]
+  q = [.true., .true., .false., .false.]
+  print *, count(p .eqv. q), count(p .neqv. q)
+contains
+  subroutine views(x)
+    integer, intent(inout), target :: x(:,:)
+    integer, pointer :: r(:,:), c(:)
+    r => x
+    c => x(:, 3)
+    print *, r(1, 2), r(3, 3), c
+  end subroutine views
+end program al
+--- program: pointer array
+program main
+integer, target :: t(3)
+integer, pointer :: p(:)
+t = [10, 20, 30]
+p => t
+if (size(p) /= 3) stop 1
+p(2) = 99
+if (t(2) /= 99) stop 2
+stop t(2)
+end program main
+--- program: pointer array descriptor
+program main
+integer, target :: a(8)
+integer, pointer :: p(:), q(:), r(:)
+a = [1, 2, 3, 4, 5, 6, 7, 8]
+p => a
+q => a(2:8:2)
+r => a(8:2:-2)
+print *, p(5), q(1), q(2), q(3), q(4), r(1), r(2), r(3), r(4)
+end program main
+--- program: pointer array descriptor 5
+program main
+integer, target :: a(8)
+integer, pointer :: p(:), q(:)
+a = [1, 2, 3, 4, 5, 6, 7, 8]
+q => a(2:8:2)
+p => q(2:4:2)
+print *, p(1), p(2), size(p)
+end program main
+--- program: pointer array descriptor 7
+program main
+  implicit none
+  logical, target :: a(6)
+  logical, pointer :: p(:)
+  a = (/.true., .false., .true., .false., .true., .false./)
+  p => a(2:6:2)
+  print *, p(1), p(2), p(3)
+  p => a(6:2:-2)
+  print *, p(1), p(2), p(3)
+end program main
+--- program: pointer array rank2
+program main
+integer, target :: t(2, 3)
+integer, pointer :: p(:, :)
+p => t
+p(2, 3) = 99
+stop t(2, 3)
+end program main
+--- program: pointer array rank2 5
+program main
+integer, target :: t(2, 3, 4)
+integer, pointer :: p(:, :, :)
+p => t
+if (size(p) /= 24) stop 1
+if (ubound(p, 1) /= 2 .or. ubound(p, 2) /= 3 .or. ubound(p, 3) /= 4) stop 2
+p(2, 3, 4) = 77
+stop t(2, 3, 4)
+end program main
+--- program: pointer array rank2 6
+program main
+integer, target :: t(2, 3, 4)
+integer, pointer :: p(:, :, :)
+t = reshape([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24], [2, 3, 4])
+p => t(:, :, 2:3)
+if (size(p) /= 12) stop 1
+if (size(p, 1) /= 2 .or. size(p, 2) /= 3 .or. size(p, 3) /= 2) stop 2
+if (p(2, 3, 1) /= 12) stop 3
+p(1, 1, 2) = 99
+stop t(1, 1, 3)
+end program main
+--- program: pointer array rank2 8
+program main
+complex, target :: t(2)
+complex, pointer :: p(:)
+t(1) = (1.0, 2.0)
+t(2) = (3.0, 4.0)
+p => t
+p(2) = (9.0, 8.0)
+print *, t(1)
+print *, t(2)
+end program main
+--- program: pointer derived component rank234
+program main
+type item_t
+integer :: value
+end type item_t
+type box_t
+integer, allocatable :: values(:,:)
+end type box_t
+type(box_t), target :: box
+integer, pointer :: p(:,:)
+integer :: i, j
+allocate(box%values(2,3))
+do j = 1, 3
+do i = 1, 2
+box%values(i,j) = 100*i + 10*j
+end do
+end do
+p => box%values
+p(2,3) = 999
+print *, p(1,1), p(2,3), box%values(2,3)
+end program main
+--- program: pointer derived component rank234 2
+program main
+type item_t
+integer :: value
+end type item_t
+type(item_t), target :: items(2, 2, 2)
+integer, pointer :: p(:,:,:)
+integer :: i, j, k
+do k = 1, 2
+do j = 1, 2
+do i = 1, 2
+items(i,j,k)%value = 100*i + 10*j + k
+end do
+end do
+end do
+p => items%value
+p(2,2,2) = 888
+print *, p(1,1,1), p(2,2,2), items(2,2,2)%value
+end program main
+--- program: pointer derived component rank234 3
+program main
+type item_t
+integer :: value
+end type item_t
+type(item_t), target :: items(2, 1, 2, 2)
+integer, pointer :: p(:,:,:,:)
+integer :: i, j, k, l
+do l = 1, 2
+do k = 1, 2
+do j = 1, 1
+do i = 1, 2
+items(i,j,k,l)%value = 1000*i + 100*j + 10*k + l
+end do
+end do
+end do
+end do
+p => items%value
+p(2,1,2,2) = 777
+print *, p(1,1,1,1), p(2,1,2,2), items(2,1,2,2)%value
+end program main
+--- program: pointer descriptor
+program pd1
+    implicit none
+    integer, target :: a(3) = [1, 2, 3], b(3) = [7, 8, 9], m(2, 3)
+    integer, allocatable, target :: c(:)
+    integer, pointer :: p(:), q(:), r(:, :)
+    integer :: i
+    do i = 1, 2
+        if (i == 2) p => a
+        if (i == 1) p => b
+        print *, p(1), size(p), sum(p)
+    end do
+    print *, associated(p), associated(p, a), associated(p, b)
+    p(2:4) => a
+    print *, lbound(p), ubound(p), p(3)
+    allocate(c(5))
+    c = [10, 20, 30, 40, 50]
+    q => c
+    q = q + 1
+    print *, c
+    m = reshape([1, 2, 3, 4, 5, 6], [2, 3])
+    r => m
+    print *, r(2, 3), size(r, 1), size(r, 2)
+    allocate(p(4))
+    p = 5
+    print *, sum(p), size(p)
+    deallocate(p)
+    nullify(q)
+    print *, associated(q)
+end program
+--- program: pointer descriptor 2
+program pd2
+    implicit none
+    integer, target :: a(10), m(3, 4)
+    integer, pointer :: p(:), q(:, :)
+    integer :: i, j
+    a = [(i, i = 1, 10)]
+    do j = 1, 4
+        do i = 1, 3
+            m(i, j) = 10 * i + j
+        end do
+    end do
+    p => a(2:9:3)
+    print *, size(p), p, sum(p)
+    p = 0
+    print *, a
+    p => m(2, :)
+    print *, p, lbound(p), ubound(p)
+    q => m(1:3:2, 2:4)
+    print *, q(2, 3), size(q, 1), size(q, 2), sum(q)
+    p => a(10:1:-4)
+    print *, p
+end program
+--- program: pointer descriptor 3
+program pd3
+    implicit none
+    integer, target :: a(10)
+    integer, pointer :: p(:)
+    integer :: i
+    a = [(i, i = 1, 10)]
+    p => a(1:10:3)
+    call show_assumed(p)
+    call bump(p)
+    print *, a
+contains
+    subroutine show_assumed(x)
+        integer, intent(in) :: x(:)
+        print *, x, size(x)
+    end subroutine
+    subroutine show_explicit(x, n)
+        integer, intent(in) :: n
+        integer, intent(in) :: x(n)
+        print *, x
+    end subroutine
+    subroutine bump(q)
+        integer, pointer :: q(:)
+        q = q + 100
+    end subroutine
+end program
+--- program: pointer descriptor 5
+program pd7
+    integer, target :: a(6)
+    integer, pointer :: p(:)
+    a = [1, 2, 3, 4, 5, 6]
+    p(2:7) => a
+    p(3:4) = 0
+    print *, a
+    print *, p(7), lbound(p), size(p(5:7))
+end program
+--- program: pointer function result
+program main
+integer, target :: t
+integer, pointer :: p
+t = 5
+p => pick(t)
+if (.not. associated(p)) stop 1
+p = 42
+stop t
+contains
+function pick(x) result(r)
+integer, target, intent(in) :: x
+integer, pointer :: r
+r => x
+end function pick
+end program main
+--- program: pointer function result 2
+program main
+integer, target :: t
+integer, pointer :: p
+t = 9
+p => nulled(t)
+if (associated(p)) stop 1
+p => pick(t)
+if (.not. associated(p)) stop 2
+stop p
+contains
+function nulled(x) result(r)
+integer, target, intent(in) :: x
+integer, pointer :: r
+r => null()
+end function nulled
+function pick(x) result(r)
+integer, target, intent(in) :: x
+integer, pointer :: r
+r => x
+end function pick
+end program main
+--- program: pointer function result 3
+program main
+integer, pointer :: p
+p => make(ll(40))
+if (.not. associated(p)) stop 1
+stop p
+contains
+elemental function ll(i)
+integer, intent(in) :: i
+integer :: ll
+ll = i + 1
+end function ll
+function make(i) result(r)
+integer, intent(in) :: i
+integer, pointer :: r
+allocate (r)
+r = i
+end function make
+end program main
+--- program: pointer intent in target arg
+program main
+integer, target :: t
+t = 42
+call show(t)
+contains
+subroutine show(p)
+integer, pointer, intent(in) :: p
+stop p
+end subroutine show
+end program main
+--- program: pointer intent in target arg 2
+program main
+type :: inner_t
+integer :: value
+end type inner_t
+type(inner_t), target :: x
+x%value = 50
+call expect_pointer(x)
+contains
+subroutine expect_pointer(p)
+type(inner_t), pointer, intent(in) :: p
+stop p%value
+end subroutine expect_pointer
+end program main
+--- program: pointer scalar
+program main
+integer, target :: t
+integer, pointer :: p
+t = 5
+p => t
+p = 42
+if (.not. associated(p)) stop 1
+nullify(p)
+if (associated(p)) stop 2
+stop t
+end program main
+--- program: pointer scalar 2
+program main
+integer, target :: t
+integer, pointer :: p
+p => t
+t = 9
+stop p
+end program main
+--- program: pointer scalar 3
+program main
+integer, target :: i
+pointer :: iptr
+i = 7
+iptr => i
+iptr = 11
+stop i
+end program main
+--- program: pointer scalar kinds
+program main
+real, target :: t
+real, pointer :: p
+t = 4.0
+p => t
+t = 7.0
+if (.not. associated(p)) stop 1
+stop int(p + 0.5)
+end program main
+--- program: pointer scalar kinds 2
+program main
+real, target :: t
+real, pointer :: p
+p => t
+p = 9.0
+stop int(t)
+end program main
+--- program: pointer scalar kinds 3
+program main
+logical, target :: b
+logical, pointer :: lp
+b = .true.
+lp => b
+print *, lp
+end program main
+--- program: pointer section rank4 2
+program main
+  integer, target :: t(2, 2, 2, 2)
+  integer, pointer :: p(:, :, :, :)
+  t = reshape([3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48], [2, 2, 2, 2])
+  p => t(:, :, :, 2:2)
+  p(1, 2, 1, 1) = 999
+  print *, sum(p), p(1, 1, 1, 1), p(1, 2, 1, 1), t(1, 2, 1, 2)
+end program main
+--- program: reject alloc 01 13
+program main
+  integer, target :: a
+  integer, pointer :: p
+  a = 7
+  p => a
+  call foo(p)
+  stop a
+contains
+  subroutine foo(q)
+    integer, pointer, intent(in) :: q
+  end subroutine foo
+end program main
+--- program: reject alloc 01 7
+program main
+  integer, target :: a(3)
+  integer, pointer :: p(:)
+  a = 2
+  p => a
+  stop p(2)
+end program main
+--- program: reject decl 02 10
+program main
+  real, pointer :: x => null()
+  real, pointer :: w => null()
+  x => null(w)
+  if (.not. associated(x)) stop 6
+end program main
+--- program: reject pointer 01 10
+module moda
+contains
+  subroutine foo(b)
+    integer, intent(inout), pointer :: b
+    call bar2p(b)
+  end subroutine foo
+  subroutine bar2p(n)
+    integer, intent(inout), pointer :: n
+    n = 5
+  end subroutine bar2p
+end module moda
+program main
+  use moda
+  integer, target :: t
+  integer, pointer :: q
+  q => t
+  call foo(q)
+  if (t == 5) stop 5
+  stop 1
+end program main
+--- program: reject pointer 01 12
+program main
+  implicit none
+  real, target :: store
+  real, pointer :: dpte1
+  store = 2.0
+  dpte1 => store
+  if (dpte1 > 1.5) stop 2
+  stop 1
+end program main
+--- program: reject pointer 01 14
+program test
+  implicit none
+  real, pointer :: x
+  real, target :: y
+  y = 1.0
+  x => y
+  if (associated(x,y)) stop 6
+  stop 1
+end program test
+--- program: reject pointer 01 16
+module m
+contains
+  subroutine s1(i)
+    integer, pointer :: i
+    i = 4
+  end subroutine s1
+end module m
+program main
+  use m
+  integer, target :: t
+  integer, pointer :: i
+  i => t
+  call s1(i)
+  if (t == 4) stop 4
+  stop 1
+end program main
+--- program: runtime allocation state 3
+program scalar_pointer_branches
+    implicit none
+    integer, pointer :: p, q
+    integer, target :: t1 = 2, t2 = 1
+    integer :: n
+    n = command_argument_count()
+    if (n > 0) then
+        p => t1
+    else
+        p => t2
+    end if
+    if (n == 0) then
+        q => t1
+    else
+        q => t2
+    end if
+    print *, p, q
+    p = 5
+    q = 7
+    print *, t1, t2
+end program scalar_pointer_branches
+--- program: runtime allocation state 4
+program pointer_loop
+    implicit none
+    integer, target :: a(3) = [1, 2, 3], b(3) = [7, 8, 9]
+    integer, pointer :: p(:)
+    integer :: i
+    do i = 1, 2
+        if (i == 2) p => a
+        if (i == 1) p => b
+        print *, p(1)
+    end do
+end program pointer_loop
+--- program: runtime temporaries
+program rt2
+    implicit none
+    integer, allocatable :: a(:)
+    real, allocatable :: x(:,:)
+    integer, target :: t(8)
+    integer, pointer :: p(:)
+    integer :: n
+    n = command_argument_count() + 6
+    allocate(a(n), x(2, n))
+    a = [1, 2, 3, 4, 5, 6]
+    x = 1.5
+    t = [1, 2, 3, 4, 5, 6, 7, 8]
+    p => t
+    print *, count(a > 2), any(a + 1 > 6), all(x > 1.0), count(x * 2.0 > 2.9)
+    print *, any(p(1:3) > 2), count(p(2:7:2) > 3)
+    print *, size(a + 1), sum(a * 2)
+    print *, a + 10
+    print *, x(1, :) + 0.5
+end program
+--- program: scalar pointer
+program main
+integer, target :: i
+integer, pointer :: ip
+real, target :: r
+real, pointer :: rp
+logical, target :: flag
+logical, pointer :: fp
+i = 4
+r = 5.5
+flag = .true.
+ip => i
+rp => r
+fp => flag
+ip = 8
+r = 6.5
+if (.not. fp) stop 1
+if (.not. associated(ip, i)) stop 2
+if (.not. associated(rp, r)) stop 3
+if (.not. associated(fp, flag)) stop 4
+nullify(ip, rp, fp)
+if (associated(ip) .or. associated(rp) .or. associated(fp)) stop 5
+if (.not. flag) stop 6
+stop i + int(r) + 1
+end program main
+--- program: scalar pointer 2
+program main
+integer, target :: value
+value = 3
+call bump(value)
+stop value
+contains
+subroutine bump(target_value)
+integer, target, intent(inout) :: target_value
+integer, pointer :: p
+p => target_value
+p = 9
+end subroutine bump
+end program main
+--- program: scalar pointer 3
+program main
+character(len=3), target :: text
+character(len=3), pointer :: ptext
+text = 'abc'
+ptext => text
+ptext = 'xy'
+if (text /= 'xy ') stop 1
+if (.not. associated(ptext, text)) stop 2
+nullify(ptext)
+if (associated(ptext)) stop 3
+stop len_trim(text)
+end program main
+--- program: scalar pointer 4
+program main
+type :: pair_t
+  integer :: left
+  integer :: right
+end type pair_t
+type(pair_t), target :: value
+type(pair_t), pointer :: pvalue
+type(pair_t) :: copy
+value = pair_t(2, 4)
+pvalue => value
+pvalue%left = 7
+pvalue%right = 3
+if (.not. associated(pvalue, value)) stop 1
+copy = pvalue
+nullify(pvalue)
+if (associated(pvalue)) stop 2
+stop copy%left + copy%right
+end program main
+--- program: target attribute 2
+program main
+  integer, target :: a = 2, b = 1
+  integer, pointer :: p
+  p => a
+  stop p + b
+end program main
+--- program: undefined var recursive type
+program test
+    type :: recursive_type
+        type(recursive_type), pointer :: next
+    end type
+    type(recursive_type) :: node
+end program test

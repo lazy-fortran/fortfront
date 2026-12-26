@@ -1,9 +1,0 @@
-#!/bin/sh
-# Merge-queue check: fo test as the GitHub CI ran it. CI=true lets the
-# distribution tests that rebuild the whole library inside a test skip, as
-# they did on GitHub; they exceed the per-test cap on a cold runner.
-set -eu
-export CI=true
-# gfortran does not make procedures recursive by default, so a recursive call
-# into one without the attribute is undefined unless the check traps it.
-fo test --flag "-fcheck=recursion"

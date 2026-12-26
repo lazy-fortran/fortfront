@@ -1,3 +1,0 @@
-! Issue #1414: Implied DO constructs in IO lost
-integer :: i
-print *, (i, i = 1, 3)

@@ -1,0 +1,960 @@
+--- program: accept reject false 01
+block data bd_l
+  implicit none
+  logical :: lb
+  common /blockl/ lb(2)
+  logical :: la(2)
+  equivalence (la, lb)
+  data la(2) / .false. /
+end
+program main
+  implicit none
+  logical :: la(2)
+  common /blockl/ la
+  if (la(2)) stop 3
+  stop 4
+end program main
+--- program: accept reject false 01 4
+program main
+  implicit none
+35043 format (" ",16X,"COMPUTED: ",22X,1P/26X,F5.4,3X," ",&
+           (23X,F6.2),3X)
+  stop 6
+end program main
+--- program: alternate return
+program main
+    implicit none
+    call s(1, *100, *200)
+    goto 900
+100 print *, 1
+    call s(2, *910, *200)
+    goto 900
+200 print *, 2
+    goto 900
+910 continue
+900 continue
+contains
+    subroutine s(k, *, *)
+        integer, intent(in) :: k
+        if (k == 1) return 1
+        return 2
+    end subroutine s
+end program main
+--- program: alternate return 2
+program main
+    implicit none
+    call s(0, *100, *200)
+    print *, 7
+    goto 900
+100 print *, 1
+    goto 900
+200 print *, 2
+900 continue
+contains
+    subroutine s(k, *, *)
+        integer, intent(in) :: k
+        if (k == 1) return 1
+        if (k == 2) return 2
+        return
+    end subroutine s
+end program main
+--- program: block data
+program p
+  implicit none
+  integer :: global_val
+  common /shared/ global_val
+  print *, global_val
+end program p
+block data init_data
+  implicit none
+  integer :: global_val
+  common /shared/ global_val
+  data global_val /999/
+end block data init_data
+--- program: block data 10
+program p
+  implicit none
+  integer :: x(4)
+  common /blk/ x
+  if (x(1) /= 0) error stop
+  if (x(2) /= 8) error stop
+  if (x(3) /= 0) error stop
+  if (x(4) /= 42) error stop
+  print *, x(1), x(2), x(3), x(4)
+end program p
+block data bd
+  implicit none
+  integer :: x(4)
+  common /blk/ x
+  data x(2) /8/
+  data x(4) /42/
+end block data bd
+--- program: block data 2
+program p
+  implicit none
+  integer :: a, b
+  real :: x, y
+  common /myblock/ a, b, x, y
+  print *, a, b
+  print *, x, y
+end program p
+block data init_data
+  implicit none
+  integer :: a, b
+  real :: x, y
+  common /myblock/ a, b, x, y
+  data a, b / 10, 20 /
+  data x, y / 3.5, 7.2 /
+end block data init_data
+--- program: block data 3
+program p
+  implicit none
+  integer :: n
+  common /c/ n
+  n = n + 1
+  print *, n
+end program p
+block data bd
+  implicit none
+  integer :: n
+  common /c/ n
+  data n /41/
+end block data bd
+--- program: block data 4
+program p
+  implicit none
+  common /shared/ n
+  integer :: n
+  n = 5
+  call bump()
+  print *, n
+end program p
+subroutine bump()
+  implicit none
+  common /shared/ m
+  integer :: m
+  m = m + 1
+end subroutine
+--- program: block data 5
+program p
+  implicit none
+  integer :: arr(3)
+  common /shared/ arr
+  arr(1) = 10
+  arr(2) = 20
+  arr(3) = 30
+  call show()
+end program p
+subroutine show()
+  implicit none
+  integer :: v(3)
+  common /shared/ v
+  print *, v(1), v(2), v(3)
+end subroutine
+--- program: block data 7
+program p
+  implicit none
+  integer :: i
+  common /shared/ i
+  do i = 1, 5
+  end do
+  print *, i
+end program p
+--- program: block data 8
+program p
+  implicit none
+  integer :: arr(3)
+  common /shared/ arr
+  print *, arr(1), arr(2), arr(3)
+end program p
+block data bd
+  implicit none
+  integer :: arr(3)
+  common /shared/ arr
+  data arr /7, 8, 9/
+end block data bd
+--- program: block data 9
+program p
+  implicit none
+  integer :: v(4)
+  real :: w(2)
+  common /blk/ v, w
+  print *, v(1), v(2), v(3), v(4)
+  print *, w(1), w(2)
+end program p
+block data bd
+  implicit none
+  integer :: v(4)
+  real :: w(2)
+  common /blk/ v, w
+  data v(1:2) /5, 6/
+  data v(3:4) /2*9/
+  data w(1:2) /1.5, 2.5/
+end block data bd
+--- program: common mixed layout
+program main
+  implicit none
+  real(8) :: r8
+  integer :: i1, i2
+  common /data/ r8, i1, i2
+  r8 = 3.14159d0
+  i1 = 42
+  i2 = 99
+  call sub_reordered()
+  print *, "PASS: common_18"
+end program main
+subroutine sub_reordered()
+  implicit none
+  integer :: j1, j2
+  real(8) :: s8
+  common /data/ j1, j2, s8
+  j1 = 1
+  j2 = 2
+  s8 = 1.0d0
+end subroutine sub_reordered
+--- program: common mixed layout 2
+program main
+  implicit none
+  real(8) :: r8
+  integer :: i1, i2
+  common /data/ r8, i1, i2
+  i1 = 7
+  i2 = 8
+  call sub_reordered()
+  print *, i1
+  print *, i2
+end program main
+subroutine sub_reordered()
+  implicit none
+  integer :: j1, j2
+  real(8) :: s8
+  common /data/ j1, j2, s8
+  s8 = 1.0d0
+end subroutine sub_reordered
+--- program: common mixed layout 3
+program main
+  implicit none
+  real(8) :: r8
+  integer :: i1, i2
+  common /data/ r8, i1, i2
+  r8 = 1.0d0
+  call sub_reordered()
+end program main
+subroutine sub_reordered()
+  implicit none
+  integer :: j1, j2
+  real(8) :: s8
+  common /data/ j1, j2, s8
+  print *, j1
+  print *, j2
+end subroutine sub_reordered
+--- program: complex intrinsics 4
+program main
+  use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_is_nan
+  complex :: a
+  complex(8) :: b
+  real :: r
+  real(8) :: s
+  a = cmplx(ieee_value(1.0, ieee_quiet_nan), 0.0)
+  r = abs(a)
+  if (.not. ieee_is_nan(r)) error stop 1
+  b = cmplx(0.0d0, ieee_value(1.0d0, ieee_quiet_nan), 8)
+  s = abs(b)
+  if (.not. ieee_is_nan(s)) error stop 2
+  print *, "all tests passed"
+end program main
+--- program: data implied do zero
+program p
+    implicit none
+    integer :: a(4), i
+    data (a(i), i = 1, 2) / 7, 8 /
+    print *, a
+end program p
+--- program: data implied do zero 2
+program p
+    implicit none
+    real :: arr(3, 3)
+    integer :: i, j
+    data ((arr(i, j), i = 1, j), j = 1, 3) /6 * 1.0/
+    print *, arr
+end program p
+--- program: data implied do zero 3
+program p
+    implicit none
+    integer(1) :: b(4)
+    data b(1) / 5 /
+    print *, b
+end program p
+--- program: data implied do zero 4
+program p
+    implicit none
+    integer :: a(4), i
+    data a(1) / 9 /
+    i = 1
+20  continue
+    print *, a
+    if (i < 2) then
+        i = i + 1
+        goto 20
+    end if
+end program p
+--- program: data multi objects
+! DATA statements with multiple objects should initialize each variable
+program data_multi_objects
+    implicit none
+    integer :: i, j, k
+    real :: x, y
+    data i, j, k / 1, 2, 3 /
+    data x, y / 3.5, 7.2 /
+end program data_multi_objects
+--- program: data multiple sets
+! DATA statements assigning separate scalars in sequence
+program data_multiple_sets
+    implicit none
+    integer :: a, b
+    data a / 1 /, b / 2 /
+    print *, a, b
+end program data_multiple_sets
+--- program: data repeat factor
+block data init
+  integer :: a(8)
+  real :: x(5)
+  double precision :: d(4)
+  logical :: l(3)
+  common /c/ a, x, d, l
+  data a /3*7, 2*0, 2*-1, 9/
+  data x /2*0.0, -0.0, 2*2.5/
+  data d /4*0.25d0/
+  data l /2*.true., .false./
+end block data
+program data_repeat
+  integer :: a(8)
+  real :: x(5)
+  double precision :: d(4)
+  logical :: l(3)
+  common /c/ a, x, d, l
+  real, save :: s(6)
+  data s /4*1.5, 2*0.0/
+  print *, a, x, d, l
+  print *, s, sign(1.0, x(3))
+end program data_repeat
+--- program: data statement
+program main
+  integer :: a, b
+  data a, b /10, 20/
+  print *, a, b
+end program main
+--- program: data statement 10
+program main
+  type :: t
+  end type t
+  type(t) :: y
+  integer :: marker
+  data y /t()/
+  marker = 17
+  print *, marker
+end program main
+--- program: data statement 2
+program main
+  integer :: arr(3)
+  data arr /1, 2, 3/
+  print *, arr(1), arr(2), arr(3)
+end program main
+--- program: data statement 3
+program main
+  integer :: x(2)
+  x = 7
+  data x /4, 5/
+  print *, x(1), x(2)
+end program main
+--- program: data statement 4
+program main
+  real :: coeff(4)
+  integer :: i
+  data (coeff(i), coeff(i+2), i=1,2) /1.0, 2.0, 3.0, 4.0/
+  print *, coeff(1), coeff(2), coeff(3), coeff(4)
+end program main
+--- program: data statement 5
+program main
+  integer :: k
+  data k /z'10'/
+  print *, k
+end program main
+--- program: data statement 6
+program main
+  integer :: arr(6)
+  data arr(1:5:2) /1, 2, 3/
+  data arr(2:4:2) /7, 8/
+  print *, arr(1), arr(2), arr(3), arr(4), arr(5)
+end program main
+--- program: data statement 7
+program main
+  integer :: m(2,3)
+  real :: r(4)
+  data m(1,1:3) /10, 20, 30/
+  data r(2:3) /2*1.5/
+  print *, m(1,1), m(1,2), m(1,3)
+  print *, r(2), r(3)
+end program main
+--- program: data statement 8
+program main
+  integer :: a(4)
+  data a /4*3/
+  print *, a(1), a(2), a(3), a(4)
+end program main
+--- program: data statement 9
+program main
+  type :: inner_t
+    integer :: k
+  end type inner_t
+  type :: outer_t
+    type(inner_t) :: i
+    integer :: j
+  end type outer_t
+  type(outer_t) :: o
+  data o /outer_t(inner_t(3), 4)/
+  print *, o%i%k, o%j
+end program main
+--- program: data statement array literal
+! DATA statement should emit array literal assignment in generated code
+program data_statement_array_literal
+    implicit none
+    integer :: common_array(3)
+    common_array = 0
+    data common_array /1, 2, 3/
+    print *, common_array(1)
+end program data_statement_array_literal
+--- program: data stmt parse
+program data_stmt
+    implicit none
+    integer, dimension(3) :: a
+    data a /1, 2, 3/
+    print *, a
+end program data_stmt
+--- program: equivalence
+program main
+  implicit none
+  integer :: i
+  real :: r
+  equivalence (i, r)
+  i = 42
+  print *, i
+  print *, r
+end program main
+--- program: equivalence 2
+program main
+  implicit none
+  integer :: i
+  real :: r
+  equivalence (i, r)
+  r = 1.0
+  print *, i
+end program main
+--- program: equivalence 3
+module cst
+  implicit none
+  integer, parameter :: np = 3
+end module cst
+program main
+  use cst, only: np
+  implicit none
+  integer :: a(5)
+  real :: r
+  equivalence (a(np), r)
+  a(1) = 0
+  a(3) = 0
+  r = 1.0
+  print *, a(1)
+  print *, a(3)
+end program main
+--- program: equivalence 4
+program main
+  implicit none
+  integer, parameter :: np = 2
+  integer :: a(4)
+  real :: r
+  equivalence (a(np), r)
+  a(2) = 0
+  r = 1.0
+  print *, a(2)
+end program main
+--- program: goto
+program main
+    implicit none
+    integer :: i
+    i = 0
+    goto 100
+    i = 999
+100 continue
+    print *, i
+end program main
+--- program: goto 6
+program main
+    implicit none
+    integer :: i, j
+    real :: x
+    x = 0.0
+    do i = 1, 10
+        do j = 1, 10
+            x = x + 0.5
+            if (i*j > 12) goto 50
+        end do
+    end do
+50  print *, i, j, x
+end program main
+--- program: goto 7
+integer function f(n)
+    integer :: n
+    f = 0
+    if (n < 0) goto 90
+    f = n * 2
+    return
+90  f = -1
+end function f
+subroutine s(a)
+    real :: a, t
+    t = a
+10  if (t > 20.0) goto 20
+    t = t * 3
+    goto 10
+20  print *, t
+end subroutine s
+program main
+    integer :: f
+    print *, f(3), f(-2)
+    call s(2.5)
+end program main
+--- program: ieee inquiry
+program main
+  use, intrinsic :: ieee_arithmetic
+  implicit none
+  real :: x, z, tiny4
+  real(8) :: d, y, nan8, inf8, nz8
+  x = 1.5
+  z = 0.0
+  tiny4 = tiny(1.0) / 4.0
+  d = -2.0d0
+  y = 0.0d0
+  nan8 = ieee_value(1.0d0, ieee_quiet_nan)
+  inf8 = huge(1.0d0)
+  inf8 = inf8 * 10.0d0
+  nz8 = -y
+  print *, ieee_is_finite(x), ieee_is_finite(inf8), ieee_is_finite(nan8)
+  print *, ieee_is_negative(d), ieee_is_negative(nan8), ieee_is_negative(nz8)
+  print *, ieee_is_normal(x), ieee_is_normal(tiny4), ieee_is_normal(z)
+  print *, ieee_signbit(nz8), ieee_signbit(-z), ieee_signbit(x)
+  print *, ieee_unordered(x, x), ieee_unordered(d, nan8)
+  print *, ieee_support_nan(x), ieee_support_inf(d), ieee_support_datatype(x)
+  if (.not. ieee_is_finite(d)) error stop 1
+  if (ieee_is_normal(tiny4)) error stop 2
+end program main
+--- program: implicit dimension data
+subroutine gamo
+  implicit double precision(a-h,o-z)
+  dimension g(2)
+  data g /1.5d0, 2.5d0/
+  if (abs(g(1)-1.5d0) > 1.0d-12) stop 2
+  if (abs(g(2)-2.5d0) > 1.0d-12) stop 3
+  print *, 'PASS'
+end subroutine gamo
+program main
+  call gamo
+end program main
+--- program: implicit typing standard
+program implicit_standard
+  implicit double precision (d)
+  real :: a(3)
+  common /blk/ ncount, total
+  a = 0
+  do i = 1, 3
+    do j = 1, 2
+      a(i) = a(i) + 0.5
+    end do
+  end do
+  ncount = 3
+  total = 2.5
+  dval = 1.0d0 / 3.0d0
+  print *, a, ncount, total
+  print *, dval
+end program implicit_standard
+--- program: goto label
+program demo
+    implicit none
+    integer :: i
+    i = 0
+    10  i = i + 1
+    if (i < 3) goto 10
+    stop
+end program demo
+--- program: block data 2
+program test_blockdata
+    implicit none
+    integer :: global_val
+    common /shared/ global_val
+
+    print *, global_val
+end program test_blockdata
+
+block data init_data
+    implicit none
+    integer :: global_val
+    common /shared/ global_val
+    data global_val /999/
+end block data init_data
+--- program: simple goto
+program test_goto
+    implicit none
+    integer :: i
+
+    i = 0
+    goto 100
+    i = 999
+    100 continue
+    print *, i
+end program test_goto
+--- program: computed goto
+program test_computed_goto
+    implicit none
+    integer :: choice
+
+    choice = 2
+    goto (100, 200, 300), choice
+
+    100 print *, "One"
+    goto 999
+    200 print *, "Two"
+    goto 999
+    300 print *, "Three"
+    999 continue
+end program test_computed_goto
+--- program: computed goto basic
+program test_cgoto
+    implicit none
+    integer :: choice
+    choice = 2
+    goto (100, 200, 300), choice
+    100 print *, "One"
+    goto 999
+    200 print *, "Two"
+    goto 999
+    300 print *, "Three"
+    999 continue
+end program test_cgoto
+--- program: computed goto minimal
+program test
+    goto (10, 20), i
+    10  continue
+    20  continue
+end program
+--- program: equivalence 2
+program test_equivalence
+    implicit none
+    integer :: i
+    real :: r
+    equivalence (i, r)
+
+    i = 42
+    print *, 'i =', i
+    print *, 'r =', r
+
+end program test_equivalence
+--- program: block data after program
+program issue_1900_block_data_after_program
+    implicit none
+    integer :: a, b
+    real :: x, y
+    common /myblock/ a, b, x, y
+
+    print *, a, b
+    print *, x, y
+end program issue_1900_block_data_after_program
+
+block data init_data
+    implicit none
+    integer :: a, b
+    real :: x, y
+    common /myblock/ a, b, x, y
+    data a, b / 10, 20 /
+    data x, y / 3.5, 7.2 /
+end block data init_data
+--- program: entry loses argument declarations
+! Test case for issue #2567: ENTRY statement loses argument declarations
+! This test verifies that procedures with ENTRY statements are NOT
+! incorrectly placed inside a contains block (which is illegal).
+! The function func1 has an ENTRY point func2 with different arguments.
+! Both entry points share the same result variable but take different args.
+
+program test_entry_statement
+    implicit none
+    integer :: result_val
+    integer, external :: func1, func2
+
+    result_val = func1(5)
+    print *, "func1(5) =", result_val
+
+    result_val = func2(3, 4)
+    print *, "func2(3,4) =", result_val
+end program test_entry_statement
+
+function func1(x) result(res)
+    integer, intent(in) :: x
+    integer :: res
+    integer, intent(in) :: a, b
+    res = x * 2
+    return
+    entry func2(a, b) result(res)
+    res = a + b
+end function func1
+--- program: array and loop body lost
+program test_array_loop
+    implicit none
+    real :: data(10)
+    integer :: i
+
+    do i = 1, 10
+        data(i) = real(i)
+    end do
+
+    print *, 'Result:', data(1:5)
+end program test_array_loop
+--- part: entry wrapping
+function scale_value(a) result(res)
+    integer, intent(in) :: a
+    integer :: res
+
+    res = a * 2
+    entry triple_value(a) result(res)
+    res = a * 3
+end function scale_value
+--- program: data implied do
+program issue_2251_data_implied_do
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    real(dp) :: coeff(4)
+    integer :: i
+
+    data (coeff(i), coeff(i + 2), i = 1, 2) / 1.0d0, 2.0d0, 3.0d0, 4.0d0 /
+
+    print *, coeff
+end program issue_2251_data_implied_do
+--- program: identifier common
+program issue_2270_identifier_common
+    implicit none
+    integer :: common
+
+    common = 1
+    print *, common
+end program issue_2270_identifier_common
+--- program: identifier goto
+program issue_2271_identifier_goto
+    implicit none
+    integer :: goto
+
+    goto = 1
+    print *, goto
+end program issue_2271_identifier_goto
+--- program: identifier entry
+program issue_2277_identifier_entry
+    implicit none
+    integer :: entry
+
+    entry = 7
+    print *, entry
+end program issue_2277_identifier_entry
+--- program: data implied do 2
+program test_data_implied_do
+    implicit none
+    real :: arr(3, 3)
+    integer :: i, j
+    data ((arr(i, j), i = 1, j), j = 1, 3) /6 * 1.0/
+    print *, arr
+end program test_data_implied_do
+--- program: data statement 2
+program test_data_stmt
+    implicit none
+    integer :: table(5)
+    data table / 1, 2, 3, 4, 5 /
+    print *, table
+end program test_data_stmt
+--- part: block data 3
+block data init
+    integer :: a, b
+    common /shared/ a, b
+    data a, b /1, 2/
+end block data init
+--- program: common block
+program common_demo
+    implicit none
+    integer :: a, b, c, d
+    common /shared/ a, b
+    common c, d
+end program common_demo
+--- program: common block named block
+program p
+    integer :: x
+    common /block/ x
+    x = 5
+    call q
+end program p
+
+subroutine q
+    integer :: x
+    common /block/ x
+    print *, x
+end subroutine q
+--- program: block data bare end
+block data
+    integer :: x
+    common /c/ x
+    data x /7/
+    end
+    program p
+        integer :: x
+        common /c/ x
+        print *, x
+    end program
+--- program: common block ordering
+program test_common_block
+    implicit none
+    integer :: a, b
+    common /myblock/ a, b
+    a = 10
+    b = 20
+    print *, 'a =', a, 'b =', b
+end program test_common_block
+--- program: reject boz 01 6
+program p
+   type t
+      integer :: a
+   end type
+   type(t) :: x
+   data x /t(1)/
+   print *, x%a
+   stop 0
+end
+--- program: reject storage 01 10
+program main
+  implicit none
+  integer :: i1, i2
+  equivalence(i1,i2)
+  i1 = 9
+  stop i2
+end program main
+--- program: reject storage 01 11
+module m
+  integer :: q
+  common /c/ q
+end module m
+program p
+  use m
+  q = 4
+  stop q
+end program p
+--- program: reject storage 01 12
+program main
+  integer :: x
+  common /com/ x
+  x = 6
+  stop x
+end program main
+--- program: reject storage 01 13
+block data d
+  integer i
+  common /blk/ i
+  data i /1/
+end block data
+program main
+  integer i
+  common /blk/ i
+  stop i
+end program main
+--- program: reject storage 01 8
+program main
+  type mytype2
+    sequence
+    integer :: x
+  end type mytype2
+  type(mytype2) :: t2
+  common /b/ t2
+  t2%x = 5
+  stop t2%x
+end program main
+--- program: reject storage 01 9
+program main
+  real r
+  common /argmnt2/ r
+  block
+    integer :: k
+    save :: k
+    k = 7
+    stop k
+  end block
+end program main
+--- program: runtime format
+program main
+  integer :: n
+  n = 5
+  write(*, 100) n, n + 1
+  print 100, -n, 0
+100 format(i4, ' items', :, i3)
+end program main
+--- program: save attribute 7
+subroutine bump()
+  integer, save :: c
+  data c /10/
+  c = c + 1
+  print *, c
+end subroutine bump
+program main
+  call bump()
+  call bump()
+end program main
+--- program: save attribute 8
+subroutine bump()
+  integer, save :: c(2)
+  data c /5, 6/
+  c(1) = c(1) + 1
+  print *, c(1), c(2)
+end subroutine bump
+program main
+  call bump()
+  call bump()
+end program main
+--- program: subroutine return 2
+module ment
+  implicit none
+contains
+  subroutine scale(x, n)
+    real, intent(inout) :: x
+    integer, intent(in) :: n
+    integer :: k
+    x = x * n
+    return
+  entry shift(x)
+    x = x + 1.0
+  entry report(x)
+    print *, 'x =', x
+  end subroutine scale
+end module ment
+program main
+  use ment
+  implicit none
+  real :: v
+  integer :: m
+  v = 2.0
+  call scale(v, 3)
+  print *, v
+  call shift(v)
+  call report(v)
+  call twice(4, m)
+  print *, m
+  call half(10, m)
+  print *, m
+end program main
+subroutine twice(a, b)
+  integer :: a, b, c
+  b = 2 * a
+  return
+entry half(c, b)
+  b = c / 2
+end subroutine twice

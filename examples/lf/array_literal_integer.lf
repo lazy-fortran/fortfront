@@ -1,3 +1,0 @@
-! Integer array literal should infer integer type
-i = [2, 3, 4]
-print*, i**3

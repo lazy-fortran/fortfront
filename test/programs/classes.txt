@@ -1,0 +1,2961 @@
+--- part: abstract dispatch depth query
+module abstract_dispatch_depth_query
+    implicit none
+
+    type, abstract :: root_t
+    contains
+        procedure(operation_interface), deferred :: operate
+    end type root_t
+
+    type, abstract, extends(root_t) :: middle_t
+    contains
+        procedure, nopass :: helper => middle_helper
+    end type middle_t
+
+    type, abstract, extends(middle_t) :: late_t
+    contains
+        procedure, pass(self) :: operate => late_operate
+    end type late_t
+
+    type, extends(late_t) :: leaf_t
+    end type leaf_t
+
+    type, extends(leaf_t) :: deep_leaf_t
+    end type deep_leaf_t
+
+    type, extends(root_t) :: local_t
+    contains
+        procedure, pass(self) :: operate => local_operate
+    end type local_t
+
+    type :: generic_t
+    contains
+        procedure, nopass :: choose_left
+        procedure, nopass :: choose_right
+        generic :: choose => choose_left, choose_right
+    end type generic_t
+
+    abstract interface
+        subroutine operation_interface(self)
+            import root_t
+            class(root_t), intent(inout) :: self
+        end subroutine operation_interface
+    end interface
+
+contains
+
+    subroutine invoke(self)
+        class(root_t), intent(inout) :: self
+
+        call self%operate()
+    end subroutine invoke
+
+    subroutine middle_helper()
+    end subroutine middle_helper
+
+    subroutine late_operate(self)
+        class(late_t), intent(inout) :: self
+    end subroutine late_operate
+
+    subroutine local_operate(self)
+        class(local_t), intent(inout) :: self
+    end subroutine local_operate
+
+    subroutine choose_left(value)
+        integer, intent(in) :: value
+    end subroutine choose_left
+
+    subroutine choose_right(value)
+        real, intent(in) :: value
+    end subroutine choose_right
+
+end module abstract_dispatch_depth_query
+--- program: abstract dispatch provenance query
+module abstract_dispatch_provenance_query
+    implicit none
+
+    type, abstract :: root_t
+    contains
+        procedure :: work => root_work
+        procedure(run_interface), deferred, pass(self) :: run
+    end type root_t
+
+    type, abstract, extends(root_t) :: middle_t
+    contains
+        procedure :: work => middle_work
+    end type middle_t
+
+    type, extends(middle_t) :: leaf_t
+    contains
+        procedure, pass(self) :: run => leaf_run
+    end type leaf_t
+
+    type :: generic_t
+    contains
+        procedure, nopass :: choose_left
+        procedure, nopass :: choose_right
+        generic :: choose => choose_left, choose_right
+    end type generic_t
+
+    abstract interface
+        subroutine run_interface(self)
+            import root_t
+            class(root_t), intent(inout) :: self
+        end subroutine run_interface
+    end interface
+
+contains
+
+    subroutine invoke(self)
+        class(root_t), intent(inout) :: self
+
+        call self%work()
+        call self%run()
+    end subroutine invoke
+
+    subroutine root_work(self)
+        class(root_t), intent(inout) :: self
+    end subroutine root_work
+
+    subroutine middle_work(self)
+        class(middle_t), intent(inout) :: self
+    end subroutine middle_work
+
+    subroutine leaf_run(self)
+        class(leaf_t), intent(inout) :: self
+    end subroutine leaf_run
+
+    subroutine choose_left(value)
+        integer, intent(in) :: value
+    end subroutine choose_left
+
+    subroutine choose_right(value)
+        real, intent(in) :: value
+    end subroutine choose_right
+
+end module abstract_dispatch_provenance_query
+
+program abstract_dispatch_provenance_runtime
+    use abstract_dispatch_provenance_query, only: leaf_t, invoke
+    implicit none
+
+    type(leaf_t) :: object
+
+    call invoke(object)
+    print *, 'PASS: abstract dispatch provenance runtime'
+end program abstract_dispatch_provenance_runtime
+--- program: abstract dispatch runtime boundary
+module abstract_dispatch_runtime_boundary
+    implicit none
+
+    type, abstract :: root_t
+        integer :: implementation_id = 0
+    contains
+        procedure :: work => root_work
+        procedure(run_interface), deferred, pass(self) :: run
+    end type root_t
+
+    type, abstract, extends(root_t) :: middle_t
+    end type middle_t
+
+    type, extends(middle_t) :: inherited_leaf_t
+    contains
+        procedure, pass(self) :: run => inherited_run
+    end type inherited_leaf_t
+
+    type, extends(root_t) :: override_leaf_t
+    contains
+        procedure, pass(self) :: work => override_work
+        procedure, pass(self) :: run => override_run
+    end type override_leaf_t
+
+    abstract interface
+        subroutine run_interface(self)
+            import root_t
+            class(root_t), intent(inout) :: self
+        end subroutine run_interface
+    end interface
+
+contains
+
+    subroutine dispatch(value)
+        class(root_t), intent(inout) :: value
+
+        select type (value)
+            type is (inherited_leaf_t)
+                call value%work()
+            type is (override_leaf_t)
+                call value%work()
+            class is (middle_t)
+                call value%work()
+        end select
+    end subroutine dispatch
+
+    subroutine root_work(self)
+        class(root_t), intent(inout) :: self
+
+        self%implementation_id = 1
+    end subroutine root_work
+
+    subroutine override_work(self)
+        class(override_leaf_t), intent(inout) :: self
+
+        self%implementation_id = 2
+    end subroutine override_work
+
+    subroutine inherited_run(self)
+        class(inherited_leaf_t), intent(inout) :: self
+    end subroutine inherited_run
+
+    subroutine override_run(self)
+        class(override_leaf_t), intent(inout) :: self
+    end subroutine override_run
+
+end module abstract_dispatch_runtime_boundary
+
+program abstract_dispatch_runtime_boundary_oracle
+    use abstract_dispatch_runtime_boundary, only: inherited_leaf_t, &
+        override_leaf_t, dispatch
+    implicit none
+
+    type(inherited_leaf_t) :: inherited
+    type(override_leaf_t) :: overridden
+
+    call dispatch(inherited)
+    if (inherited%implementation_id /= 1) error stop 1
+
+    call dispatch(overridden)
+    if (overridden%implementation_id /= 2) error stop 2
+end program abstract_dispatch_runtime_boundary_oracle
+--- part: abstract dispatch target query
+module abstract_dispatch_target_query
+    implicit none
+
+    type, abstract :: base_t
+    contains
+        procedure :: work => base_work
+    end type base_t
+
+    type, extends(base_t), abstract :: middle_t
+    contains
+        procedure :: work => middle_work
+    end type middle_t
+
+    type, extends(middle_t) :: leaf_t
+    end type leaf_t
+
+contains
+
+    subroutine base_work(self)
+        class(base_t), intent(inout) :: self
+    end subroutine base_work
+
+    subroutine middle_work(self)
+        class(middle_t), intent(inout) :: self
+    end subroutine middle_work
+
+end module abstract_dispatch_target_query
+--- part: abstract select type dispatch contract
+module abstract_select_type_dispatch_contract
+    implicit none
+
+    type, abstract :: root_t
+    contains
+        procedure :: work => root_work
+        procedure(run_interface), deferred, pass(self) :: run
+    end type root_t
+
+    type, abstract, extends(root_t) :: middle_t
+    contains
+        procedure :: work => middle_work
+    end type middle_t
+
+    type, extends(middle_t) :: leaf_t
+    contains
+        procedure, pass(self) :: run => leaf_run
+    end type leaf_t
+
+    abstract interface
+        subroutine run_interface(self)
+            import root_t
+            class(root_t), intent(inout) :: self
+        end subroutine run_interface
+    end interface
+
+contains
+
+    subroutine dispatch_class(object)
+        class(root_t), intent(inout) :: object
+
+        select type (object)
+            class is (leaf_t)
+                call object%work()
+        end select
+    end subroutine dispatch_class
+
+    subroutine dispatch_type(object)
+        class(root_t), intent(inout) :: object
+
+        select type (object)
+            type is (leaf_t)
+                call object%work()
+        end select
+    end subroutine dispatch_type
+
+    subroutine root_work(self)
+        class(root_t), intent(inout) :: self
+    end subroutine root_work
+
+    subroutine middle_work(self)
+        class(middle_t), intent(inout) :: self
+    end subroutine middle_work
+
+    subroutine leaf_run(self)
+        class(leaf_t), intent(inout) :: self
+    end subroutine leaf_run
+
+end module abstract_select_type_dispatch_contract
+--- part: abstract select type function dispatch
+module abstract_select_type_function_dispatch
+    implicit none
+
+    type, abstract :: root_t
+    contains
+        procedure(evaluate_interface), deferred, pass(self) :: evaluate
+    end type root_t
+
+    type, extends(root_t) :: leaf_t
+    contains
+        procedure, pass(self) :: evaluate => leaf_evaluate
+    end type leaf_t
+
+    class(root_t), allocatable, save :: global_object
+
+    abstract interface
+        pure function evaluate_interface(self, x) result(value)
+            import root_t
+            class(root_t), intent(in) :: self
+            real(8), intent(in) :: x
+            real(8) :: value
+        end function evaluate_interface
+    end interface
+
+contains
+
+    pure function evaluate_selected(object, x) result(value)
+        class(root_t), intent(in) :: object
+        real(8), intent(in) :: x
+        real(8) :: value
+
+        select type (object)
+            type is (leaf_t)
+                value = object%evaluate(x)
+            class default
+                value = object%evaluate(x)
+        end select
+    end function evaluate_selected
+
+    function evaluate_global(x) result(value)
+        real(8), intent(in) :: x
+        real(8) :: value
+
+        select type (global_object)
+            type is (leaf_t)
+                value = global_object%evaluate(x)
+        end select
+    end function evaluate_global
+
+    pure function leaf_evaluate(self, x) result(value)
+        class(leaf_t), intent(in) :: self
+        real(8), intent(in) :: x
+        real(8) :: value
+
+        value = 2.0d0*x
+    end function leaf_evaluate
+
+end module abstract_select_type_function_dispatch
+--- program: accept use generic heuristics 3
+module a_mod
+  implicit none
+  type :: a_type
+    integer :: isize = 1
+  contains
+    procedure :: sizereturn
+  end type a_type
+contains
+  function sizereturn(self)
+    integer :: sizereturn
+    class(a_type) :: self
+    sizereturn = self%isize
+  end function sizereturn
+end module a_mod
+module b_mod
+  implicit none
+  type :: b_type
+    integer :: isize = 2
+  contains
+    procedure :: sizereturn
+  end type b_type
+contains
+  function sizereturn(self)
+    integer :: sizereturn
+    class(b_type) :: self
+    sizereturn = self%isize
+  end function sizereturn
+end module b_mod
+program main
+  use a_mod
+  use b_mod
+  implicit none
+  type(a_type) :: ai
+  type(b_type) :: bi
+  print *, ai%sizereturn()
+  print *, bi%sizereturn()
+end program main
+--- program: assumed shape runtime extent 3
+module m
+  implicit none
+  type :: holder
+    integer :: base
+  contains
+    procedure :: worker => holder_worker
+  end type holder
+contains
+  subroutine holder_worker(this, x, res)
+    class(holder), intent(in) :: this
+    real, intent(in) :: x(:)
+    real, intent(out) :: res
+    res = x(1) + real(this%base)
+  end subroutine holder_worker
+end module m
+program main
+  use m
+  implicit none
+  type(holder) :: h
+  real, allocatable :: x(:)
+  real :: res
+  h%base = 5
+  allocate(x(3))
+  x = [1.0, 2.0, 3.0]
+  call h%worker(x, res)
+  print *, res
+end program main
+--- program: class allocatable dummy
+module class_alloc_m
+  implicit none
+  type :: t
+    integer :: i
+  end type t
+  type, extends(t) :: u
+    integer :: j
+  end type u
+contains
+  subroutine make_u(x)
+    class(t), allocatable :: x
+    allocate (u :: x)
+    x%i = 3
+  end subroutine make_u
+end module class_alloc_m
+program main
+  use class_alloc_m
+  implicit none
+  interface
+    subroutine make_t(x)
+      use class_alloc_m
+      class(t), allocatable :: x
+    end subroutine make_t
+  end interface
+  class(t), allocatable :: a, b
+  call make_u(a)
+  call make_t(b)
+  print *, allocated(a), allocated(b), a%i, b%i
+  select type (a)
+  type is (u)
+    print *, 'a is u'
+  class default
+    print *, 'a is not u'
+  end select
+  select type (b)
+  type is (t)
+    print *, 'b is t'
+  class default
+    print *, 'b is not t'
+  end select
+end program main
+subroutine make_t(x)
+  use class_alloc_m, only: t
+  implicit none
+  class(t), allocatable :: x
+  allocate (t :: x)
+  x%i = 4
+end subroutine make_t
+--- program: class allocatable source 11
+module shapes
+  implicit none
+  type, abstract :: shape
+    integer :: id = 0
+  contains
+    procedure(area_i), deferred :: area
+  end type shape
+  abstract interface
+    real function area_i(s)
+      import :: shape
+      class(shape), intent(in) :: s
+    end function area_i
+  end interface
+  type, extends(shape) :: sq
+    real :: a
+  contains
+    procedure :: area => sq_area
+  end type sq
+  type, extends(shape) :: circ
+    real :: r
+    real, allocatable :: w(:)
+  contains
+    procedure :: area => c_area
+  end type circ
+  type :: box
+    type(circ) :: c
+  end type box
+contains
+  real function sq_area(s)
+    class(sq), intent(in) :: s
+    sq_area = s%a**2
+  end function sq_area
+  real function c_area(s)
+    class(circ), intent(in) :: s
+    c_area = 3.0*s%r**2 + s%w(1) + s%w(2)
+  end function c_area
+  function unit_square() result(q)
+    type(sq) :: q
+    q%id = 7
+    q%a = 1.0
+  end function unit_square
+end module shapes
+program main
+  use shapes
+  implicit none
+  class(shape), allocatable :: s
+  type(box) :: b
+  allocate(s, source=sq(1, 2.0))
+  print *, s%id, s%area()
+  deallocate(s)
+  allocate(s, source=unit_square())
+  print *, s%id, s%area()
+  deallocate(s)
+  b%c%id = 3
+  b%c%r = 1.0
+  b%c%w = [0.5, 0.25]
+  allocate(s, source=b%c)
+  b%c%w(1) = 100.0
+  print *, s%id, s%area()
+  deallocate(s)
+  allocate(s, mold=sq(0, 0.0))
+  select type (s)
+  type is (sq)
+    print *, "mold gives sq"
+  end select
+end program main
+--- program: class allocatable source 8
+module m
+  implicit none
+  type :: base_t
+    integer :: x
+  contains
+    final :: base_final
+  end type base_t
+contains
+  subroutine base_final(self)
+    type(base_t), intent(inout) :: self
+    print *, 777
+  end subroutine base_final
+  subroutine run()
+    class(base_t), allocatable :: p
+    type(base_t) :: b
+    b%x = 1
+    allocate(p, source=b)
+    deallocate(p)
+    print *, 5
+  end subroutine run
+end module m
+program main
+  use m
+  implicit none
+  call run()
+  print *, 6
+end program main
+--- program: class pointer dispatch
+module dispatch_m
+  type :: base_t
+  contains
+    procedure :: value => base_value
+  end type base_t
+  type, extends(base_t) :: child_t
+  contains
+    procedure :: value => child_value
+  end type child_t
+contains
+  integer function base_value(self)
+    class(base_t), intent(in) :: self
+    base_value = 1
+  end function base_value
+  integer function child_value(self)
+    class(child_t), intent(in) :: self
+    child_value = 42
+  end function child_value
+end module dispatch_m
+program main
+  use dispatch_m
+  class(base_t), pointer :: p
+  nullify(p)
+  if (associated(p)) stop 1
+  allocate(child_t :: p)
+  if (.not. associated(p)) stop 2
+  if (p%value() /= 42) stop 3
+  print *, "class pointer dispatch ok"
+end program main
+--- program: class pointer dispatch 2
+module borrowed_m
+  type :: base_t
+  contains
+    procedure :: speak => base_speak
+  end type base_t
+  type, extends(base_t) :: child_t
+  contains
+    procedure :: speak => child_speak
+  end type child_t
+contains
+  subroutine base_speak(self)
+    class(base_t), intent(in) :: self
+    print *, 1
+  end subroutine base_speak
+  subroutine child_speak(self)
+    class(child_t), intent(in) :: self
+    print *, 42
+  end subroutine child_speak
+  subroutine run(self)
+    class(base_t), intent(in) :: self
+    call self%speak()
+  end subroutine run
+end module borrowed_m
+program main
+  use borrowed_m
+  type(child_t) :: value
+  call run(value)
+end program main
+--- program: class scalar identity 4
+module m
+  implicit none
+  type :: base_t
+    integer :: x
+  contains
+    procedure :: show => base_show
+  end type base_t
+  type, extends(base_t) :: ext_t
+    integer :: y
+  end type ext_t
+contains
+  subroutine base_show(self)
+    class(base_t), intent(in) :: self
+    print *, self%x
+  end subroutine base_show
+end module m
+program main
+  use m
+  implicit none
+  type(ext_t) :: e
+  e%x = 21
+  e%y = 22
+  call e%show()
+end program main
+--- program: class star assumed shape
+module probe_m
+  implicit none
+contains
+  subroutine inspect(values)
+    class(*), intent(in) :: values(:)
+    select type (items => values)
+    type is (integer)
+      print *, size(items), items(1), items(2), items(3)
+    class default
+      print *, -1
+    end select
+  end subroutine inspect
+end module probe_m
+program probe_class_star_array
+  use probe_m
+  implicit none
+  integer :: values(3)
+  values = [4, 7, 9]
+  call inspect(values)
+end program probe_class_star_array
+--- program: class star assumed shape 2
+module probe_real8_m
+  implicit none
+contains
+  subroutine inspect(values)
+    class(*), intent(in) :: values(:)
+    select type (items => values)
+    type is (real(8))
+      print *, size(items), items(1), items(2), items(3)
+    class default
+      print *, -1.0d0
+    end select
+  end subroutine inspect
+end module probe_real8_m
+program probe_class_star_real8
+  use probe_real8_m
+  implicit none
+  real(8) :: values(3)
+  values = [1.25d0, -2.5d0, 9.0d0]
+  call inspect(values)
+end program probe_class_star_real8
+--- program: class star rank2 assumed shape
+module rank2_integer_m
+  implicit none
+contains
+  subroutine inspect(values)
+    class(*), intent(in) :: values(:,:)
+    select type (items => values)
+    type is (integer)
+      print *, size(items,1), size(items,2), size(items)
+      print *, items(1,1), items(2,1), items(1,3), items(2,3)
+    class default
+      print *, -1
+    end select
+  end subroutine inspect
+end module rank2_integer_m
+program rank2_integer_main
+  use rank2_integer_m
+  implicit none
+  integer :: values(2,3)
+  values(1,1) = 11
+  values(2,1) = 21
+  values(1,2) = 12
+  values(2,2) = 22
+  values(1,3) = 13
+  values(2,3) = 23
+  call inspect(values)
+end program rank2_integer_main
+--- program: class star rank2 assumed shape 2
+module rank2_real8_m
+  implicit none
+contains
+  subroutine inspect(values)
+    class(*), intent(in) :: values(:,:)
+    select type (items => values)
+    type is (real(8))
+      print *, size(items,1), size(items,2)
+      print *, items(1,1), items(2,2), items(1,3)
+    class default
+      print *, -1.0d0
+    end select
+  end subroutine inspect
+end module rank2_real8_m
+program rank2_real8_main
+  use rank2_real8_m
+  implicit none
+  real(8) :: values(2,3)
+  values(1,1) = 1.25d0
+  values(2,1) = -2.5d0
+  values(1,2) = 3.75d0
+  values(2,2) = 4.5d0
+  values(1,3) = 5.0d0
+  values(2,3) = 6.25d0
+  call inspect(values)
+end program rank2_real8_main
+--- program: class star rank2 assumed shape 3
+program real4_constructor_main
+  implicit none
+  call inspect([real :: 1.0, 2.0, 3.0])
+contains
+  subroutine inspect(values)
+    class(*), intent(in) :: values(:)
+    select type (items => values)
+    type is (real)
+      print *, size(items), items(1), items(2), items(3)
+    class default
+      print *, -1
+    end select
+  end subroutine inspect
+end program real4_constructor_main
+--- program: class star rank2 assumed shape 4
+program real_kind_dispatch_main
+  implicit none
+  real :: single(2,2)
+  real(8) :: double(2,2)
+  single(1,1) = 1.25
+  single(2,1) = -2.5
+  single(1,2) = 7.5
+  single(2,2) = 8.25
+  double(1,1) = 3.5d0
+  double(2,1) = -4.75d0
+  double(1,2) = 6.125d0
+  double(2,2) = 9.25d0
+  call inspect(single)
+  call inspect(double)
+contains
+  subroutine inspect(values)
+    class(*), intent(in) :: values(:,:)
+    select type (items => values)
+    type is (real)
+      print *, 4, size(items,1), size(items,2), items(1,1), items(2,2)
+    type is (real(8))
+      print *, 8, size(items,1), size(items,2), items(1,1), items(2,2)
+    class default
+      print *, -1
+    end select
+  end subroutine inspect
+end program real_kind_dispatch_main
+--- program: class star rank2 assumed shape 5
+program real4_rank3_rank4_main
+  implicit none
+  real :: values3(2,3,2), values4(2,3,2,2)
+  values3(1,1,1) = 1.25
+  values3(2,2,1) = -2.5
+  values3(1,3,2) = 3.75
+  values4(1,1,1,1) = 4.25
+  values4(2,2,1,2) = -5.5
+  values4(1,3,2,2) = 6.75
+  call inspect3(values3)
+  call inspect4(values4)
+contains
+  subroutine inspect3(values)
+    class(*), intent(in) :: values(:,:,:)
+    select type (items => values)
+    type is (real)
+      print *, 3, size(items,1), size(items,2), size(items,3), size(items)
+      print *, items(1,1,1), items(2,2,1), items(1,3,2)
+    class default
+      print *, -1
+    end select
+  end subroutine inspect3
+  subroutine inspect4(values)
+    class(*), intent(in) :: values(:,:,:,:)
+    select type (items => values)
+    type is (real)
+      print *, 4, size(items,1), size(items,2), size(items,3), size(items,4), size(items)
+      print *, items(1,1,1,1), items(2,2,1,2), items(1,3,2,2)
+    class default
+      print *, -1
+    end select
+  end subroutine inspect4
+end program real4_rank3_rank4_main
+--- program: class star rank2 assumed shape 6
+module rank3_integer_m
+  implicit none
+contains
+  subroutine inspect(values)
+    class(*), intent(in) :: values(:,:,:)
+    select type (items => values)
+    type is (integer)
+      print *, size(items,1), size(items,2), size(items,3), size(items)
+      print *, items(1,1,1), items(2,1,2), items(1,2,2)
+    class default
+      print *, -1
+    end select
+  end subroutine inspect
+end module rank3_integer_m
+program rank3_integer_main
+  use rank3_integer_m
+  implicit none
+  integer :: values(2,2,2)
+  values = reshape([11, 21, 12, 22, 13, 23, 14, 24], [2,2,2])
+  call inspect(values)
+end program rank3_integer_main
+--- program: class star rank2 assumed shape 7
+module rank4_integer_m
+  implicit none
+contains
+  subroutine inspect(values)
+    class(*), intent(in) :: values(:,:,:,:)
+    select type (items => values)
+    type is (integer)
+      print *, size(items,1), size(items,2), size(items,3), size(items,4), size(items)
+      print *, items(1,1,1,1), items(2,1,1,2), items(1,2,2,2)
+    class default
+      print *, -1
+    end select
+  end subroutine inspect
+end module rank4_integer_m
+program rank4_integer_main
+  use rank4_integer_m
+  implicit none
+  integer :: values(2,2,2,2)
+  values(1,1,1,1) = 11
+  values(2,1,1,2) = 42
+  values(1,2,2,2) = 33
+  call inspect(values)
+end program rank4_integer_main
+--- part: component storage rank2
+module component_storage_rank2
+    implicit none
+
+    type :: payload_t
+        integer :: value
+    end type payload_t
+
+    type :: item_t
+        type(payload_t) :: payload
+        class(payload_t), allocatable :: owner
+    end type item_t
+
+contains
+
+    subroutine exercise(items, i, j)
+        type(item_t), intent(inout) :: items(:, :)
+        integer, intent(in) :: i, j
+
+        items(i, j)%payload%value = i + j
+        items(:, :)%payload%value = 0
+        allocate (items(i, j)%owner, source=items(i, j)%payload)
+    end subroutine exercise
+
+end module component_storage_rank2
+--- program: deferred char 31
+module m
+  implicit none
+  type :: state_t
+    integer :: state = 0
+  end type state_t
+  type, extends(state_t) :: child_t
+  end type child_t
+contains
+  function message(this) result(msg)
+    class(child_t), intent(in) :: this
+    character(len=:), allocatable :: msg
+    if (this%state == 0) then
+      msg = "ok"
+    else
+      msg = "error"
+    end if
+  end function message
+end module m
+program main
+  use m
+  type(child_t) :: c
+  character(len=:), allocatable :: msg
+  c%state = 0
+  msg = message(c)
+  print *, msg
+  c%state = 1
+  msg = message(c)
+  print *, msg
+end program main
+--- program: derived constructor 6
+program main
+  type :: base
+    integer :: a
+  end type base
+  type, extends(base) :: derived
+    integer :: b
+  end type derived
+  type, extends(derived) :: derived2
+    integer :: c
+    integer :: d
+  end type derived2
+  type(derived2) :: x
+  x = derived2(1, 2, 3, 4)
+  if (x%a /= 1) error stop
+  if (x%b /= 2) error stop
+  if (x%c /= 3) error stop
+  stop x%d
+end program main
+--- program: derived constructor 9
+module m
+  implicit none
+  type :: shape
+  end type shape
+  type, extends(shape) :: sq
+    real :: a
+    integer :: n = 2
+  end type sq
+end module m
+program main
+  use m
+  implicit none
+  type(sq) :: t, u
+  t = sq(3.0)
+  u = sq(n=5, a=1.5)
+  print *, t%a, t%n, u%a, u%n
+end program main
+--- program: derived empty type 2
+module m
+  implicit none
+  type :: greeter_t
+  contains
+    procedure :: value => greeter_value
+  end type greeter_t
+contains
+  integer function greeter_value(self)
+    class(greeter_t), intent(in) :: self
+    greeter_value = 9
+  end function greeter_value
+end module m
+program main
+  use m
+  implicit none
+  type(greeter_t) :: g
+  stop g%value()
+end program main
+--- program: derived empty type 3
+program main
+  type :: base_t
+  end type base_t
+  type, extends(base_t) :: child_t
+    integer :: code
+  end type child_t
+  type(child_t) :: c
+  c%code = 5
+  stop c%code
+end program main
+--- program: derived type 10
+program main
+  type :: base_t
+    integer :: code
+  end type base_t
+  type, extends(base_t) :: child_t
+    integer :: extra
+  end type child_t
+  type(child_t) :: c
+  c%code = 6
+  c%extra = 3
+  stop c%code + c%extra
+end program main
+--- program: derived type 23
+module shapes
+  implicit none
+  type :: base
+    integer :: i = 0
+    real :: x = 0.5
+  end type base
+  type, extends(base) :: child
+    integer :: j = 0
+  end type child
+  type :: holder
+    type(base) :: b
+    integer :: k = 3
+  end type holder
+contains
+  subroutine show(b)
+    type(base), intent(in) :: b
+    print *, "show", b%i, b%x
+  end subroutine show
+  subroutine bump(b)
+    class(base), intent(inout) :: b
+    b%i = b%i + 100
+  end subroutine bump
+end module shapes
+program main
+  use shapes
+  implicit none
+  type(child) :: c
+  type(base) :: b, arr(3)
+  type(holder) :: h
+  c%i = 4
+  c%j = 9
+  b = c%base
+  print *, b%i, b%x
+  call show(c%base)
+  c%base = base(11, 1.5)
+  print *, c%i, c%x, c%j
+  h%b = c%base
+  arr(2) = h%b
+  arr(3) = base(7, 2.5)
+  b = arr(3)
+  print *, h%b%i, arr(2)%i, b%i, b%x, h%k
+  call bump(arr(2))
+  call bump(h%b)
+  call show(arr(2))
+  call show(h%b)
+end program main
+--- program: derived typed defaults 5
+module m3
+  implicit none
+  type :: t
+    integer :: a(2) = [1, -2]
+    real :: b(3) = 0.5
+    real(8) :: d(2) = [1.5d0, 2.5d0]
+    logical :: f(2) = [.true., .false.]
+    integer :: n = 4
+  end type
+  type, extends(t) :: u
+    integer :: c(3) = 3
+  end type
+end module
+program main
+  use m3
+  implicit none
+  type(t) :: x
+  type(u) :: z
+  print *, x%a(1), x%a(2), x%b(1), x%b(3), x%d(1), x%d(2), x%f(1), x%f(2), x%n
+  print *, z%a(1), z%a(2), z%d(2), z%c(1), z%c(3), z%n
+  x%a(2) = 7
+  print *, x%a(1), x%a(2)
+end program main
+--- program: dogfood select type
+program main
+  integer :: code
+  code = 0
+  call dispatch(5, code)
+  call dispatch(1.5, code)
+  stop code
+contains
+  subroutine dispatch(node, code)
+    class(*), intent(in) :: node
+    integer, intent(inout) :: code
+    select type (n => node)
+    type is (integer)
+      code = code + n
+    type is (real)
+      code = code + 10
+    class default
+      code = code + 100
+    end select
+  end subroutine dispatch
+end program main
+--- part: dtio interface read write
+! DTIO interface with both read and write
+module dtio_read_write_module
+    implicit none
+
+    type :: data_type
+        real :: x
+        real :: y
+    end type data_type
+
+    interface write(formatted)
+        module procedure write_data
+    end interface
+
+    interface read(formatted)
+        module procedure read_data
+    end interface
+
+contains
+
+    subroutine write_data(dtv, unit, iotype, v_list, iostat, iomsg)
+        class(data_type), intent(in) :: dtv
+        integer, intent(in) :: unit
+        character(*), intent(in) :: iotype
+        integer, intent(in) :: v_list(:)
+        integer, intent(out) :: iostat
+        character(*), intent(inout) :: iomsg
+        write (unit, "(2f10.3)", iostat=iostat, iomsg=iomsg) dtv%x, dtv%y
+    end subroutine write_data
+
+    subroutine read_data(dtv, unit, iotype, v_list, iostat, iomsg)
+        class(data_type), intent(inout) :: dtv
+        integer, intent(in) :: unit
+        character(*), intent(in) :: iotype
+        integer, intent(in) :: v_list(:)
+        integer, intent(out) :: iostat
+        character(*), intent(inout) :: iomsg
+        read (unit, *, iostat=iostat, iomsg=iomsg) dtv%x, dtv%y
+    end subroutine read_data
+
+end module dtio_read_write_module
+--- part: dtio interface unformatted
+! DTIO interface with unformatted I/O
+module dtio_unformatted_module
+    implicit none
+
+    type :: binary_type
+        integer :: id
+        real :: data(10)
+    end type binary_type
+
+    interface write(unformatted)
+        module procedure write_binary
+    end interface
+
+    interface read(unformatted)
+        module procedure read_binary
+    end interface
+
+contains
+
+    subroutine write_binary(dtv, unit, iostat, iomsg)
+        class(binary_type), intent(in) :: dtv
+        integer, intent(in) :: unit
+        integer, intent(out) :: iostat
+        character(*), intent(inout) :: iomsg
+        write (unit, iostat=iostat, iomsg=iomsg) dtv%id, dtv%data
+    end subroutine write_binary
+
+    subroutine read_binary(dtv, unit, iostat, iomsg)
+        class(binary_type), intent(inout) :: dtv
+        integer, intent(in) :: unit
+        integer, intent(out) :: iostat
+        character(*), intent(inout) :: iomsg
+        read (unit, iostat=iostat, iomsg=iomsg) dtv%id, dtv%data
+    end subroutine read_binary
+
+end module dtio_unformatted_module
+--- part: f2003 type bound array call
+! Example demonstrating type-bound procedure calls with array indices
+! ISO/IEC 1539-1:2018 Section 15.5.1 - Type-bound procedure references
+module type_bound_array_call_mod
+    implicit none
+
+    type :: shape_t
+        integer :: id
+        real :: area
+    contains
+        procedure :: compute => compute_shape
+        procedure :: display => display_shape
+    end type shape_t
+
+contains
+
+    subroutine compute_shape(this, scale_factor)
+        class(shape_t), intent(inout) :: this
+        real, intent(in) :: scale_factor
+        this%area = this%area * scale_factor
+    end subroutine compute_shape
+
+    subroutine display_shape(this)
+        class(shape_t), intent(in) :: this
+        print *, 'Shape ID:', this%id, 'Area:', this%area
+    end subroutine display_shape
+
+    subroutine process_shapes(shapes, n)
+        integer, intent(in) :: n
+        type(shape_t), intent(inout) :: shapes(n)
+        integer :: i
+
+        ! Type-bound procedure calls with array indices
+        do i = 1, n
+            call shapes(i)%compute(2.0)
+            call shapes(i)%display()
+        end do
+
+    end subroutine process_shapes
+
+end module type_bound_array_call_mod
+--- program: extends attribute
+! Reproducer for issue #1353: derived type with extends attribute
+program extends_demo
+    implicit none
+
+    type :: base_t
+        real :: x
+    end type base_t
+
+    type, extends(base_t) :: point_t
+        real :: y
+    end type point_t
+
+    type(point_t) :: p
+
+    p%y = 2.0
+    print *, p%y
+end program extends_demo
+--- part: type bound procedures
+! Issue #1604: type-bound procedure bindings must be preserved
+module test_mod_type_bound
+    implicit none
+    type :: atype
+        integer :: value
+    contains
+        procedure :: get_value
+        procedure :: set_value => set_val
+    end type atype
+contains
+    integer function get_value(this)
+        class(atype), intent(in) :: this
+        get_value = this%value
+    end function get_value
+
+    subroutine set_val(this, new_value)
+        class(atype), intent(inout) :: this
+        integer, intent(in) :: new_value
+        this%value = new_value
+    end subroutine set_val
+end module test_mod_type_bound
+
+module more_type_bound
+    implicit none
+    type :: mytype
+        real :: x
+    contains
+        procedure :: init
+        procedure :: compute => do_compute
+        procedure :: cleanup
+    end type mytype
+contains
+    subroutine init(this, value)
+        class(mytype), intent(inout) :: this
+        real, intent(in) :: value
+        this%x = value
+    end subroutine init
+
+    real function do_compute(this)
+        class(mytype), intent(in) :: this
+        do_compute = this%x * 2.0
+    end function do_compute
+
+    subroutine cleanup(this)
+        class(mytype), intent(inout) :: this
+        this%x = 0.0
+    end subroutine cleanup
+end module more_type_bound
+--- part: final procedures
+! Issue #1607: final procedures must be preserved and not reordered
+module final_proc_examples
+    implicit none
+
+    type :: myclass_t
+        integer :: value
+    contains
+        final :: myclass_destroy
+    end type myclass_t
+
+    type :: resource_t
+        real :: x
+    contains
+        procedure :: init
+        final :: cleanup_scalar
+        final :: cleanup_array
+    end type resource_t
+contains
+    subroutine myclass_destroy(this)
+        type(myclass_t) :: this
+        this%value = 0
+    end subroutine myclass_destroy
+
+    subroutine init(this, value)
+        class(resource_t), intent(inout) :: this
+        real, intent(in) :: value
+        this%x = value
+    end subroutine init
+
+    subroutine cleanup_scalar(this)
+        type(resource_t) :: this
+        this%x = 0.0
+    end subroutine cleanup_scalar
+
+    subroutine cleanup_array(this)
+        type(resource_t) :: this(:)
+        this%x = 0.0
+    end subroutine cleanup_array
+end module final_proc_examples
+--- program: class program
+! Issue #1608: CLASS declaration inside program body
+program test_class_declaration
+    implicit none
+
+    type :: mytype
+        integer :: x
+    end type mytype
+
+    type :: mytype2
+        real :: y
+    end type mytype2
+
+    class(mytype), allocatable :: obj
+    type(mytype2) :: obj2
+end program test_class_declaration
+--- part: class subroutine
+! Issue #1608: CLASS keyword preserved in subroutine arguments
+module atype_mod
+    implicit none
+    type :: atype
+        integer :: value
+    end type atype
+contains
+    subroutine create_class(self, n)
+        implicit none
+        class(atype), intent(inout) :: self
+        integer, intent(in) :: n
+        self%value = n
+    end subroutine create_class
+end module atype_mod
+--- part: allocate class typespec
+! Issue #1611: allocate(TypeName :: var) should keep the type-spec verbatim
+module mymod_allocate_type
+    implicit none
+    type :: mytype
+        integer :: value
+    end type mytype
+contains
+    function create() result(obj)
+        class(mytype), allocatable :: obj
+        allocate(mytype :: obj)
+    end function create
+end module mymod_allocate_type
+--- part: polymorphic arrays
+! Issue #1616: polymorphic allocatable/pointer arrays must keep their declarations
+module polymorphic_arrays
+    implicit none
+
+    type :: Shape
+        real :: area
+    end type Shape
+
+    type, extends(Shape) :: Circle
+        real :: radius
+    end type Circle
+
+    type :: List_circle
+        type(Circle), allocatable :: alloc_type(:)
+        class(Circle), allocatable :: alloc_class(:)
+        class(Circle), pointer :: ptr_class(:)
+    end type List_circle
+
+    type :: Container
+        type(Circle), allocatable :: regular(:)
+        class(Shape), allocatable :: polymorphic(:)
+    end type Container
+end module polymorphic_arrays
+--- part: uppercase contains
+module issue_2388_uppercase_sections
+    implicit none
+
+    type :: worker_t
+    CONTAINS
+        procedure :: do_work
+    end type worker_t
+
+CONTAINS
+
+    subroutine run()
+    CONTAINS
+        integer function bump(x)
+            integer, intent(in) :: x
+            bump = x + 1
+        end function bump
+    end subroutine run
+
+    subroutine do_work(this)
+        class(worker_t), intent(inout) :: this
+    end subroutine do_work
+end module issue_2388_uppercase_sections
+--- program: array constructor arg
+! Test array constructor in argument list
+program test_array_constructor_arg
+    implicit none
+
+    call process([integer :: 1, 2, 3])
+    call process([real :: 1.0, 2.0, 3.0])
+
+contains
+    subroutine process(arr)
+        class(*), intent(in) :: arr(:)
+        select type (arr)
+            type is (integer)
+            print *, "Integer array:", arr
+            type is (real)
+            print *, "Real array:", arr
+        end select
+    end subroutine process
+end program test_array_constructor_arg
+--- part: class type multidecl
+! Test for issue #2486: Multi-variable class/type declarations in procedure bodies
+! This file verifies that multi-variable declarations using class and type keywords
+! are correctly preserved with all variables.
+module issue_2486_class_type_multidecl_mod
+    implicit none
+
+    type :: mytype
+        integer :: value
+    end type mytype
+contains
+    subroutine test_class_multidecl()
+        implicit none
+        class(mytype), allocatable :: a(:), b(:)
+    end subroutine test_class_multidecl
+
+    subroutine test_type_multidecl()
+        implicit none
+        type(mytype), allocatable :: x, y, z
+    end subroutine test_type_multidecl
+end module issue_2486_class_type_multidecl_mod
+--- program: type hierarchy chain
+! Three-level derived type inheritance chain (issue #2819).
+! Exercises the type_hierarchy tracker: shape_t -> polygon_t -> square_t.
+program type_hierarchy_chain
+    implicit none
+
+    type :: shape_t
+        real :: area
+    end type shape_t
+
+    type, extends(shape_t) :: polygon_t
+        integer :: sides
+    end type polygon_t
+
+    type, extends(polygon_t) :: square_t
+        real :: side_length
+    end type square_t
+
+    type(square_t) :: sq
+
+    sq%side_length = 3.0
+    sq%sides = 4
+    sq%area = sq%side_length*sq%side_length
+    print *, sq%area
+end program type_hierarchy_chain
+--- program: implicit none external type bound
+module m_tbp_external
+    implicit none (type, external)
+    type :: box_t
+        integer :: v = 1
+    contains
+        procedure :: show => box_show
+    end type box_t
+contains
+    subroutine box_show(self)
+        class(box_t), intent(in) :: self
+        print *, self%v
+    end subroutine box_show
+end module m_tbp_external
+program p_tbp_external
+    use m_tbp_external, only: box_t
+    implicit none (type, external)
+    type(box_t) :: b
+    call b%show()
+end program p_tbp_external
+--- program: implicit none valid
+module issue_2993_use_mod
+    implicit none
+    integer :: exported = 7
+contains
+    subroutine used_sub(value)
+        implicit none
+        integer, intent(in) :: value
+        print *, value
+    end subroutine used_sub
+end module issue_2993_use_mod
+
+program issue_2993_valid
+    use issue_2993_use_mod, only: exported, used_sub
+    implicit none
+        integer :: total, i
+        class(*), allocatable :: boxed
+    external external_sub
+
+    total = exported
+    call used_sub(total)
+    call external_sub(total)
+    print *, abs(total)
+
+    do i = 1, total
+        total = total + i
+    end do
+
+        associate (alias => total)
+            total = alias
+        end associate
+
+        allocate (boxed, source=total)
+        select type (typed => boxed)
+        type is (integer)
+            total = typed
+        class default
+            total = 0
+        end select
+
+    contains
+    subroutine internal_sub(value)
+        integer, intent(in) :: value
+        print *, value
+    end subroutine internal_sub
+end program issue_2993_valid
+
+subroutine external_sub(value)
+    integer :: value
+end subroutine external_sub
+--- part: nested procedure constructs
+module nested_procedure_constructs
+contains
+    subroutine check(value)
+        integer, intent(inout) :: value
+        integer :: i
+        type :: holder
+            class(*), allocatable :: node
+        end type holder
+        type(holder) :: arena
+        type(holder), allocatable :: entries(:)
+        class(*), allocatable :: obj
+        character(len=:), allocatable :: current_type
+        allocate (integer :: obj)
+        allocate (entries(1))
+        select type (node => entries(1)%node)
+            type is (integer)
+            if (value < 0 .and. &
+                allocated(entries)) then
+                if (value == -1) then
+                    return
+                end if
+            end if
+            type_names: block
+                integer :: block_value
+                block_value = 1
+                value = value
+            end block type_names
+            type is (holder)
+            if (value > 0) then
+                return
+            end if
+        class default
+            return
+        end select
+        deallocate (obj)
+        current_type = "child"
+        flush (1)
+        i = 1
+        do while (i <= 2)
+            if (value < 0) then
+                return
+            end if
+            body_names: block
+                character(len=:), allocatable :: next_type
+                call find_parent(current_type, next_type)
+                call move_alloc(next_type, current_type)
+                if (value > 0) then
+                    current_type = "parent"
+                end if
+            end block body_names
+            i = i + 1
+        end do
+    end subroutine check
+end module nested_procedure_constructs
+--- program: operator overload 9
+module vec_m
+  implicit none
+  type :: vec
+    real :: x = 0, y = 0
+  contains
+    procedure, private :: vadd
+    procedure, private :: vscale
+    procedure, private :: vneg
+    procedure, private :: veq
+    procedure, private :: vdot
+    procedure, private :: from_real
+    generic :: operator(+) => vadd
+    generic :: operator(*) => vscale
+    generic :: operator(-) => vneg
+    generic :: operator(.eq.) => veq
+    generic :: operator(.dot.) => vdot
+    generic :: assignment(=) => from_real
+  end type vec
+contains
+  function vadd(a, b) result(c)
+    class(vec), intent(in) :: a, b
+    type(vec) :: c
+    c%x = a%x + b%x
+    c%y = a%y + b%y
+  end function vadd
+  function vscale(a, s) result(c)
+    class(vec), intent(in) :: a
+    real, intent(in) :: s
+    type(vec) :: c
+    c%x = a%x*s
+    c%y = a%y*s
+  end function vscale
+  function vneg(a) result(c)
+    class(vec), intent(in) :: a
+    type(vec) :: c
+    c%x = -a%x
+    c%y = -a%y
+  end function vneg
+  logical function veq(a, b)
+    class(vec), intent(in) :: a, b
+    veq = a%x == b%x .and. a%y == b%y
+  end function veq
+  real function vdot(a, b)
+    class(vec), intent(in) :: a, b
+    vdot = a%x*b%x + a%y*b%y
+  end function vdot
+  subroutine from_real(a, r)
+    class(vec), intent(inout) :: a
+    real, intent(in) :: r
+    a%x = r
+    a%y = 2*r
+  end subroutine from_real
+end module vec_m
+program main
+  use vec_m
+  implicit none
+  type(vec) :: a, b, c
+  a = vec(1.0, 2.0)
+  b = vec(3.0, 4.0)
+  c = a + b
+  print *, c%x, c%y
+  c = a * 2.0
+  print *, c%x, c%y
+  c = -a
+  print *, c%x, c%y
+  print *, a == b, a == a
+  print *, a .dot. b
+  c = 1.5
+  print *, c%x, c%y
+end program main
+--- program: owned array class is extension boundary
+module owned_array_extension_boundary
+    implicit none
+    type, abstract :: base_t
+    contains
+        procedure(run_interface), deferred :: run
+    end type
+    type, extends(base_t) :: child_t
+    contains
+        procedure :: run => child_run
+    end type
+    type, extends(child_t) :: grandchild_t
+    contains
+        procedure :: run => grandchild_run
+    end type
+    abstract interface
+        subroutine run_interface(self, value)
+            import base_t
+            class(base_t), intent(in) :: self
+            integer, intent(out) :: value
+        end subroutine
+    end interface
+contains
+    subroutine exercise(value)
+        integer, intent(out) :: value
+        class(base_t), allocatable :: items(:)
+        type(grandchild_t), allocatable :: seed(:)
+        allocate (seed(1))
+        call move_alloc(seed, items)
+        select type (items)
+        class is (child_t)
+            call items(1)%run(value)
+        end select
+    end subroutine
+    subroutine exercise_defined(value)
+        integer, intent(out) :: value
+        class(base_t), allocatable :: items(:)
+        type(child_t), allocatable :: seed(:)
+        type :: trigger_t
+            integer :: n
+        end type
+        type(trigger_t) :: trigger
+        interface assignment(=)
+            procedure assign_trigger
+        end interface
+        allocate (seed(1))
+        call move_alloc(seed, items)
+        trigger = 1
+        select type (items)
+        class is (child_t)
+            call items(1)%run(value)
+        end select
+    contains
+        subroutine assign_trigger(dst, src)
+            type(trigger_t), intent(out) :: dst
+            integer, intent(in) :: src
+            dst%n = src
+            call replace(items)
+        end subroutine
+    end subroutine
+    subroutine exercise_changed(value)
+        integer, intent(out) :: value
+        class(base_t), allocatable :: items(:)
+        type(child_t), allocatable :: seed(:)
+        allocate (seed(1))
+        call move_alloc(seed, items)
+        call replace(items)
+        select type (items)
+        class is (child_t)
+            call items(1)%run(value)
+        end select
+    end subroutine
+    subroutine replace(items)
+        class(base_t), allocatable, intent(out) :: items(:)
+        type(grandchild_t), allocatable :: seed(:)
+        allocate (seed(1))
+        call move_alloc(seed, items)
+    end subroutine
+    subroutine child_run(self, value)
+        class(child_t), intent(in) :: self
+        integer, intent(out) :: value
+        value = 1
+    end subroutine
+    subroutine grandchild_run(self, value)
+        class(grandchild_t), intent(in) :: self
+        integer, intent(out) :: value
+        value = 2
+    end subroutine
+end module
+program check_owned_array_extension
+  use owned_array_extension_boundary, only: exercise, exercise_changed, exercise_defined
+    implicit none
+    integer :: value
+    value = 0
+    call exercise(value)
+    if (value /= 2) error stop 'CLASS IS lost extension dispatch'
+    call exercise_changed(value)
+    if (value /= 2) error stop 'CLASS IS lost changed dynamic type'
+    call exercise_defined(value)
+    if (value /= 2) error stop 'CLASS IS lost defined assignment effect'
+end program
+--- program: pdt inheritance
+module pdt_parent_m
+  implicit none
+  type :: parent_t(k)
+    integer, kind :: k = kind(1.0)
+    integer :: x = 0
+  end type
+end module
+module pdt_child_m
+  use pdt_parent_m, only: parent_t
+  implicit none
+  type, extends(parent_t) :: child_t(m)
+    integer, kind :: m = kind(1.0)
+    integer :: y = 0
+  end type
+end module
+program main
+  use pdt_child_m, only: child_t
+  implicit none
+  type(child_t) :: child
+  child%x = 42
+  child%y = 7
+  if (child%x /= 42) error stop 1
+  if (child%y /= 7) error stop 2
+  print *, child%x
+end program main
+--- program: polymorphic allocatable array
+module m
+  type :: base_t
+    integer :: x
+  end type base_t
+  type, extends(base_t) :: ext_t
+    integer :: y
+  end type ext_t
+end module m
+program main
+  use m
+  class(base_t), allocatable :: a(:)
+  allocate(ext_t :: a(2))
+  select type (a)
+  type is (ext_t)
+    a(1)%x = 10
+    a(1)%y = 11
+    a(2)%x = 20
+    a(2)%y = 21
+    print *, size(a), a(1)%x, a(1)%y, a(2)%x, a(2)%y
+  end select
+  deallocate(a)
+end program main
+--- program: polymorphic assignment replay facts
+program polymorphic_assignment_replay_facts
+    implicit none
+
+    type :: payload_t
+        integer, allocatable :: values(:)
+    end type payload_t
+
+    type, extends(payload_t) :: child_t
+        integer :: tag
+    end type child_t
+
+    type :: holder_t
+        class(payload_t), allocatable :: item
+    end type holder_t
+
+    type(holder_t) :: box
+    type(holder_t), save :: shared
+    type(holder_t), target :: alias_box
+    class(payload_t), allocatable :: unknown
+    type(child_t) :: rhs
+    logical :: execute_boundaries
+
+    allocate (rhs%values(2))
+    rhs%values = [2, 3]
+    rhs%tag = 7
+
+    ! Intrinsic assignment allocates the polymorphic component with the
+    ! concrete source dynamic type and deep-copies its allocatable payload.
+    box%item = rhs
+    if (.not. allocated(box%item)) error stop 1
+
+    select type (stored => box%item)
+        type is (child_t)
+            if (stored%tag /= 7) error stop 2
+            if (.not. allocated(stored%values)) error stop 3
+            if (sum(stored%values) /= 5) error stop 4
+            rhs%values = [9, 9]
+            if (sum(stored%values) /= 5) error stop 5
+        class default
+            error stop 6
+    end select
+
+    ! Keep the refusal-only internal procedures in the compiled fixture so
+    ! the API test can inspect their ASTs without executing unsafe cases.
+    execute_boundaries = .false.
+    if (execute_boundaries) then
+        call polymorphic_source_boundary(unknown)
+        call target_destination_boundary(alias_box)
+        call global_destination_boundary()
+        call control_flow_boundary(execute_boundaries)
+    end if
+
+contains
+
+    subroutine polymorphic_source_boundary(unknown)
+        class(payload_t), allocatable, intent(in) :: unknown
+
+        box%item = unknown
+    end subroutine polymorphic_source_boundary
+
+    subroutine target_destination_boundary(alias_box)
+        type(holder_t), target, intent(inout) :: alias_box
+
+        alias_box%item = rhs
+    end subroutine target_destination_boundary
+
+    subroutine global_destination_boundary()
+        shared%item = rhs
+    end subroutine global_destination_boundary
+
+    subroutine control_flow_boundary(flag)
+        logical, intent(in) :: flag
+
+        if (flag) box%item = rhs
+    end subroutine control_flow_boundary
+
+end program polymorphic_assignment_replay_facts
+--- program: pr96099 1 ok
+! Corrected neighbor of pr96099_1.f90: the letter-spec list holds letters.
+module pr96099_1_ok_mod
+    type t
+        integer :: i = 1
+    end type t
+end module pr96099_1_ok_mod
+
+program pr96099_1_ok
+    use pr96099_1_ok_mod, only: t
+    implicit class(t) (x)
+    print *, 'ok'
+end program pr96099_1_ok
+--- program: reject alloc 01 3
+program main
+  type t
+    integer :: i
+  end type t
+  type(t) :: v
+  v%i = 3
+  call show(v)
+contains
+  subroutine show(o)
+    class(t), intent(in) :: o
+    stop o%i
+  end subroutine show
+end program main
+--- program: select type 2
+program main
+  call probe(8)
+  stop 0
+contains
+  subroutine probe(arg)
+    class(*), intent(in) :: arg
+    select type (x => arg)
+    type is (integer)
+      stop x
+    end select
+  end subroutine probe
+end program main
+--- program: select type 3
+program main
+  integer :: r
+  r = 42
+  call probe(2.5d0, r)
+  stop r
+contains
+  subroutine probe(arg, out)
+    class(*), intent(in) :: arg
+    integer, intent(inout) :: out
+    select type (x => arg)
+    type is (integer)
+      out = x
+    end select
+  end subroutine probe
+end program main
+--- program: select type 7
+program main
+  type :: base_t
+    integer :: marker
+  end type base_t
+  type, extends(base_t) :: child_t
+    integer :: extra
+  end type child_t
+  class(base_t), allocatable :: x
+  allocate (child_t :: x)
+  call inspect
+contains
+  subroutine inspect
+    integer :: class_base, type_base, class_child
+    class_base = 0
+    type_base = 0
+    class_child = 0
+    select type (x)
+    class is (child_t)
+      x%marker = 17
+      x%extra = 29
+    end select
+    select type (x)
+    class is (base_t)
+      class_base = x%marker
+    end select
+    select type (x)
+    type is (base_t)
+      type_base = 1
+    end select
+    select type (x)
+    class is (child_t)
+      class_child = x%extra
+    end select
+    print *, class_base, type_base, class_child
+  end subroutine inspect
+end program main
+--- program: select type 8
+module shapes1
+  implicit none
+  type :: base
+    integer :: id = 0
+  end type
+  type, extends(base) :: child
+    real :: r = 1.0
+  end type
+  type, extends(child) :: grandchild
+  end type
+contains
+  subroutine check(x, y)
+    class(base), intent(in) :: x, y
+    if (same_type_as(x, y)) then
+      print *, 'same'
+    else if (extends_type_of(x, y)) then
+      print *, 'x extends y'
+    else
+      print *, 'unrelated or y extends x', extends_type_of(y, x)
+    end if
+  end subroutine
+end module
+program g1
+  use shapes1
+  implicit none
+  type(base) :: b
+  type(child) :: c
+  type(grandchild) :: g
+  class(base), allocatable :: p
+  allocate (grandchild :: p)
+  call check(b, b)
+  call check(g, b)
+  call check(c, g)
+  call check(p, c)
+  print *, same_type_as(p, g), extends_type_of(p, c), extends_type_of(c, p)
+end program
+--- program: select type 9
+program main
+  implicit none
+  class(*), allocatable :: u, v, w
+  real(8) :: d
+  real :: x
+  d = 2.5d0
+  x = 1.25
+  allocate (u, source=d)
+  allocate (v, source=2.0d0*d)
+  allocate (w, source=x)
+  call show(u)
+  call show(v)
+  call show(w)
+contains
+  subroutine show(a)
+    class(*), intent(in) :: a
+    select type (a)
+    type is (integer)
+      print *, 'integer', a
+    type is (real(8))
+      print *, 'real(8)', a
+    type is (real)
+      print *, 'real', a
+    class default
+      print *, 'other'
+    end select
+  end subroutine show
+end program main
+--- program: select type array
+module probe_m
+  implicit none
+  type :: base_t
+    integer :: x
+  end type base_t
+  type, extends(base_t) :: child_t
+    integer :: y
+  end type child_t
+contains
+  subroutine inspect(section)
+    class(base_t), intent(in) :: section(:)
+    select type (n => section)
+    type is (child_t)
+      print *, size(n), n(1)%x, n(1)%y, n(2)%x, n(2)%y
+    class default
+      error stop 'wrong dynamic type'
+    end select
+  end subroutine inspect
+end module probe_m
+program probe_poly_section
+  use probe_m
+  implicit none
+  type(child_t) :: values(4)
+  values%x = [10, 20, 30, 40]
+  values%y = [11, 21, 31, 41]
+  call inspect(values(2:3))
+end program probe_poly_section
+--- part: select type associate facts
+module select_type_associate_facts
+    implicit none
+
+    type, abstract :: base_t
+    contains
+        procedure(run_iface), deferred :: run
+    end type base_t
+
+    type, extends(base_t) :: child_t
+    contains
+        procedure :: run => child_run
+    end type child_t
+
+    abstract interface
+        subroutine run_iface(self)
+            import base_t
+            class(base_t), intent(inout) :: self
+        end subroutine run_iface
+    end interface
+
+contains
+
+    subroutine inspect_alias(box)
+        class(base_t), intent(inout) :: box
+
+        select type (typed => box)
+        type is (child_t)
+            call typed%run()
+        class default
+        end select
+    end subroutine inspect_alias
+
+    subroutine inspect_direct(box)
+        class(base_t), intent(inout) :: box
+
+        select type (box)
+        type is (child_t)
+            call box%run()
+        class default
+        end select
+    end subroutine inspect_direct
+
+    subroutine child_run(self)
+        class(child_t), intent(inout) :: self
+    end subroutine child_run
+
+end module select_type_associate_facts
+--- program: select type derived
+module m
+  type :: t
+     integer :: i
+  end type t
+contains
+  subroutine show(self, out)
+     class(t), intent(in) :: self
+     integer, intent(out) :: out
+     out = 0
+     select type (self)
+     type is (t)
+        out = self%i
+     end select
+  end subroutine show
+end module m
+program main
+  use m
+  type(t) :: x
+  integer :: r
+  x%i = 42
+  call show(x, r)
+  stop r
+end program main
+--- program: select type derived 2
+module m
+  type :: t
+     integer :: i
+  end type t
+contains
+  subroutine show(obj, out)
+     class(t), intent(in) :: obj
+     integer, intent(out) :: out
+     out = 0
+     select type (a => obj)
+     type is (t)
+        out = a%i
+     class default
+        out = 99
+     end select
+  end subroutine show
+end module m
+program main
+  use m
+  type(t) :: x
+  integer :: r
+  x%i = 7
+  call show(x, r)
+  stop r
+end program main
+--- program: select type derived 3
+module m
+  type :: t
+     integer :: i
+  end type t
+contains
+  subroutine show(self, out)
+     class(t), intent(in) :: self
+     integer, intent(out) :: out
+     out = 0
+     select type (self)
+     class is (t)
+        out = self%i
+     end select
+  end subroutine show
+end module m
+program main
+  use m
+  type(t) :: x
+  integer :: r
+  x%i = 5
+  call show(x, r)
+  stop r
+end program main
+--- program: select type derived 5
+module m
+  type :: base
+     integer :: i
+  end type base
+  type, extends(base) :: child
+     integer :: j
+  end type child
+contains
+  subroutine show(self)
+     class(base), intent(in) :: self
+     select type (self)
+     type is (child)
+        print *, self%j
+     type is (base)
+        print *, self%i
+     end select
+  end subroutine show
+end module m
+program main
+  use m
+  type(base) :: x
+  type(child) :: c
+  x%i = 1
+  c%i = 4
+  c%j = 7
+  call show(x)
+  call show(c)
+end program main
+--- program: select type generic pass query
+module select_type_generic_pass_query_example
+    implicit none
+
+    type, abstract :: base_t
+        integer :: last_value = 0
+    contains
+        procedure, pass(self) :: choose_int
+        generic :: choose => choose_int
+    end type base_t
+
+    type, extends(base_t) :: child_t
+    end type child_t
+
+contains
+
+    subroutine invoke(object, value)
+        class(base_t), intent(inout) :: object
+        integer, intent(in) :: value
+
+        select type (object)
+            type is (child_t)
+            call object%choose(value)
+        end select
+    end subroutine invoke
+
+    subroutine choose_int(value, self)
+        integer, intent(in) :: value
+        class(base_t), intent(inout) :: self
+
+        self%last_value = value
+    end subroutine choose_int
+
+end module select_type_generic_pass_query_example
+
+program select_type_generic_pass_query_runtime
+    use select_type_generic_pass_query_example, only: child_t, invoke
+    implicit none
+    type(child_t) :: object
+
+    call invoke(object, 9)
+    if (object%last_value /= 9) error stop 1
+    print *, 'PASS: SELECT TYPE generic PASS runtime'
+end program select_type_generic_pass_query_runtime
+--- program: select type real8 expression query
+module select_type_real8_expression_query_example
+    implicit none
+
+    type :: real8_box_t
+    contains
+        procedure, pass(self) :: apply_real
+        generic :: apply => apply_real
+    end type real8_box_t
+
+contains
+
+    real(8) function apply_real(self, x) result(value)
+        class(real8_box_t), intent(inout) :: self
+        real(8), intent(in) :: x
+
+        value = x + 1
+    end function apply_real
+
+    subroutine invoke(object, x, value)
+        class(real8_box_t), intent(inout) :: object
+        real(8), intent(in) :: x
+        real(8), intent(out) :: value
+
+        select type (object)
+            type is (real8_box_t)
+            value = object%apply(x + 1)
+        end select
+    end subroutine invoke
+
+end module select_type_real8_expression_query_example
+
+program select_type_real8_expression_query_runtime
+    use select_type_real8_expression_query_example, only: real8_box_t, invoke
+    implicit none
+
+    type(real8_box_t) :: object
+    real(8) :: value
+
+    call invoke(object, 2.5_8, value)
+    if (abs(value - 4.5_8) > 1.0e-12_8) error stop 1
+    print *, 'PASS: SELECT TYPE REAL(8) expression runtime'
+end program select_type_real8_expression_query_runtime
+--- program: type bound
+module m
+  implicit none
+  type :: counter
+    integer :: n
+  contains
+    procedure :: set => counter_set
+    procedure :: get => counter_get
+  end type counter
+contains
+  subroutine counter_set(this, v)
+    class(counter), intent(inout) :: this
+    integer, intent(in) :: v
+    this%n = v
+  end subroutine counter_set
+  integer function counter_get(this)
+    class(counter), intent(in) :: this
+    counter_get = this%n
+  end function counter_get
+end module m
+program main
+  use m
+  implicit none
+  type(counter) :: c
+  call c%set(42)
+  stop c%get()
+end program main
+--- program: type bound 2
+module m
+  implicit none
+  type :: box
+    integer :: base
+  contains
+    procedure :: plus => box_plus
+  end type box
+contains
+  integer function box_plus(this, k)
+    class(box), intent(in) :: this
+    integer, intent(in) :: k
+    box_plus = this%base + k
+  end function box_plus
+end module m
+program main
+  use m
+  implicit none
+  type(box) :: b
+  b%base = 100
+  print *, b%plus(23)
+end program main
+--- program: type bound 3
+module m
+  implicit none
+  type :: acc
+    integer :: total
+  contains
+    procedure, pass(self) :: add => acc_add
+  end type acc
+contains
+  subroutine acc_add(self, v)
+    class(acc), intent(inout) :: self
+    integer, intent(in) :: v
+    self%total = self%total + v
+  end subroutine acc_add
+end module m
+program main
+  use m
+  implicit none
+  type(acc) :: a
+  a%total = 5
+  call a%add(7)
+  stop a%total
+end program main
+--- program: type bound 4
+module m
+  implicit none
+  type :: box
+    real :: w
+    real(8) :: d
+  contains
+    procedure :: area => box_area
+    procedure :: dbl => box_dbl
+    procedure :: wide => box_wide
+  end type box
+contains
+  real function box_area(this)
+    class(box), intent(in) :: this
+    box_area = this%w * 2.0
+  end function box_area
+  real(8) function box_dbl(this)
+    class(box), intent(in) :: this
+    box_dbl = this%d / 4d0
+  end function box_dbl
+  logical function box_wide(this)
+    class(box), intent(in) :: this
+    box_wide = this%w > 1.0
+  end function box_wide
+end module m
+program main
+  use m
+  implicit none
+  type(box) :: b
+  class(box), allocatable :: c
+  b%w = 1.25
+  b%d = 3d0
+  allocate(c, source=b)
+  print *, b%area(), b%dbl(), b%wide()
+  print *, c%area(), c%dbl(), c%wide()
+  print *, b%area() + 1.0, 2d0 * c%dbl()
+end program main
+--- program: type bound call base oracle
+module type_bound_call_base_case
+    implicit none
+
+    type :: box_t
+        real(8) :: scale
+    contains
+        procedure :: value
+    end type box_t
+
+contains
+
+    pure real(8) function value(self, x) result(y)
+        class(box_t), intent(in) :: self
+        real(8), intent(in) :: x
+
+        y = self%scale*x
+    end function value
+
+    pure real(8) function top(model, x) result(y)
+        type(box_t), intent(in) :: model
+        real(8), intent(in) :: x
+
+        y = model%value(x)
+    end function top
+
+end module type_bound_call_base_case
+
+program type_bound_call_base_driver
+    use type_bound_call_base_case, only: box_t, top
+    implicit none
+
+    type(box_t) :: model
+
+    model%scale = 2.5d0
+    if (abs(top(model, 1.2d0) - 3.0d0) > 1.0d-13) error stop 1
+end program type_bound_call_base_driver
+--- program: type bound component receiver
+module tb6_m
+  implicit none
+  type :: leaf
+    integer :: v = 0
+  contains
+    procedure :: show
+    procedure :: get
+  end type leaf
+  type :: mid
+    real :: pad(3) = 0
+    type(leaf) :: inner
+  end type mid
+  type :: outer
+    integer :: tag = 1
+    type(mid) :: m
+  end type outer
+contains
+  subroutine show(self)
+    class(leaf), intent(in) :: self
+    print *, self%v
+  end subroutine show
+  integer function get(self)
+    class(leaf), intent(in) :: self
+    get = self%v * 2
+  end function get
+end module tb6_m
+program tb6
+  use tb6_m
+  implicit none
+  type(mid) :: h
+  type(outer) :: o
+  h%inner%v = 42
+  o%m%inner%v = 5
+  call h%inner%show()
+  call o%m%inner%show()
+  print *, h%inner%get(), o%m%inner%get()
+end program tb6
+--- program: type bound generic dispatch query
+module type_bound_generic_dispatch_query_example
+    implicit none
+
+    type :: base_t
+        integer :: last_kind = 0
+    contains
+        procedure, pass(self) :: choose_int
+        procedure, pass(self) :: choose_real
+        generic :: choose => choose_int, choose_real
+    end type base_t
+
+    type, extends(base_t) :: child_t
+    end type child_t
+
+    type :: named_pass_t
+        integer :: last_value = 0
+    contains
+        procedure, pass(self) :: choose_named
+        generic :: choose => choose_named
+    end type named_pass_t
+
+    type(child_t), save :: global_object
+
+contains
+
+    subroutine accepted_integer(object, value)
+        type(child_t), intent(inout) :: object
+        integer, intent(in) :: value
+
+        call object%choose(value)
+    end subroutine accepted_integer
+
+    subroutine accepted_real(object, value)
+        type(child_t), intent(inout) :: object
+        real(8), intent(in) :: value
+
+        call object%choose(value)
+    end subroutine accepted_real
+
+    subroutine accepted_named_pass(object, value)
+        type(named_pass_t), intent(inout) :: object
+        integer, intent(in) :: value
+
+        call object%choose(value)
+    end subroutine accepted_named_pass
+
+    subroutine refused_alias(object, value)
+        type(child_t), target, intent(inout) :: object
+        integer, intent(in) :: value
+
+        call object%choose(value)
+    end subroutine refused_alias
+
+    subroutine refused_global(value)
+        integer, intent(in) :: value
+
+        call global_object%choose(value)
+    end subroutine refused_global
+
+    subroutine refused_dynamic(object, value)
+        class(base_t), allocatable, intent(inout) :: object
+        integer, intent(in) :: value
+
+        call object%choose(value)
+    end subroutine refused_dynamic
+
+    subroutine choose_int(self, value)
+        class(base_t), intent(inout) :: self
+        integer, intent(in) :: value
+
+        self%last_kind = value
+    end subroutine choose_int
+
+    subroutine choose_real(self, value)
+        class(base_t), intent(inout) :: self
+        real(8), intent(in) :: value
+
+        self%last_kind = int(value)
+    end subroutine choose_real
+
+    subroutine choose_named(value, self)
+        integer, intent(in) :: value
+        class(named_pass_t), intent(inout) :: self
+
+        self%last_value = value
+    end subroutine choose_named
+
+end module type_bound_generic_dispatch_query_example
+
+program type_bound_generic_dispatch_query_runtime
+    use type_bound_generic_dispatch_query_example, only: child_t, &
+        named_pass_t, accepted_integer, accepted_real, accepted_named_pass
+    implicit none
+    type(child_t) :: child
+    type(named_pass_t) :: named
+
+    call accepted_integer(child, 3)
+    call accepted_real(child, 4.0d0)
+    call accepted_named_pass(named, 7)
+    if (child%last_kind /= 4 .or. named%last_value /= 7) error stop 1
+    print *, 'PASS: type-bound generic dispatch runtime'
+end program type_bound_generic_dispatch_query_runtime
+--- program: type extends
+program main
+  type :: base_t
+    integer :: a
+    integer :: b
+  end type base_t
+  type, extends(base_t) :: child_t
+    integer :: c
+  end type child_t
+  type(child_t) :: x
+  x%a = 1
+  x%b = 2
+  x%c = 4
+  stop x%a + x%b * 4 + x%c * 16
+end program main
+--- program: type extends 2
+program main
+  type :: base_t
+    integer :: v
+  end type base_t
+  type, extends(base_t) :: child_t
+  end type child_t
+  type(child_t) :: x
+  x%v = 42
+  stop x%v
+end program main
+--- program: type extends 3
+program main
+  type :: base_t
+    integer :: arr(3)
+  end type base_t
+  type, extends(base_t) :: child_t
+    integer :: tail
+  end type child_t
+  type(child_t) :: x
+  x%arr(1) = 5
+  x%arr(3) = 9
+  x%tail = 1
+  stop x%arr(1) + x%arr(3) + x%tail
+end program main
+--- program: type extends 8
+module m
+  implicit none
+  type :: base
+    integer :: i = 0
+    real :: x = 0.5
+  end type base
+  type, extends(base) :: mid
+    integer :: j = 0
+  end type mid
+  type, extends(mid) :: leaf
+    integer :: k = 0
+  end type leaf
+end module m
+program p
+  use m
+  implicit none
+  type(leaf) :: c
+  type(mid) :: d
+  c%i = 1
+  c%j = 2
+  c%k = 3
+  c%base%i = c%base%i + 10
+  c%mid%j = c%mid%j * 5
+  c%mid%base%x = 2.25
+  d%base%i = 7
+  print *, c%i, c%j, c%k, c%x
+  print *, c%base%i, c%mid%j, c%mid%base%x, c%mid%i
+  print *, d%i, d%base%i
+end program p
+--- program: typebound override dispatch 11
+module shapes
+  implicit none
+  type, abstract :: shape
+    integer :: id = 0
+  contains
+    procedure(area_i), deferred :: area
+    procedure(scale_i), deferred :: scale
+    procedure :: report
+  end type shape
+  abstract interface
+    real function area_i(s)
+      import :: shape
+      class(shape), intent(in) :: s
+    end function area_i
+    subroutine scale_i(s, f)
+      import :: shape
+      class(shape), intent(inout) :: s
+      real, intent(in) :: f
+    end subroutine scale_i
+  end interface
+  type, extends(shape) :: square
+    real :: a = 1.0
+  contains
+    procedure :: area => square_area
+    procedure :: scale => square_scale
+  end type square
+  type, extends(shape) :: rect
+    real :: w = 1.0, h = 1.0
+  contains
+    procedure :: area => rect_area
+    procedure :: scale => rect_scale
+  end type rect
+contains
+  subroutine report(s)
+    class(shape), intent(in) :: s
+    print *, s%id, s%area()
+  end subroutine report
+  real function square_area(s)
+    class(square), intent(in) :: s
+    square_area = s%a * s%a
+  end function square_area
+  subroutine square_scale(s, f)
+    class(square), intent(inout) :: s
+    real, intent(in) :: f
+    s%a = s%a * f
+  end subroutine square_scale
+  real function rect_area(s)
+    class(rect), intent(in) :: s
+    rect_area = s%w * s%h
+  end function rect_area
+  subroutine rect_scale(s, f)
+    class(rect), intent(inout) :: s
+    real, intent(in) :: f
+    s%w = s%w * f
+    s%h = s%h * f
+  end subroutine rect_scale
+end module shapes
+program main
+  use shapes
+  implicit none
+  class(shape), allocatable :: s
+  type(square) :: q
+  type(rect) :: r
+  real :: total
+  q%id = 1
+  q%a = 3.0
+  r%id = 2
+  r%w = 2.0
+  r%h = 5.0
+  allocate(s, source=q)
+  call s%scale(2.0)
+  total = s%area()
+  call s%report()
+  deallocate(s)
+  allocate(s, source=r)
+  call s%scale(0.5)
+  total = total + s%area()
+  call s%report()
+  print *, total, s%area() > 2.0
+end program main
+--- program: typebound override dispatch 3
+module m
+  implicit none
+  type :: a_t
+    integer :: v
+  contains
+    procedure :: who => a_who
+  end type a_t
+  type, extends(a_t) :: b_t
+  end type b_t
+  type, extends(b_t) :: c_t
+  contains
+    procedure :: who => c_who
+  end type c_t
+contains
+  subroutine a_who(self)
+    class(a_t), intent(in) :: self
+    print *, 11
+  end subroutine a_who
+  subroutine c_who(self)
+    class(c_t), intent(in) :: self
+    print *, 33
+  end subroutine c_who
+  subroutine run(self)
+    class(a_t), intent(in) :: self
+    call self%who()
+  end subroutine run
+end module m
+program main
+  use m
+  implicit none
+  type(a_t) :: a
+  type(b_t) :: b
+  type(c_t) :: c
+  a%v = 1
+  b%v = 2
+  c%v = 3
+  call run(a)
+  call run(b)
+  call run(c)
+end program main
+--- program: typebound override dispatch 4
+module m
+  implicit none
+  type :: base_t
+    integer :: x
+  contains
+    procedure :: code => base_code
+  end type base_t
+  type, extends(base_t) :: ext_t
+  contains
+    procedure :: code => ext_code
+  end type ext_t
+contains
+  integer function base_code(self)
+    class(base_t), intent(in) :: self
+    base_code = 7
+  end function base_code
+  integer function ext_code(self)
+    class(ext_t), intent(in) :: self
+    ext_code = 9
+  end function ext_code
+  subroutine run(self)
+    class(base_t), intent(in) :: self
+    print *, self%code()
+  end subroutine run
+end module m
+program main
+  use m
+  implicit none
+  type(base_t) :: b
+  type(ext_t) :: e
+  b%x = 1
+  e%x = 2
+  call run(b)
+  call run(e)
+end program main
+--- program: typebound override dispatch 8
+module a__b
+  implicit none
+  type :: t
+  contains
+    procedure :: value => a_value
+  end type t
+contains
+  integer function a_value(self)
+    class(t), intent(in) :: self
+    a_value = 7
+  end function a_value
+end module a__b
+module a
+  implicit none
+  type :: b__t
+  contains
+    procedure :: value => b_value
+  end type b__t
+contains
+  integer function b_value(self)
+    class(b__t), intent(in) :: self
+    b_value = 8
+  end function b_value
+end module a
+program main
+  use a__b, only: t
+  use a, only: b__t
+  type(t) :: x
+  type(b__t) :: y
+  print *, x%value() + y%value()
+end program main
+--- program: typebound override dispatch 9
+module m
+  implicit none
+  type :: a_
+  contains
+    procedure :: value => value_a_
+  end type a_
+  type :: a_u
+  contains
+    procedure :: value => value_a_u
+  end type a_u
+contains
+  integer function value_a_(self)
+    class(a_), intent(in) :: self
+    value_a_ = 7
+  end function value_a_
+  integer function value_a_u(self)
+    class(a_u), intent(in) :: self
+    value_a_u = 8
+  end function value_a_u
+end module m
+program main
+  use m
+  type(a_) :: x
+  type(a_u) :: y
+  print *, x%value() + y%value()
+end program main
+--- program: use association valid 3
+module a
+   implicit none
+   type :: a_type
+      integer :: isize = 1
+   contains
+      procedure :: sizereturn
+   end type a_type
+contains
+   function sizereturn(self)
+      integer :: sizereturn
+      class(a_type) :: self
+      sizereturn = self%isize
+   end function sizereturn
+end module a
+
+module b
+   implicit none
+   type :: b_type
+      integer :: isize = 2
+   contains
+      procedure :: sizereturn
+   end type b_type
+contains
+   function sizereturn(self)
+      integer :: sizereturn
+      class(b_type) :: self
+      sizereturn = self%isize
+   end function sizereturn
+end module b
+
+program main
+   use a
+   use b
+   implicit none
+   type(a_type) :: ai
+   type(b_type) :: bi
+   print *, ai%sizereturn()
+   print *, bi%sizereturn()
+end program main

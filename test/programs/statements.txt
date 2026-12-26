@@ -1,0 +1,2553 @@
+--- program: array literal print
+program main
+  print *, [4, 9, 16]
+end program main
+--- program: array literal print 3
+program main
+  integer :: a
+  a = 5
+  print *, [a, a + 1, a * 2]
+end program main
+--- program: array literal print 5
+program main
+  print *, "vals:", [10, 20, 30]
+end program main
+--- program: associate
+program main
+integer :: n
+n = 7
+associate (x => n)
+    stop x
+end associate
+end program main
+--- program: associate 2
+program main
+integer :: n
+n = 7
+associate (x => n)
+    x = x + 1
+end associate
+print *, n
+end program main
+--- program: associate 3
+program main
+integer :: a
+integer :: b
+a = 3
+b = 5
+associate (s => a + b)
+    stop s
+end associate
+end program main
+--- program: associate 6
+program main
+integer :: p
+integer :: q
+p = 4
+q = 6
+associate (u => p, v => q)
+    stop u + v
+end associate
+end program main
+--- program: associate 7
+program main
+integer :: n
+n = 2
+associate (x => n)
+    stop x
+end associate
+stop 99
+end program main
+--- program: associate 8
+program main
+integer :: n
+n = 42
+associate (x => n)
+    print *, x
+end associate
+end program main
+--- program: block if
+program main
+if (2 < 3) then
+    stop 7
+else
+    stop 1
+end if
+end program main
+--- program: block shadow
+program main
+  implicit none
+  integer :: value
+  value = 1
+  print *, value
+  block
+    integer :: value
+    value = 2
+    print *, value
+  end block
+  print *, value
+end program main
+--- program: block shadow 2
+program main
+  implicit none
+  integer :: x
+  x = 5
+  block
+    integer :: y
+    y = x + 3
+    x = y * 2
+  end block
+  print *, x
+end program main
+--- program: block shadow 3
+program main
+  implicit none
+  integer :: value
+  value = 1
+  associate (value => 2)
+    print *, value
+  end associate
+  print *, value
+end program main
+--- program: case overlap 4
+program main
+  integer :: i
+  i = 7
+  select case (i)
+  case (1:5)
+    stop 11
+  case (6:10)
+    stop 22
+  case default
+    stop 33
+  end select
+end program main
+--- program: char intrinsic compare 2
+program main
+  print *, char(65), char(66)
+end program main
+--- program: character intrinsics 10
+program main
+  print *, achar(66)
+end program main
+--- program: character intrinsics 11
+program main
+  stop index("hello", "ll")
+end program main
+--- program: character intrinsics 13
+program main
+  print *, adjustl("  hi")
+end program main
+--- program: character intrinsics 14
+program main
+  print *, adjustr("hi  ")
+end program main
+--- program: character intrinsics 15
+program main
+  stop scan("hello", "aeiou")
+end program main
+--- program: character intrinsics 17
+program main
+  stop verify("hello", "aeiou")
+end program main
+--- program: character intrinsics 19
+program main
+  print *, repeat("ab", 3)
+end program main
+--- program: character intrinsics 8
+program main
+  stop iachar("A")
+end program main
+--- program: character intrinsics 9
+program main
+  stop iachar(achar(67))
+end program main
+--- program: character literal print
+program main
+  print *, "hello"
+end program main
+--- program: comparison typecheck 7
+program main
+  integer :: i
+  i = 3
+  if (i == 3) stop 7
+  stop 0
+end program main
+--- program: compound declarations
+program main
+  integer :: i, j
+  i = 7
+  j = 5
+  stop i + j
+end program main
+--- program: compound declarations 2
+program main
+  integer :: a, b, c
+  a = 10
+  b = 3
+  c = 4
+  stop a + b + c
+end program main
+--- program: compound declarations 3
+program main
+  implicit none
+  logical :: x, y
+  x = .true.
+  y = .false.
+  if (x) then
+    stop 1
+  else
+    stop 2
+  end if
+end program main
+--- program: constant folding comparison
+program test
+    if (1 > 2) then
+        continue
+    end if
+end program test
+--- program: constant folding literal false
+program test
+    if (.false.) then
+        continue
+    end if
+end program test
+--- program: constant folding parameter
+program test
+    integer, parameter :: N = 0
+    if (N > 0) then
+        continue
+    end if
+end program test
+--- program: control flow nested select case
+program test
+    integer :: x = 2, y = 3
+    select case (x)
+    case (1)
+        print *, "x is one"
+    case (2)
+        select case (y)
+        case (3)
+            print *, "x is two, y is three"
+        end select
+    end select
+end program test
+--- program: control flow select case basic
+program test
+    integer :: x = 2
+    select case (x)
+    case (1)
+        print *, "one"
+    case (2)
+        print *, "two"
+    case default
+        print *, "other"
+    end select
+end program test
+--- program: corpus gaps 609 4
+program main
+  integer :: i
+  print *, (i, i = 1, 4)
+end program main
+--- program: corpus gaps 609 5
+program main
+  integer :: i
+  print *, (i * 2, i = 1, 5, 2)
+end program main
+--- program: counted do
+program main
+  integer :: i
+  integer :: n
+  integer :: total
+  n = 1 + 2
+  total = 0
+  do i = 1, n
+    total = total + i
+  end do
+  stop total
+end program main
+--- program: counted do 2
+program main
+  integer :: i
+  integer :: s
+  integer :: total
+  s = 2
+  total = 0
+  do i = 1, 10, s
+    total = total + i
+  end do
+  stop total
+end program main
+--- program: counted do 3
+program main
+  integer :: i
+  integer :: s
+  integer :: total
+  s = -1
+  total = 0
+  do i = 5, 1, s
+    total = total + i
+  end do
+  stop total
+end program main
+--- program: counted do negative step
+program main
+  integer :: i
+  integer :: total
+  total = 0
+  do i = 10, 1, -1
+    total = total + i
+  end do
+  stop total
+end program main
+--- program: counted do negative step 2
+program main
+  integer :: i
+  integer :: total
+  total = 0
+  do i = 10, 0, -2
+    total = total + i
+  end do
+  stop total
+end program main
+--- program: cycle branch values
+program main
+integer :: i, s, t
+s=0
+t=0
+do i=1,4
+ s=s+i
+ if (i==2) then
+  s=s+100
+  cycle
+ end if
+ if (i==3) then
+  t=30
+  cycle
+ end if
+ s=s+10
+end do
+print *, i,s,t
+end program
+--- program: cycle branch values 2
+program main
+integer :: i,s
+i=0
+s=0
+do while(i<4)
+ i=i+1
+ if (i==2) then
+  s=s+100
+  cycle
+ end if
+ s=s+i
+end do
+print *, i,s
+end program
+--- program: cycle branch values 3
+program main
+integer :: i,s
+i=0
+s=0
+do
+ i=i+1
+ if (i>4) exit
+ if (i==2) then
+  s=s+100
+  cycle
+ end if
+ s=s+i
+end do
+print *, i,s
+end program
+--- program: cycle branch values 4
+program main
+integer :: i,j,s
+s=0
+do i=1,4
+ if (i==1) then
+  s=s+10
+  cycle
+ end if
+ do j=1,2
+  s=s+j
+  if (j==1) cycle
+  s=s+100
+ end do
+ if (i==3) cycle
+ s=s+1000
+end do
+print *, i,j,s
+end program
+--- program: cycle branch values 6
+program main
+integer :: i,s
+s=0
+do i=1,3
+ if (i==2) then
+  s=s+10
+  cycle
+ else
+  s=s+i
+  cycle
+ end if
+end do
+print *, i,s
+end program
+--- program: declaration kind parameter 3
+program main
+  integer, parameter :: prec = 8
+  integer(prec) :: v
+  v = 9223372036854775807_prec
+  print *, v
+end program main
+--- program: do loop expression bounds
+program do_loop_expression_bounds
+    implicit none
+    integer :: i, n
+    n = 10
+    do i = n-5, n+5
+        print *, i
+    end do
+end program do_loop_expression_bounds
+--- program: do loop issue 620
+program do_loop_issue_620
+    implicit none
+    integer :: i
+    do i = 1, 3
+        print *, i
+    end do
+end program do_loop_issue_620
+--- program: do loop simple fixed
+program do_loop_simple_fixed
+    implicit none
+    integer :: i
+    do i = 1, 10
+        print *, i
+    end do
+end program do_loop_simple_fixed
+--- program: do loop variable bounds
+program do_loop_variable_bounds
+    implicit none
+    integer :: i, n
+    n = 10
+    do i = 1, n
+        print *, i
+    end do
+end program do_loop_variable_bounds
+--- program: do while
+program main
+integer :: counter
+counter = 0
+do while (counter < 5)
+    counter = counter + 1
+end do
+stop counter
+end program main
+--- program: do while 2
+program main
+integer :: counter
+counter = 9
+do while (counter < 5)
+    counter = counter + 1
+end do
+stop counter
+end program main
+--- program: do while 3
+program main
+integer :: counter
+logical :: seen
+counter = 0
+seen = .false.
+do while (counter < 3)
+    counter = counter + 1
+    seen = .true.
+end do
+if (seen) then
+    stop counter
+else
+    stop 0
+end if
+end program main
+--- program: do while 4
+program main
+integer :: i, total
+i = 0
+total = 0
+do while (i < 10)
+    i = i + 1
+    if (i == 2) exit
+    total = total + i
+end do
+stop 10 * i + total
+end program main
+--- program: do while 5
+program main
+integer :: i, total
+i = 0
+total = 0
+do while (i < 10)
+    i = i + 1
+    if (i == 2) cycle
+    total = total + i
+end do
+stop total
+end program main
+--- program: do while conditional stop
+program main
+logical :: go
+integer :: c
+go = .true.
+c = 0
+do while (go)
+    go = .false.
+    c = c + 1
+    if (c > 1) error stop
+end do
+stop c
+end program main
+--- program: do while conditional stop 2
+program main
+integer :: c
+c = 0
+do while (c < 4)
+    c = c + 1
+    if (c > 100) error stop
+end do
+stop c
+end program main
+--- program: do while gfortran
+program main
+integer :: i, total
+i = 0
+total = 0
+do while (i < 4)
+    i = i + 1
+    if (i == 2) cycle
+    total = total + i
+end do
+print *, i, total
+end program main
+--- program: dotted operators
+program main
+  logical :: l = .false.
+  print *, 1.lt.2, 3.ge.4, .not. 1.ne.1
+  print *, .NOT. l
+end program main
+--- program: dotted operators 2
+program main
+  integer :: a = 3, b = 5
+  if (a .ne. b .and. a .lt. b) stop 7
+  stop 1
+end program main
+--- program: dotted operators 3
+program main
+  integer :: a = 4
+  if (a .EQ. 4 .and. a .GE. 4 .and. a .LE. 4) stop 9
+  stop 1
+end program main
+--- program: elseif chain
+program main
+  implicit none
+  integer :: x, r
+  x = 2
+  if (x == 1) then
+    r = 10
+  else if (x == 2) then
+    r = 20
+  else if (x == 3) then
+    r = 30
+  else
+    r = 99
+  end if
+  print *, r
+end program main
+--- program: elseif chain 3
+program main
+  implicit none
+  integer :: a, b, r
+  logical :: p, q
+  a = 1; b = 2; r = 0
+  p = .true.; q = .false.
+  if (a == 1 .and. b == 2) r = r + 1
+  if (a == 9 .or. b == 2) r = r + 1
+  if (p .eqv. .true.) r = r + 1
+  if (p .neqv. q) r = r + 1
+  print *, r
+end program main
+--- program: external procedure declaration
+program external_procedure_declaration
+    implicit none
+
+    integer, external :: helper
+
+    print *, 0
+end program external_procedure_declaration
+--- program: huge intrinsic
+program main
+  print *, huge(1_4)
+  print *, len(repeat("z", huge(1_1)))
+end program main
+--- program: if merge
+program main
+integer :: x
+if (2 < 3) then
+    x = 9
+else
+    x = 4
+end if
+stop x
+end program main
+--- program: if merge 2
+program main
+integer :: x
+x = 5
+if (x > 3) stop 7
+stop 0
+end program main
+--- program: if merge 3
+program main
+integer :: x
+integer :: y
+x = 1
+y = 4
+if (x > 3) y = 9
+stop y
+end program main
+--- program: if merge 6
+program main
+integer :: i
+integer :: total
+logical :: found
+total = 0
+found = .false.
+do i = 1, 3
+    if (i < 3) then
+        total = total + i
+        found = .true.
+    else
+        total = total + 4
+        found = found
+    end if
+end do
+if (found) then
+    stop total
+else
+    stop 1
+end if
+end program main
+--- program: implicit none single
+program implicit_none_single
+    implicit none
+    integer :: x
+    x = 5
+end program implicit_none_single
+--- program: inferred module
+program main
+  i = 17
+  j = 25
+  k = i + j
+  print *, k
+end program main
+--- program: integer8 loop accumulation
+program main
+integer :: i
+integer(8) :: s
+s = 4294967296_8
+do i = 1, 4
+ s = s + 3_8
+end do
+print *, s
+if (s /= 4294967308_8) error stop 1
+end program
+--- program: integer8 loop accumulation 2
+program main
+integer :: i
+integer(8) :: s
+s = 4294967296_8
+do i = 1, 4
+ s = s + i
+ if (i == 2) then
+  s = s + 100_8
+  cycle
+ end if
+ s = s + 10_8
+end do
+print *, s
+if (s /= 4294967436_8) error stop 1
+end program
+--- program: integer8 loop accumulation 3
+program main
+integer :: i, j
+integer(8) :: s
+s = 4294967296_8
+do i = 1, 4
+ if (i == 4) exit
+ do j = 1, 3
+  s = s + i + j
+ end do
+ if (i == 2) cycle
+ s = s + 10_8
+end do
+print *, s
+if (s /= 4294967352_8) error stop 1
+end program
+--- program: integer8 loop accumulation 4
+program main
+integer :: i
+integer(8) :: s
+i = 0
+s = 4294967296_8
+do while (i < 4)
+ i = i + 1
+ s = s + 4294967296_8
+ if (i == 2) cycle
+ s = s + 1_8
+end do
+print *, s
+if (s /= 21474836483_8) error stop 1
+end program
+--- program: integer8 loop accumulation 6
+program main
+integer :: i
+integer(8) :: s
+s = 4294967296_8
+do i = 1, 4
+ if (i == 2) then
+  s = s + 100_8
+ else
+  s = s + i
+ end if
+end do
+print *, s
+if (s /= 4294967404_8) error stop 1
+end program
+--- program: integer intrinsic
+program main
+  integer :: x
+  integer :: y
+  x = abs(0 - 7)
+  y = min(x, 9, 4) + max(1, 2, 3)
+  stop y
+end program main
+--- program: integer intrinsic 10
+program main
+  integer :: x
+  x = sign(7, 3)
+  stop x
+end program main
+--- program: integer intrinsic 11
+program main
+  integer :: x
+  x = sign(7, -3)
+  stop abs(x)
+end program main
+--- program: integer intrinsic 12
+program main
+  integer :: x
+  x = sign(7, 0)
+  stop x
+end program main
+--- program: integer intrinsic 2
+program main
+  integer :: a
+  integer :: b
+  a = 17
+  b = 5
+  stop mod(a, b) + mod(-7, 3)
+end program main
+--- program: integer intrinsic 20
+program main
+  stop dshiftl(1, 2, 3)
+end program main
+--- program: integer intrinsic 24
+program main
+  integer :: x
+  x = modulo(7, 3)
+  stop x
+end program main
+--- program: integer intrinsic 25
+program main
+  integer :: x
+  x = modulo(-7, 3)
+  stop x
+end program main
+--- program: integer intrinsic 26
+program main
+  integer :: x
+  x = dim(5, 2)
+  stop x
+end program main
+--- program: integer intrinsic 28
+program main
+  integer :: i
+  integer(1) :: b
+  integer(8) :: k
+  i = 12
+  b = 3_1
+  k = 1099511627776_8
+  print *, popcnt(i), poppar(i), leadz(i), trailz(i)
+  print *, popcnt(k), leadz(k), trailz(k), leadz(b)
+  print *, shiftl(i, i), shiftr(-8, 1), shifta(-8, 1)
+  print *, maskl(3), maskr(3), maskr(32), maskl(0)
+  print *, btest(i, 2), btest(i, 0), btest(k, 40)
+end program main
+--- program: integer intrinsic 29
+program main
+  integer :: i
+  integer(8) :: k, m
+  i = 12
+  k = 255_8
+  m = -7_8
+  print *, ishft(k, 40), iand(k, k), not(k), bit_size(k)
+  print *, abs(m), mod(k, 7_8), modulo(m, 3_8), sign(k, m)
+  print *, ibset(k, 40), ibits(k, 4, 4), ishftc(k, 2, 8)
+  print *, shiftl(k, 40), max(k, 1_8) * 2, iand(k, k) + 1
+  k = iand(k, 15_8) + ishft(k, 33) + i
+  print *, k
+end program main
+--- program: integer intrinsic 3
+program main
+  integer :: x
+  x = iand(12, 10)
+  stop x
+end program main
+--- program: integer intrinsic 4
+program main
+  integer :: x
+  x = ior(12, 10)
+  stop x
+end program main
+--- program: integer intrinsic 5
+program main
+  integer :: x
+  x = ieor(12, 10)
+  stop x
+end program main
+--- program: integer intrinsic 6
+program main
+  integer :: x
+  x = abs(not(0))
+  stop x
+end program main
+--- program: integer intrinsic 7
+program main
+  integer :: x
+  x = ishft(1, 4)
+  stop x
+end program main
+--- program: integer intrinsic 8
+program main
+  integer :: x
+  x = ishft(16, -4)
+  stop x
+end program main
+--- program: integer intrinsic 9
+program main
+  integer :: x
+  x = ishftc(3, 2)
+  stop x
+end program main
+--- program: integer kind64
+program main
+  integer(8) :: x
+  x = 42_8
+  print *, x
+end program main
+--- program: integer kind64 2
+program main
+  integer(8) :: x, y
+  x = 100_8
+  y = 200_8
+  print *, x + y
+end program main
+--- program: integer kind64 3
+program main
+  integer(8) :: x
+  x = 9999999999_8
+  print *, x
+end program main
+--- program: integer kind64 4
+program main
+  integer(8) :: x, y
+  x = 3_8
+  y = 4_8
+  print *, x
+  print *, y
+  print *, x * y
+end program main
+--- program: integer kind compare
+program main
+  integer(8) :: c
+  c = 9000000000_8
+  c = c + 1
+  if (c == 9000000001_8) print *, "c ok"
+  if (c > 0_8) print *, "c positive"
+end program main
+--- program: integer kind compare 2
+program main
+  integer(2) :: b
+  b = 30000_2
+  if (b > 50_2) print *, "b>50"
+  if (b == 30000_2) print *, "b eq"
+end program main
+--- program: integer kind compare 3
+program main
+  integer(1) :: a
+  a = 100_1
+  if (a > 50_1) print *, "a>50"
+end program main
+--- program: integer kind i8 i16
+program main
+  integer(1) :: x
+  x = 42_1
+  print *, x
+end program main
+--- program: integer kind i8 i16 2
+program main
+  integer(1) :: x, y
+  x = 10_1
+  y = 20_1
+  print *, x + y
+end program main
+--- program: integer kind i8 i16 3
+program main
+  integer(1) :: x
+  x = -5_1
+  print *, x
+end program main
+--- program: integer kind i8 i16 4
+program main
+  integer(2) :: x
+  x = 1000_2
+  print *, x
+end program main
+--- program: integer kind i8 i16 5
+program main
+  integer(2) :: x, y
+  x = 100_2
+  y = 200_2
+  print *, x + y
+end program main
+--- program: integer kind i8 i16 6
+program main
+  integer(2) :: a, b
+  a = 3_2
+  b = 4_2
+  print *, a
+  print *, b
+  print *, a * b
+end program main
+--- program: integer pow
+program main
+integer :: x
+x = 5 ** 0
+stop x
+end program main
+--- program: integer pow 2
+program main
+integer :: x
+x = 7 ** 1
+stop x
+end program main
+--- program: integer pow 3
+program main
+integer :: x
+x = 2 ** 5
+stop x
+end program main
+--- program: integer pow 4
+program main
+integer :: b
+integer :: x
+b = 3
+x = b ** 3
+stop x
+end program main
+--- program: integer variable
+program main
+integer :: x
+x = 40 + 2
+stop x
+end program main
+--- program: io implied do print 13
+program main
+  integer :: i
+  print *, (/(i, i=1,4)/)
+end program main
+--- program: io implied do print 2
+program main
+integer :: i, j
+print *, ((i, -i, i=2,1,-1), j=1,2)
+end program main
+--- program: assignment identifiers
+program test
+    integer :: x, y, z
+    x = y + z * 2
+end program
+--- program: if condition identifiers
+program test
+    integer :: x, y
+    if (x > y) then
+        print *, "x is greater"
+    end if
+end program
+--- program: print identifiers
+program test
+    integer :: used_var
+    used_var = 42
+    print *, used_var
+end program
+--- program: program identifiers
+program test
+    integer :: a, b, c
+    a = 1
+    b = a + 2
+    c = a * b
+    print *, a, b, c
+end program
+--- program: select case
+program test_select_case
+    implicit none
+    integer :: i
+
+    do i = 1, 5
+        select case (i)
+        case (1)
+            print *, 'One'
+        case (2:3)
+            print *, 'Two or Three'
+        case (4)
+            print *, 'Four'
+        case default
+            print *, 'Other'
+        end select
+    end do
+
+end program test_select_case
+--- program: select case bodies
+program test_select_case
+    implicit none
+    integer :: i
+
+    do i = 1, 5
+        select case (i)
+        case (1)
+            print *, 'One'
+        case (2:3)
+            print *, 'Two or Three'
+        case (4)
+            print *, 'Four'
+        case (5, 6, 7)
+            print *, 'FiveSixSeven'
+        case default
+            print *, 'Other'
+        end select
+    end do
+
+end program test_select_case
+--- program: scalar allocatable
+! Minimal reproducer: scalar marked allocatable
+program test
+    implicit none
+    integer :: x
+
+    x = 1
+    x = 2
+    x = 3
+
+    print *, x
+end program test
+--- program: stop statements
+! Issue #1696: STOP statement preservation
+program issue_1696_stop_statements
+    implicit none
+
+    integer :: x
+
+    x = 5
+    if (x > 3) then
+        stop 'Error: x is too large'
+    end if
+
+    print *, 'This should not print'
+end program issue_1696_stop_statements
+--- program: continue in if
+program issue_1787_continue_in_if
+    implicit none
+    integer :: i
+
+    do i = 1, 5
+        if (i == 3) then
+            continue
+        end if
+    end do
+end program issue_1787_continue_in_if
+--- program: single line if
+program issue_1889_single_line_if
+    implicit none
+    integer :: i, j
+
+    j = 0
+    do i = 1, 5
+        if (i == 2) j = j + i
+        if (j == 3) cycle
+        if (i == 4) exit
+    end do
+
+    if (j > 0) j = j - 1
+end program issue_1889_single_line_if
+--- program: achar kind crash
+program achar_kind4_crash
+    implicit none
+    print *, achar(65, kind=4)
+end program achar_kind4_crash
+--- program: many statement ifs
+! Performance test: many statement IFs should parse efficiently
+! This file tests the fix for quadratic array growth in IF parsing
+program many_statement_ifs
+    implicit none
+    integer :: acc = 0
+    if (acc == 0) acc = acc + 1
+    if (acc == 1) acc = acc + 1
+    if (acc == 2) acc = acc + 1
+    if (acc == 3) acc = acc + 1
+    if (acc == 4) acc = acc + 1
+    if (acc == 5) acc = acc + 1
+    if (acc == 6) acc = acc + 1
+    if (acc == 7) acc = acc + 1
+    if (acc == 8) acc = acc + 1
+    if (acc == 9) acc = acc + 1
+    if (acc == 10) acc = acc + 1
+    if (acc == 11) acc = acc + 1
+    if (acc == 12) acc = acc + 1
+    if (acc == 13) acc = acc + 1
+    if (acc == 14) acc = acc + 1
+    if (acc == 15) acc = acc + 1
+    if (acc == 16) acc = acc + 1
+    if (acc == 17) acc = acc + 1
+    if (acc == 18) acc = acc + 1
+    if (acc == 19) acc = acc + 1
+    if (acc == 20) acc = acc + 1
+    if (acc == 21) acc = acc + 1
+    if (acc == 22) acc = acc + 1
+    if (acc == 23) acc = acc + 1
+    if (acc == 24) acc = acc + 1
+    if (acc == 25) acc = acc + 1
+    if (acc == 26) acc = acc + 1
+    if (acc == 27) acc = acc + 1
+    if (acc == 28) acc = acc + 1
+    if (acc == 29) acc = acc + 1
+    if (acc == 30) acc = acc + 1
+    if (acc == 31) acc = acc + 1
+    if (acc == 32) acc = acc + 1
+    if (acc == 33) acc = acc + 1
+    if (acc == 34) acc = acc + 1
+    if (acc == 35) acc = acc + 1
+    if (acc == 36) acc = acc + 1
+    if (acc == 37) acc = acc + 1
+    if (acc == 38) acc = acc + 1
+    if (acc == 39) acc = acc + 1
+    if (acc == 40) acc = acc + 1
+    if (acc == 41) acc = acc + 1
+    if (acc == 42) acc = acc + 1
+    if (acc == 43) acc = acc + 1
+    if (acc == 44) acc = acc + 1
+    if (acc == 45) acc = acc + 1
+    if (acc == 46) acc = acc + 1
+    if (acc == 47) acc = acc + 1
+    if (acc == 48) acc = acc + 1
+    if (acc == 49) acc = acc + 1
+    if (acc == 50) acc = acc + 1
+    if (acc == 51) acc = acc + 1
+    if (acc == 52) acc = acc + 1
+    if (acc == 53) acc = acc + 1
+    if (acc == 54) acc = acc + 1
+    if (acc == 55) acc = acc + 1
+    if (acc == 56) acc = acc + 1
+    if (acc == 57) acc = acc + 1
+    if (acc == 58) acc = acc + 1
+    if (acc == 59) acc = acc + 1
+    if (acc == 60) acc = acc + 1
+    if (acc == 61) acc = acc + 1
+    if (acc == 62) acc = acc + 1
+    if (acc == 63) acc = acc + 1
+    if (acc == 64) acc = acc + 1
+    if (acc == 65) acc = acc + 1
+    if (acc == 66) acc = acc + 1
+    if (acc == 67) acc = acc + 1
+    if (acc == 68) acc = acc + 1
+    if (acc == 69) acc = acc + 1
+    if (acc == 70) acc = acc + 1
+    if (acc == 71) acc = acc + 1
+    if (acc == 72) acc = acc + 1
+    if (acc == 73) acc = acc + 1
+    if (acc == 74) acc = acc + 1
+    if (acc == 75) acc = acc + 1
+    if (acc == 76) acc = acc + 1
+    if (acc == 77) acc = acc + 1
+    if (acc == 78) acc = acc + 1
+    if (acc == 79) acc = acc + 1
+    if (acc == 80) acc = acc + 1
+    if (acc == 81) acc = acc + 1
+    if (acc == 82) acc = acc + 1
+    if (acc == 83) acc = acc + 1
+    if (acc == 84) acc = acc + 1
+    if (acc == 85) acc = acc + 1
+    if (acc == 86) acc = acc + 1
+    if (acc == 87) acc = acc + 1
+    if (acc == 88) acc = acc + 1
+    if (acc == 89) acc = acc + 1
+    if (acc == 90) acc = acc + 1
+    if (acc == 91) acc = acc + 1
+    if (acc == 92) acc = acc + 1
+    if (acc == 93) acc = acc + 1
+    if (acc == 94) acc = acc + 1
+    if (acc == 95) acc = acc + 1
+    if (acc == 96) acc = acc + 1
+    if (acc == 97) acc = acc + 1
+    if (acc == 98) acc = acc + 1
+    if (acc == 99) acc = acc + 1
+    print *, acc
+end program many_statement_ifs
+--- program: identifier implicit
+program issue_2246_identifier_implicit
+    implicit none
+    integer :: implicit
+    implicit = 5
+    print *, implicit
+end program issue_2246_identifier_implicit
+--- program: identifier module
+program issue_2268_identifier_module
+    implicit none
+    integer :: module
+    module = 3
+        print *, module
+    end program issue_2268_identifier_module
+--- program: identifier program
+program demo_program_kw
+    implicit none
+    integer :: program
+    program = 10
+        print *, program
+    end program demo_program_kw
+--- program: identifier call
+program issue_2272_identifier_call
+    implicit none
+
+    integer :: call
+
+    call = 1
+    print *, call
+end program issue_2272_identifier_call
+--- program: identifier if
+program issue_2276_identifier_if
+    implicit none
+    integer :: if
+
+    if = 1
+    print *, if
+end program issue_2276_identifier_if
+--- program: return identifier
+program demo_return_identifier
+    implicit none
+    integer :: return
+    return = 42
+    print *, return
+end program demo_return_identifier
+--- program: identifier select
+program issue_2279_identifier_select
+    implicit none
+    integer :: select
+    select = 7
+    print *, select
+end program issue_2279_identifier_select
+--- program: statement function
+f(x) = x + 1
+end
+--- program: identifier format
+program issue_2294_identifier_format
+    implicit none
+    integer :: format
+    format = 1
+    print *, format
+end program issue_2294_identifier_format
+--- program: whitespace diff
+program main
+    implicit none
+    integer :: x
+
+
+
+    x = 42
+    print *, x
+
+
+
+end program main
+--- program: missing then preprocessor
+! Minimal reproducer for missing_then error with preprocessor directives
+! Based on gfortran test failures: dev_null.F90, write_to_null.F90, etc.
+! Issue #2402
+
+#if defined(__linux__)
+program test_preprocessor
+    implicit none
+    print *, "Linux platform"
+end program
+#endif
+--- program: quotes in comments
+program main
+    implicit none
+    integer :: x
+
+    print *, "hello" ! comment with 'quotes' inside
+    x = 5 ! it's working and we don't care
+    x = x + 3 ! another "quoted" comment
+
+end program main
+--- program: assignment in condition
+program test
+    integer :: x
+    x = 5
+    if (x == 5) then
+        print *, "five"
+    end if
+end program
+--- program: unsupported parameter
+program test
+    integer, parameter :: n = 10
+    print *, n
+end program
+--- part: missing explicit interface subroutine
+program issue_2592_missing_explicit_interface_subroutine
+    implicit none
+
+    integer :: x
+
+    x = 1
+    call external_sub(x)
+end program issue_2592_missing_explicit_interface_subroutine
+--- program: save attribute
+! Issue #2820: SAVE attribute must round-trip through the frontend.
+program issue_2820_save_attribute
+    implicit none
+    integer, save :: counter = 0
+
+    counter = counter + 1
+    print *, counter
+end program issue_2820_save_attribute
+--- program: assignment comment continuation
+program continuation_comment_expression
+    implicit none
+    integer :: value
+
+    value = 1 + &
+        ! a comment between continued expression lines
+        2
+    if (value /= 3) error stop 1
+    print *, 'PASS'
+end program continuation_comment_expression
+--- program: select case comment continuation
+program continuation_comment
+    implicit none
+    integer :: value
+
+    value = 2
+    select case (value)
+    case (1, &
+        ! a comment between continuation lines
+        2)
+        print *, 'PASS'
+    case default
+        error stop 1
+    end select
+end program continuation_comment
+--- program: select case plain continuation
+program continuation_plain
+    implicit none
+    integer :: value
+
+    value = 2
+    select case (value)
+    case (1, &
+        2)
+        print *, 'PASS'
+    case default
+        error stop 1
+    end select
+end program continuation_plain
+--- program: multiple assignments
+program test
+    implicit none
+    integer :: i, j, k
+    i = 1
+    j = 2
+    k = i + j
+end program test
+--- program: named do depth three
+program named_do_depth_three
+    implicit none
+    integer :: i, j, k, total
+
+    total = 0
+    do i = 1, 2
+        do j = 1, 2
+            c: do k = 1, 3
+            if (k == 2) cycle c
+            total = total + k
+        end do c
+    end do
+end do
+print *, total
+end program named_do_depth_three
+--- program: playtest5 array and loop body lost
+! Test for issue #2140: Array and loop body deletion
+! Simplified to avoid segfault while demonstrating the issue
+program issue_playtest5_array_and_loop_body_lost
+    implicit none
+    integer :: i
+
+    do i = 1, 10
+        continue
+    end do
+
+    print *, 'Result:', i
+
+end program issue_playtest5_array_and_loop_body_lost
+--- program: large symbol count
+program main
+integer :: sym_1
+integer :: sym_2
+integer :: sym_3
+integer :: sym_4
+integer :: sym_5
+integer :: sym_6
+integer :: sym_7
+integer :: sym_8
+integer :: sym_9
+integer :: sym_10
+integer :: sym_11
+integer :: sym_12
+integer :: sym_13
+integer :: sym_14
+integer :: sym_15
+integer :: sym_16
+integer :: sym_17
+integer :: sym_18
+integer :: sym_19
+integer :: sym_20
+integer :: sym_21
+integer :: sym_22
+integer :: sym_23
+integer :: sym_24
+integer :: sym_25
+integer :: sym_26
+integer :: sym_27
+integer :: sym_28
+integer :: sym_29
+integer :: sym_30
+integer :: sym_31
+integer :: sym_32
+integer :: sym_33
+integer :: sym_34
+integer :: sym_35
+integer :: sym_36
+integer :: sym_37
+integer :: sym_38
+integer :: sym_39
+integer :: sym_40
+integer :: sym_41
+integer :: sym_42
+integer :: sym_43
+integer :: sym_44
+integer :: sym_45
+integer :: sym_46
+integer :: sym_47
+integer :: sym_48
+integer :: sym_49
+integer :: sym_50
+integer :: sym_51
+integer :: sym_52
+integer :: sym_53
+integer :: sym_54
+integer :: sym_55
+integer :: sym_56
+integer :: sym_57
+integer :: sym_58
+integer :: sym_59
+integer :: sym_60
+integer :: sym_61
+integer :: sym_62
+integer :: sym_63
+integer :: sym_64
+integer :: sym_65
+integer :: sym_66
+integer :: sym_67
+integer :: sym_68
+integer :: sym_69
+integer :: sym_70
+integer :: sym_71
+integer :: sym_72
+integer :: sym_73
+integer :: sym_74
+integer :: sym_75
+integer :: sym_76
+integer :: sym_77
+integer :: sym_78
+integer :: sym_79
+integer :: sym_80
+integer :: sym_81
+integer :: sym_82
+integer :: sym_83
+integer :: sym_84
+integer :: sym_85
+integer :: sym_86
+integer :: sym_87
+integer :: sym_88
+integer :: sym_89
+integer :: sym_90
+integer :: sym_91
+integer :: sym_92
+integer :: sym_93
+integer :: sym_94
+integer :: sym_95
+integer :: sym_96
+integer :: sym_97
+integer :: sym_98
+integer :: sym_99
+integer :: sym_100
+integer :: sym_101
+integer :: sym_102
+integer :: sym_103
+integer :: sym_104
+integer :: sym_105
+integer :: sym_106
+integer :: sym_107
+integer :: sym_108
+integer :: sym_109
+integer :: sym_110
+integer :: sym_111
+integer :: sym_112
+integer :: sym_113
+integer :: sym_114
+integer :: sym_115
+integer :: sym_116
+integer :: sym_117
+integer :: sym_118
+integer :: sym_119
+integer :: sym_120
+integer :: sym_121
+integer :: sym_122
+integer :: sym_123
+integer :: sym_124
+integer :: sym_125
+integer :: sym_126
+integer :: sym_127
+integer :: sym_128
+integer :: sym_129
+integer :: sym_130
+integer :: sym_131
+integer :: sym_132
+integer :: sym_133
+integer :: sym_134
+integer :: sym_135
+integer :: sym_136
+integer :: sym_137
+integer :: sym_138
+integer :: sym_139
+integer :: sym_140
+integer :: sym_141
+integer :: sym_142
+integer :: sym_143
+integer :: sym_144
+integer :: sym_145
+integer :: sym_146
+integer :: sym_147
+integer :: sym_148
+integer :: sym_149
+integer :: sym_150
+integer :: sym_151
+integer :: sym_152
+integer :: sym_153
+integer :: sym_154
+integer :: sym_155
+integer :: sym_156
+integer :: sym_157
+integer :: sym_158
+integer :: sym_159
+integer :: sym_160
+integer :: sym_161
+integer :: sym_162
+integer :: sym_163
+integer :: sym_164
+integer :: sym_165
+integer :: sym_166
+integer :: sym_167
+integer :: sym_168
+integer :: sym_169
+integer :: sym_170
+integer :: sym_171
+integer :: sym_172
+integer :: sym_173
+integer :: sym_174
+integer :: sym_175
+integer :: sym_176
+integer :: sym_177
+integer :: sym_178
+integer :: sym_179
+integer :: sym_180
+integer :: sym_181
+integer :: sym_182
+integer :: sym_183
+integer :: sym_184
+integer :: sym_185
+integer :: sym_186
+integer :: sym_187
+integer :: sym_188
+integer :: sym_189
+integer :: sym_190
+integer :: sym_191
+integer :: sym_192
+integer :: sym_193
+integer :: sym_194
+integer :: sym_195
+integer :: sym_196
+integer :: sym_197
+integer :: sym_198
+integer :: sym_199
+integer :: sym_200
+sym_1 = 1
+sym_2 = 2
+sym_3 = 3
+sym_4 = 4
+sym_5 = 5
+sym_6 = 6
+sym_7 = 7
+sym_8 = 8
+sym_9 = 9
+sym_10 = 10
+sym_11 = 11
+sym_12 = 12
+sym_13 = 13
+sym_14 = 14
+sym_15 = 15
+sym_16 = 16
+sym_17 = 17
+sym_18 = 18
+sym_19 = 19
+sym_20 = 20
+sym_21 = 21
+sym_22 = 22
+sym_23 = 23
+sym_24 = 24
+sym_25 = 25
+sym_26 = 26
+sym_27 = 27
+sym_28 = 28
+sym_29 = 29
+sym_30 = 30
+sym_31 = 31
+sym_32 = 32
+sym_33 = 33
+sym_34 = 34
+sym_35 = 35
+sym_36 = 36
+sym_37 = 37
+sym_38 = 38
+sym_39 = 39
+sym_40 = 40
+sym_41 = 41
+sym_42 = 42
+sym_43 = 43
+sym_44 = 44
+sym_45 = 45
+sym_46 = 46
+sym_47 = 47
+sym_48 = 48
+sym_49 = 49
+sym_50 = 50
+sym_51 = 51
+sym_52 = 52
+sym_53 = 53
+sym_54 = 54
+sym_55 = 55
+sym_56 = 56
+sym_57 = 57
+sym_58 = 58
+sym_59 = 59
+sym_60 = 60
+sym_61 = 61
+sym_62 = 62
+sym_63 = 63
+sym_64 = 64
+sym_65 = 65
+sym_66 = 66
+sym_67 = 67
+sym_68 = 68
+sym_69 = 69
+sym_70 = 70
+sym_71 = 71
+sym_72 = 72
+sym_73 = 73
+sym_74 = 74
+sym_75 = 75
+sym_76 = 76
+sym_77 = 77
+sym_78 = 78
+sym_79 = 79
+sym_80 = 80
+sym_81 = 81
+sym_82 = 82
+sym_83 = 83
+sym_84 = 84
+sym_85 = 85
+sym_86 = 86
+sym_87 = 87
+sym_88 = 88
+sym_89 = 89
+sym_90 = 90
+sym_91 = 91
+sym_92 = 92
+sym_93 = 93
+sym_94 = 94
+sym_95 = 95
+sym_96 = 96
+sym_97 = 97
+sym_98 = 98
+sym_99 = 99
+sym_100 = 100
+sym_101 = 101
+sym_102 = 102
+sym_103 = 103
+sym_104 = 104
+sym_105 = 105
+sym_106 = 106
+sym_107 = 107
+sym_108 = 108
+sym_109 = 109
+sym_110 = 110
+sym_111 = 111
+sym_112 = 112
+sym_113 = 113
+sym_114 = 114
+sym_115 = 115
+sym_116 = 116
+sym_117 = 117
+sym_118 = 118
+sym_119 = 119
+sym_120 = 120
+sym_121 = 121
+sym_122 = 122
+sym_123 = 123
+sym_124 = 124
+sym_125 = 125
+sym_126 = 126
+sym_127 = 127
+sym_128 = 128
+sym_129 = 129
+sym_130 = 130
+sym_131 = 131
+sym_132 = 132
+sym_133 = 133
+sym_134 = 134
+sym_135 = 135
+sym_136 = 136
+sym_137 = 137
+sym_138 = 138
+sym_139 = 139
+sym_140 = 140
+sym_141 = 141
+sym_142 = 142
+sym_143 = 143
+sym_144 = 144
+sym_145 = 145
+sym_146 = 146
+sym_147 = 147
+sym_148 = 148
+sym_149 = 149
+sym_150 = 150
+sym_151 = 151
+sym_152 = 152
+sym_153 = 153
+sym_154 = 154
+sym_155 = 155
+sym_156 = 156
+sym_157 = 157
+sym_158 = 158
+sym_159 = 159
+sym_160 = 160
+sym_161 = 161
+sym_162 = 162
+sym_163 = 163
+sym_164 = 164
+sym_165 = 165
+sym_166 = 166
+sym_167 = 167
+sym_168 = 168
+sym_169 = 169
+sym_170 = 170
+sym_171 = 171
+sym_172 = 172
+sym_173 = 173
+sym_174 = 174
+sym_175 = 175
+sym_176 = 176
+sym_177 = 177
+sym_178 = 178
+sym_179 = 179
+sym_180 = 180
+sym_181 = 181
+sym_182 = 182
+sym_183 = 183
+sym_184 = 184
+sym_185 = 185
+sym_186 = 186
+sym_187 = 187
+sym_188 = 188
+sym_189 = 189
+sym_190 = 190
+sym_191 = 191
+sym_192 = 192
+sym_193 = 193
+sym_194 = 194
+sym_195 = 195
+sym_196 = 196
+sym_197 = 197
+sym_198 = 198
+sym_199 = 199
+sym_200 = 200
+stop sym_200
+end program main
+--- program: lazy standard control flow
+program test
+    implicit none
+    integer :: i
+    i = 42
+    print *, i
+end program test
+--- program: lazy standard implicit none
+program test
+    implicit none
+    integer :: i
+    i = 42
+end program test
+--- program: logical if
+program main
+integer :: i
+i = 0
+if (2 < 3) i = i + 5
+if (3 < 2) i = i + 100
+print *, i
+end program main
+--- program: logical if 2
+program main
+integer :: i
+i = 7
+if (i /= 7) error stop
+stop 3
+end program main
+--- program: logical if 3
+program main
+integer :: i
+i = 4
+if (i /= 7) error stop
+stop 3
+end program main
+--- program: logical kind
+program main
+  integer, parameter :: lp1 = 1, lp8 = 8
+  logical(1) :: small
+  logical(8) :: wide
+  small = .TRUE._lp1
+  wide = .false._lp8
+  if (small .neqv. .true.) stop 1
+  if (wide .neqv. .false.) stop 2
+  if (storage_size(small) /= 8) stop 3
+  if (storage_size(wide) /= 64) stop 4
+  if (kind(.true._1) /= 1) stop 5
+  if (kind(.false._lp8) /= 8) stop 6
+  wide = .true._1
+  if (wide .neqv. .true.) stop 7
+  print *, 'PASS: logical literal kinds'
+end program main
+--- program: logical literal print
+program main
+  print *, .true.
+end program main
+--- program: logical variable
+program main
+  logical :: flag
+  flag = .true.
+  if (flag) then
+    print *, flag
+  else
+    print *, .false.
+  end if
+end program main
+--- program: loop cycle
+program main
+integer :: i
+integer :: total
+total = 0
+do i = 1, 5
+    if (i == 3) then
+        cycle
+    else
+    end if
+    total = total + i
+end do
+stop total
+end program main
+--- program: loop cycle 2
+program main
+integer :: i
+integer :: visits
+visits = 0
+do i = 1, 5
+    visits = visits + 1
+    if (i == 3) then
+        cycle
+    else
+    end if
+end do
+stop visits
+end program main
+--- program: loop exit
+program main
+integer :: i
+do i = 1, 10
+    if (i == 5) then
+        exit
+    else
+    end if
+end do
+stop i
+end program main
+--- program: loop exit 2
+program main
+integer :: i
+integer :: total
+total = 0
+do i = 1, 10
+    if (i == 5) then
+        exit
+    else
+        total = total + i
+    end if
+end do
+stop total
+end program main
+--- program: loop exit 3
+program main
+integer :: i
+integer :: j
+integer :: total
+total = 0
+do i = 1, 3
+    do j = 1, 10
+        if (j == 3) then
+            exit
+        else
+        total = total + 1
+        end if
+    end do
+end do
+stop total
+end program main
+--- program: multi declaration
+program main
+  implicit none
+  integer :: a, b, c
+  a = 10
+  b = 20
+  c = 30
+  print *, a, b, c
+end program main
+--- program: multi declaration 2
+program main
+  implicit none
+  integer :: a, b, c, d, e, f, g, h, &
+    i, j, k, l
+  a = 1
+  l = 12
+  print *, a, l
+end program main
+--- program: multi value print
+program main
+  print *, 1, 2, 3
+  print *, 7, "hello"
+end program main
+--- program: named constructs
+! Named constructs: every construct that may carry a construct name, plus
+! EXIT and CYCLE referring to an enclosing construct by name.
+program named_constructs
+    implicit none
+    integer :: i, j, total
+
+    total = 0
+
+    outer: do i = 1, 3
+        inner: do j = 1, 3
+            if (j == 2) cycle outer
+            if (j == 3) exit outer
+            total = total + j
+        end do inner
+    end do outer
+
+    check: if (total > 0) then
+        total = total + 1
+    else
+        total = -1
+    end if check
+
+    pick: select case (total)
+    case (1)
+        total = 2
+    case default
+        total = 3
+    end select pick
+
+    scope: block
+        integer :: k
+        k = 5
+        total = total + k
+    end block scope
+
+    link: associate (m => total)
+        m = m + 1
+    end associate link
+
+    print *, total
+end program named_constructs
+--- program: pr19936 3 ok
+! Corrected neighbor of pr19936_3.f90: the array item is an implied-do.
+program pr19936_3_ok
+    integer :: i
+    print *, (/(i, i=1, 4)/)
+end program pr19936_3_ok
+--- program: print runtime
+program main
+  integer :: n
+  n = 3
+  print *, n
+end program main
+--- program: program scaffold preserve
+! Ensures program scaffold survives roundtrip with name and implicit state
+program scaffold_test
+    implicit none
+    integer :: x
+    x = 1
+    print *, x
+end program scaffold_test
+--- program: program scaffold special name
+! Verifies custom program names are preserved across roundtrip
+program custom_program_name
+    implicit none
+    integer :: value
+    value = 42
+    print *, value
+end program custom_program_name
+--- program: real to integer literal 2
+program main
+  integer :: x
+  x = 2.
+  if (x /= 2) error stop
+  print *, x
+end program main
+--- program: real to integer literal 5
+program main
+  integer :: b, o, h
+  b = int(b'01011101')
+  o = int(o'2347')
+  h = int(z'ABC')
+  if (b /= 93) error stop
+  if (o /= 1255) error stop
+  if (h /= 2748) error stop
+  print *, b, o, h
+end program main
+--- program: real to integer literal 7
+program main
+  integer :: x
+  x = 2**4
+  if (x /= 16) error stop
+  x = 2.**4.
+  if (x /= 16) error stop
+  print *, x
+end program main
+--- program: reject bit intrinsic range 4
+program main
+  integer :: i = 42, j
+  logical :: l
+  l = btest(i, 3)
+  j = ibits(i, 1, 2)
+  print *, l, j
+end program main
+--- program: reject bit intrinsic range 7
+program main
+  print *, maskl([32]), maskr(64, kind=8)
+end program main
+--- program: reject boz 01 5
+program p
+  associate (y => int(z'1'))
+    print *, y
+  end associate
+  stop 0
+end
+--- program: reject boz array constructor 2
+program main
+  integer :: i
+  i = int(Z'ff')
+  print *, i
+  stop 0
+end program main
+--- program: roundtrip array declarations
+! Array declarations round-trip test
+! Note: Arrays trigger bugs in fortfront, keeping this minimal
+program roundtrip_array_declarations
+    implicit none
+    integer :: scalar
+    scalar = 42
+    print *, scalar
+end program roundtrip_array_declarations
+--- program: roundtrip statement preservation
+! Statement preservation round-trip test
+program roundtrip_statement_preservation
+    implicit none
+    integer :: i, n
+
+    n = 10
+
+    do i = 1, n
+        continue
+    end do
+
+    if (n > 5) then
+        n = n + 1
+    else
+        n = n - 1
+    end if
+
+end program roundtrip_statement_preservation
+--- program: runtime link
+program main
+    integer :: value
+    value = 7
+    stop value
+end program main
+--- program: scalar intrinsics
+program main
+  integer :: x
+  x = iabs(-99)
+  stop x
+end program main
+--- program: scalar intrinsics 2
+program main
+  integer :: x
+  x = iabs(42)
+  stop x
+end program main
+--- program: scalar intrinsics 3
+program main
+  integer :: x
+  x = sign(-3, 7)
+  stop x
+end program main
+--- program: scalar intrinsics 5
+program main
+  integer :: x
+  x = ibits(10, 2, 2)
+  stop x
+end program main
+--- program: scalar intrinsics 6
+program main
+  integer :: x
+  x = ibset(1, 2)
+  stop x
+end program main
+--- program: scalar intrinsics 7
+program main
+  integer :: x
+  x = ibclr(3, 0)
+  stop x
+end program main
+--- program: scalar intrinsics 8
+program main
+  logical :: ok
+  ok = btest(5, 0) .and. .not. btest(5, 1)
+  print *, ok
+end program main
+--- program: scalar intrinsics 9
+program main
+  integer :: x
+  x = bit_size(0)
+  print *, x
+end program main
+--- program: scalar print
+program main
+  integer :: x
+  x = 2 + 3
+  print *, x
+end program main
+--- program: scalar reduction 3
+program main
+  print *, all([.true., .false.])
+end program main
+--- program: select case 10
+program main
+  integer :: x
+  x = 5
+  select case (x)
+  case (2, 5)
+    stop 25
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 11
+program main
+  integer :: x
+  x = 7
+  select case (x)
+  case (2, 5)
+    stop 25
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 16
+program main
+  integer :: x
+  x = 4
+  select case (x)
+  case (1:5)
+    stop 11
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 17
+program main
+  integer :: x
+  x = 2
+  select case (x)
+  case (:5)
+    stop 11
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 18
+program main
+  integer :: x
+  x = 7
+  select case (x)
+  case (3:)
+    stop 11
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 19
+program main
+  integer :: x
+  x = 9
+  select case (x)
+  case (1, 3:5, 9)
+    stop 11
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 2
+program main
+  integer :: x, s
+  s = command_argument_count() + 2
+  select case (s)
+  case (1)
+    x = 10
+  case (2)
+    x = 20
+  case (3)
+    x = 30
+  case default
+    x = 99
+  end select
+  stop x
+end program main
+--- program: select case 20
+program main
+  integer :: x
+  x = 2
+  select case (x)
+  case (2)
+    stop 22
+  end select
+  stop 7
+end program main
+--- program: select case 21
+program main
+  integer :: x
+  x = 5
+  select case (x)
+  case (2)
+    stop 22
+  end select
+  stop 7
+end program main
+--- program: select case 3
+program main
+  integer :: x, s
+  s = command_argument_count() + 2
+  x = 0
+  select case (s)
+  case (1)
+    stop 7
+  case (2)
+    x = 20
+  case default
+    x = 99
+  end select
+  stop x
+end program main
+--- program: select case 4
+program main
+  integer :: x
+  x = 3
+  select case (x)
+  case (3)
+    stop 11
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 5
+program main
+  integer :: x
+  x = 7
+  select case (x)
+  case (3)
+    stop 11
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 6
+program main
+  integer :: x
+  x = 1
+  select case (x)
+  case (1)
+    stop 11
+  case (2)
+    stop 22
+  case (3)
+    stop 33
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 7
+program main
+  integer :: x
+  x = 2
+  select case (x)
+  case (1)
+    stop 11
+  case (2)
+    stop 22
+  case (3)
+    stop 33
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 8
+program main
+  integer :: x
+  x = 7
+  select case (x)
+  case (1)
+    stop 11
+  case (2)
+    stop 22
+  case (3)
+    stop 33
+  case default
+    stop 99
+  end select
+end program main
+--- program: select case 9
+program main
+  integer :: x
+  x = 2
+  select case (x)
+  case (2, 5)
+    stop 25
+  case default
+    stop 99
+  end select
+end program main
+--- program: selected kind
+program main
+  print *, selected_int_kind(2)
+  print *, selected_int_kind(9)
+  print *, selected_int_kind(18)
+end program main
+--- program: selected kind 2
+program main
+  print *, selected_int_kind(39)
+end program main
+--- program: selected kind 3
+program main
+  print *, selected_real_kind(6)
+  print *, selected_real_kind(15)
+end program main
+--- program: selected kind 4
+program main
+  print *, selected_real_kind(6, 30)
+  print *, selected_real_kind(15, 307)
+end program main
+--- program: selected kind 5
+program main
+  print *, selected_real_kind(40)
+  print *, selected_real_kind(0, 5000)
+  print *, selected_real_kind(40, 5000)
+end program main
+--- program: selected kind 7
+program main
+  print *, selected_int_kind(4 + 5)
+end program main
+--- program: selected kind 8
+program main
+  integer :: n
+  n = 9
+  print *, selected_int_kind(n)
+end program main
+--- program: statement function 2
+program main
+  integer :: i, y
+  sq(i) = i*i + 1
+  y = sq(4)
+  print *, y
+end program main
+--- program: stop code
+program main
+stop 2 + 3 * 4
+end program main
+--- program: stop message 2
+program main
+  stop 99
+end program main
+--- program: structured control
+program main
+  integer :: x
+  x = 5
+  block
+    integer :: y
+    y = x + 3
+    x = y * 2
+  end block
+  stop x
+end program main
+--- program: structured control 2
+program main
+  integer :: r
+  r = 7
+  block
+    integer :: tmp
+    tmp = r + 1
+    r = tmp
+  end block
+  stop r
+end program main
+--- program: target attribute
+program main
+  integer, target :: x
+  x = 5
+  stop x
+end program main
+--- program: target attribute 3
+program main
+  integer, target, save :: x
+  x = 6
+  stop x
+end program main
+--- program: trailing comments control flow
+program test_trailing_comments_control_flow
+    implicit none
+    integer :: i, sum
+    sum = 0
+    do i = 1, 10 ! Loop from 1 to 10
+        sum = sum + i ! Accumulate
+    end do ! End loop
+    if (sum > 50) then ! Check threshold
+        print *, "Large sum" ! Print message
+    end if ! End check
+end program test_trailing_comments_control_flow
+--- program: transfer 4
+program main
+  implicit none
+  integer :: i, j
+  i = 42
+  j = transfer(i, j)
+  print *, j
+end program main
+--- program: trivia leading comment
+program p
+    implicit none
+    integer :: x
+    ! leading comment
+    x = 1
+end program p
+--- program: undefined var segfault
+program test
+    integer :: i, unused_var
+    i = 42
+    print *, undefined_var
+end program test
+--- program: unsupported diagnostics 5
+program main
+  integer :: x
+  x = 1
+  select case (x)
+  case (1)
+    print *, 1
+  end select
+end program main
+--- program: unsupported diagnostics 7
+program main
+  integer :: i
+  do i = 1, 3
+    stop 1
+  end do
+end program main
+--- program: use intrinsic only
+! Intrinsic USE ONLY clause should be preserved
+program use_intrinsic_only
+    use, intrinsic :: iso_fortran_env, only: int32
+    implicit none
+    integer(int32) :: value
+    value = 123_int32
+    print *, value
+end program use_intrinsic_only
+--- program: utf8 bom example
+﻿program utf8_bom_example
+implicit none
+integer :: x
+x = 42
+print *, x
+end program utf8_bom_example
+--- program: variable usage shadowed block
+program variable_usage_shadowed_block
+    implicit none
+    integer :: value
+
+    value = 1
+    block
+        integer :: value
+        value = 2
+        print *, value
+    end block
+    print *, value
+end program variable_usage_shadowed_block

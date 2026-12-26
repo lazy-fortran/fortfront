@@ -1,0 +1,926 @@
+--- program: block local scope
+! BLOCK construct scoping (F2018 11.1.4): entities declared in a BLOCK
+! specification part are local to the construct and are not visible after
+! END BLOCK. A BLOCK-local name may shadow an outer name of a different type
+! without disturbing it.
+program block_local_scope
+    implicit none
+    integer :: total
+    integer :: shadowed
+
+    total = 0
+    shadowed = 7
+
+    block
+        integer :: k
+        k = 5
+        total = total + k
+    end block
+
+    block
+        real :: shadowed
+        shadowed = 2.5
+        total = total + int(shadowed)
+    end block
+
+    outer_block: block
+        character(len=3) :: tag
+        tag = 'abc'
+        total = total + len(tag)
+    end block outer_block
+
+    print *, total, shadowed
+end program block_local_scope
+--- program: char initializer
+program main
+  character(len=20) :: s = "hello  "
+  stop len_trim(s)
+end program main
+--- program: char initializer 2
+program main
+  character(len=20) :: s = "hello  "
+  print *, trim(s)
+end program main
+--- program: char initializer 3
+program main
+  character(len=20) :: s = "hi  "
+  print *, "["//trim(s)
+end program main
+--- program: char initializer 4
+program main
+  character(len=20) :: s = "hi  "
+  print *, trim(s)//"]"
+end program main
+--- program: char initializer 5
+program main
+  character(len=10) :: a = "ab  ", b = "cd  "
+  print *, trim(a)//trim(b)
+end program main
+--- program: char result compare 2
+program main
+  if (tag() /= "zz") error stop 5
+  if (tag() == "zz") error stop 5
+contains
+  function tag() result(s)
+    character(len=2) :: s
+    s = "zz"
+  end function tag
+end program main
+--- program: character fixed ops
+program main
+  character(len=2) :: short
+  character(len=6) :: dest
+  short = "hi"
+  dest = short
+  print *, "[", dest, "]"
+end program main
+--- program: character fixed ops 2
+program main
+  character(len=8) :: long
+  character(len=3) :: dest
+  long = "helloworld"
+  dest = long
+  print *, "[", dest, "]"
+end program main
+--- program: character fixed ops 4
+program main
+  character(len=3) :: a, b
+  a = "abc"
+  b = "abd"
+  if (a == "abc") print *, "eq ok"
+  if (a /= b) print *, "ne ok"
+end program main
+--- program: character fixed ops 5
+program main
+  character(len=2) :: short
+  character(len=4) :: long
+  short = "ab"
+  long = "ab  "
+  if (short == long) print *, "padded eq"
+  long = "abc "
+  if (short < long) print *, "lt ok"
+  long = "ab"//achar(9)//" "
+  if (short > long) print *, "gt ok"
+end program main
+--- program: character fixed ops 6
+program main
+  character(len=1) :: c
+  c = "e"
+  select case (c)
+  case ("a":"j")
+    print *, "a-j"
+  case ("l":"p")
+    print *, "l-p"
+  case default
+    print *, "other"
+  end select
+end program main
+--- program: character fixed ops 7
+program main
+  character(len=8), parameter :: x_pad = "apple"
+  character(len=10), parameter :: y_pad = "Ball"
+  character(len=30), parameter :: z_pad = x_pad // y_pad // x_pad
+  if (len(x_pad) /= 8) error stop 1
+  if (len(z_pad) /= 30) error stop 2
+  print *, trim(x_pad), "|", trim(z_pad)
+end program main
+--- program: character function result
+program main
+  character(len=5) :: r
+  r = get_name()
+  print *, r
+contains
+  function get_name() result(s)
+    character(len=5) :: s
+    s = "Hello"
+  end function get_name
+end program main
+--- program: character function result 11
+program main
+  character(len=5) :: f
+  f = greet("Ada")
+  print *, "[", f, "]"
+  print *, greet("Bob")
+  stop 0
+contains
+  function greet(name) result(s)
+    character(len=*), intent(in) :: name
+    character(len=len(name)+7) :: s
+    s = "Hello, " // name
+  end function greet
+end program main
+--- program: character function result 3
+program main
+  integer, parameter :: max_len = 6
+  character(max_len) :: name
+  name = "Test"
+  print *, name
+end program main
+--- program: character function result 4
+program main
+  print *, greet("Ada")
+contains
+  function greet(name) result(s)
+    character(len=*), intent(in) :: name
+    character(len=len(name)) :: s
+    s = "" // name
+  end function greet
+end program main
+--- program: character function result 5
+program main
+  print *, greet("Ada")
+contains
+  function greet(name) result(s)
+    character(len=*), intent(in) :: name
+    character(len=len(name)+7) :: s
+    s = "Hello, " // name
+  end function greet
+end program main
+--- program: character function result 6
+program main
+  character(len=5) :: short
+  character(len=14) :: wide
+  short = greet("Ada")
+  wide = greet("Ada")
+  print *, "[", short, "]"
+  print *, "[", wide, "]"
+  print *, greet("Bob")
+contains
+  function greet(name) result(s)
+    character(len=*), intent(in) :: name
+    character(len=len(name)+7) :: s
+    s = "Hello, " // name
+  end function greet
+end program main
+--- program: character intrinsics 2
+program main
+  character(len=10) :: s
+  s = "hi"
+  stop len_trim(s)
+end program main
+--- program: character intrinsics 4
+program main
+  character(len=7) :: s
+  s = "ab"
+  stop len(s)
+end program main
+--- program: character intrinsics 5
+program main
+  character(len=10) :: s
+  s = "hi"
+  stop len(trim(s))
+end program main
+--- program: character intrinsics 6
+program main
+  character(len=10) :: s
+  s = "hi"
+  print *, trim(s)
+end program main
+--- program: character length runtime
+program main
+  print *, describe("hello")
+contains
+  function describe(s) result(n)
+    character(len=*), intent(in) :: s
+    character(len=len(s)) :: local
+    integer :: n
+    local = s
+    n = len(local)
+  end function describe
+end program main
+--- program: character length runtime 2
+program main
+  print *, describe("hi")
+  print *, describe("hello!")
+contains
+  function describe(s) result(n)
+    character(len=*), intent(in) :: s
+    character(len=len(s)) :: local
+    integer :: n
+    local = s
+    n = len(local)
+  end function describe
+end program main
+--- program: character variable
+program main
+  character(len=5) :: s
+  s = "hello"
+  print *, s
+end program main
+--- program: character variable 2
+program main
+  character(len=5) :: s
+  s = "hi"
+  print *, s
+end program main
+--- program: character variable 3
+program main
+  character(len=3) :: s
+  s = "hello"
+  print *, s
+end program main
+--- program: character variable 4
+program main
+  character(len=5) :: s
+  s = "he" // "llo"
+  print *, s
+end program main
+--- program: character variable 5
+program main
+  character(len=3) :: s
+  s = "a" // "b" // "c"
+  print *, s
+end program main
+--- program: character variable 6
+program main
+  character(len=5) :: s
+  s = "hi" // "!"
+  print *, s
+end program main
+--- program: character variable 7
+program main
+  character(len=5) :: s
+  s = "hello" // "world"
+  print *, s
+end program main
+--- program: character variable 8
+program p
+  implicit none
+  character(len=6) :: s
+  s = "abcdef"
+  call short(s)
+  print *, s
+  call whole(s)
+  print *, s
+contains
+  subroutine short(x)
+    character(len=3), intent(inout) :: x
+    x = "XY"
+    print *, x
+  end subroutine
+  subroutine whole(x)
+    character(len=*), intent(inout) :: x
+    x = x(2:)
+    print *, x
+    x = "Z"
+  end subroutine
+end program
+--- program: comparison typecheck 9
+program main
+  character(len=2) :: c
+  c = 'ab'
+  if (c == 'ab') stop 9
+  stop 0
+end program main
+--- program: corpus gaps 609
+program main
+  print *, f()
+contains
+  character(1) function f()
+     f = 'a'
+  end function f
+end program main
+--- program: corpus gaps 609 2
+program main
+  character(3) :: s
+  s = 'abc'
+  print *, s
+end program main
+--- program: deferred char 17
+program main
+  call show("hello")
+  stop 0
+contains
+  subroutine show(s)
+    character(len=*), intent(in) :: s
+    stop len(s)
+  end subroutine show
+end program main
+--- program: deferred char 18
+program main
+  character(len=10) :: fixed
+  fixed = "hi"
+  call show(fixed)
+  stop 0
+contains
+  subroutine show(s)
+    character(len=*), intent(in) :: s
+    stop len_trim(s)
+  end subroutine show
+end program main
+--- program: deferred char 20
+program main
+  call print_it("hello")
+  stop 0
+contains
+  subroutine print_it(arg)
+    character(len=*), intent(in) :: arg
+    stop len_trim(arg)
+  end subroutine print_it
+end program main
+--- program: deferred char 5
+program main
+  character(len=11) :: f
+  f = "hello world"
+  print *, f(1:5)
+  print *, f(7:11)
+end program main
+--- program: deferred char 7
+program main
+  integer :: n
+  character(len=6) :: text
+  n = 3
+  text = "abcdef"
+  print *, "abcdef"(n:n)
+  print *, "abcdef"(2:4)
+  print *, "abcdef"(1+1:2*2)
+  print *, len("abcdef"(n:n))
+  print *, "abcdef"(n:n)//"Z"
+  print *, text(2:4)
+  print *, "abcdef"(:n)
+  print *, "abcdef"(n:)
+  print *, "["//"abcdef"(n:1)//"]"
+  print *, len("abcdef"(n:1))
+  print *, "["//text(n:1)//"]"
+  print *, len(text(n:1))
+  print *, "["//text(0:-1)//"]"
+  n = 2
+  print *, "abcdef"(n:n)
+  n = -2
+  print *, "["//text(-1:n)//"]"
+  print *, "["//"abcdef"(-1:n)//"]"
+  n = 12
+  print *, "["//text(n:10)//"]"
+  print *, "["//"abcdef"(n:10)//"]"
+end program main
+--- program: docs character length inference out
+program main
+    implicit none
+    character(len=5) :: name
+    name = "hello"
+end program main
+--- program: docs fixed length reassignment out
+program main
+    implicit none
+    character(len=3) :: code
+    code = "ABC"
+    code = "XYZ"
+end program main
+--- program: docs string concatenation out
+program main
+    implicit none
+    character(len=11) :: message
+    message = "hello" //" world"
+end program main
+--- program: docs variable length strings out
+program main
+    implicit none
+    character(len=5) :: message
+    message = "hello"
+    message = "hi"
+end program main
+--- program: fixed char function result
+program main
+  character(len=8) :: r
+  r = short()
+  print *, len(r), "[", r, "]"
+  print *, len(short()), "[", short(), "]"
+contains
+  function short() result(s)
+    character(len=8) :: s
+    s = "Hi"
+  end function short
+end program main
+--- program: fixed char function result 2
+program main
+  print *, len(exact()), "[", exact(), "]"
+contains
+  function exact() result(s)
+    character(len=3) :: s
+    s = "abc"
+  end function exact
+end program main
+--- program: fixed char function result 3
+program main
+  print *, len(trunc()), "[", trunc(), "]"
+contains
+  function trunc() result(s)
+    character(len=4) :: s
+    s = "abcdefgh"
+  end function trunc
+end program main
+--- program: fixed char function result 4
+program main
+  character(len=12) :: r
+  r = embed("a b")
+  print *, len(r), "[", r, "]"
+  print *, len(embed("a b")), "[", embed("a b"), "]"
+contains
+  function embed(x) result(s)
+    character(len=*), intent(in) :: x
+    character(len=12) :: s
+    s = x // "  c"
+  end function embed
+end program main
+--- program: fixed concat
+program main
+  character(len=5) :: a
+  character(len=5) :: b
+  character(len=10) :: r
+  a = "Hello"
+  b = "World"
+  r = a // b
+  print *, r
+end program main
+--- program: fixed concat 2
+program main
+  character(len=5) :: name
+  character(len=13) :: greeting
+  name = "World"
+  greeting = "Hello, " // name // "!"
+  print *, greeting
+end program main
+--- program: fixed concat 3
+program main
+  character(len=7) :: name
+  character(len=2) :: version
+  character(len=10) :: full
+  name = "Fortran"
+  version = "90"
+  full = trim(name) // " " // trim(version)
+  print *, full
+end program main
+--- program: huge intrinsic 2
+program main
+  character, parameter :: z = "z"
+  print *, repeat(z, huge(1_4))
+end program main
+--- program: if merge character 3
+program main
+  character(len=5) :: s
+  integer :: flag
+  flag = 1
+  if (flag == 1) then
+    s = "hello"
+  else
+    s = "world"
+  end if
+  print *, s
+end program main
+--- program: if merge character 4
+program main
+  character(len=5) :: s
+  integer :: flag
+  flag = 0
+  if (flag == 1) then
+    s = "hello"
+  else
+    s = "world"
+  end if
+  print *, s
+end program main
+--- program: implicit kind selector letter specs
+! Valid IMPLICIT statements whose declaration-type-spec carries a kind or
+! length selector before the letter-spec list. The selector parentheses are not
+! a letter-spec list and must not be validated as one.
+program implicit_kind_selector_letter_specs
+    implicit real(kind=8) (o-t)
+    implicit character(len=4) (u)
+
+    omega = 3.0d0
+    udder = 'abcd'
+    print *, omega, udder
+end program implicit_kind_selector_letter_specs
+--- program: character length
+program test_char_len
+    implicit none
+    character(len=10) :: str1
+    character(len=*), parameter :: str2 = "Hello"
+    character*20 :: str3
+    character(len=12) :: text
+
+    str1 = "Test"
+    str3 = "Old style"
+    print *, str1, str2, str3
+
+end program test_char_len
+--- program: character function result 2
+program test_case_3
+    implicit none
+    character(len=5) :: result_str
+    result_str = get_name(5)
+contains
+    function get_name(n) result(str)
+        integer, intent(in) :: n
+        character(len=n) :: str
+        str = repeat("A", n)
+    end function get_name
+end program test_case_3
+--- program: character parameter length
+program test_case_1
+    implicit none
+    integer, parameter :: max_len = 32
+    character(max_len) :: name
+    name = "Test"
+end program test_case_1
+--- program: select case open range
+program test_select_case
+    implicit none
+    integer :: i
+    character(len=10) :: category
+
+    do i = 1, 5
+        select case (i * 20)
+        case (0:50)
+            category = 'F'
+        case (51:70)
+            category = 'D'
+        case (71:85)
+            category = 'C'
+        case (86:95)
+            category = 'B'
+        case (96:)
+            category = 'A'
+        case default
+            category = 'Unknown'
+        end select
+        print *, 'Score:', i*20, ' Grade:', category
+    end do
+
+end program test_select_case
+--- program: optional keyword arguments
+program test_optional_present
+    implicit none
+    call greet('Alice')
+    call greet('Bob', 'Hello')
+    call greet('Charlie', greeting='Hi')
+contains
+    subroutine greet(name, greeting)
+        character(len=*), intent(in) :: name
+        character(len=*), optional, intent(in) :: greeting
+        if (present(greeting)) then
+            print *, greeting, name
+        else
+            print *, 'Good day', name
+        end if
+    end subroutine greet
+end program test_optional_present
+--- program: optional param wrong monomorph
+program test_optional_present
+    implicit none
+
+    call greet('Alice')
+    call greet('Bob', 'Good morning')
+
+contains
+
+    subroutine greet(name, message)
+        character(len=*), intent(in) :: name
+        character(len=*), intent(in), optional :: message
+
+        if (present(message)) then
+            print *, trim(message), ', ', trim(name), '!'
+        else
+            print *, 'Hello, ', trim(name), '!'
+        end if
+    end subroutine greet
+
+end program test_optional_present
+--- program: char function duplicate and missing
+program test_char_function
+    implicit none
+    character(len=20) :: result
+
+    result = uppercase('hello')
+    print *, 'Result:', trim(result)
+
+contains
+
+    function uppercase(str) result(upper)
+        character(len=*), intent(in) :: str
+        character(len=len(str)) :: upper
+        integer :: i, code
+
+        do i = 1, len(str)
+            code = ichar(str(i:i))
+            if (code >= 97 .and. code <= 122) then
+                upper(i:i) = char(code - 32)
+            else
+                upper(i:i) = str(i:i)
+            end if
+        end do
+    end function uppercase
+
+end program test_char_function
+--- program: logical type mismatch
+! Test case for issue #2457: Logical operator type mismatch
+! This demonstrates VALID Fortran that should roundtrip correctly
+program test_logical_operators
+    implicit none
+    integer :: x, y
+    character(len=10) :: str
+    logical :: result1, result2, result3
+
+    x = 5
+    y = 10
+    str = "test"
+
+    ! VALID: Logical operators on LOGICAL expressions
+    result1 = (x > 0) .and. (y > 0)
+    result2 = (len_trim(str) > 0) .and. (str == "test")
+    result3 = .not. (x == y)
+
+    print *, "Result 1:", result1
+    print *, "Result 2:", result2
+    print *, "Result 3:", result3
+
+    ! VALID: Using bitwise intrinsics for integer operations
+    if (iand(x, y) /= 0) then
+        print *, "Bitwise AND is non-zero"
+    end if
+end program test_logical_operators
+--- program: io keyword variable names
+program issue_2836_io_keyword_variable_names
+    implicit none
+    character(16) :: read, write
+    read = 'a'
+    write = 'b'
+end program issue_2836_io_keyword_variable_names
+--- program: merge character
+program main
+  character(len=5) :: a, b, c
+  logical :: mask4
+  logical(1) :: mask1
+  a = "hello"
+  b = "world"
+  mask4 = .true.
+  c = merge(a, b, mask4)
+  if (c /= "hello") error stop 1
+  mask1 = .false.
+  c = merge(a, b, mask1)
+  if (c /= "world") error stop 2
+  mask1 = .true.
+  c = merge(a, b, mask1)
+  if (c /= "hello") error stop 3
+  print *, "ok"
+end program main
+--- program: optional scalar kinds 5
+program main
+  integer :: total
+  character(len=2) :: c
+  total = 0
+  c = "ab"
+  call sub(total, c)
+  call sub(total)
+  stop total
+contains
+  subroutine sub(total, x)
+    integer, intent(inout) :: total
+    character(len=2), optional, intent(in) :: x
+    if (present(x)) then
+      if (x == "ab") total = total + 6
+    else
+      total = total + 50
+    end if
+  end subroutine sub
+end program main
+--- program: pr91715 ok
+! Corrected neighbor of pr91715.f90: the CHARACTER type-spec is closed.
+program pr91715_ok
+    print *, f()
+contains
+    character(1) function f()
+        f = 'a'
+    end function f
+end program pr91715_ok
+--- program: real parameter
+program main
+  real, parameter :: half = 0.5
+  real(8), parameter :: two = 2.0d0
+  logical, parameter :: yes = .true.
+  character(len=*), parameter :: tag = "ok"
+  real :: r
+  r = half + 1.0
+  print *, half
+  print *, two
+  print *, yes
+  print *, tag
+  print *, r
+  if (yes) print *, "branch"
+end program main
+--- program: reject alloc 01 15
+program main
+  call s('y')
+contains
+  subroutine s(x)
+    character(len=*), intent(in) :: x
+    stop len(x)
+  end subroutine s
+end program main
+--- program: reject charlen 01 2
+program main
+  character(3) :: c = 'abc'
+  stop len(c)
+end program main
+--- program: reject charlen 01 4
+program main
+  character(4) :: s
+  s = 'abcd'
+  stop width(s)
+contains
+  integer function width(t)
+    character(len=*), intent(in) :: t
+    width = len(t)
+  end function width
+end program main
+--- program: roundtrip type preservation
+! Type preservation round-trip test
+program roundtrip_type_preservation
+    use, intrinsic :: iso_fortran_env, only: int32, int64, real64
+    implicit none
+    integer :: int_default
+    integer(kind=int32) :: int32_val
+    integer(kind=int64) :: int64_val
+    real :: real_default
+    real(kind=real64) :: real64_val
+    double precision :: dbl_val
+    logical :: log_val
+    character(len=10) :: char_val
+
+    int_default = 42
+    int32_val = 100
+    int64_val = 1000_int64
+    real_default = 3.14
+    real64_val = 2.718_real64
+    dbl_val = 1.414d0
+    log_val = .true.
+    char_val = 'test'
+
+    print *, int_default, real_default
+end program roundtrip_type_preservation
+--- program: runtime fixed character
+program main
+  call verify("abcdef")
+  call verify("xy")
+contains
+  subroutine verify(source)
+    character(len=*), intent(in) :: source
+    character(len=len(source)) :: local
+    local = "xy"
+    print *, "[", local, "]", len(local)
+    local = "abcdefghijklmnopqrstuvwxyz"
+    print *, "[", local, "]", len(local)
+  end subroutine verify
+end program main
+--- program: runtime fixed character 3
+program main
+  call verify("abcdef", .true.)
+  call verify("xy", .false.)
+contains
+  subroutine verify(source, short_value)
+    character(len=*), intent(in) :: source
+    logical, intent(in) :: short_value
+    character(len=len(source)) :: local
+    if (short_value) then
+      local = "xy"
+    else
+      local = "abcdefghijklmnopqrstuvwxyz"
+    end if
+    local = "Q"
+    print *, "[", local, "]", len(local)
+  end subroutine verify
+end program main
+--- program: runtime fixed character 4
+program main
+  print *, "[", greet("abcdef"), "]"
+  print *, "[", greet("xy"), "]"
+contains
+  function greet(name) result(result)
+    character(len=*), intent(in) :: name
+    character(len=len(name)) :: result
+    result = "xy"
+  end function greet
+end program main
+--- program: select case 12
+program main
+  character(len=3) :: s
+  s = "bar"
+  select case (s)
+  case ("foo")
+    stop 1
+  case ("bar")
+    stop 2
+  case default
+    stop 9
+  end select
+end program main
+--- program: select case 13
+program main
+  character(len=3) :: s
+  s = "zzz"
+  select case (s)
+  case ("foo")
+    stop 1
+  case default
+    stop 9
+  end select
+end program main
+--- program: select case 14
+program main
+  character(len=5) :: s
+  s = "bar"
+  select case (s)
+  case ("bar")
+    stop 2
+  case default
+    stop 9
+  end select
+end program main
+--- program: select case 15
+program case_05
+  implicit none
+  character :: grade = 'B'
+  select case (grade)
+  case ('A')
+    print *, "Excellent!"
+  case ('B')
+  case ('C')
+    print *, "Well done"
+  case default
+    print *, "Invalid grade"
+  end select
+  print *, "Your grade is ", grade
+end program case_05
+--- program: spec expression scope
+program main
+  integer, parameter :: n = 3
+  block
+    integer, parameter :: n = 6
+    character(len=n) :: s
+    s = "abcdefghij"
+    print *, len(s)
+  end block
+end program main
+--- program: stop message 3
+program main
+  character(len=5) :: message
+  message = 'hello'
+  error stop message
+end program main
+--- program: unsupported diagnostics 2
+program main
+  character(len=5) :: name
+  name = "ab"
+  print *, name
+  name = "x"
+  print *, name
+end program main
+--- program: unsupported diagnostics 4
+program main
+  call show("hi")
+contains
+  subroutine show(s)
+    character(len=2), intent(in) :: s
+    print *, s
+  end subroutine show
+end program main

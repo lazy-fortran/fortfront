@@ -1,3 +1,0 @@
-! Real literal kind inference regression
-c = 1.0d0
-d = 3.14159_8
