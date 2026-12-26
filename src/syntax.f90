@@ -46,6 +46,7 @@ module syntax
   logical :: can_be_empty(rule_limit), is_new
   integer :: start_words
 
+  integer :: chosen                                  ! language, as in syntax_rules.f90
   character(len=600) :: line                         ! a rule that takes several calls
   integer :: line_length
 
@@ -55,8 +56,10 @@ module syntax
 
 contains
 
-  subroutine open_syntax()
+  subroutine open_syntax(language)
+    integer, intent(in) :: language
     integer :: i
+    chosen = language
     elements = 0
     ways = 0
     line_length = 0
@@ -81,11 +84,11 @@ contains
     line_length = line_length + len(text)
   end subroutine add_part
 
-  subroutine add_rule(number, text)                  ! the last part of a rule or all of it
-    integer, intent(in) :: number
+  subroutine add_rule(number, languages, text)       ! the last part of a rule or all of it, and the languages that have it
+    integer, intent(in) :: number, languages
     character(len=*), intent(in) :: text
     call add_part(text)
-    call read_whole_rule(number, line(1:line_length))
+    if (iand(languages, chosen) /= 0) call read_whole_rule(number, line(1:line_length))
     line_length = 0
   end subroutine add_rule
 

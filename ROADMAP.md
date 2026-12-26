@@ -30,7 +30,7 @@ test programs. Open: accesses that are not proven (#3175), contracts on array co
 ## Steps
 
 1. Core and the features of the FortOS kernel, together with step 1 of ffc. Done: tree for all of Fortran 2023, names, types and checks for Core.
-2. The rules from fortgram, all standards since Fortran 90, then the older ones.
+2. Fortran 77, 66, II and I. The syntax of all standards since Fortran 90 is done, with one table for all.
 3. Fortran 2023 by area, in the order of ffc.
 4. Lazy Fortran and the printer.
 5. Safety analysis. fo, fluff and fortad change to this front end.

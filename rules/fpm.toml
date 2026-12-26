@@ -1,0 +1,12 @@
+name = "syntax-rules"
+version = "0.1.0"
+license = "MIT"
+description = "Writes the table of syntax rules for the parser of FortFront"
+
+[dependencies]
+fortgram = { path = "../../fortgram" }
+fortran-standard = { path = "../../standard" }
+
+[[executable]]
+name = "write_syntax_rules"
+main = "write_syntax_rules.f90"
