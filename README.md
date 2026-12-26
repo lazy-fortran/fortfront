@@ -88,7 +88,7 @@ See [docs/guides/LIBRARY_USAGE.md](docs/guides/LIBRARY_USAGE.md) for worked exam
 
 See [support and limitations](docs/STATUS.md), the [documentation index](docs/README.md),
 [contribution guide](CONTRIBUTING.md) and [changelog](CHANGELOG.md).
-FortFront is released under the MIT licence, see [LICENSE](LICENSE).
+FortFront is released under the MIT licence, see [LICENSE](LICENSE). Some test programs in `examples/f90` come from GCC and are under the GPL, see [examples/GCC_TESTS.md](examples/GCC_TESTS.md).
 
 ## Citation
 
