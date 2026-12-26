@@ -20,7 +20,7 @@ jobs:
       - name: gfortran 14 as gfortran
         run: |
           mkdir -p "$HOME/bin" && ln -s "$(command -v gfortran-14)" "$HOME/bin/gfortran" && echo "$HOME/bin" >> "$GITHUB_PATH"
-      - uses: fortran-lang/setup-fpm@v7
-        with: {github-token: "${{ github.token }}"}
+      - name: fpm
+        run: curl -fsSL -o "$HOME/bin/fpm" https://github.com/fortran-lang/fpm/releases/download/v0.13.0/fpm-0.13.0-linux-x86_64-gcc-12 && chmod +x "$HOME/bin/fpm"
       - run: make -C fortos -j4
       - run: make -C lazy-fortran/fortfront -j4 -O test
