@@ -23,8 +23,8 @@ safety analysis.
 - Written in [Core](https://github.com/lazy-fortran/logos/blob/main/bootstrap/CORE.md), a small subset of
   Fortran 2008 that the bootstrap chain of Logos can translate.
 - Parts that do not depend on Fortran form a file list of their own, `common.txt`: source files and places, messages, tree storage,
-  tables of names with scopes, exact arithmetic for constants, layout of C types (for `bind(c)`), and the preprocessor for `.F90`. The later C
-  compiler [`fortcc`](https://github.com/lazy-fortran/logos/blob/main/design/C.md) uses the same list. Tokens, grammar, types and checks stay separate for each language.
+  tables of names with scopes, exact arithmetic for constants, layout of C types (for `bind(c)`), and the preprocessor for `.F90`. The later
+  [C mode of ffc](https://github.com/lazy-fortran/logos/blob/main/design/C.md) uses the same list. Tokens, grammar, types and checks stay separate for each language.
 - Works on incomplete source, because editors need this: an error node replaces what could not be read.
 - Each program unit is analysed by itself. The result can be stored under the hash of its source and the
   interfaces it uses.
