@@ -20,11 +20,11 @@ safety analysis.
 | inference by separate passes over text and tree | the same pass that determines types also fills in missing declarations |
 | standardiser and output of source, 24,000 lines | one printer from the tree. Conversions added by the analysis are marked and not printed. It is a separate file list, because the compiler does not need it |
 
-- Written in [Core](https://github.com/lazy-fortran/logos/blob/main/bootstrap/CORE.md), a small subset of
-  Fortran 2008 that the bootstrap chain of Logos can translate.
+- Written in [Core](https://github.com/lazy-fortran/fortos/blob/main/bootstrap/CORE.md), a small subset of
+  Fortran 2008 that the bootstrap chain of FortOS can translate.
 - Parts that do not depend on Fortran form a file list of their own, `common.txt`: source files and places, messages, tree storage,
   tables of names with scopes, exact arithmetic for constants, layout of C types (for `bind(c)`), and the preprocessor for `.F90`. The later
-  [C mode of ffc](https://github.com/lazy-fortran/logos/blob/main/design/C.md) uses the same list. Tokens, grammar, types and checks stay separate for each language.
+  [C mode of ffc](https://github.com/lazy-fortran/fortos/blob/main/design/C.md) uses the same list. Tokens, grammar, types and checks stay separate for each language.
 - Works on incomplete source, because editors need this: an error node replaces what could not be read.
 - Each program unit is analysed by itself. The result can be stored under the hash of its source and the
   interfaces it uses.
@@ -42,12 +42,12 @@ SMT solver (#3125) and status-dependent effects (#3126). The
 with Rust and Go and records the measurements on MILCA and fortnum.
 
 This work continues on the present source, because fo already uses it with gfortran. It then moves to the
-new tree, where one record type replaces its own search through classes. Logos will use it for the kernel and
+new tree, where one record type replaces its own search through classes. FortOS will use it for the kernel and
 all services.
 
 ## Steps
 
-1. Core language and features of the Logos kernel, together with step 1 of ffc.
+1. Core language and features of the FortOS kernel, together with step 1 of ffc.
 2. Fortran 2023 by area, in the order of ffc.
 3. Lazy Fortran and the printer.
 4. The safety analysis moves to the new tree with the same findings. fluff, fo and fortad change to the new
