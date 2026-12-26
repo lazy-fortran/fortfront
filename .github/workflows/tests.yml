@@ -1,0 +1,26 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: lazy-fortran/fortfront}
+      - uses: actions/checkout@v4
+        with: {repository: lazy-fortran/fortos, path: fortos}
+      - name: gfortran 14 as gfortran
+        run: |
+          mkdir -p "$HOME/bin" && ln -s "$(command -v gfortran-14)" "$HOME/bin/gfortran" && echo "$HOME/bin" >> "$GITHUB_PATH"
+      - uses: fortran-lang/setup-fpm@v7
+        with: {github-token: "${{ github.token }}"}
+      - run: make -C fortos -j4
+      - run: make -C lazy-fortran/fortfront -j4 -O test
