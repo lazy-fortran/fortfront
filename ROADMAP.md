@@ -20,7 +20,7 @@ safety analysis.
 | inference by separate passes over text and tree | the same pass that determines types also fills in missing declarations |
 | standardiser and output of source, 24,000 lines | one printer from the tree. Conversions added by the analysis are marked and not printed. It is a separate file list, because the compiler does not need it |
 
-- Written in [Core](https://github.com/lazy-fortran/fortos/blob/main/bootstrap/CORE.md), a small subset of
+- Written in [Core](https://github.com/lazy-fortran/standard/blob/main/docs/core.md), a small subset of
   Fortran 2008 that the bootstrap chain of FortOS can translate.
 - Parts that do not depend on Fortran form a file list of their own, `common.txt`: source files and places, messages, tree storage,
   tables of names with scopes, exact arithmetic for constants, layout of C types (for `bind(c)`), and the preprocessor for `.F90`. The later
