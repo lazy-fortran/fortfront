@@ -7,7 +7,14 @@ module expressions
                   e_empty, e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses
   implicit none
   private
-  public :: open_expressions, read_expression, read_primary
+  public :: open_expressions, read_expression, read_primary, operator_at, w_not, w_true
+  public :: op_power, op_multiply, op_divide, op_add, op_subtract, op_join, op_equal, op_not_equal, op_less, op_less_equal, &
+            op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different, op_defined
+
+  integer, parameter :: op_power = 1, op_multiply = 2, op_divide = 3, op_add = 4, op_subtract = 5, op_join = 6
+  integer, parameter :: op_equal = 7, op_not_equal = 8, op_less = 9, op_less_equal = 10, op_greater = 11, op_greater_equal = 12
+  integer, parameter :: op_and = 13, op_or = 14, op_equivalent = 15, op_different = 16, op_defined = 17
+  integer, parameter :: operator_strength(op_defined) = [11, 10, 10, 9, 9, 8, 7, 7, 7, 7, 7, 7, 5, 4, 3, 3, 1]     ! table 10.1
 
   integer :: w_not, w_and, w_or, w_eqv, w_neqv, w_eq, w_ne, w_lt, w_le, w_gt, w_ge, w_true, w_false
 
@@ -36,33 +43,45 @@ contains
     r = token(at)%kind == k_symbol .and. token(at)%value == symbol_code(a, b)
   end function is_symbol
 
-  ! Strength with which an operator between two values binds, 0 if the token is none (table 10.1)
-  function strength(at) result(r)
+  function operator_at(at) result(r)                 ! between two values, 0 if the token is none
     integer, intent(in) :: at
     integer :: r, v
     r = 0
     v = token(at)%value
     if (token(at)%kind == k_symbol) then
-      if (v == symbol_code('*', '*')) then
-        r = 11
-      else if (v == symbol_code('*', ' ') .or. v == symbol_code('/', ' ')) then
-        r = 10
-      else if (v == symbol_code('+', ' ') .or. v == symbol_code('-', ' ')) then
-        r = 9
-      else if (v == symbol_code('/', '/')) then
-        r = 8
-      else if (v == symbol_code('=', '=') .or. v == symbol_code('/', '=') .or. v == symbol_code('<', ' ') .or. &
-               v == symbol_code('<', '=') .or. v == symbol_code('>', ' ') .or. v == symbol_code('>', '=')) then
-        r = 7
-      end if
+      if (v == symbol_code('*', '*')) r = op_power
+      if (v == symbol_code('*', ' ')) r = op_multiply
+      if (v == symbol_code('/', ' ')) r = op_divide
+      if (v == symbol_code('+', ' ')) r = op_add
+      if (v == symbol_code('-', ' ')) r = op_subtract
+      if (v == symbol_code('/', '/')) r = op_join
+      if (v == symbol_code('=', '=')) r = op_equal
+      if (v == symbol_code('/', '=')) r = op_not_equal
+      if (v == symbol_code('<', ' ')) r = op_less
+      if (v == symbol_code('<', '=')) r = op_less_equal
+      if (v == symbol_code('>', ' ')) r = op_greater
+      if (v == symbol_code('>', '=')) r = op_greater_equal
     else if (token(at)%kind == k_dotted) then
-      r = 1                                          ! an operator of the program
-      if (v == w_eq .or. v == w_ne .or. v == w_lt .or. v == w_le .or. v == w_gt .or. v == w_ge) r = 7
-      if (v == w_and) r = 5
-      if (v == w_or) r = 4
-      if (v == w_eqv .or. v == w_neqv) r = 3
+      r = op_defined
+      if (v == w_eq) r = op_equal
+      if (v == w_ne) r = op_not_equal
+      if (v == w_lt) r = op_less
+      if (v == w_le) r = op_less_equal
+      if (v == w_gt) r = op_greater
+      if (v == w_ge) r = op_greater_equal
+      if (v == w_and) r = op_and
+      if (v == w_or) r = op_or
+      if (v == w_eqv) r = op_equivalent
+      if (v == w_neqv) r = op_different
       if (v == w_not .or. v == w_true .or. v == w_false) r = 0
     end if
+  end function operator_at
+
+  function strength(at) result(r)                    ! of the operator, 0 if there is none
+    integer, intent(in) :: at
+    integer :: r
+    r = operator_at(at)
+    if (r > 0) r = operator_strength(r)
   end function strength
 
   subroutine add_child(parent, child)

@@ -4,7 +4,7 @@ module fortran_tokens
   use names, only: name_table, open_names, enter_name, enter_text
   implicit none
   private
-  public :: token, tokens, statement, statements, spelling, read_tokens, symbol_code
+  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, symbol_code
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end
 
   integer, parameter :: k_name = 1, k_integer = 2, k_real = 3, k_text = 4, k_boz = 5
@@ -23,6 +23,7 @@ module fortran_tokens
     integer :: label                                 ! its value, 0: none
   end type source_statement
 
+  type(buffer) :: source_text
   type(source_token), allocatable :: token(:)
   type(source_statement), allocatable :: statement(:)
   integer :: tokens, statements

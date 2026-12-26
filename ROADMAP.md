@@ -48,7 +48,7 @@ all services.
 ## Steps
 
 1. Core language and features of the FortOS kernel, together with step 1 of ffc.
-   Tokens and tree are done for all of Fortran 2023. Names, types and checks follow.
+   Done: tokens and tree for all of Fortran 2023, names, types and checks for Core.
 2. Fortran 2023 by area, in the order of ffc.
 3. Lazy Fortran and the printer.
 4. The safety analysis moves to the new tree with the same findings. fluff, fo and fortad change to the new
