@@ -66,9 +66,30 @@ contains
     end do
   end function child_of_kind
 
+  ! The name in front of a construct or in the first statement of a unit is the only one that its other statements can have
+  subroutine check_names(n, is_construct)
+    integer, intent(in) :: n
+    logical, intent(in) :: is_construct              ! the last statement repeats the name
+    integer :: name, other, child
+    other = 0
+    child = node(n)%child
+    name = child_of_kind(child, 0)
+    do while (node(child)%next > 0)
+      child = node(child)%next
+      other = child_of_kind(child, 0)
+      if (other > 0) then
+        if (name == 0) call reject(node(other)%token, 'a name without one at the beginning')
+        if (token(node(other)%token)%value /= token(node(name)%token)%value) &
+          call reject(node(other)%token, 'another name than at the beginning')
+      end if
+    end do
+    if (is_construct .and. name > 0 .and. other == 0) call reject(node(child)%token, 'needs the name of the construct')
+  end subroutine check_names
+
   subroutine find_module(n)
     integer, intent(in) :: n
     integer :: name, specification
+    call check_names(n, .false.)
     name = node(node(node(n)%child)%child)%token
     call enter(token(name)%value, s_module, name, node(n)%symbol)
     call open_scope(node(n)%symbol)
@@ -83,6 +104,7 @@ contains
   subroutine find_main_program(n)
     integer, intent(in) :: n
     integer :: name, stmt
+    call check_names(n, .false.)
     stmt = child_of_kind(n, r_program_stmt)
     name = w_main
     if (stmt > 0) name = token(node(node(stmt)%child)%token)%value
@@ -121,6 +143,7 @@ contains
 
   recursive subroutine find_body(n)
     integer, intent(in) :: n
+    call check_names(n, .false.)
     if (child_of_kind(n, r_internal_subprogram_part) > 0) &
       call reject(node(child_of_kind(n, r_internal_subprogram_part))%token, 'procedures in a procedure not supported')
     call resume_scope(symbol(node(n)%symbol)%inner)
@@ -137,6 +160,7 @@ contains
     child = node(n)%child
     select case (node(n)%kind)
     case (r_execution_part, r_block, r_if_construct, r_do_construct, r_case_construct)
+      if (node(n)%kind /= r_execution_part .and. node(n)%kind /= r_block) call check_names(n, .true.)
       do while (child > 0)
         call find_statements(child)
         child = node(child)%next
