@@ -1,0 +1,120 @@
+! Programs for the syntax, each behind a line with ---. gfortran has to agree with every answer.
+--- valid: a loop with a label ends with one word
+program p
+  integer :: i
+  do 10 i = 1, 3
+    if (i == 2) goto 10
+10 enddo
+end program p
+--- valid: two loops share the statement with the label
+program p
+  integer :: i, j, n
+  n = 0
+  do 10 i = 1, 3
+  do 10 j = 1, 3
+10 n = n + 1
+end program p
+--- valid: words of the language as names
+program p
+  integer :: if, do, end
+  if = 1
+  do = if
+  end = do
+  if (if == do) end = 2
+end program p
+--- valid: a word goes on in the next line
+program p
+  integer :: number
+  num&
+  &ber = 1
+end program p
+--- valid: constructs with names
+program p
+  integer :: i
+  outer: do i = 1, 3
+    inner: if (i > 1) then
+      cycle outer
+    else if (i > 2) then inner
+      exit outer
+    end if inner
+  end do outer
+end program p
+--- valid: a list in front of stat=
+program p
+  integer, allocatable :: a(:), b(:)
+  integer :: status
+  allocate (a(3), b(4), stat=status)
+  deallocate (a, b, stat=status)
+end program p
+--- valid: format and data with signs
+program p
+  real :: x(3)
+  data x /2*-1.0, +2.0/
+  write (*, 20) x
+20 format (1x, 1p3e10.3, 'it''s')
+end program p
+--- valid: substring of an array element without its own name
+program p
+  character(len=5) :: a(2), b*3
+  equivalence (a(1) (1:3), b)
+  b = 'abc'
+end program p
+--- valid: arrays in both kinds of brackets and an operator that looks like one
+module m
+  interface operator (/)
+    procedure :: divide
+  end interface
+  integer, parameter :: a(2) = (/1, 2/), b(3) = [integer :: 1, 2, 3]
+contains
+  logical function divide(a, b)
+    logical, intent(in) :: a, b
+    divide = a .and. b
+  end function divide
+end module m
+--- invalid: a construct without end
+program p
+  if (.true.) then
+end program p
+--- invalid: an end of another construct
+program p
+  integer :: i
+  do i = 1, 3
+  end if
+end program p
+--- invalid: a missing bracket
+program p
+  integer :: i
+  i = (1 + 2
+end program p
+--- invalid: two operators
+program p
+  integer :: i
+  i = 1 + * 2
+end program p
+--- invalid: a declaration behind the first executable statement
+program p
+  i = 1
+  integer :: i
+end program p
+--- invalid: a second else
+program p
+  if (.true.) then
+  else
+  else
+  end if
+end program p
+--- invalid: contains in a loop
+program p
+  integer :: i
+  do i = 1, 2
+  contains
+  end do
+end program p
+--- invalid: a text without end
+program p
+  print *, 'abc
+end program p
+--- invalid: a label alone
+program p
+10
+end program p
