@@ -6,6 +6,7 @@ module tree
   public :: syntax_node, node, nodes, open_tree, new_node, set_end
   public :: e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, e_named, e_constructor, e_typed, &
             e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses
+  public :: e_element, e_part, e_substring, e_call, e_intrinsic
 
   ! Kinds beyond the rules
   integer, parameter :: e_name = 3001                ! also any other single token
@@ -24,6 +25,11 @@ module tree
   integer, parameter :: e_images = 3015              ! a[...]
   integer, parameter :: e_alternate = 3016           ! *label
   integer, parameter :: e_parentheses = 3017
+  ! What e_arguments is when the names are known. The parts stay the same
+  integer, parameter :: e_element = 3018, e_part = 3019          ! of an array. e_part: a(i:j)
+  integer, parameter :: e_substring = 3020
+  integer, parameter :: e_call = 3021                ! symbol = the procedure
+  integer, parameter :: e_intrinsic = 3022           ! symbol = its number
 
   type :: syntax_node
     integer :: kind
@@ -31,6 +37,8 @@ module tree
     integer :: behind                                ! token behind the last one
     integer :: child, last                           ! first and last part, 0: none
     integer :: next                                  ! next part of the same node
+    integer :: symbol                                ! what the name of an expression means, 0: nothing found yet
+    integer :: type, rank                            ! of an expression, 0: none
   end type syntax_node
   type(syntax_node), allocatable :: node(:)
   integer :: nodes
@@ -63,6 +71,9 @@ contains
     node(n)%child = 0
     node(n)%last = 0
     node(n)%next = 0
+    node(n)%symbol = 0
+    node(n)%type = 0
+    node(n)%rank = 0
   end subroutine new_node
 
   subroutine set_end(n, behind)

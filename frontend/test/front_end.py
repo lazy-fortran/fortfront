@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The parser: trees of expressions, programs with the answer of gfortran, whole folders. syntax.py BUILD CHAIN [FOLDER...]
+"""The front end: trees of expressions, programs with the answer of gfortran, whole folders. front_end.py BUILD CHAIN [FOLDER...]
 
-Every source is read by the parser that F1 built and by the one of gfortran, with the same result.
+Every source is read by the program that F1 built and by the one of gfortran, with the same result. The front end has to accept its own source.
 In a folder every program that gfortran accepts has to be read, except those in unread.txt."""
+import glob
 import os
 import subprocess
 import sys
@@ -14,15 +15,15 @@ BUILD, CHAIN = (os.path.abspath(path) for path in sys.argv[1:3])
 NAME, UNARY, BINARY, PARENTHESES = 3001, 3003, 3004, 3017
 
 
-def read(source):
-    """Tree or message of both parsers: (accepted, text)"""
+def read(source, program='fortran_to_tree'):
+    """Output or message of both builds: (accepted, text)"""
     results = []
-    for command in ([CHAIN + '/starter', BUILD + '/fortran_to_tree'], [BUILD + '/host-fortran_to_tree']):
+    for command in ([CHAIN + '/starter', f'{BUILD}/{program}'], [f'{BUILD}/host-{program}']):
         run = subprocess.run(command, input=source, capture_output=True, timeout=60)
         message = run.stderr.replace(b'STOP 1\n', b'')
         results.append((run.returncode, run.stdout, message))
     if results[0] != results[1] or results[0][0] not in (0, 1):
-        raise SystemExit(f'the two parsers differ or fail: {results[0][2][:200]} {results[1][2][:300]}\n{source[:500]}')
+        raise SystemExit(f'the two programs differ or fail: {results[0][2][:200]} {results[1][2][:300]}\n{source[:500]}')
     code, tree, message = results[0]
     return code == 0, (message if code else tree).decode(errors='replace')
 
@@ -67,21 +68,31 @@ def gfortran(path, modules, standard):
     return b'Error' not in run.stderr
 
 
-def test_programs():
+def test_programs(name, program):
+    """Blocks behind --- valid: TITLE, --- invalid: TITLE or --- invalid LINE: TITLE"""
     counts = {'valid': 0, 'invalid': 0}
     with tempfile.TemporaryDirectory() as work:
-        for block in open(HERE + '/programs.txt').read().split('--- ')[1:]:
+        for block in open(f'{HERE}/{name}').read().split('--- ')[1:]:
             title, source = block.split('\n', 1)
-            kind = title.split(':')[0]
+            kind, *line = title.split(':')[0].split()
             path = work + '/program.f90'
             open(path, 'w').write(source)
             if gfortran(path, work, 'gnu') != (kind == 'valid'):
                 raise SystemExit(f'gfortran disagrees: {title}')
-            accepted, text = read(source.encode())
-            if accepted != (kind == 'valid'):
-                raise SystemExit(f'{title}: {"read" if accepted else text}')
+            accepted, text = read(source.encode(), program)
+            if accepted != (kind == 'valid') or line and not text.startswith(f'line {line[0]}:'):
+                raise SystemExit(f'{title}: {"accepted" if accepted else text}')
             counts[kind] += 1
-    print(counts['valid'], 'valid programs read,', counts['invalid'], 'invalid ones rejected')
+    print(f"{name}: {counts['valid']} valid programs accepted, {counts['invalid']} invalid ones rejected")
+
+
+def test_own_source():
+    paths = [path for path in glob.glob(BUILD + '/*.f90') + [CHAIN + '/../../chain/f1.f90'] if os.path.exists(path)]
+    for path in paths:
+        accepted, text = read(open(path, 'rb').read(), 'check_fortran')
+        if not accepted:
+            raise SystemExit(f'{path}: {text}')
+    print('accepted:', *sorted(map(os.path.basename, paths)))
 
 
 def test_folder(folder):
@@ -109,6 +120,8 @@ def test_folder(folder):
 
 
 test_trees()
-test_programs()
+test_programs('programs.txt', 'fortran_to_tree')
+test_programs('meaning.txt', 'check_fortran')
+test_own_source()
 for name in sys.argv[3:]:
     test_folder(name)

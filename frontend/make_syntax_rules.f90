@@ -1,4 +1,4 @@
-! Writes the module syntax_rules. Input: the syntax rules of the standard, 'R1134 end-do-stmt = END DO [ do-construct-name ]', and behind them
+! Writes the modules syntax_rules and rule_numbers. Input: the syntax rules of the standard, 'R1134 end-do-stmt = END DO [ do-construct-name ]', and behind them
 ! the changes for the parser. A change takes the place of all ways to read the rule with its name, + adds one, ! begins a comment.
 program make_syntax_rules
   use, intrinsic :: iso_fortran_env, only: int64
@@ -142,6 +142,14 @@ contains
   subroutine write_module()
     integer :: r, w
     call put_line('! Made by make_syntax_rules from the rules of the standard and syntax_changes.txt. Do not change it.')
+    call put_line('module rule_numbers')
+    call put_line('  implicit none')
+    call put_line('  public')
+    do r = 1, last_rule
+      if (is_used(r)) call write_number(r)
+    end do
+    call put_line('end module rule_numbers')
+    call put_line('')
     call put_line('module syntax_rules')
     call put_line('  use syntax, only: add_part, add_rule')
     call put_line('  implicit none')
@@ -161,6 +169,28 @@ contains
     call put_line('')
     call put_line('end module syntax_rules')
   end subroutine write_module
+
+  subroutine write_number(r)                         ! r_end_do_stmt = 1134
+    integer, intent(in) :: r
+    integer :: w, i
+    w = 1
+    do while (way(w)%rule /= r)
+      w = w + 1
+    end do
+    call put_text(output, '  integer, parameter :: r_')
+    i = way(w)%first
+    do while (input%c(i) /= ' ')
+      if (input%c(i) == '-') then
+        call put_byte_to(output, ichar('_'))
+      else
+        call put_byte_to(output, ichar(input%c(i)))
+      end if
+      i = i + 1
+    end do
+    call put_text(output, ' = ')
+    call put_decimal(output, int(r, int64))
+    call put_byte_to(output, 10)
+  end subroutine write_number
 
   subroutine write_way(w)
     integer, intent(in) :: w

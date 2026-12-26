@@ -410,36 +410,39 @@ contains
     do while (w /= 0)
       call read_sequence_at(way(w), at, n, next)
       if (next > 0 .and. rule(r)%is_statement) then
-        if (token(next)%kind /= k_end .and. token(next - 1)%kind == k_end .and. next > at) then
-          next = next                                ! if (a) STATEMENT: the inner one took the end
-        else if (token(next)%kind /= k_end) then
+        if (token(next)%kind == k_end) then
+          next = next + 1
+        else if (next == at .or. token(max(next - 1, 1))%kind /= k_end) then       ! in if (a) STATEMENT the inner one took the end
           call miss(next, 0)
           next = 0
-        else
-          next = next + 1
         end if
       end if
       if (next > length) then
         length = next
         best = w
-        if (rule(r)%is_statement .or. rule(r)%has_statements .or. next_way(w) == 0) then
-          behind = next
-          call set_end(n, next)
-          return
-        end if
+        if (rule(r)%is_statement .or. rule(r)%has_statements .or. next_way(w) == 0) exit
       end if
       nodes = start
       node(n)%child = 0
       node(n)%last = 0
       w = next_way(w)
     end do
-    if (best > 0) then
-      call read_sequence_at(way(best), at, n, behind)
-      call set_end(n, behind)
-    else
+    if (best == 0) then
       nodes = start - 1
+      return
     end if
+    behind = length
+    if (w == 0) call read_sequence_at(way(best), at, n, next)    ! the longest one was not the last one that was tried
+    call set_end(n, behind)
+    if (names_a_rule(way(best))) node(n) = node(node(n)%child)
   end subroutine read_rule
+
+  function names_a_rule(e) result(answer)            ! and nothing else: action-stmt = call-stmt. It leaves no node of its own
+    integer, intent(in) :: e
+    logical :: answer
+    answer = .false.
+    if (e > 0) answer = element(e)%kind == g_rule .and. element(e)%next == 0
+  end function names_a_rule
 
   recursive subroutine read_sequence_at(first, at, parent, behind)
     integer, intent(in) :: first, at, parent

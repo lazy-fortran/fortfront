@@ -1,0 +1,250 @@
+! Programs for names, types and declarations. gfortran has to agree. The number is the line of the mistake.
+--- valid: an array element assigned right behind the declarations
+program p
+  integer :: a(3), i
+  a(2) = 1
+  a(1) = 2
+  i = a(1) + a(2)
+  if (i /= 3) stop 1
+end program p
+--- valid: names of a procedure hide those of its host and of intrinsic procedures
+module m
+  integer :: size = 3
+contains
+  subroutine s(mod)
+    integer, intent(out) :: mod
+    integer :: size(2)
+    size(1) = 1
+    size(2) = 2
+    mod = size(1)
+  end subroutine s
+end module m
+program p
+  use m, only: n => size, s
+  integer :: size
+  call s(size)
+  n = size
+end program p
+--- valid: a procedure used before its text, constants from constants
+module m
+  use, intrinsic :: iso_fortran_env, only: int64
+  integer, parameter :: a = 2, b = 3*a + 1, c(b - 4) = [1, 2, 3]
+  integer(int64), parameter :: large = -9223372036854775807_int64
+  character(len=*), parameter :: names(2) = ['ab', 'cd']
+  character(len=len(names)) :: text
+contains
+  subroutine s()
+    if (f(c(1)) == 2_int64 .and. large < 0) text = names(1)
+  end subroutine s
+  recursive function f(n) result(r)
+    integer, intent(in) :: n
+    integer(int64) :: r
+    r = n
+    if (n > 5) r = f(n - 1)
+  end function f
+end module m
+--- valid: one character from a text
+program p
+  character(len=5) :: text
+  integer :: i
+  text = 'ab''&
+    &cd'
+  do i = 1, len(text)
+    if (ichar(text(i:i)) == 39) stop i
+  end do
+end program p
+--- invalid 3: not declared
+program p
+  implicit none
+  i = 1
+end program p
+--- invalid 3: declared twice
+program p
+  integer :: i
+  logical :: i
+end program p
+--- invalid 4: text to a number
+program p
+  implicit none
+  integer :: i
+  i = 'a'
+end program p
+--- invalid 3: a number as condition
+program p
+  implicit none
+  if (1) stop
+end program p
+--- invalid 3: a constant is changed
+program p
+  integer, parameter :: n = 1
+  n = 2
+end program p
+--- invalid 5: an argument with intent(in) is changed
+module m
+contains
+  subroutine s(n)
+    integer, intent(in) :: n
+    n = 2
+  end subroutine s
+end module m
+--- invalid 9: an argument with intent(in) as one that is changed
+module m
+contains
+  subroutine change(n)
+    integer, intent(out) :: n
+    n = 2
+  end subroutine change
+  subroutine s(n)
+    integer, intent(in) :: n
+    call change(n)
+  end subroutine s
+end module m
+--- invalid 3: a value as argument that is changed
+program p
+  implicit none
+  call change(3)
+contains
+  subroutine change(n)
+    integer, intent(out) :: n
+    n = 2
+  end subroutine change
+end program p
+--- invalid 3: wrong kind of an argument
+program p
+  implicit none
+  call show(3)
+contains
+  subroutine show(n)
+    integer(8), intent(in) :: n
+    if (n == 2) stop
+  end subroutine show
+end program p
+--- invalid 3: argument missing
+program p
+  implicit none
+  call show()
+contains
+  subroutine show(n)
+    integer, intent(in) :: n
+    if (n == 2) stop
+  end subroutine show
+end program p
+--- invalid 3: too many arguments
+program p
+  implicit none
+  call show(1, 2)
+contains
+  subroutine show(n)
+    integer, intent(in) :: n
+    if (n == 2) stop
+  end subroutine show
+end program p
+--- invalid 4: an array for one value
+program p
+  implicit none
+  integer :: a(3)
+  call show(a)
+contains
+  subroutine show(n)
+    integer, intent(in) :: n
+    if (n == 2) stop
+  end subroutine show
+end program p
+--- invalid 6: no component
+program p
+  type :: t
+    integer :: a
+  end type t
+  type(t) :: v
+  v%b = 1
+end program p
+--- invalid 8: private in its module
+module m
+  implicit none
+  private
+  integer, public :: a
+  integer :: b
+end module m
+program p
+  use m, only: b
+end program p
+--- invalid 6: not in the module
+module m
+  implicit none
+  integer, public :: a
+end module m
+program p
+  use m, only: b
+end program p
+--- invalid 4: two indices for one dimension
+program p
+  implicit none
+  integer :: a(3)
+  a(1, 2) = 1
+end program p
+--- invalid 4: allocate of a variable of constant size
+program p
+  implicit none
+  integer :: a(3)
+  allocate (a(4))
+end program p
+--- invalid 3: number too large
+program p
+  integer :: i
+  i = 2147483648
+end program p
+--- invalid 2: the number of values is not the size of the array
+program p
+  integer, parameter :: a(3) = [1, 2]
+end program p
+--- invalid 5: a case of another type
+program p
+  integer :: i
+  i = 1
+  select case (i)
+  case ('a')
+    i = 2
+  end select
+end program p
+--- invalid 5: a case that is not constant
+program p
+  integer :: i
+  i = 1
+  select case (i)
+  case (i)
+    i = 2
+  end select
+end program p
+--- invalid 4: a subroutine as value
+program p
+  implicit none
+  integer :: i
+  i = s()
+contains
+  subroutine s()
+  end subroutine s
+end program p
+--- invalid 4: a function called as subroutine
+program p
+  implicit none
+  integer :: i
+  call f()
+contains
+  function f() result(r)
+    integer :: r
+    r = 1
+  end function f
+end program p
+--- invalid 5: a comparison of a text with a number
+program p
+  character(len=2) :: text
+  integer :: i
+  i = 1
+  if (text == i) stop
+end program p
+--- invalid 4: a declaration behind an assignment
+program p
+  integer :: a(3)
+  a(1) = 1
+  integer :: i
+end program p
