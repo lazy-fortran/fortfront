@@ -5,13 +5,15 @@ module fortran_tokens
   implicit none
   private
   public :: source_text, token, tokens, statement, statements, spelling, read_tokens, symbol_code
-  public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end
+  public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
 
   integer, parameter :: k_name = 1, k_integer = 2, k_real = 3, k_text = 4, k_boz = 5
   integer, parameter :: k_symbol = 6                 ! value = symbol_code
   integer, parameter :: k_dotted = 7                 ! .and., .my_operator.: value = name between the dots
   integer, parameter :: k_format = 8                 ! everything behind the word format
   integer, parameter :: k_end = 9                    ! end of a statement
+
+  integer, parameter :: k_hollerith = 10             ! 5hhello
 
   type :: source_token
     integer :: kind, value
@@ -335,7 +337,7 @@ contains
   subroutine read_format(source, i)                  ! a format is not made of tokens: 1pe10.3, 3habc
     type(buffer), intent(in) :: source
     integer, intent(inout) :: i
-    integer :: n, start, depth
+    integer :: n, start, depth, behind
     character(len=1) :: quote
     start = i
     do while (source%c(start) == ' ')
@@ -352,6 +354,10 @@ contains
         if (source%c(n) == achar(10)) return
       else if (source%c(n) == '''' .or. source%c(n) == '"') then
         quote = source%c(n)
+      else if (is_digit(source%c(n))) then
+        call find_hollerith_end(source, n, behind)
+        if (behind == 0) call skip_digits(source, n)
+        n = max(n, behind) - 1
       else if (source%c(n) == '(') then
         depth = depth + 1
       else if (source%c(n) == ')') then
@@ -379,6 +385,14 @@ contains
     start = i
     kind = k_integer
     call skip_digits(source, i)
+    if (index('hH', source%c(i)) > 0) then
+      call find_hollerith_end(source, start, n)
+      if (n > 0) then
+        call add_token(k_hollerith, 0, start, n - start)
+        i = n
+        return
+      end if
+    end if
     if (source%c(i) == '.' .and. .not. operator_follows(source, i)) then
       kind = k_real
       i = i + 1
@@ -417,6 +431,26 @@ contains
       i = next
     end if
   end subroutine read_number
+
+  ! nH and the n characters behind it, which can be blanks, quotes and brackets. behind = 0: something else, or the line is too short
+  subroutine find_hollerith_end(source, first, behind)
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: first
+    integer, intent(out) :: behind
+    integer :: i, n
+    behind = 0
+    n = 0
+    i = first
+    do while (is_digit(source%c(i)) .and. n < 1000)
+      n = 10*n + ichar(source%c(i)) - ichar('0')
+      i = i + 1
+    end do
+    if (n == 0 .or. index('hH', source%c(i)) == 0 .or. i + n >= source%length) return
+    behind = i + n + 1
+    do i = first, behind - 1
+      if (source%c(i) == achar(10)) behind = 0
+    end do
+  end subroutine find_hollerith_end
 
   subroutine skip_digits(source, i)
     type(buffer), intent(in) :: source

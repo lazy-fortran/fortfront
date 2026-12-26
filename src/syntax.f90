@@ -17,7 +17,8 @@ module syntax
   integer, parameter :: g_word = 1                   ! value = name
   integer, parameter :: g_symbol = 2                 ! value = symbol_code
   integer, parameter :: g_rule = 3                   ! value = number of the rule
-  integer, parameter :: g_name = 4, g_expression = 5, g_primary = 6, g_label = 7, g_format = 8, g_operator = 12, g_labelled = 13
+  integer, parameter :: g_name = 4, g_expression = 5, g_primary = 6, g_label = 7, g_format = 8, g_operator = 12
+  integer, parameter :: g_labelled = 13, g_closed = 14           ! the statements up to the one with the label of the loop
   integer, parameter :: g_optional = 9, g_repeated = 10          ! value = first element inside
   integer, parameter :: g_list = 11                  ! value = the element
 
@@ -50,7 +51,7 @@ module syntax
   character(len=600) :: line                         ! a rule that takes several calls
   integer :: line_length
 
-  integer, parameter :: program_rule = 501, end_do_stmt = 1134
+  integer, parameter :: program_rule = 501, end_do_stmt = 1134, continue_stmt = 1171
 
   integer :: farthest, wanted                        ! last token that fitted nowhere, and the element that was tried there
 
@@ -212,6 +213,8 @@ contains
       call new_element(g_label, 0, e)
     else if (text == 'labelled-block') then
       call new_element(g_labelled, 0, e)
+    else if (text == 'closed-block') then
+      call new_element(g_closed, 0, e)
     else if (text == 'operator-symbol') then
       call new_element(g_operator, 0, e)
     else if (ends_with(text, 'format-specification')) then
@@ -544,7 +547,10 @@ contains
       end if
     case (g_labelled)
       child = 0
-      call read_labelled(at, parent, behind)
+      call read_labelled(at, parent, .false., behind)
+    case (g_closed)
+      child = 0
+      call read_labelled(at, parent, .true., behind)
     case (g_expression)
       call read_expression(at, behind)
     case (g_primary)
@@ -564,9 +570,10 @@ contains
     end if
   end subroutine read_element
 
-  ! The statements of a loop up to the one with its label
-  recursive subroutine read_labelled(at, parent, behind)
+  ! The statements of a loop up to the one with its label, which is END DO or CONTINUE if the loop is closed
+  recursive subroutine read_labelled(at, parent, is_closed, behind)
     integer, intent(in) :: at, parent
+    logical, intent(in) :: is_closed
     integer, intent(out) :: behind
     integer, parameter :: execution_part_construct = 510
     integer :: label, child, next
@@ -586,7 +593,10 @@ contains
       node(node(parent)%last)%next = child
       node(parent)%last = child
       behind = next
-      if (has_label(statement_of(next - 1), node(label)%token)) return
+      if (has_label(statement_of(next - 1), node(label)%token)) then
+        if (is_closed .and. node(child)%kind /= end_do_stmt .and. node(child)%kind /= continue_stmt) behind = 0
+        return
+      end if
     end do
   end subroutine read_labelled
 

@@ -7,8 +7,10 @@ module front_end
   use tree, only: open_tree
   use expressions, only: open_expressions
   use syntax, only: open_syntax, close_syntax, read_rule, farthest, program_rule
-  use syntax_rules, only: add_all_rules, fortran_2023, fortran_2028, fortran_2018, fortran_2008, fortran_2003, fortran_1995, &
-                          fortran_1990, core, lfortran
+  use syntax_rules, only: add_all_rules
+  use languages, only: fortran_2028, fortran_2023, fortran_2018, fortran_2008, fortran_2003, fortran_1995, fortran_1990, &
+                       fortran_1977, fortran_1966, fortran_1958, fortran_1956, core, lfortran
+  use fixed_form, only: make_free_form
   implicit none
   private
   public :: open_front_end, read_program
@@ -17,7 +19,6 @@ contains
 
   subroutine open_front_end()
     call open_names(spelling)
-    call open_expressions()
   end subroutine open_front_end
 
   subroutine read_program()
@@ -32,6 +33,8 @@ contains
     call put_byte_to(source_text, 10)
     call put_byte_to(source_text, 10)
     call find_language(language)
+    if (is_fixed_form(language)) call make_free_form(source_text)
+    call open_expressions(language)
     call open_syntax(language)
     call add_all_rules()
     call close_syntax()
@@ -49,35 +52,54 @@ contains
     call reject(behind, 'does not fit from here')
   end subroutine read_program
 
-  ! Fortran 2023, or the language that the first line names: !$fo language(2008)
+  ! Fortran 2023, or the language that the first line names: !$fo language(2008) or !$fo language(1990) form(fixed)
   subroutine find_language(language)
     integer, intent(out) :: language
     language = fortran_2023
-    if (.not. begins_with('!$fo language(')) return
+    if (.not. first_line_has('!$fo') .or. .not. first_line_has('language(')) return
     language = 0
-    if (begins_with('!$fo language(2028)')) language = fortran_2028
-    if (begins_with('!$fo language(2023)')) language = fortran_2023
-    if (begins_with('!$fo language(2018)')) language = fortran_2018
-    if (begins_with('!$fo language(2008)')) language = fortran_2008
-    if (begins_with('!$fo language(2003)')) language = fortran_2003
-    if (begins_with('!$fo language(1995)')) language = fortran_1995
-    if (begins_with('!$fo language(1990)')) language = fortran_1990
-    if (begins_with('!$fo language(core)')) language = core
-    if (begins_with('!$fo language(lfortran)')) language = lfortran
+    if (first_line_has('language(2028)')) language = fortran_2028
+    if (first_line_has('language(2023)')) language = fortran_2023
+    if (first_line_has('language(2018)')) language = fortran_2018
+    if (first_line_has('language(2008)')) language = fortran_2008
+    if (first_line_has('language(2003)')) language = fortran_2003
+    if (first_line_has('language(1995)')) language = fortran_1995
+    if (first_line_has('language(1990)')) language = fortran_1990
+    if (first_line_has('language(1977)')) language = fortran_1977
+    if (first_line_has('language(1966)')) language = fortran_1966
+    if (first_line_has('language(1958)')) language = fortran_1958
+    if (first_line_has('language(1956)')) language = fortran_1956
+    if (first_line_has('language(core)')) language = core
+    if (first_line_has('language(lfortran)')) language = lfortran
     if (language > 0) return
     call read_tokens(source_text)
     call reject(1, 'unknown language in the first line')
   end subroutine find_language
 
-  function begins_with(text) result(r)
+  function is_fixed_form(language) result(r)         ! Fortran had nothing else before 1990
+    integer, intent(in) :: language
+    logical :: r
+    r = language >= fortran_1977 .or. (first_line_has('!$fo') .and. first_line_has('form(fixed)'))
+  end function is_fixed_form
+
+  function first_line_has(text) result(r)
     character(len=*), intent(in) :: text
     logical :: r
-    integer :: i
-    r = source_text%length > len(text)
-    if (.not. r) return
-    do i = 1, len(text)
-      if (source_text%c(i) /= text(i:i)) r = .false.
+    integer :: i, n
+    r = .false.
+    i = 1
+    n = 0                                            ! characters of text that fit
+    do while (source_text%c(i) /= achar(10))
+      if (source_text%c(i) == text(n + 1:n + 1)) then
+        n = n + 1
+      else
+        n = 0
+        if (source_text%c(i) == text(1:1)) n = 1
+      end if
+      r = n == len(text)
+      if (r) return
+      i = i + 1
     end do
-  end function begins_with
+  end function first_line_has
 
 end module front_end

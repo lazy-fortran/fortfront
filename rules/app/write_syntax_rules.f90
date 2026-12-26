@@ -1,6 +1,7 @@
-!> Writes src/syntax_rules.f90, the table of the parser: the ways to read each rule in the editions of
-!> Fortran and in the languages derived from them, each with the set of languages that have it.
-!> `make syntax-rules` runs it.
+!> Writes the table of the parser, src/syntax_rules.f90: the ways to read each rule in the editions of
+!> Fortran and in the languages derived from them, each with the set of languages that have it. With the
+!> argument `languages` it writes src/languages.f90, the numbers of the languages and what their
+!> expressions have, which expressions.f90 asks for. `make syntax-rules` runs both.
 program write_syntax_rules
     use fortgram, only: grammar, new_grammar, used, without_missing, next_part, base_rule, &
         operator(+), operator(-), operator(.only.)
@@ -9,9 +10,35 @@ program write_syntax_rules
 
     integer, parameter :: W = 100                ! longest line of a change
     integer, parameter :: LINE = 95              ! longest text on one line of the table
-    integer, parameter :: LANGUAGES(9) = [2023, 2028, 2018, 2008, 2003, 1995, 1990, 1, 2]
-    character(len=*), parameter :: LANGUAGE_NAMES(9) = [character(len=12) :: 'fortran_2023', 'fortran_2028', 'fortran_2018', &
-        'fortran_2008', 'fortran_2003', 'fortran_1995', 'fortran_1990', 'core', 'lfortran']
+    integer, parameter :: LANGUAGES(13) = [2023, 2028, 2018, 2008, 2003, 1995, 1990, 1, 2, 1977, 1966, 1958, 1956]
+    character(len=*), parameter :: LANGUAGE_NAMES(13) = [character(len=12) :: 'fortran_2023', 'fortran_2028', 'fortran_2018', &
+        'fortran_2008', 'fortran_2003', 'fortran_1995', 'fortran_1990', 'core', 'lfortran', 'fortran_1977', 'fortran_1966', &
+        'fortran_1958', 'fortran_1956']
+    !> What only some languages have in expressions: a name for expressions.f90 and the rule, word or sign that stands for it.
+    character(len=*), parameter :: FEATURES(2, 23) = reshape([character(len=26) :: &
+        'alternate', 'alt-return-spec', &
+        'array_section', 'subscript-triplet', &
+        'boz', 'boz-literal-constant', &
+        'bracket', 'ac-spec', &              ! [ ] and the type in front of the values came together
+        'choice', 'conditional-expr', &
+        'complex', 'complex-literal-constant', &
+        'defined_operator', 'defined-binary-op', &
+        'dotted_relation', '.EQ.', &
+        'equivalence', '.EQV.', &
+        'hollerith', 'hollerith-constant', &
+        'image', 'image-selector', &
+        'join', 'concat-op', &
+        'keyword', 'keyword', &
+        'kind', 'kind-param', &
+        'logic', '.AND.', &
+        'member', '%', &
+        'old_bracket', '(/', &
+        'power', 'power-op', &
+        'quote', '"', &
+        'real', 'real-literal-constant', &
+        'relation', '==', &
+        'substring', 'substring', &
+        'text', 'char-literal-constant'], [2, 23])
     !> Rules that are not in Fortran 2023 have numbers from here on.
     integer, parameter :: FIRST_OTHER_RULE = 1650
 
@@ -19,17 +46,26 @@ program write_syntax_rules
     type(grammar) :: standard                    ! Fortran 2023, whose numbers the rules have
     character(len=:), allocatable :: others      ! names of the other rules, in the order of their numbers
     type(grammar) :: g
-    integer :: k
+    integer :: i, k
+    character(len=9) :: wanted
+    integer :: languages_with(size(FEATURES, 2)) = 0
 
+    call get_command_argument(1, wanted)
     standard = for_parser(fortran(2023))
     table = new_grammar('program')
     others = ' '
     do k = 1, size(LANGUAGES)
-        g = for_parser(language(LANGUAGES(k)))
+        g = language(LANGUAGES(k))
+        languages_with = languages_with + merge(2**(k - 1), 0, [(g%has(trim(FEATURES(2, i))), i=1, size(FEATURES, 2))])
+        g = for_parser(g)
         if (LANGUAGE_NAMES(k) == 'core') g = g - 'include-stmt'
         call add_language(g, 2**(k - 1))
     end do
-    call write_modules()
+    if (wanted == 'languages') then
+        call write_languages()
+    else
+        call write_modules()
+    end if
 
 contains
 
@@ -50,6 +86,9 @@ contains
     function for_parser(g) result(r)
         type(grammar), intent(in) :: g
         type(grammar) :: r
+        character(len=:), allocatable :: block_of_label
+        block_of_label = 'closed-block'
+        if (g%has_rule('nonblock-do-construct')) block_of_label = 'labelled-block'
         ! the end of a unit is not an action, or the block in front of it would take it
         r = without_ends(g) .only. fitting([character(len=W) :: &
             'allocation = allocate-object-variable', &
@@ -96,9 +135,10 @@ contains
             'length-selector = ( [ LEN = ] type-param-value )', &
             'length-selector = ( [ LEN = ] char-len-param-value )', &
             'length-selector = * char-length', &
-            ! a loop with a label ends with the statement that has it. Loops can share it, and it can be any statement
+            ! a loop with a label ends with the statement that has it. Up to Fortran 2008 loops can share it, and it
+            ! can be any statement
             'do-construct = nonlabel-do-stmt block end-do-stmt', &
-            'do-construct = label-do-stmt labelled-block'], g)
+            'do-construct = label-do-stmt '//block_of_label], g)
         r = r + with_known_rules([character(len=W) :: &
             ! two words
             'endfile-stmt = END FILE file-unit-expr', &
@@ -184,7 +224,7 @@ contains
             do while (next_part(r(i), at, part))
                 part = base_rule(part)
                 if (part == '' .or. is_unit(part) .or. g%has_rule(part)) cycle
-                if (index(' data-value include-stmt operator-symbol labelled-block ', ' '//part//' ') == 0) is_known(i) = .false.
+                if (index(' data-value include-stmt operator-symbol labelled-block closed-block ', ' '//part//' ') == 0) is_known(i) = .false.
             end do
         end do
         r = pack(r, is_known(:size(r)))
@@ -273,6 +313,27 @@ contains
         end do
     end function number_of
 
+    subroutine write_languages()
+        integer :: k
+        print '(a)', '! Made by rules/app/write_syntax_rules.f90 from the rules of the standard. Do not change it.'
+        print '(a)', '!'
+        print '(a)', '! Each language is a bit, and what only some of them have in expressions is the sum of these.'
+        print '(a)', 'module languages'
+        print '(a)', '  implicit none'
+        print '(a)', '  public'
+        print '(a)', ''
+        do k = 1, size(LANGUAGES)
+            print '(3a,i0)', '  integer, parameter :: ', trim(LANGUAGE_NAMES(k)), ' = ', 2**(k - 1)
+        end do
+        print '(a,i0)', '  integer, parameter :: all_languages = ', 2**size(LANGUAGES) - 1
+        print '(a)', ''
+        do k = 1, size(FEATURES, 2)
+            print '(3a,i0)', '  integer, parameter :: with_', trim(FEATURES(1, k)), ' = ', languages_with(k)
+        end do
+        print '(a)', ''
+        print '(a)', 'end module languages'
+    end subroutine write_languages
+
     subroutine write_modules()
         integer :: i, j, k, n
         print '(a)', '! Made by rules/app/write_syntax_rules.f90 from the rules of the standard. Do not change it.'
@@ -293,11 +354,6 @@ contains
         print '(a)', '  implicit none'
         print '(a)', '  private'
         print '(a)', '  public :: add_all_rules'
-        print '(a)', ''
-        print '(a)', '  ! Languages. A rule is given with the sum of those that have it'
-        do k = 1, size(LANGUAGES)
-            print '(3a,i0)', '  integer, parameter, public :: ', trim(LANGUAGE_NAMES(k)), ' = ', 2**(k - 1)
-        end do
         print '(a)', ''
         print '(a)', 'contains'
         print '(a)', ''

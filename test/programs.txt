@@ -7,6 +7,7 @@ program p
 10 enddo
 end program p
 --- valid: two loops share the statement with the label
+!$fo language(2008)
 program p
   integer :: i, j, n
   n = 0
