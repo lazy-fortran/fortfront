@@ -248,3 +248,54 @@ program p
   a(1) = 1
   integer :: i
 end program p
+--- valid: names of constructs, also in the middle and without one at the end of a procedure
+program p
+  integer :: i
+  a: do i = 1, 2
+    b: if (i == 1) then
+      cycle a
+    else if (i == 3) then b
+      exit a
+    else b
+    end if b
+    c: select case (i)
+    case (1) c
+    end select c
+  end do a
+end program
+--- invalid 4: another name at the end of a loop
+program p
+  integer :: i
+  a: do i = 1, 2
+  end do b
+end program p
+--- invalid 5: another name in the middle
+program p
+  integer :: i
+  i = 1
+  a: if (i == 1) then
+  else b
+  end if a
+end program p
+--- invalid 5: the name of the construct is missing at its end
+program p
+  integer :: i
+  i = 1
+  a: if (i == 1) then
+  end if
+end program p
+--- invalid 4: a name at the end only
+program p
+  integer :: i
+  do i = 1, 2
+  end do a
+end program p
+--- invalid 2: another name at the end of a program
+program p
+end program q
+--- invalid 4: part of a part of a text
+program p
+  character(len=4) :: a
+  a = 'abcd'
+  if (a(1:2)(1:1) == 'a') stop
+end program p

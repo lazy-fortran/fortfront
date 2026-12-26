@@ -316,6 +316,7 @@ contains
     integer :: i, type, first, last
     integer(int64) :: low, high
     logical :: is_known, both
+    if (node(a)%kind == e_substring) call reject(node(n)%token, 'part of a part of a text')
     i = node(a)%next
     if (i == 0) call reject(node(n)%token, 'needs a range')
     if (node(i)%kind /= e_section .or. node(i)%next > 0) call reject(node(n)%token, 'needs a range')
