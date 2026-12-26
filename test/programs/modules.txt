@@ -1,0 +1,3532 @@
+--- program: abstract interface 2
+program main
+  integer :: v
+  interface
+    subroutine setup(x)
+      integer, intent(inout) :: x
+    end subroutine setup
+  end interface
+  v = 3
+  call setup(v)
+  stop v
+end program main
+subroutine setup(x)
+  integer, intent(inout) :: x
+  x = x + 1
+end subroutine setup
+--- program: alloc array component 2
+module m
+  type :: box_t
+    integer :: tag
+    integer, allocatable :: v(:)
+    real, allocatable :: r(:)
+  end type box_t
+end module m
+program main
+  use m
+  type(box_t) :: a
+  integer :: i
+  a%tag = 7
+  allocate(a%v(4))
+  allocate(a%r(3))
+  do i = 1, 4
+    a%v(i) = i * i
+  end do
+  do i = 1, 3
+    a%r(i) = real(i) * 0.5
+  end do
+  if (abs(a%r(2) - 1.0) > 1.0e-6) error stop 8
+  if (size(a%v) /= 4) error stop 9
+  print *, a%v(3), a%tag
+end program main
+--- program: ambiguous interface 2
+module m
+  implicit none
+  interface iface
+    module procedure sub_int
+    module procedure sub_real
+  end interface
+contains
+  subroutine sub_int(x)
+    integer, intent(in) :: x
+    print *, x
+  end subroutine
+  subroutine sub_real(y)
+    real, intent(in) :: y
+    print *, y
+  end subroutine
+end module m
+program main
+  use m
+  call iface(7)
+  stop 0
+end program main
+--- program: array literal print 4
+module m
+  implicit none
+contains
+  integer function sq(x)
+    integer, intent(in) :: x
+    sq = x * x
+  end function sq
+end module m
+program main
+  use m
+  implicit none
+  print *, [sq(1), sq(2), sq(3)]
+end program main
+--- program: assumed shape module
+module m
+contains
+subroutine show(a)
+real, intent(in) :: a(:)
+print *, size(a)
+print *, a(2)
+end subroutine show
+end module m
+program main
+use m
+real :: arr(3)
+arr = [1.5, 2.5, 4.0]
+call show(arr)
+end program main
+--- program: assumed shape module 2
+module m
+contains
+subroutine show(a)
+integer, intent(in) :: a(:,:)
+print *, size(a)
+print *, size(a,1)
+print *, size(a,2)
+print *, lbound(a,1), ubound(a,1)
+print *, lbound(a,2), ubound(a,2)
+print *, a(2,3)
+end subroutine show
+end module m
+program main
+use m
+integer :: x(3,4), i, j
+do j = 1, 4
+do i = 1, 3
+x(i,j) = i*10 + j
+end do
+end do
+call show(x)
+end program main
+--- part: ast module interface type
+module test_mod
+    use iso_fortran_env
+    interface operator(+)
+        module procedure add_custom
+    end interface
+    type :: point
+        real :: x, y
+    end type
+contains
+    function add_custom(a, b)
+        type(point), intent(in) :: a, b
+        type(point) :: add_custom
+    end function
+    subroutine test_sub(x, y)
+        real, intent(in) :: x
+        real, intent(out) :: y
+        y = x * 2
+    end subroutine
+end module
+--- program: call argument mapping
+module call_argument_mapping_example
+    implicit none
+contains
+    subroutine apply(value, scale, limit)
+        real(8), intent(inout) :: value
+        real(8), intent(in), optional :: scale
+        real(8), intent(in), optional :: limit
+
+        if (present(scale)) value = value * scale
+        if (present(limit)) value = value + limit
+    end subroutine apply
+
+    function evaluate(value, scale, limit) result(output)
+        real(8), intent(in) :: value
+        real(8), intent(in), optional :: scale
+        real(8), intent(in), optional :: limit
+        real(8) :: output
+
+        output = value
+        if (present(scale)) output = output * scale
+        if (present(limit)) output = output + limit
+    end function evaluate
+end module call_argument_mapping_example
+
+program call_argument_mapping_driver
+    use call_argument_mapping_example, only: apply, evaluate
+    implicit none
+    real(8) :: seed, answer
+
+    seed = 1.0d0
+    call apply(value=seed, scale=2.0d0)
+    call apply(seed)
+    answer = evaluate(scale=3.0d0, value=seed)
+    print *, answer
+end program call_argument_mapping_driver
+--- program: call graph module program scopes
+module math_mod
+contains
+    subroutine compute()
+        call helper()
+    contains
+        subroutine helper()
+        end subroutine helper
+    end subroutine compute
+end module math_mod
+program app
+    use math_mod
+contains
+    subroutine run()
+        call compute()
+    end subroutine run
+end program app
+--- program: call graph mutual recursion
+module call_graph_mutual_recursion_mod
+    implicit none
+contains
+    recursive integer function first(n) result(value)
+        integer, intent(in) :: n
+
+        if (n <= 0) then
+            value = 0
+        else
+            value = second(n - 1)
+        end if
+    end function first
+
+    recursive integer function second(n) result(value)
+        integer, intent(in) :: n
+
+        if (n <= 0) then
+            value = 1
+        else
+            value = first(n - 1)
+        end if
+    end function second
+end module call_graph_mutual_recursion_mod
+
+program call_graph_mutual_recursion
+    use call_graph_mutual_recursion_mod, only: first
+    implicit none
+
+    print *, first(2)
+end program call_graph_mutual_recursion
+--- program: call graph unused procedure
+module call_graph_unused_procedure_mod
+    implicit none
+contains
+    integer function used_value()
+        used_value = 1
+    end function used_value
+
+    integer function unused_value()
+        unused_value = 2
+    end function unused_value
+end module call_graph_unused_procedure_mod
+
+program call_graph_unused_procedure
+    use call_graph_unused_procedure_mod, only: used_value
+    implicit none
+
+    print *, used_value()
+end program call_graph_unused_procedure
+--- program: component actual reference
+module component_actual_m
+  implicit none
+  type t
+    integer :: b = -1
+    integer :: c = 2
+    real :: r = 1.5
+  end type t
+contains
+  subroutine set5(x)
+    integer, intent(out) :: x
+    x = 5
+  end subroutine set5
+  subroutine twice(y)
+    real, intent(inout) :: y
+    y = 2 * y
+  end subroutine twice
+  subroutine run()
+    type(t) :: x
+    call set5(x%b)
+    call twice(x%r)
+    print *, x%b, x%c, x%r
+  end subroutine run
+end module component_actual_m
+program main
+  use component_actual_m
+  call run()
+end program main
+--- program: contained call operand
+module marker
+  implicit none
+end module marker
+program main
+  implicit none
+  integer :: calls
+  real(8) :: product, sum, rooted, magnitude
+  calls = 0
+  product = 2.0*bump()
+  sum = bump() + 1.0d0
+  rooted = sqrt(bump())
+  magnitude = abs(bump())
+  if (calls /= 4) stop 81
+  if (product /= 3.0d0) stop 82
+  if (sum /= 2.5d0) stop 83
+  if (rooted <= 1.0d0) stop 84
+  if (magnitude /= 1.5d0) stop 85
+  stop calls
+contains
+  real(8) function bump()
+    calls = calls + 1
+    bump = 1.5d0
+  end function bump
+end program main
+--- program: container contained fn
+module m
+  implicit none
+end module m
+program main
+  implicit none
+  real :: y
+  y = bump(6.0)
+  stop int(y)
+contains
+  real function bump(a) result(b)
+    real, intent(in) :: a
+    b = a + 1.0
+  end function bump
+end program main
+--- program: container contained fn 2
+module m
+  implicit none
+end module m
+program main
+  implicit none
+  if (is_pos(3.0)) stop 5
+  stop 0
+contains
+  logical function is_pos(a) result(r)
+    real, intent(in) :: a
+    r = a > 0.0
+  end function is_pos
+end program main
+--- part: defined operator query boundary
+module defined_operator_query_boundary_fixture
+    implicit none
+
+    interface operator(.blend.)
+        module procedure blend_real, blend_integer
+    end interface
+
+contains
+
+    pure real(8) function blend_real(left, right) result(value)
+        real(8), intent(in) :: left, right
+
+        value = left*left + 2.0d0*right
+    end function blend_real
+
+    pure integer function blend_integer(left, right) result(value)
+        integer, intent(in) :: left, right
+
+        value = left + right
+    end function blend_integer
+
+    pure real(8) function blend_top(left, right) result(value)
+        real(8), intent(in) :: left, right
+
+        value = left .blend. right
+    end function blend_top
+
+end module defined_operator_query_boundary_fixture
+--- program: derived alloc component 2
+module m
+  type :: rec_t
+    integer :: id = 7
+    real, allocatable :: x
+    logical, allocatable :: flag
+  end type rec_t
+end module m
+program main
+  use m
+  type(rec_t) :: r
+  if (allocated(r%x)) error stop 1
+  if (r%id /= 7) error stop 2
+  allocate(r%x)
+  allocate(r%flag)
+  r%x = 2.5
+  r%flag = .true.
+  r%x = r%x * 2.0
+  print *, r%x, r%flag, r%id
+end program main
+--- program: derived alloc component assignment 4
+module m
+  type :: box_t
+    integer, allocatable :: v(:)
+  end type box_t
+contains
+  function make() result(r)
+    type(box_t) :: r
+    allocate(r%v(2))
+    r%v(1) = 4
+    r%v(2) = 5
+  end function make
+end module m
+program main
+  use m
+  type(box_t) :: b
+  b = make()
+  print *, b%v(1), b%v(2)
+end program main
+--- part: f2003 associate construct
+! Example demonstrating associate construct within procedure bodies
+! ISO/IEC 1539-1:2018 Section 11.1.3 - ASSOCIATE construct
+module associate_construct_demo_mod
+    implicit none
+
+    type :: point_t
+        real :: x
+        real :: y
+    end type point_t
+
+contains
+
+    subroutine process_point(pt, magnitude)
+        type(point_t), intent(in) :: pt
+        real, intent(out) :: magnitude
+
+        ! Associate construct with component access
+        associate (px => pt%x, py => pt%y)
+            magnitude = sqrt(px**2 + py**2)
+            print *, 'Point coordinates:', px, py
+        end associate
+
+    end subroutine process_point
+
+    subroutine compute_scaled(val, result_val)
+        real, intent(in) :: val
+        real, intent(out) :: result_val
+
+        ! Associate with expression
+        associate (scaled_val => val * 2.0)
+            result_val = scaled_val
+        end associate
+
+    end subroutine compute_scaled
+
+end module associate_construct_demo_mod
+--- part: f2003 block construct
+! Example demonstrating block construct within procedure bodies
+! ISO/IEC 1539-1:2018 Section 11.1.4 - BLOCK construct
+module block_construct_demo_mod
+    implicit none
+
+contains
+
+    subroutine compute_with_blocks(arr, n, total)
+        integer, intent(in) :: n
+        real, intent(in) :: arr(n)
+        real, intent(out) :: total
+        integer :: i
+
+        total = 0.0
+
+        ! Block construct inside procedure body
+        block
+            real :: partial_sum
+            partial_sum = 0.0
+            do i = 1, n / 2
+                partial_sum = partial_sum + arr(i)
+            end do
+            total = total + partial_sum
+        end block
+
+        ! Second block with different local scope
+        block
+            real :: partial_sum
+            partial_sum = 0.0
+            do i = n / 2 + 1, n
+                partial_sum = partial_sum + arr(i)
+            end do
+            total = total + partial_sum
+        end block
+
+    end subroutine compute_with_blocks
+
+end module block_construct_demo_mod
+--- program: fixed char function result 5
+module sm
+contains
+  character(len=4) function rev(x)
+    character(len=4), intent(in) :: x
+    integer :: i
+    do i = 1, 4
+      rev(i:i) = x(5-i:5-i)
+    end do
+  end function rev
+end module sm
+program main
+  use sm
+  print *, "[", rev("abcd"), "]", "[", upper3("xyz"), "]"
+contains
+  function upper3(x) result(r)
+    character(len=3), intent(in) :: x
+    character(len=3) :: r
+    integer :: i
+    do i = 1, 3
+      r(i:i) = achar(iachar(x(i:i)) - 32)
+    end do
+  end function upper3
+end program main
+--- program: generic interface
+module m
+  implicit none
+  interface foo
+    module procedure foo_int, foo_real
+  end interface
+contains
+  integer function foo_int(x)
+    integer, intent(in) :: x
+    foo_int = x + 10
+  end function foo_int
+  integer function foo_real(x)
+    real, intent(in) :: x
+    foo_real = int(x) + 20
+  end function foo_real
+end module m
+program main
+  use m
+  integer :: n
+  n = 5
+  stop foo(n)
+end program main
+--- program: generic interface 10
+module gop
+  implicit none
+  interface swap
+    module procedure swap_i, swap_r
+  end interface
+  interface operator(.plus.)
+    module procedure plus_i
+  end interface
+contains
+  subroutine swap_i(a, b)
+    integer, intent(inout) :: a, b
+    integer :: t
+    t = a; a = b; b = t
+  end subroutine swap_i
+  subroutine swap_r(a, b)
+    real, intent(inout) :: a, b
+    real :: t
+    t = a; a = b; b = t
+  end subroutine swap_r
+  integer function plus_i(a, b)
+    integer, intent(in) :: a, b
+    plus_i = a + 2*b
+  end function plus_i
+  subroutine show(x)
+    integer, intent(in) :: x
+    integer :: y, z
+    y = 1; z = 4
+    call swap(y, z)
+    print *, x .plus. y
+  end subroutine show
+end module gop
+program main
+  use gop
+  implicit none
+  call show(10)
+  call run()
+contains
+  subroutine run()
+    integer :: i, j
+    real :: x, y
+    i = 1; j = 2; x = 1.5; y = 2.5
+    call swap(i, j)
+    call swap(x, y)
+    print *, i, j, x, y, i .plus. j
+  end subroutine run
+end program main
+--- program: generic interface 11
+module ma
+  implicit none
+  integer :: shared = 5
+  integer, parameter :: lim = 7
+contains
+  integer function plus_i(a, b)
+    integer, intent(in) :: a, b
+    plus_i = a + b
+  end function plus_i
+end module ma
+module mb
+  use ma, only: cnt => shared, top => lim, pi => plus_i
+  implicit none
+contains
+  subroutine show(x)
+    integer, intent(in) :: x
+    cnt = cnt + top
+    print *, cnt, pi(x, 2)
+  end subroutine show
+  integer function twice(x)
+    integer, intent(in) :: x
+    twice = pi(x, x)
+  end function twice
+end module mb
+program main
+  use mb
+  use ma, only: shared, pi => plus_i
+  implicit none
+  call show(10)
+  print *, shared, pi(1, 1), twice(4)
+end program main
+--- program: generic interface 2
+module m
+  implicit none
+  interface foo
+    module procedure foo_int, foo_real
+  end interface
+contains
+  integer function foo_int(x)
+    integer, intent(in) :: x
+    foo_int = x + 10
+  end function foo_int
+  integer function foo_real(x)
+    real, intent(in) :: x
+    foo_real = int(x) + 20
+  end function foo_real
+end module m
+program main
+  use m
+  real :: r
+  r = 3.0
+  stop foo(r)
+end program main
+--- program: generic interface 3
+module m
+  implicit none
+  interface add_values
+    module procedure add_integers, add_reals
+  end interface
+contains
+  integer function add_integers(a, b)
+    integer, intent(in) :: a, b
+    add_integers = a + b
+  end function add_integers
+  real function add_reals(a, b)
+    real, intent(in) :: a, b
+    add_reals = a + b
+  end function add_reals
+end module m
+program main
+  use m
+  stop int(add_values(5.0, 3.0))
+end program main
+--- program: generic interface 4
+module m
+  implicit none
+  interface print_val
+    module procedure print_int, print_real
+  end interface
+contains
+  subroutine print_int(x, out)
+    integer, intent(in) :: x
+    integer, intent(out) :: out
+    out = x + 1
+  end subroutine print_int
+  subroutine print_real(x, out)
+    real, intent(in) :: x
+    integer, intent(out) :: out
+    out = int(x) + 2
+  end subroutine print_real
+end module m
+program main
+  use m
+  integer :: n, result
+  n = 7
+  call print_val(n, result)
+  stop result
+end program main
+--- program: generic interface 5
+module m
+  implicit none
+  interface mix
+    module procedure mix_ii, mix_ir
+  end interface
+contains
+  integer function mix_ii(a, b)
+    integer, intent(in) :: a, b
+    mix_ii = a + b + 10
+  end function mix_ii
+  integer function mix_ir(a, b)
+    integer, intent(in) :: a
+    real(8), intent(in) :: b
+    mix_ir = a + 100 + int(b)
+  end function mix_ir
+end module m
+program main
+  use m
+  integer :: n
+  real(8) :: r
+  n = mix(5, 6)
+  if (n /= 21) error stop 1
+  n = mix(5, 6.0d0)
+  if (n /= 111) error stop 2
+  stop n
+end program main
+--- program: generic interface 6
+module m
+  implicit none
+  interface proc
+    module procedure proc_scalar, proc_array
+  end interface
+contains
+  integer function proc_scalar(x)
+    integer, intent(in) :: x
+    proc_scalar = x * 10
+  end function proc_scalar
+  integer function proc_array(x)
+    integer, intent(in) :: x(3)
+    proc_array = x(1) + x(2) + x(3)
+  end function proc_array
+end module m
+program main
+  use m
+  integer :: n, a(3)
+  n = 5
+  a = [1, 2, 3]
+  stop proc(n) - proc(a)
+end program main
+--- program: generic interface 9
+module gs
+  implicit none
+  interface show
+    module procedure show_i, show_r, show_c
+  end interface
+contains
+  subroutine show_i(x)
+    integer, intent(in) :: x
+    print *, 'int', x
+  end subroutine show_i
+  subroutine show_r(x)
+    real, intent(in) :: x
+    print *, 'real', x
+  end subroutine show_r
+  subroutine show_c(x)
+    character(*), intent(in) :: x
+    print *, 'char ', x
+  end subroutine show_c
+end module gs
+program main
+  use gs
+  call show('z')
+  call show(2.5)
+  call show('a'//'b')
+  call show(1)
+end program main
+--- program: generic resolution query
+module generic_resolution_query_example
+    implicit none
+
+    interface scale
+        module procedure scale_int, scale_real
+    end interface scale
+
+contains
+
+    subroutine scale_int(value)
+        integer, intent(inout) :: value
+
+        value = 2 * value
+    end subroutine scale_int
+
+    subroutine scale_real(value)
+        real(8), intent(inout) :: value
+
+        value = 3.0d0 * value
+    end subroutine scale_real
+
+end module generic_resolution_query_example
+
+program generic_resolution_query_driver
+    use generic_resolution_query_example, only: scale
+    implicit none
+    integer :: integer_value
+    real(8) :: real_value
+
+    integer_value = 2
+    real_value = 2.0d0
+    call scale(integer_value)
+    call scale(real_value)
+    print *, integer_value, real_value
+end program generic_resolution_query_driver
+--- program: host array 2
+module mm
+contains
+  subroutine outer(base)
+    integer, intent(in) :: base
+    integer :: a(3)
+    a = [1, 2, 3] + base
+    call bump()
+    print *, a
+  contains
+    subroutine bump()
+      a(2) = a(2) + 10
+      print *, sum(a)
+    end subroutine bump
+  end subroutine outer
+end module mm
+program main
+  use mm
+  call outer(0)
+  call outer(100)
+end program main
+--- program: host dummy 2
+module hm
+  implicit none
+contains
+  subroutine outer(n)
+    integer, intent(in) :: n
+    integer :: total
+    total = 0
+    call add(n)
+    call add(2*n)
+    print *, total, twice()
+  contains
+    subroutine add(k)
+      integer, intent(in) :: k
+      total = total + k
+    end subroutine add
+    integer function twice()
+      twice = 2*total + n
+    end function twice
+  end subroutine outer
+end module hm
+program main
+  use hm
+  call outer(5)
+  call outer(7)
+end program main
+--- program: integer8 function 2
+module m
+contains
+  integer(8) function big(k)
+    integer(8), value :: k
+    big = k * 3_8
+  end function big
+end module m
+program main
+  use m
+  print *, big(5000000000_8)
+  print *, big(5000000000_8) + 1, 2
+end program main
+--- program: integer call real operand 2
+module choices
+  interface choose
+    module procedure choose, choose8
+  end interface
+contains
+  integer function choose(x)
+    real, intent(in) :: x
+    choose = int(x) + 10
+  end function choose
+  integer function choose8(x)
+    real(8), intent(in) :: x
+    choose8 = int(x) + 20
+  end function choose8
+end module choices
+program main
+  use choices
+  implicit none
+  real(8) :: value
+  value = 0.5d0*(choose(2.0d0) + choose(2.0))
+  if (value /= 17.0d0) stop 81
+  print *, int(value)
+end program main
+--- program: interface external call 2
+module bench_mod
+contains
+    subroutine run(x)
+        interface
+            integer function f()
+            end function f
+        end interface
+        integer :: x
+        if (x /= 1) error stop
+        print *, x
+    end subroutine run
+    integer function twice(y)
+        interface
+            subroutine sub(a)
+                integer, intent(in) :: a
+            end subroutine sub
+        end interface
+        integer, intent(in) :: y
+        twice = 2 * y
+    end function twice
+end module bench_mod
+program p
+    use bench_mod
+    implicit none
+    call run(1)
+    if (twice(3) /= 6) error stop
+end program p
+--- program: interface only block
+interface
+    subroutine foo()
+    end subroutine foo
+end interface
+end
+--- part: interface parse
+module iface_mod
+    implicit none
+    interface
+        subroutine do_it(x)
+            integer, intent(inout) :: x
+        end subroutine do_it
+    end interface
+end module iface_mod
+--- program: interface
+! Minimal reproducer for issue #1347: INTERFACE blocks cause parser error
+module math_interface
+    implicit none
+
+    interface add
+        module procedure add_int
+    end interface add
+
+contains
+
+    function add_int(a, b) result(c)
+        integer, intent(in) :: a, b
+        integer :: c
+        c = a + b
+    end function add_int
+
+end module math_interface
+
+program test_interface
+    use math_interface
+    implicit none
+    print *, add(5, 3)
+end program test_interface
+--- part: recursive if else
+module recursion_mod
+    implicit none
+contains
+
+    recursive function factorial(n) result(f)
+        integer, intent(in) :: n
+        integer :: f
+
+        if (n <= 1) then
+            f = 1
+        else
+            f = n * factorial(n - 1)
+        end if
+    end function factorial
+
+end module recursion_mod
+--- part: optional module if control
+module optional_mod
+    implicit none
+contains
+    subroutine greet(name, title)
+        character(len=*), intent(in) :: name
+        character(len=*), intent(in), optional :: title
+        if (present(title)) then
+            print *, title, ' ', name
+        else
+            print *, name
+        end if
+    end subroutine greet
+end module optional_mod
+--- part: module type definition
+! Reproducer for issue #1353: derived type definition inside module
+module attr_mod
+    implicit none
+
+    type, public :: point_t
+        real :: x
+        real :: y
+    end type point_t
+
+contains
+
+    subroutine assign_point()
+        type(point_t) :: p
+
+        p%x = 1.0
+        p%y = 2.0
+        print *, p%x, p%y
+    end subroutine assign_point
+
+end module attr_mod
+--- program: use rename
+! Issue #1409: USE renames rewritten incorrectly
+module constants
+    implicit none
+    integer, parameter :: ten = 10
+end module constants
+
+program rename_test
+    use constants, only: dozen => ten
+    implicit none
+    print *, dozen
+end program rename_test
+--- program: use associated rename
+! Issue #1565: USE rename should not introduce duplicate declarations
+module test_module
+    implicit none
+    integer :: module_var
+contains
+    subroutine module_sub()
+        implicit none
+        print *, "Module subroutine"
+    end subroutine module_sub
+end module test_module
+
+program main
+    use test_module, only: module_value => module_var, module_call => module_sub
+    implicit none
+
+    module_value = 42
+    call module_call()
+end program main
+--- program: use associated variable
+! Issue #1565: USE association should not redeclare imported variables
+module test_module
+    implicit none
+    integer :: module_var
+contains
+    subroutine module_sub()
+        implicit none
+        print *, "Module subroutine"
+    end subroutine module_sub
+end module test_module
+
+program main
+    use test_module
+    implicit none
+
+    module_var = 42
+    call module_sub()
+end program main
+--- program: pure elemental preservation
+module pure_elemental_demo
+    implicit none
+contains
+    pure function square(x) result(y)
+        integer, intent(in) :: x
+        integer :: y
+        y = x * x
+    end function square
+
+    elemental function add_one(x) result(y)
+        integer, intent(in) :: x
+        integer :: y
+        y = x + 1
+    end function add_one
+
+    pure subroutine compute_sum(a, b, c)
+        integer, intent(in) :: a, b
+        integer, intent(out) :: c
+        c = a + b
+    end subroutine compute_sum
+
+    elemental subroutine double_value(x)
+        integer, intent(inout) :: x
+        x = x * 2
+    end subroutine double_value
+
+    recursive pure function factorial(n) result(f)
+        integer, intent(in) :: n
+        integer :: f
+        if (n <= 1) then
+            f = 1
+        else
+            f = n * factorial(n - 1)
+        end if
+    end function factorial
+
+end module pure_elemental_demo
+
+program test_pure_elemental
+    use pure_elemental_demo, only: square, add_one, compute_sum, double_value, &
+        factorial
+    implicit none
+    integer :: arr(3), result_arr(3), val
+
+    arr = [1, 2, 3]
+    result_arr = add_one(arr)
+    print *, 'add_one([1,2,3]) =', result_arr
+
+    val = square(5)
+    print *, 'square(5) =', val
+
+    call compute_sum(3, 7, val)
+    print *, 'compute_sum(3,7) =', val
+
+    arr = [10, 20, 30]
+    call double_value(arr)
+    print *, 'double_value([10,20,30]) =', arr
+
+    val = factorial(5)
+    print *, 'factorial(5) =', val
+
+    print *, 'All tests completed successfully'
+end program test_pure_elemental
+--- program: use associated external
+module math_funcs
+contains
+    elemental function add_one(x) result(y)
+        integer, intent(in) :: x
+        integer :: y
+        y = x + 1
+    end function add_one
+end module math_funcs
+
+program test_pure
+    use math_funcs
+    implicit none
+    integer :: arr(3)
+    arr = [1, 2, 3]
+    arr = add_one(arr)
+    print *, arr
+end program test_pure
+--- part: character module variable
+module string_module
+    implicit none
+    integer, parameter :: buf_size = 256
+    character(buf_size) :: buffer
+end module string_module
+--- part: nested types complex
+! Issue #1619: nested derived types with constructor interface
+module test_mod_nested_types
+    implicit none
+
+    type :: t_inner
+        integer :: value
+    end type t_inner
+
+    type :: t_outer
+        integer :: id
+        type(t_inner) :: inner
+    end type t_outer
+
+    interface t_outer
+        module procedure new_outer
+    end interface t_outer
+contains
+    function new_outer(id, inner) result(obj)
+        implicit none
+        integer, intent(in) :: id
+        type(t_inner), intent(in) :: inner
+        type(t_outer) :: obj
+
+        obj%id = id
+        obj%inner = inner
+    end function new_outer
+end module test_mod_nested_types
+--- part: intent out array shape
+module m_intent_out
+
+    implicit none
+    public
+
+contains
+
+    subroutine interpolation(n1,n2,a1,a2,output)
+        !
+        integer,               intent(in)    :: n1,n2
+        real,dimension(n1),    intent(in)    :: a1
+        real,dimension(n2),    intent(in)    :: a2
+        real,dimension(n1,n2), intent(out)   :: output
+
+        integer :: i,j
+
+        do j=1,n2
+            do i=1,n1
+                output(i,j)=(a1(i)+a2(j))/2
+            enddo
+        enddo
+
+    end subroutine interpolation
+
+end module m_intent_out
+--- program: real literal generic
+! Issue #1705: real literals must not be promoted in generic interfaces
+module math_mod
+    implicit none
+    interface add_values
+        module procedure add_integers, add_reals
+    end interface add_values
+contains
+    function add_integers(a, b) result(sum)
+        implicit none
+        integer, intent(in) :: a, b
+        integer :: sum
+        sum = a + b
+    end function add_integers
+
+    function add_reals(a, b) result(sum)
+        implicit none
+        real, intent(in) :: a, b
+        real :: sum
+        sum = a + b
+    end function add_reals
+end module math_mod
+
+program test_real_literal_generic
+    use math_mod
+    implicit none
+
+    print *, add_values(5, 3)
+    print *, add_values(5.0, 3.0)
+end program test_real_literal_generic
+--- part: result type
+module issue_1735_module
+    implicit none
+contains
+    integer function square(x) result(result)
+        integer :: x
+        result = x * x
+    end function square
+    double precision function cube(x) result(res)
+        double precision :: x
+        res = x * x * x
+    end function cube
+end module issue_1735_module
+--- part: operator interface
+! Issue #1744: operator and assignment generic interfaces must remain intact
+module vector_ops_interface
+    implicit none
+
+    type :: vec3
+        real :: x, y, z
+    end type vec3
+
+    interface operator(+)
+        module procedure vec3_add
+    end interface
+contains
+    function vec3_add(a, b) result(res)
+        implicit none
+        type(vec3), intent(in) :: a, b
+        type(vec3) :: res
+        res%x = a%x + b%x
+        res%y = a%y + b%y
+        res%z = a%z + b%z
+    end function vec3_add
+end module vector_ops_interface
+
+module string_ops_interface
+    implicit none
+
+    type :: string_type
+        character(len=:), allocatable :: value
+    end type string_type
+
+    interface assignment(=)
+        module procedure assign_string
+    end interface
+contains
+    subroutine assign_string(lhs, rhs)
+        implicit none
+        type(string_type), intent(out) :: lhs
+        character(len=*), intent(in) :: rhs
+        lhs%value = rhs
+    end subroutine assign_string
+end module string_ops_interface
+--- program: module parameter types
+! Issue #1771: Module-level kind parameters must remain visible to users
+module math_utils_kinds
+    implicit none
+    integer, parameter :: dp = selected_real_kind(15, 307)
+contains
+    function square(x) result(res)
+        implicit none
+        real(dp), intent(in) :: x
+        real(dp) :: res
+        res = x * x
+    end function square
+end module math_utils_kinds
+
+program test_module_only
+    use math_utils_kinds, only: square
+    implicit none
+
+    real(selected_real_kind(15, 307)) :: x
+    x = 2.5
+    print *, 'Square:', square(x)
+end program test_module_only
+--- program: user defined operator
+! Issue #1774: user-defined operators must remain intact after transformation
+module operator_mod
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    type :: vector
+        real(dp) :: x, y
+    end type vector
+
+    interface operator(.dot.)
+        module procedure dot_product_vec
+    end interface
+contains
+    real(dp) function dot_product_vec(a, b)
+        type(vector), intent(in) :: a, b
+        dot_product_vec = a%x * b%x + a%y * b%y
+    end function dot_product_vec
+end module operator_mod
+
+program test_operator_defined
+    use operator_mod
+    implicit none
+
+    type(vector) :: v1, v2
+    real(dp) :: result
+
+    v1 = vector(1.0_dp, 2.0_dp)
+    v2 = vector(3.0_dp, 4.0_dp)
+    result = v1 .dot. v2
+    print *, 'Dot product:', result
+end program test_operator_defined
+--- program: use rename no only
+! Issue #1783: USE rename without ONLY clause must be preserved
+module orig_names
+    implicit none
+    integer :: value = 42
+contains
+    function compute() result(res)
+        implicit none
+        integer :: res
+        res = value * 2
+    end function compute
+end module orig_names
+
+program test_use_rename
+    use orig_names, my_value => value, my_compute => compute
+    implicit none
+
+    print *, 'Value:', my_value
+    print *, 'Compute:', my_compute()
+end program test_use_rename
+--- program: use rename only
+! Issue #1783: USE rename with ONLY clause must be preserved
+module orig_names_only
+    implicit none
+    integer :: value = 42
+end module orig_names_only
+
+program test_use_rename_only
+    use orig_names_only, only: my_value => value
+    implicit none
+
+    print *, my_value
+end program test_use_rename_only
+--- part: protected attribute
+module test_protected_mod
+    implicit none
+    integer, protected :: protected_var
+contains
+    subroutine set_protected(val)
+        integer, intent(in) :: val
+        protected_var = val
+    end subroutine set_protected
+end module test_protected_mod
+--- program: use interface external
+module my_module
+    implicit none
+    interface my_func
+        module procedure func_impl
+    end interface my_func
+contains
+    function func_impl(x) result(y)
+        integer, intent(in) :: x
+        integer :: y
+        y = x * 2
+    end function func_impl
+end module my_module
+
+program main
+    use my_module
+    implicit none
+    integer :: result
+    result = my_func(5)
+    print *, result
+end program main
+--- part: real64 roundtrip
+! Test case for issue #2113: Preserve real(real64) and double precision in round-trip
+! Both should be preserved exactly as written
+
+module test_types
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    integer, parameter :: real64 = dp
+contains
+    ! Test 1: real(real64) function signature
+    real(real64) function compute_real64(val)
+        real(real64), intent(in) :: val
+        compute_real64 = val * 2.0_real64
+    end function compute_real64
+
+    ! Test 2: double precision function signature
+    double precision function compute_double(val)
+        double precision, intent(in) :: val
+        compute_double = val * 2.0d0
+    end function compute_double
+end module test_types
+--- program: module program
+module issue_2265_module_program_mod
+    implicit none
+contains
+    subroutine no_op()
+    end subroutine no_op
+end module issue_2265_module_program_mod
+
+program issue_2265_roundtrip_app
+    use issue_2265_module_program_mod, only: no_op
+    implicit none
+
+    call no_op()
+end program issue_2265_roundtrip_app
+--- part: nested modules
+! Issue #2283: Module with internal procedures accessing module data
+! Note: Nested module syntax is NOT valid Fortran. This example demonstrates
+! the valid pattern of using internal (contained) procedures within a module.
+module issue_2283_outer
+    implicit none
+    integer :: module_value
+contains
+    subroutine set_module_value(value)
+        integer, intent(in) :: value
+        module_value = value
+    end subroutine set_module_value
+
+    subroutine touch_value()
+        call set_module_value(1)
+    end subroutine touch_value
+end module issue_2283_outer
+--- part: elemental interface
+module issue_2288_elemental_interface_mod
+    implicit none
+    interface
+        elemental subroutine scale_value(x)
+            real, intent(in) :: x
+        end subroutine scale_value
+    end interface
+end module issue_2288_elemental_interface_mod
+--- part: impure interface
+module issue_2289_impure_interface
+    implicit none
+
+    interface
+        impure subroutine log_state(value)
+            integer, intent(in) :: value
+        end subroutine log_state
+    end interface
+end module issue_2289_impure_interface
+--- part: recursive interface
+module issue_2290_recursive_interface
+    implicit none
+
+    interface
+        recursive integer function factorial(n) result(res)
+            integer, intent(in) :: n
+        end function factorial
+    end interface
+
+end module issue_2290_recursive_interface
+--- part: bare end module
+module issue_2347_bare_end_module
+    implicit none
+contains
+    subroutine reset_value(value)
+        integer, intent(out) :: value
+        value = 0
+        end
+        end
+--- program: interface unit split
+program test_interface
+    implicit none
+    integer :: value
+
+    interface
+        subroutine setup_value(x)
+            integer, intent(inout) :: x
+        end subroutine setup_value
+    end interface
+
+    value = 3
+    call setup_value(value)
+    print *, value
+end program test_interface
+
+subroutine setup_value(x)
+    integer, intent(inout) :: x
+    x = x + 1
+end subroutine setup_value
+--- part: module implicit rules
+! Regression example for preserving non-none implicit rules in modules
+module issue_2390_module_implicit_rules
+    implicit integer (a-z)
+contains
+    subroutine assign_value()
+        val = 7
+    end subroutine assign_value
+end module issue_2390_module_implicit_rules
+--- program: uppercase function interface
+! Regression test for issue #2394: uppercase FUNCTION in interface block
+! Previously caused infinite loop due to case-sensitive text comparison
+!
+! Minimal reproducer:
+implicit none
+interface
+    FUNCTION s_to_c(string)
+        CHARACTER(LEN=*), INTENT(IN) :: string
+        CHARACTER(LEN=10) :: s_to_c
+    END FUNCTION s_to_c
+end interface
+end
+--- part: interface function result valid
+module interface_function_test
+    implicit none
+
+    interface
+        pure integer function compute_length(n)
+            integer, intent(in) :: n
+        end function compute_length
+    end interface
+
+contains
+
+    function create_string(n) result(str)
+        integer, intent(in) :: n
+        character(len=compute_length(n)) :: str
+
+        str = ' '
+    end function create_string
+
+end module interface_function_test
+--- program: module internal implicit none
+! Demonstrates that module procedures in CONTAINS sections need
+! their own implicit none even when the module has implicit none.
+!
+! ISO/IEC 1539-1:2018 Section 8.7: Implicit typing rules apply
+! independently in each scoping unit.
+
+module math_ops
+    implicit none
+contains
+    ! Module procedure needs its own implicit none
+    real function square(x)
+        real, intent(in) :: x
+        square = x * x
+    end function square
+
+    subroutine scale(x, factor)
+        real, intent(inout) :: x
+        real, intent(in) :: factor
+        x = x * factor
+    end subroutine scale
+end module math_ops
+
+program test_module_implicit
+    use math_ops
+    implicit none
+    real :: val
+
+    val = 3.0
+    val = square(val)
+    call scale(val, 2.0)
+    print *, val
+end program test_module_implicit
+--- part: interface formatted io
+module io_helpers
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    interface
+        subroutine write_formatted(unit, fmt, value)
+            use, intrinsic :: iso_fortran_env, only: dp => real64
+            implicit none
+            integer, intent(in) :: unit
+            character(len=*), intent(in) :: fmt
+            real(dp), intent(in) :: value
+        end subroutine write_formatted
+    end interface
+end module io_helpers
+--- part: interface in procedure
+! Test case for issue #2489: interface blocks inside procedure bodies
+! Interface blocks should be preserved when parsed inside function/subroutine bodies
+module test_interface_in_procedure_mod
+    implicit none
+contains
+    subroutine call_external_sub()
+        implicit none
+        interface
+            subroutine ext_sub(x)
+                integer, intent(in) :: x
+            end subroutine ext_sub
+        end interface
+        call ext_sub(42)
+    end subroutine call_external_sub
+
+    function call_external_func() result(res)
+        implicit none
+        integer :: res
+        interface
+            function ext_func(y) result(r)
+                integer, intent(in) :: y
+                integer :: r
+            end function ext_func
+        end interface
+        res = ext_func(10)
+    end function call_external_func
+end module test_interface_in_procedure_mod
+--- part: interface block explicit interface ok
+program issue_2592_interface_block_explicit_interface_ok
+    implicit none
+
+    integer :: x
+
+    interface
+        subroutine external_sub(a)
+            implicit none
+
+            integer, intent(in) :: a
+        end subroutine external_sub
+    end interface
+
+    x = 1
+    call external_sub(x)
+end program issue_2592_interface_block_explicit_interface_ok
+--- program: strict arg checker scope lookup
+module issue_2644_scope_lookup_mod
+    implicit none
+contains
+    integer function f(x)
+        integer, intent(in) :: x
+        f = x + 1
+    end function f
+end module issue_2644_scope_lookup_mod
+
+program issue_2644_strict_arg_checker_scope_lookup
+    use issue_2644_scope_lookup_mod, only: f_mod => f
+    implicit none
+
+    integer :: value
+
+    value = g(.true.)
+    if (value /= 1) error stop 1
+
+contains
+
+    integer function f(flag)
+        logical, intent(in) :: flag
+
+        if (flag) then
+            f = 1
+        else
+            f = 0
+        end if
+    end function f
+
+    integer function g(flag)
+        logical, intent(in) :: flag
+
+        g = f(flag)
+    end function g
+
+end program issue_2644_strict_arg_checker_scope_lookup
+--- part: interface semicolon
+module issue_2837_interface_semicolon
+    implicit none
+    interface get_args;  module procedure get_scalar_i;  end interface
+    contains
+        subroutine get_scalar_i()
+        end subroutine get_scalar_i
+    end module issue_2837_interface_semicolon
+--- program: unary defined operator
+! Issue #2838: a unary (prefix) user-defined operator must produce an AST whose
+! operand is a resolvable arena node, so a backend can walk it like any other
+! operator call. The defect emitted the operator node with a dangling operand
+! index reported as "argument index does not reference an AST node".
+module unary_operator_mod
+    implicit none
+
+    interface operator(.negation.)
+        module procedure negate
+    end interface
+contains
+    integer function negate(i) result(res)
+        integer, intent(in) :: i
+        res = -i
+    end function negate
+end module unary_operator_mod
+
+program issue_2838_unary_defined_operator
+    use unary_operator_mod
+    implicit none
+    integer :: res, x
+
+    x = 10
+    res = .negation. x
+    print *, res
+end program issue_2838_unary_defined_operator
+--- part: bare function interface
+function compute(val)
+    integer, intent(in) :: val
+    integer :: compute
+    interface
+        function helper(a) result(r)
+            integer, intent(in) :: a
+            integer :: r
+        end function
+    end interface
+    y = 2
+    compute = helper(val) + y
+end function
+--- part: bare subroutine interface
+subroutine s
+    integer :: x
+    interface
+        subroutine callee(a)
+            integer :: a
+        end subroutine
+    end interface
+    x = 1
+    call callee(x)
+end subroutine
+--- program: procedure actual argument
+program issue_2950_procedure_actual_argument
+    implicit none
+    intrinsic dcos
+    call apply(dcos)
+    call apply(expression)
+contains
+
+    subroutine apply(f)
+        interface
+            function f(x)
+                real(kind=8) :: f
+                real(kind=8), intent(in) :: x
+            end function f
+        end interface
+        real(kind=8) :: value
+        value = f(1.0d0)
+    end subroutine apply
+
+    function expression(x) result(y)
+        real(kind=8), intent(in) :: x
+        real(kind=8) :: y
+        y = x
+    end function expression
+
+end program issue_2950_procedure_actual_argument
+--- part: character kind neighbors
+subroutine character_kind_neighbors(intrinsic_text, table_text, literal_text, &
+                                    inquiry_text)
+    interface
+        character function choose_char()
+        end function choose_char
+    end interface
+    integer, parameter :: kinds(2) = [kind('a'), kind('a')]
+    character(kind=kind('a'), len=4) :: intrinsic_text
+    character(len=4, kind=kinds(2)) :: table_text
+    character(kind=1, len=4) :: literal_text
+    character(kind=kind(choose_char())) :: inquiry_text
+end subroutine character_kind_neighbors
+--- program: playtest5 interface result duplicate
+! Test for issue #2141: Interface result duplication
+! Simplified to avoid segfault - just testing interface declaration
+program issue_playtest5_interface_result_duplicate
+    implicit none
+
+    interface
+        function external_func(x) result(y)
+            integer, intent(in) :: x
+            integer :: y
+        end function external_func
+    end interface
+
+    integer :: a
+
+    a = 5
+
+end program issue_playtest5_interface_result_duplicate
+--- part: tapenade v290 keyword subroutine
+module data_types
+
+  integer, parameter :: mcell = 100
+
+  type griddata
+    sequence
+    real(kind=8), dimension(mcell) :: x
+    real(kind=8), dimension(mcell) :: y
+  end type griddata
+
+  type solutiondata
+    sequence
+    integer                      :: n
+    real(kind=8), dimension(mcell) :: a
+    real(kind=8), dimension(mcell) :: b
+    real(kind=8), dimension(mcell) :: c
+  end type solutiondata
+
+end module data_types
+
+subroutine function( grddat, soldat )
+
+  use data_types
+  implicit none
+
+  type(griddata) :: grddat
+  type(solutiondata), dimension(2) :: soldat
+
+  soldat(1)%a = soldat(2)%b * grddat%x + soldat(2)%c + grddat%y
+
+end subroutine function
+
+subroutine main(grddat, soldat)
+
+  use data_types
+  implicit none
+
+  type(griddata) :: grddat
+  type(solutiondata), dimension(2) :: soldat
+
+  interface
+    subroutine function ( grddat, soldat )
+      use data_types
+      type(griddata) :: grddat
+      type(solutiondata), dimension(2) :: soldat
+    end subroutine function
+  end interface
+
+  call function( grddat, soldat )
+
+end subroutine main
+--- program: keyword arguments 4
+module m
+  implicit none
+contains
+  integer function gap(hi, lo)
+    integer, intent(in) :: hi, lo
+    gap = hi - lo
+  end function gap
+end module m
+program main
+  use m
+  implicit none
+  integer :: r
+  r = gap(lo=4, hi=17)
+  stop r
+end program main
+--- part: lazy standard module
+module m
+    implicit none
+contains
+    function add(a,b) result(c)
+        integer :: a,b,c
+        c = a + b
+    end function add
+end module m
+--- program: logical function print
+module m
+  implicit none
+contains
+  logical function ispos(x)
+    integer, intent(in) :: x
+    ispos = x > 0
+  end function
+end module
+program main
+  use m
+  implicit none
+  print *, ispos(5), ispos(-2)
+end program main
+--- program: module allocatable rank34
+module state
+  implicit none
+  integer, allocatable, dimension(:,:,:), public :: i3
+  logical, allocatable, dimension(:,:,:), public :: flags3
+  real, allocatable, dimension(:,:,:,:), public :: r4
+  logical, allocatable, dimension(:,:,:,:), public :: flags4
+end module state
+program main
+  use state
+  allocate(i3(2,2,2), flags3(2,2,2))
+  allocate(r4(2,2,2,2), flags4(2,2,2,2))
+  i3 = 4
+  flags3 = .false.
+  r4 = 1.5
+  flags4 = .false.
+  i3(2,1,2) = 17
+  flags3(1,1,1) = .true.
+  flags3(2,2,2) = .true.
+  r4(2,2,2,2) = 9.5
+  flags4(1,1,1,1) = .true.
+  flags4(2,2,2,2) = .true.
+  print *, sum(i3), flags3(1,1,1), flags3(2,2,2), size(i3,3)
+  print *, sum(r4), flags4(1,1,1,1), flags4(2,2,2,2), size(r4,4)
+  deallocate(i3, flags3, r4, flags4)
+end program main
+--- program: module array variable
+module m
+  integer :: a(5)
+end module m
+program main
+  use m
+  a(1) = 10
+  a(5) = 7
+  stop a(1) + a(5)
+end program main
+--- program: module array variable 10
+module m
+  integer :: a(2) = [8, 9]
+  integer :: b(2) = [1, 1]
+end module m
+program main
+  use m, only: a
+  stop a(1) + a(2)
+end program main
+--- program: module array variable 2
+module m
+  integer :: a(0:1, 2:3) = 5
+  logical :: flags(2, 2) = .false.
+contains
+  subroutine fill()
+    a(1, 3) = 9
+    flags(1, 1) = .true.
+    flags(2, 2) = .true.
+  end subroutine fill
+end module m
+program main
+  use m
+  call fill()
+  if (.not. any(flags)) stop 1
+  stop a(0, 2) + a(1, 3) + size(a) + lbound(a, 1) + ubound(a, 2)
+end program main
+--- program: module array variable 3
+module m
+  integer :: a(0:1, 2:3, 4:5) = 1
+  logical :: flags(2, 2, 2) = .false.
+contains
+  subroutine fill()
+    a(1, 3, 5) = 9
+    flags(1, 1, 1) = .true.
+    flags(2, 2, 2) = .true.
+  end subroutine fill
+end module m
+program main
+  use m
+  call fill()
+  print *, sum(a), count(flags), size(a), lbound(a, 2), ubound(a, 3)
+end program main
+--- program: module array variable 4
+module dims
+  integer, parameter :: m = 3
+end module dims
+module store
+  use dims
+  integer, dimension(m) :: arr
+end module store
+program main
+  use store
+  stop size(arr)
+end program main
+--- program: module array variable 6
+module m
+  integer, dimension(3) :: a = [4, 5, 6]
+end module m
+program main
+  use m
+  stop sum(a)
+end program main
+--- program: module array variable 7
+module m
+  integer :: a(4)
+contains
+  subroutine fill()
+    integer :: i
+    do i = 1, 4
+      a(i) = i * i
+    end do
+  end subroutine fill
+end module m
+program main
+  use m
+  call fill()
+  stop a(1) + a(2) + a(3) + a(4)
+end program main
+--- program: module char result
+module m
+contains
+  function greet()
+    character(len=:), allocatable :: greet
+    greet = "hello"
+  end function
+end module
+program main
+  use m
+  implicit none
+  print *, greet()
+end program main
+--- program: module char result 2
+module m
+contains
+  function dup(s)
+    character(len=*), intent(in) :: s
+    character(len=len(s)) :: dup
+    dup = s
+  end function
+end module
+program main
+  use m
+  implicit none
+  print *, dup("abc")
+end program main
+--- program: module constant scope
+module m
+    integer, parameter :: LIMIT = 7
+contains
+    subroutine show()
+        print *, LIMIT
+    end subroutine show
+end module m
+program main
+    use m
+    call show()
+end program main
+--- program: module derived arg
+module vecmod
+  implicit none
+  type :: vector
+    integer :: x
+    integer :: y
+  end type vector
+contains
+  subroutine addvec(a, b, c)
+    type(vector), intent(in) :: a
+    type(vector), intent(in) :: b
+    type(vector), intent(out) :: c
+    c%x = a%x + b%x
+    c%y = a%y + b%y
+  end subroutine addvec
+end module vecmod
+program main
+  use vecmod
+  implicit none
+  type(vector) :: p, q, r
+  p%x = 1
+  p%y = 2
+  q%x = 10
+  q%y = 20
+  call addvec(p, q, r)
+  stop r%x + r%y
+end program main
+--- program: module derived arg 2
+module vecmod
+  implicit none
+  type :: vector
+    integer :: x
+    integer :: y
+  end type vector
+contains
+  function addvec(a, b) result(c)
+    type(vector), intent(in) :: a
+    type(vector), intent(in) :: b
+    type(vector) :: c
+    c%x = a%x + b%x
+    c%y = a%y + b%y
+  end function addvec
+end module vecmod
+program main
+  use vecmod
+  implicit none
+  type(vector) :: p, q, r
+  p%x = 3
+  p%y = 4
+  q%x = 30
+  q%y = 40
+  r = addvec(p, q)
+  stop r%x + r%y
+end program main
+--- program: module derived arg 3
+module vecmod
+  implicit none
+  type :: vector
+    integer :: x
+    integer :: y
+  end type vector
+contains
+  subroutine addvec(a, b, c)
+    type(vector), intent(in) :: a
+    type(vector), intent(in) :: b
+    type(vector), intent(out) :: c
+    c%x = a%x + b%x
+    c%y = a%y + b%y
+  end subroutine addvec
+end module vecmod
+program main
+  use vecmod
+  implicit none
+  type(vector) :: p, q, r
+  p%x = 1
+  p%y = 2
+  q%x = 10
+  q%y = 20
+  call addvec(p, q, r)
+  print *, r%x, r%y
+end program main
+--- program: module derived variable
+module m_a
+  type :: t_a
+    integer :: x = 42
+  end type t_a
+  type(t_a) :: g_a
+end module m_a
+program main
+  use m_a
+  stop g_a%x
+end program main
+--- program: module derived variable 2
+module m_b
+  type :: t_b
+    logical :: b = .true.
+    integer :: n = 7
+  end type t_b
+  type(t_b) :: gv
+end module m_b
+program main
+  use m_b, alias => gv
+  if (.not. alias%b) stop 1
+  stop alias%n
+end program main
+--- program: module derived variable 3
+module m_c
+  type :: t_c
+    real :: r = 2.5
+    logical :: flag = .false.
+  end type t_c
+  type(t_c) :: gc
+end module m_c
+program main
+  use m_c
+  print *, gc%r, gc%flag
+end program main
+--- program: module derived variable 4
+module m_d
+  type :: t_d
+    integer :: x = 1
+    integer :: y = 9
+  end type t_d
+  type(t_d) :: gd = t_d(2, 3)
+end module m_d
+program main
+  use m_d
+  stop gd%x + gd%y
+end program main
+--- program: module derived variable 5
+module m_e
+  type :: t_e
+    integer :: a = 0
+    integer :: b = 0
+  end type t_e
+  type(t_e), parameter :: pe = t_e(4, 7)
+end module m_e
+program main
+  use m_e, only: pe
+  stop pe%a * 10 + pe%b
+end program main
+--- program: module exports derived type 4
+module vec_mod
+  type :: vec3_t
+    integer :: x, y, z
+  end type
+end module vec_mod
+program main
+  use vec_mod
+  type(vec3_t) :: v
+  v%x = 1
+  v%y = 2
+  v%z = 3
+  print *, v%x + v%y + v%z
+end program main
+--- program: module exports derived type 8
+module single_comp_mod
+  type :: single_t
+    integer :: only
+  end type
+end module single_comp_mod
+program main
+  use single_comp_mod
+  type(single_t) :: s
+  s%only = 99
+  print *, s%only
+end program main
+--- program: module exports derived type 9
+module many_comp_mod
+  type :: many_t
+    integer :: c1, c2, c3, c4, c5
+    integer :: c6, c7, c8, c9, c10
+  end type
+end module many_comp_mod
+program main
+  use many_comp_mod
+  type(many_t) :: m
+  m%c1 = 1
+  m%c2 = 2
+  m%c3 = 3
+  m%c4 = 4
+  m%c5 = 5
+  m%c6 = 6
+  m%c7 = 7
+  m%c8 = 8
+  m%c9 = 9
+  m%c10 = 10
+  print *, m%c1+m%c2+m%c3+m%c4+m%c5+m%c6+m%c7+m%c8+m%c9+m%c10
+end program main
+--- program: module fixed rank4
+module state
+  integer :: i4(2,2,2,2) = 2
+  real :: r4(2,2,2,2) = 1.5
+  logical :: flags(2,2,2,2) = .false.
+  complex :: c4(2,2,2,2) = (1.0, -2.0)
+  complex(8) :: c8(2,2,2,2) = (3.0d0, 4.0d0)
+contains
+  subroutine mutate()
+    i4(2,1,2,1) = 17
+    r4(1,2,1,2) = 9.5
+    flags(2,2,2,2) = .true.
+    c4(1,1,1,1) = (5.0, -6.0)
+    c8(2,2,2,2) = (-7.0d0, 8.0d0)
+  end subroutine mutate
+end module state
+program main
+  use state
+  call mutate()
+  if (sum(i4) /= 47) error stop 1
+  if (sum(r4) /= 32.0) error stop 2
+  if (count(flags) /= 1) error stop 3
+  if (real(c4(1,1,1,1)) /= 5.0) error stop 4
+  if (aimag(c4(1,1,1,1)) /= -6.0) error stop 5
+  if (real(c8(2,2,2,2)) /= -7.0d0) error stop 6
+  if (aimag(c8(2,2,2,2)) /= 8.0d0) error stop 7
+  if (size(i4) /= 16) error stop 8
+  if (lbound(i4,1) /= 1) error stop 9
+  if (ubound(i4,4) /= 2) error stop 10
+  print *, sum(i4), sum(r4), count(flags), real(c4(1,1,1,1)), aimag(c4(1,1,1,1)), real(c8(2,2,2,2)), aimag(c8(2,2,2,2)), size(i4)
+end program main
+--- part: module implicit none insertion
+module m
+contains
+    subroutine s()
+        integer :: x
+        x = 1
+    end subroutine s
+end module m
+--- part: module interface block
+! Module with interface block and module procedures
+module math_interface_block
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+
+    interface add
+        module procedure add_int, add_real
+    end interface add
+contains
+    function add_int(a, b) result(c)
+        integer, intent(in) :: a, b
+        integer :: c
+        c = a + b
+    end function add_int
+
+    function add_real(a, b) result(c)
+        real(dp), intent(in) :: a, b
+        real(dp) :: c
+        c = a + b
+    end function add_real
+end module math_interface_block
+--- program: module internal proc
+module m
+  implicit none
+contains
+  subroutine outer()
+    call inner()
+  contains
+    subroutine inner()
+      stop 7
+    end subroutine inner
+  end subroutine outer
+end module m
+program main
+  use m
+  call outer()
+  stop 0
+end program main
+--- program: module internal proc 2
+module m
+  implicit none
+contains
+  subroutine outer()
+    integer :: r
+    r = triple(4)
+    stop r
+  contains
+    integer function triple(n)
+      integer, intent(in) :: n
+      triple = n + n + n
+    end function triple
+  end subroutine outer
+end module m
+program main
+  use m
+  call outer()
+  stop 0
+end program main
+--- program: module internal proc 3
+module m
+  implicit none
+contains
+  integer function compute(n)
+    integer, intent(in) :: n
+    compute = bump(n) + 1
+  contains
+    integer function bump(x)
+      integer, intent(in) :: x
+      bump = x * 2
+    end function bump
+  end function compute
+end module m
+program main
+  use m
+  stop compute(5)
+end program main
+--- program: module parameter kind
+module math_utils_kinds
+  implicit none
+  integer, parameter :: dp = selected_real_kind(15, 307)
+contains
+  function square(x) result(res)
+    implicit none
+    real(dp), intent(in) :: x
+    real(dp) :: res
+    res = x * x
+  end function square
+end module math_utils_kinds
+program test_module_only
+  use math_utils_kinds, only: square
+  implicit none
+  real(selected_real_kind(15, 307)) :: x
+  x = 2.5
+  print *, 'Square:', square(x)
+end program test_module_only
+--- program: module procedure
+module m
+  implicit none
+contains
+  subroutine emit5()
+    stop 5
+  end subroutine emit5
+end module m
+program main
+  use m
+  call emit5()
+  stop 0
+end program main
+--- program: module variable
+module counters
+  integer :: total
+end module counters
+program main
+  use counters
+  total = 42
+  stop total
+end program main
+--- program: module variable 4
+module counters
+  implicit none
+  integer :: counter = 10
+contains
+  subroutine bump(n)
+    integer, intent(in) :: n
+    counter = counter + n
+  end subroutine
+end module counters
+program main
+  use counters
+  implicit none
+  call bump(5)
+  counter = counter + 1
+  print *, counter
+end program main
+--- program: module variable 5
+module sw
+  implicit none
+  logical :: flag = .true.
+contains
+  subroutine off()
+    flag = .false.
+  end subroutine
+end module sw
+program main
+  use sw
+  implicit none
+  call off()
+  print *, flag
+end program main
+--- program: module variable 6
+module pmod
+  implicit none
+  integer, protected :: value = 0
+contains
+  subroutine set_value(v)
+    integer, intent(in) :: v
+    value = v
+  end subroutine
+end module pmod
+program main
+  use pmod
+  implicit none
+  call set_value(33)
+  stop value
+end program main
+--- program: module variable dummy shadow
+module shadow_m
+  integer :: n
+  integer :: x = 0
+contains
+  recursive subroutine s(x)
+    integer, intent(inout) :: x
+    if (x < n) then
+      x = x + 1
+      print *, 'x =', x
+      call t()
+      call s(x)
+    end if
+  contains
+    subroutine t()
+      x = x + 1
+      print *, x
+    end subroutine t
+  end subroutine s
+end module shadow_m
+program main
+  use shadow_m
+  n = 6
+  x = 1
+  call s(x)
+  print *, 'module x =', x
+end program main
+--- program: module visibility 2
+module m
+  implicit none
+  private
+  integer, parameter :: hidden = 7
+  public :: visible
+  integer, parameter :: visible = 9
+end module m
+program main
+  use m
+  stop visible
+end program main
+--- program: module visibility 4
+module m
+  implicit none
+  private
+  integer :: counter = 0
+  integer, parameter :: step = 3
+  real, private :: total = 0.5
+  public :: bump, get
+contains
+  subroutine bump(by)
+    integer, intent(in), optional :: by
+    if (present(by)) then
+      counter = counter + by
+    else
+      counter = counter + step
+    end if
+    total = total + 1.0
+  end subroutine bump
+  integer function get()
+    get = counter + int(total)
+  end function get
+end module m
+program main
+  use m
+  implicit none
+  integer :: counter = 40, step = 2
+  call bump()
+  call bump(5)
+  print *, get(), counter, step
+end program main
+--- program: multi allocate 5
+module m58
+  implicit none
+  integer, public :: nx1 = 1000
+  integer, public :: nx2 = 1000
+  real, allocatable, dimension(:), public :: ref_flux
+  real, allocatable, dimension(:), public :: ref_fluxm
+contains
+  subroutine mms_allocate()
+    nx1 = 555
+    allocate(ref_flux(nx1), ref_fluxm(nx2))
+    if (size(ref_flux) /= 555) error stop
+    if (size(ref_fluxm) /= 1000) error stop
+  end subroutine mms_allocate
+end module m58
+program main
+  use m58
+  call mms_allocate()
+  stop size(ref_flux) / 5 + size(ref_fluxm) / 100
+end program main
+--- program: operator overload
+module opm
+  implicit none
+  interface operator(.myadd.)
+    module procedure myadd
+  end interface
+contains
+  integer function myadd(a, b)
+    integer, intent(in) :: a, b
+    myadd = a + b + 100
+  end function myadd
+end module opm
+program main
+  use opm
+  integer :: r
+  r = 3 .myadd. 4
+  stop r
+end program main
+--- program: operator overload 10
+module vm2
+  implicit none
+  type :: v2
+    real :: x, y
+  end type v2
+  interface operator(+)
+    module procedure vadd
+  end interface
+  interface operator(*)
+    module procedure vscale
+  end interface
+contains
+  function vadd(a, b) result(c)
+    type(v2), intent(in) :: a, b
+    type(v2) :: c
+    c%x = a%x + b%x
+    c%y = a%y + b%y
+  end function vadd
+  function vscale(a, s) result(c)
+    type(v2), intent(in) :: a
+    real, intent(in) :: s
+    type(v2) :: c
+    c%y = a%x*s
+    c%x = a%y*s
+  end function vscale
+  function mirror(a) result(c)
+    type(v2), intent(in) :: a
+    type(v2) :: c
+    c%x = a%y
+    c%y = a%x
+  end function mirror
+end module vm2
+program main
+  use vm2
+  implicit none
+  type(v2) :: a, b, c
+  a = v2(1.0, 2.0)
+  b = v2(3.0, 4.0)
+  c = a + b + a
+  print *, c%x, c%y
+  c = c*2.0
+  print *, c%x, c%y
+  c = b + mirror(c + a)
+  print *, c%x, c%y
+  call show(a + b)
+  call show(v2(9.0, 8.0))
+  call show(mirror(a))
+contains
+  subroutine show(v)
+    type(v2), intent(in) :: v
+    print *, "show", v%x, v%y
+  end subroutine show
+end program main
+--- program: operator overload 2
+module dm
+  use, intrinsic :: iso_fortran_env, only: dp => real64
+  implicit none
+  interface operator(.scaledsum.)
+    module procedure scaled_sum
+  end interface
+contains
+  real(dp) function scaled_sum(a, b)
+    real(dp), intent(in) :: a, b
+    scaled_sum = (a + b) * 2.0_dp
+  end function scaled_sum
+end module dm
+program main
+  use dm
+  use, intrinsic :: iso_fortran_env, only: dp => real64
+  real(dp) :: r
+  r = 1.5_dp .scaledsum. 2.5_dp
+  print *, r
+end program main
+--- program: operator overload 3
+module um
+  implicit none
+  interface operator(.none.)
+    module procedure none_of
+  end interface
+contains
+  logical function none_of(a) result(c)
+    logical, intent(in) :: a
+    c = .not. a
+  end function none_of
+end module um
+program main
+  use um, only: operator(.none.)
+  print *, .none. .true.
+end program main
+--- program: operator overload 4
+module lm
+  implicit none
+  interface operator(/)
+    module procedure divide_flags
+  end interface
+contains
+  logical function divide_flags(a, b) result(c)
+    logical, intent(in) :: a, b
+    c = a .and. .not. b
+  end function divide_flags
+end module lm
+program main
+  use lm, only: operator(/)
+  if (.true. / .false.) then
+    print *, .true. / .false.
+  else
+    print *, .false.
+  end if
+end program main
+--- program: operator overload 5
+module am
+  implicit none
+  type :: box_t
+    integer :: val = 0
+  end type box_t
+  interface assignment(=)
+    module procedure assign_doubled
+  end interface
+contains
+  subroutine assign_doubled(lhs, rhs)
+    type(box_t), intent(out) :: lhs
+    integer, intent(in) :: rhs
+    lhs%val = rhs * 2
+  end subroutine assign_doubled
+end module am
+program main
+  use am
+  type(box_t) :: x
+  x = 21
+  stop x%val
+end program main
+--- program: operator overload 6
+module vm
+  implicit none
+  type v2
+    real :: x, y
+  end type v2
+  interface operator(.dot.)
+    module procedure vdot
+  end interface
+  interface operator(.ddot.)
+    module procedure vddot
+  end interface
+contains
+  real function vdot(a, b)
+    type(v2), intent(in) :: a, b
+    vdot = a%x*b%x + a%y*b%y
+  end function vdot
+  double precision function vddot(a, b)
+    type(v2), intent(in) :: a, b
+    vddot = dble(a%x)*b%x + dble(a%y)*b%y + 0.25d0
+  end function vddot
+end module vm
+program main
+  use vm
+  type(v2) :: a, b
+  a = v2(1.0, 2.0)
+  b = v2(3.0, 4.0)
+  print *, a .dot. b
+  print *, a .ddot. b
+end program main
+--- program: operator overload 7
+module am
+  implicit none
+  type :: box_t
+    integer :: val = 0
+  end type box_t
+  interface assignment(=)
+    module procedure assign_doubled
+  end interface
+contains
+  subroutine assign_doubled(lhs, rhs)
+    type(box_t), intent(out) :: lhs
+    integer, intent(in) :: rhs
+    lhs%val = rhs * 2
+  end subroutine assign_doubled
+end module am
+program main
+  use am
+  type(box_t) :: x, y
+  x = 21
+  y = box_t(5)
+  print *, x%val, y%val
+  y = x
+  print *, y%val
+end program main
+--- program: operator overload 8
+module nm
+  implicit none
+  type :: v2
+    real :: x, y
+  end type v2
+  interface operator(-)
+    module procedure neg
+  end interface
+contains
+  function neg(a) result(c)
+    type(v2), intent(in) :: a
+    type(v2) :: c
+    c%x = -a%x
+    c%y = -a%y + 10.0
+  end function neg
+end module nm
+program main
+  use nm
+  type(v2) :: a, c
+  integer :: k
+  a = v2(1.0, 2.0)
+  c = -a
+  k = 3
+  k = -k
+  print *, c%x, c%y, k
+end program main
+--- program: reject array 02 7
+module cdf_aux_mod
+  public
+  integer, parameter :: the_alpha = 4
+end module cdf_aux_mod
+program main
+  use cdf_aux_mod
+  implicit none
+  stop the_alpha
+end program main
+--- program: reject derived 01 4
+module m
+  type init
+    integer :: i = 0
+  end type init
+contains
+  subroutine try(a)
+    type(init), dimension(2), intent(out) :: a
+    a(1)%i = 7
+  end subroutine try
+end module m
+program main
+  use m
+  type(init) :: b(2)
+  call try(b)
+  stop b(1)%i
+end program main
+--- program: reject generic 01 10
+module m
+   implicit none
+   type :: alpha_t
+      integer :: i = 0
+   end type
+   type :: beta_t
+      real :: r = 0.0
+   end type
+   interface show
+      module procedure show_alpha
+      module procedure show_beta
+   end interface
+contains
+   subroutine show_alpha(a)
+      type(alpha_t), intent(in) :: a
+      print *, a%i
+   end subroutine
+   subroutine show_beta(b)
+      type(beta_t), intent(in) :: b
+      print *, b%r
+   end subroutine
+end module
+
+program p
+   use m
+   type(alpha_t) :: a
+   type(beta_t) :: b
+   a%i = 1
+   b%r = 2.0
+   call show(a)
+   call show(b)
+   stop 0
+end program
+--- program: reject generic 01 11
+module m6
+   implicit none
+   type :: pair_t
+      integer :: a = 0
+   end type
+   interface assignment(=)
+      module procedure pair_from_int
+   end interface
+contains
+   subroutine pair_from_int(p, i)
+      type(pair_t), intent(out) :: p
+      integer, intent(in) :: i
+      p%a = i
+   end subroutine
+end module
+
+program p
+   use m6
+   type(pair_t) :: q
+   q = 4
+   print *, q%a
+   stop 0
+end program
+--- program: reject generic 01 12
+module m7
+   implicit none
+   interface pick
+      module procedure pick_i
+   end interface
+contains
+   subroutine pick_i(i)
+      integer, intent(in) :: i
+      print *, i
+   end subroutine
+end module
+
+program p
+   use m7
+   call pick(23)
+   stop 0
+end program
+--- program: reject generic 01 13
+module m
+   implicit none
+   interface gen
+      module procedure int_case
+      module procedure real_case
+   end interface
+contains
+   subroutine int_case(a)
+      integer, intent(in) :: a
+      print *, a
+   end subroutine
+   subroutine real_case(a)
+      real, intent(in) :: a
+      print *, a
+   end subroutine
+end module
+
+program p
+   use m
+   call gen(3)
+   stop 0
+end program
+--- program: reject generic 01 5
+program p
+   interface s
+      subroutine g(x, *)
+      end subroutine
+      subroutine h(n, *)
+      end subroutine
+   end interface
+   print *, 'ok'
+   stop 0
+end program
+--- program: reject generic 01 6
+module m3
+   implicit none
+   interface gen
+      module procedure ok3
+   end interface gen
+contains
+   subroutine ok3(a)
+      integer, intent(in) :: a
+      print *, a
+   end subroutine
+end module
+
+program p
+   use m3
+   call gen(5)
+   stop 0
+end program
+--- program: reject generic 01 7
+module m
+   implicit none
+   interface i1
+      module procedure s1
+   end interface i1
+contains
+   subroutine s1(i)
+      integer, intent(in) :: i
+      print *, i
+   end subroutine s1
+end module
+
+program p
+   use m
+   call i1(9)
+   stop 0
+end program
+--- program: reject generic 01 8
+module test_mod
+   interface
+      subroutine other_sub(a)
+         real a
+      end subroutine
+   end interface
+end module
+
+module use_mod
+   use test_mod
+   implicit none
+contains
+   subroutine my_sub(a)
+      real, intent(in) :: a
+      print *, a
+   end subroutine
+end module
+
+program p
+   use use_mod
+   call my_sub(2.5)
+   stop 0
+end program
+--- program: reject generic 01 9
+module ma
+   implicit none
+contains
+   subroutine foo_a()
+      print *, 'a'
+   end subroutine
+end module
+
+module mb
+   implicit none
+   interface foo_b
+      module procedure bar_b
+   end interface
+contains
+   subroutine bar_b()
+      print *, 'b'
+   end subroutine
+end module
+
+program p
+   use ma
+   use mb
+   call foo_a
+   call foo_b
+   stop 0
+end program
+--- part: reject interface use associated
+module provider
+interface
+subroutine foo(a)
+real :: a(:)
+end subroutine foo
+end interface
+end module provider
+module caller
+use provider
+contains
+subroutine invoke(a)
+real :: a(:)
+call foo(a)
+end subroutine invoke
+end module caller
+subroutine foo(a)
+real :: a(:)
+end subroutine foo
+--- program: reject pointer 01 3
+module m1
+contains
+  subroutine s1(d1)
+    integer, optional :: d1
+    if (present(d1)) then
+      stop 3
+    end if
+    stop 4
+  end subroutine s1
+end module m1
+program main
+  use m1
+  call s1(9)
+end program main
+--- program: reject purity 01 9
+program main
+  print *, 1
+contains
+  subroutine sub(z)
+    interface
+      real function z(y)
+        real, intent(in) :: y
+      end function z
+    end interface
+  end subroutine sub
+end program main
+--- program: reject result 01 2
+program main
+  implicit none
+  stop g()
+contains
+  integer function g()
+    interface
+      subroutine h()
+      end subroutine h
+    end interface
+    g = 5
+  end function g
+end program main
+--- part: roundtrip declaration attributes
+! Declaration attributes round-trip test
+module roundtrip_declaration_attributes
+    implicit none
+    integer, parameter :: MAX_SIZE = 100
+    real, parameter :: PI = 3.14159
+contains
+    subroutine test_optional(required, optional1)
+        integer, intent(in) :: required
+        integer, intent(in), optional :: optional1
+
+        if (present(optional1)) then
+            continue
+        end if
+    end subroutine test_optional
+end module roundtrip_declaration_attributes
+--- part: roundtrip interface blocks
+! Interface blocks round-trip test
+module roundtrip_interface_blocks
+    implicit none
+    interface add
+        module procedure add_int
+        module procedure add_real
+    end interface add
+contains
+    integer function add_int(a, b)
+        integer, intent(in) :: a, b
+        add_int = a + b
+    end function add_int
+
+    real function add_real(a, b)
+        real, intent(in) :: a, b
+        add_real = a + b
+    end function add_real
+end module roundtrip_interface_blocks
+--- part: roundtrip module features
+! Module features round-trip test
+module roundtrip_module_features
+    implicit none
+contains
+    subroutine calc(a, b, c)
+        integer, intent(in) :: a, b
+        integer, intent(out) :: c
+        c = a + b
+    end subroutine calc
+end module roundtrip_module_features
+--- part: roundtrip procedure attributes
+! Procedure attributes round-trip test
+module roundtrip_procedure_attributes
+    implicit none
+contains
+    pure function pure_add(a, b) result(c)
+        integer, intent(in) :: a, b
+        integer :: c
+        c = a + b
+    end function pure_add
+
+    elemental function double_val(x) result(y)
+        integer, intent(in) :: x
+        integer :: y
+        y = x * 2
+    end function double_val
+
+    subroutine test_intent(val_in, val_out, val_inout)
+        integer, intent(in) :: val_in
+        integer, intent(out) :: val_out
+        integer, intent(inout) :: val_inout
+        val_out = val_in
+        val_inout = val_inout + val_in
+    end subroutine test_intent
+end module roundtrip_procedure_attributes
+--- program: scalar procedure call 4
+program main
+  implicit none
+  interface
+    integer function top_add(x)
+      integer, intent(in) :: x
+    end function top_add
+    subroutine top_set(x)
+      integer, intent(inout) :: x
+    end subroutine top_set
+  end interface
+  integer :: value
+  value = top_add(4)
+  call top_set(value)
+  stop value
+end program main
+integer function top_add(x)
+  integer, intent(in) :: x
+  top_add = x + 5
+end function top_add
+subroutine top_set(x)
+  integer, intent(inout) :: x
+  x = x + 1
+end subroutine top_set
+--- program: scope resolution
+module unrelated
+  implicit none
+  integer :: n = 2
+end module unrelated
+program main
+  implicit none
+  integer :: n = 4
+  call show()
+contains
+  subroutine show()
+    integer :: a(n)
+    print *, size(a)
+  end subroutine show
+end program main
+--- program: scope resolution 2
+module unrelated
+  implicit none
+  integer, parameter :: rk = 8
+end module unrelated
+program main
+  implicit none
+  integer, parameter :: rk = 4
+  call show()
+contains
+  subroutine show()
+    print *, 1.5_rk
+  end subroutine show
+end program main
+--- program: select rank bounds
+subroutine select_rank_bounds(values, rank_seen, extent_seen)
+    real, intent(inout) :: values(..)
+    integer, intent(out) :: rank_seen, extent_seen
+
+    select rank (values)
+        rank (1)
+        rank_seen = 1
+        extent_seen = size(values)
+        values = 2.0
+        rank (2)
+        rank_seen = 2
+        extent_seen = size(values, 1) * size(values, 2)
+        values = 3.0
+        rank default
+        rank_seen = -1
+        extent_seen = -1
+    end select
+end subroutine select_rank_bounds
+
+program select_rank_bounds_runtime
+    implicit none
+
+    interface
+        subroutine select_rank_bounds(values, rank_seen, extent_seen)
+            real, intent(inout) :: values(..)
+            integer, intent(out) :: rank_seen, extent_seen
+        end subroutine select_rank_bounds
+    end interface
+
+    real :: vector(3), matrix(2, 2)
+    integer :: rank_seen, extent_seen
+
+    vector = 0.0
+    call select_rank_bounds(vector, rank_seen, extent_seen)
+    if (rank_seen /= 1 .or. extent_seen /= 3 .or. any(vector /= 2.0)) then
+        error stop 'rank-one SELECT RANK behavior is wrong'
+    end if
+
+    matrix = 0.0
+    call select_rank_bounds(matrix, rank_seen, extent_seen)
+    if (rank_seen /= 2 .or. extent_seen /= 4 .or. any(matrix /= 3.0)) then
+        error stop 'rank-two SELECT RANK behavior is wrong'
+    end if
+
+    print *, 'PASS: SELECT RANK bounds runtime behavior'
+end program select_rank_bounds_runtime
+--- program: submodule 2
+module m
+  interface
+    module function f(x) result(y)
+      integer, intent(in) :: x
+      integer :: y
+    end function
+  end interface
+end module
+submodule (m) s
+contains
+  module function f(x) result(y)
+    integer, intent(in) :: x
+    integer :: y
+    y = 2*x
+  end function
+end submodule
+program p
+  use m
+  stop f(21)
+end program
+--- program: submodule 3
+module m2
+  interface
+    module subroutine setval(x)
+      integer, intent(out) :: x
+    end subroutine
+  end interface
+end module
+submodule (m2) s2
+contains
+  module procedure setval
+    x = 9
+  end procedure
+end submodule
+program p2
+  use m2
+  integer :: k
+  call setval(k)
+  stop k
+end program
+--- program: submodule 4
+module m3
+  interface
+    module function triple(n) result(r)
+      integer, intent(in) :: n
+      integer :: r
+    end function
+  end interface
+end module
+submodule (m3) s3
+contains
+  module procedure triple
+    r = 3*n
+  end procedure
+end submodule
+program p3
+  use m3, only: triple
+  stop triple(4)
+end program
+--- program: submodule 5
+module mg
+  interface gen
+    module subroutine impl_sub(n)
+      integer, intent(inout) :: n
+    end subroutine
+  end interface
+end module
+submodule (mg) mgs
+contains
+  module procedure impl_sub
+    n = 3
+  end procedure
+end submodule
+program pg
+  use mg
+  integer :: n
+  n = 2
+  call gen(n)
+  stop n
+end program
+--- program: submodule 6
+module mreal
+  implicit none
+  interface h
+    real module function realg2(a, b)
+      real, intent(in) :: a, b
+    end function realg2
+  end interface h
+end module mreal
+submodule (mreal) sreal
+contains
+  real module function realg2(a, b)
+    real, intent(in) :: a, b
+    realg2 = 2.0*a + b
+  end function realg2
+end submodule sreal
+program preal
+  use mreal, only: h
+  real :: r
+  r = h(1.0, 1.0)
+  stop int(r)
+end program preal
+--- program: submodule module prefix valid
+! Corrected neighbour of submodule_36.f90: the separate module subprogram
+! keeps the MODULE prefix, and a submodule-local helper without the prefix
+! stays legal because no interface body declares it.
+module submodule_prefix_mod
+    implicit none
+    interface h
+        real module function realg2(arg1, arg2)
+            real, intent(in) :: arg1, arg2
+        end function realg2
+    end interface h
+end module submodule_prefix_mod
+
+submodule (submodule_prefix_mod) submodule_prefix_sub
+contains
+    real module function realg2(arg1, arg2)
+        real, intent(in) :: arg1, arg2
+        realg2 = scale_local(arg1) + arg2
+    end function realg2
+
+    real function scale_local(arg1)
+        real, intent(in) :: arg1
+        scale_local = 2.0 * arg1
+    end function scale_local
+end submodule submodule_prefix_sub
+
+program submodule_module_prefix_valid
+    use submodule_prefix_mod, only: h
+    implicit none
+    print *, h(1.0, 1.0)
+end program submodule_module_prefix_valid
+--- program: submodule module procedure valid
+! Corrected neighbour of pr93423.f90: the separate module procedure repeats
+! only the name, never the dummy argument list.
+module submodule_mp_mod
+    implicit none
+    interface
+        module subroutine bp(s)
+            integer, intent(inout) :: s
+        end subroutine bp
+    end interface
+end module submodule_mp_mod
+
+submodule (submodule_mp_mod) submodule_mp_sub
+contains
+    module procedure bp
+        s = s + 1
+    end procedure bp
+end submodule submodule_mp_sub
+
+program submodule_module_procedure_valid
+    use submodule_mp_mod, only: bp
+    implicit none
+    integer :: value
+    value = 41
+    call bp(value)
+    print *, value
+end program submodule_module_procedure_valid
+--- program: submodule placement valid
+! Corrected neighbour of submodule_twice.f90 / submodule_unexp.f90: the
+! submodule is written at file scope, and "submodule" is still usable as an
+! ordinary variable name inside a program body.
+module submodule_placement_mod
+    implicit none
+    interface
+        module subroutine report(value)
+            integer, intent(in) :: value
+        end subroutine report
+    end interface
+end module submodule_placement_mod
+
+submodule (submodule_placement_mod) submodule_placement_sub
+contains
+    module subroutine report(value)
+        integer, intent(in) :: value
+        print *, 'report', value
+    end subroutine report
+end submodule submodule_placement_sub
+
+program submodule_placement_valid
+    use submodule_placement_mod, only: report
+    implicit none
+    integer :: submodule
+    integer :: t(3)
+    submodule = 7
+    t = 0
+    t(2) = submodule
+    call report(t(2))
+end program submodule_placement_valid
+--- program: unit boundary diagnostics 2
+program main
+  integer :: v
+  interface
+    subroutine bump(x)
+      integer, intent(inout) :: x
+    end subroutine bump
+  end interface
+  v = 3
+  call bump(v)
+  stop v
+end program main
+subroutine bump(x)
+  integer, intent(inout) :: x
+  x = x + 1
+end subroutine bump
+--- program: unit boundary diagnostics 3
+program main
+  integer :: v
+  interface
+    subroutine bump(x)
+      integer, intent(inout) :: x
+    end subroutine bump
+  end interface
+  v = 3
+  call bump(v)
+  print *, v
+end program main
+subroutine bump(x)
+  integer, intent(inout) :: x
+  x = x + 1
+end subroutine bump
+--- program: unsupported diagnostics 3
+module m
+  complex :: c
+end module m
+program main
+  use m
+  c = (1.0, 2.0)
+  print *, c
+end program main
+--- program: use association valid
+module mod1
+contains
+   subroutine sub(x)
+      real x
+      print *, x
+   end subroutine sub
+end module mod1
+
+module mod2
+   use mod1
+   interface sub
+      module procedure sub, sub_int
+   end interface sub
+contains
+   subroutine sub_int(i)
+      integer i
+      print *, i
+   end subroutine sub_int
+end module mod2
+
+program prog
+   use mod1
+   use mod2
+   call sub(1)
+end program prog
+--- program: use empty module
+module m
+end module m
+program main
+  use m
+  integer :: x
+  x = 7
+  stop x
+end program main
+--- program: use module constants
+module consts
+  integer, parameter :: WIDTH = 80
+end module consts
+program main
+  use consts
+  stop WIDTH
+end program main
+--- program: use module constants 2
+module consts
+  integer, parameter :: A = 5
+end module consts
+program main
+  use consts
+  integer :: x
+  x = A * 2
+  stop x
+end program main
+--- program: use module derived type
+module point_mod
+  type :: point_t
+    integer :: x, y
+  end type
+end module point_mod
+program main
+  use point_mod
+  type(point_t) :: p
+  p%x = 7
+  stop p%x
+end program main
+--- program: use only
+module m
+  integer, parameter :: A = 1
+  integer, parameter :: B = 2
+end module m
+program main
+  use m, only: A
+  stop A
+end program main
+--- program: use only 10
+module m
+  implicit none
+contains
+  subroutine no_op()
+  end subroutine no_op
+end module m
+program main
+  use m, only: run => no_op
+  implicit none
+  call run()
+  stop 9
+end program main
+--- program: use only 7
+module m
+  implicit none
+contains
+  subroutine no_op()
+  end subroutine no_op
+end module m
+program main
+  use m, only: no_op
+  call no_op()
+  stop 7
+end program main
+--- program: use only 8
+module m
+  implicit none
+  integer :: counter = 42
+end module m
+program main
+  use m, only: local_counter => counter
+  implicit none
+  stop local_counter
+end program main
+--- program: use only 9
+module m
+  implicit none
+contains
+  integer function square(x) result(res)
+    integer, intent(in) :: x
+    res = x * x
+  end function square
+end module m
+program main
+  use m, only: sq => square
+  implicit none
+  stop sq(6)
+end program main

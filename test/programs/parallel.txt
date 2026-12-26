@@ -1,0 +1,300 @@
+--- program: atomics
+program p
+  use iso_fortran_env, only: atomic_int_kind, atomic_logical_kind
+  implicit none
+  integer(atomic_int_kind) :: c[*]
+  integer(atomic_int_kind) :: arr(3)[*]
+  logical(atomic_logical_kind) :: flag[*]
+  integer :: old, st, v
+  logical :: lv
+  call atomic_define(c, 12)
+  call atomic_and(c, 10, stat=st)
+  call atomic_ref(v, c)
+  print *, v, st
+  call atomic_or(c[1], 5)
+  call atomic_xor(c, 3)
+  call atomic_ref(v, c[this_image()])
+  print *, v
+  call atomic_fetch_and(c, 6, old)
+  call atomic_ref(v, c)
+  print *, v, old
+  call atomic_cas(c, old, 6, 42)
+  call atomic_ref(v, c)
+  print *, v, old
+  call atomic_cas(c, old, 6, 99, st)
+  call atomic_ref(v, c)
+  print *, v, old, st
+  arr = 0
+  call atomic_add(arr(2)[1], 7)
+  call atomic_fetch_or(atom=arr(3), value=9, old=old)
+  print *, arr, old
+  call atomic_define(flag, .true.)
+  call atomic_ref(lv, flag)
+  print *, lv
+end program
+--- program: coarray inquiry
+program p
+  implicit none
+  integer, parameter :: n = 3
+  integer :: x[*]
+  real :: a(3)[2,0:*]
+  integer :: c[-1:n, 4, 5:*]
+  real :: r
+  print *, lcobound(x), ucobound(x)
+  print *, lcobound(a), ucobound(a), coshape(a)
+  print *, lcobound(c), ucobound(c), coshape(c), this_image(c)
+  print *, lcobound(c, 1), ucobound(c, dim=2), this_image(a, 2)
+  print *, image_index(x, [1]), image_index(a, [1, 0]), image_index(a, [2, 0])
+  print *, image_index(c, [-1, 1, 5]), image_index(c, [0, 1, 5])
+  r = ucobound(c, 1) * 0.5
+  print *, r
+end program
+--- program: coarray inquiry 2
+program p
+  implicit none
+  integer :: x[*]
+  real :: a(3)[*]
+  x = 5
+  a = [1.0, 2.0, 3.0]
+  x[1] = x + 1
+  a(2)[this_image()] = 7.0
+  print *, x, x[1], a
+  print *, lcobound(x), ucobound(x)
+end program
+--- program: coarray inquiry 3
+program p
+  implicit none
+  integer :: x[*]
+  integer :: s, t
+  real :: a(3)[2,*]
+  x = 5
+  a = [1.0, 2.0, 3.0]
+  x[1] = x + 1
+  a(2)[1, 1] = 7.0
+  s = -1
+  t = -1
+  print *, x, x[1], a, a(3)[1,1]
+  x[1, stat=s] = x[this_image()] * 2
+  print *, x, s
+  a(:)[1,1] = 0.5
+  if (x[1, stat=t] > 0) print *, a, t
+  do s = 1, 2
+    t = -s
+    print *, x[1, stat=t] + s, t
+  end do
+end program
+--- program: collectives
+program main
+  implicit none
+  integer :: i, st, v(3)
+  real :: r
+  real(8) :: d(2,2)
+  character(len=20) :: msg
+  i = 4
+  call co_sum(i)
+  v = [1, 5, 3]
+  call co_max(v)
+  r = 2.5
+  call co_min(r, result_image=1)
+  call co_broadcast(i, source_image=1)
+  print *, i, v, r
+  st = -7
+  msg = 'untouched'
+  d = reshape([1d0, 2d0, 3d0, 4d0], [2, 2])
+  call co_sum(d, stat=st, errmsg=msg)
+  print *, st, trim(msg), d(2,1)
+  st = -7
+  call co_max(v, 1, st)
+  print *, st
+  st = -7
+  call co_min(a=i, result_image=1, stat=st, errmsg=msg)
+  print *, i, st
+  call co_reduce(i, add, stat=st)
+  print *, i, st
+contains
+  pure function add(a, b) result(c)
+    integer, intent(in) :: a, b
+    integer :: c
+    c = a + b
+  end function add
+end program main
+--- program: do concurrent multi
+program do_concurrent_multi
+    implicit none
+    integer :: i, j
+    integer :: arr(3, 3)
+
+    do concurrent (i = 1:3, j = 1:3)
+        arr(i, j) = i + j
+    end do
+
+    print *, arr
+end program do_concurrent_multi
+--- program: do concurrent real array
+program do_concurrent_real_array
+    implicit none
+    integer :: i
+    real :: arr(10)
+
+    do concurrent (i = 1:10)
+        arr(i) = real(i) * 2.0
+    end do
+
+    print *, 'Array:', arr
+end program do_concurrent_real_array
+--- program: do concurrent simple
+program do_concurrent_simple
+    implicit none
+    integer :: i
+    integer :: arr(10)
+
+    do concurrent (i = 1:10)
+        arr(i) = i * 2
+    end do
+
+    print *, arr
+end program do_concurrent_simple
+--- program: do concurrent type spec
+program p
+    integer :: n = 4
+    do concurrent (integer :: i = 1:n)
+    end do
+end program
+--- program: image control
+program main
+  implicit none
+  integer :: s, i
+  character(len=30) :: m
+  m = 'untouched'
+  s = 99
+  sync all
+  sync all (stat=s, errmsg=m)
+  print *, s, trim(m)
+  s = 7
+  sync images (*, stat=s)
+  print *, s
+  s = 7
+  sync images ([1], stat=s)
+  print *, s
+  do i = 1, 2
+    s = 7
+    sync memory (stat=s)
+    if (i == 1) then
+      sync images (i)
+    end if
+  end do
+  print *, s
+end program main
+--- program: image inquiry
+program main
+  implicit none
+  integer :: me, n, a(4)
+  real :: r
+  me = this_image()
+  n = num_images()
+  if (this_image() == 1) print *, 'root', me, n
+  r = this_image() * 2.5
+  print *, r
+  a = this_image()
+  print *, a, num_images() + 1, mod(this_image(), 2)
+  print '(a,i0,a,i0)', 'image ', this_image(), ' of ', num_images()
+  call show(this_image())
+contains
+  subroutine show(k)
+    integer, intent(in) :: k
+    print *, 'k=', k
+  end subroutine show
+end program main
+--- program: image inquiry 3
+program main
+  implicit none
+  integer :: k
+  k = 1
+  print *, image_status(k), image_status(1) + 5
+  print *, 'lists:', failed_images(), stopped_images(), '|'
+  if (image_status(this_image()) == 0) print *, 'running'
+end program main
+--- program: coindexed type bound call
+module m_coarray_call
+    implicit none
+    type :: t0
+    contains
+        procedure, nopass :: sub => t0_sub
+    end type t0
+    type :: t1
+        type(t0) :: nopoly
+    end type t1
+    type :: t2
+        type(t1) :: c
+    end type t2
+contains
+    subroutine t0_sub()
+        print *, 1
+    end subroutine t0_sub
+end module m_coarray_call
+program p_coarray_call
+    use m_coarray_call, only: t2
+    implicit none
+    type(t2) :: x[*]
+    call x[1]%c%nopoly%sub()
+end program p_coarray_call
+--- program: structured control 3
+program main
+  integer :: a(4), i, s
+  do concurrent (i = 1:4)
+    a(i) = i * i
+  end do
+  s = a(1) + a(2) + a(3) + a(4)
+  stop s
+end program main
+--- program: sum expr
+program main
+  implicit none
+  integer :: i
+  real :: a(3), b(3), c(3)
+  a = [1.0, 2.0, 3.0]
+  b = [4.0, 5.0, 6.0]
+  do concurrent (i = 1:3)
+    c(i) = sum(a + b)
+  end do
+  print *, c(1), c(2), c(3)
+end program main
+--- program: sum expr 2
+program main
+  implicit none
+  integer :: i
+  integer :: c(4), d(4), ires(2)
+  c = [1, 2, 3, 4]
+  d = [5, 6, 7, 8]
+  do concurrent (i = 1:2)
+    ires(i) = sum(c(1:4) + d(1:4))
+  end do
+  print *, ires(1), ires(2)
+end program main
+--- program: sum expr 3
+program main
+  implicit none
+  real :: x(1)
+  integer :: i
+  do concurrent (i = 1:1)
+    x(i) = sum(f())
+  end do
+  print *, x(1)
+contains
+  pure function f() result(v)
+    real, allocatable :: v(:)
+    allocate(v(2))
+    v = 1.0
+  end function
+end program main
+--- program: undefined source oracles 3
+program do_concurrent_locality
+  implicit none
+  integer :: i
+  real :: array(123), val
+  val = 2.0
+  do concurrent(i=1:123)
+    array(i) = val*real(i)
+  end do
+  print *, array(1), array(62), array(123)
+end program do_concurrent_locality

@@ -1,0 +1,204 @@
+--- program: close do loop
+program close_do_loop
+    implicit none
+    integer :: unit
+    integer :: i
+    unit = 30
+    open(unit=unit, status='scratch')
+    do i = 1, 2
+        if (i == 2) then
+            close(unit)
+        end if
+    end do
+end program close_do_loop
+--- program: close if block
+program close_if_block
+    implicit none
+    integer :: unit
+    unit = 10
+    open(unit=unit, status='scratch')
+    if (unit > 0) then
+        close(unit)
+    end if
+end program close_if_block
+--- program: close multiple
+program close_multiple
+    implicit none
+    integer :: unit
+    unit = 50
+    open(unit=unit, status='scratch')
+    if (unit > 0) then
+        close(unit)
+        close(unit)
+    end if
+end program close_multiple
+--- program: close nested if
+program close_nested_if
+    implicit none
+    integer :: unit
+    unit = 20
+    open(unit=unit, status='scratch')
+    if (unit > 0) then
+        if (unit > 10) then
+            close(unit)
+        end if
+    end if
+end program close_nested_if
+--- program: close select case
+program close_select_case
+    implicit none
+    integer :: unit
+    integer :: choice
+    unit = 40
+    choice = 1
+    open(unit=unit, status='scratch')
+    select case (choice)
+    case (1)
+        close(unit)
+    case default
+        close(unit)
+    end select
+end program close_select_case
+--- program: file unit io
+program main
+  integer :: n
+  write(21, *) 99
+  rewind(21)
+  read(21, *) n
+  print *, n
+end program main
+--- program: file write character literal
+program main
+  integer :: u
+  character(len=8) :: line
+  open(newunit=u, status='scratch')
+  write(u, *) 'foo'
+  rewind(u)
+  read(u, '(A)') line
+  close(u)
+  print '(A)', line
+end program main
+--- program: file write character literal 2
+program main
+  integer :: u
+  character(len=8) :: line
+  open(newunit=u, status='scratch')
+  write(u, '(A)') 'foo'
+  rewind(u)
+  read(u, '(A)') line
+  close(u)
+  print '(A)', line
+end program main
+--- program: inquire nested specifiers
+program inquire_nested_specifiers
+    character(64) :: filename
+    logical :: found
+    filename = '  absent_entry'
+    inquire(file=trim(adjustl(filename)), exist=found)
+    print *, found
+    inquire(file=')', exist=found)
+    print *, found
+end program inquire_nested_specifiers
+--- program: io char spec 7
+program main
+  integer :: u
+  open(newunit=u, status='scratch', action='readwrite', form='formatted')
+  close(u)
+  stop 4
+end program main
+--- program: io char spec 8
+program main
+  integer :: u
+  character(len=10) :: acc
+  acc = 'sequential'
+  open(newunit=u, status='scratch', access=acc)
+  close(u)
+  stop 5
+end program main
+--- program: iostat integer kinds
+program iostat_kinds
+  implicit none
+  character(len=8) :: good = '42', bad = 'x'
+  integer :: i
+  integer(kind=1) :: s1
+  integer(kind=2) :: s2
+  integer(kind=8) :: s8
+  read (good, *, iostat=s1) i
+  print *, i, s1
+  read (bad, *, iostat=s2) i
+  print *, s2 > 0
+  open (unit=11, file='/nonexistent/dir/f', status='old', iostat=s8)
+  print *, s8 > 0
+end program iostat_kinds
+--- program: iostat iomsg
+program main
+  integer :: u, ios
+  logical :: flag
+  character(len=20) :: token
+  token = '.true.'
+  open(newunit=u, status='scratch' )
+  write(u, '(A)') trim(token)
+  rewind(u)
+  read(u, *, iostat=ios) flag
+  print *, ios, flag
+  close(u)
+end program main
+--- program: extra spaces in string literals
+program test_namelist_io
+    implicit none
+    integer :: x, y
+    real :: z
+    namelist /input_data/ x, y, z
+
+    x = 10
+    y = 20
+    z = 3.14
+
+    open(unit=10, file='/tmp/test_namelist.dat', status='replace')
+    write(10, nml=input_data)
+    close(10)
+
+    print *, "Written:", x, y, z
+end program test_namelist_io
+--- program: io format
+program test_io_format
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    integer :: unit_num, io_stat
+    real(dp) :: value
+    character(len=100) :: io_msg
+
+    unit_num = 10
+
+    ! Test OPEN with various specifiers
+    open(unit=unit_num, file='test.dat', status='unknown', iostat=io_stat, &
+        iomsg=io_msg)
+
+    ! Test WRITE with format
+    write(10, *) 42.0_dp
+
+    ! Test REWIND
+    rewind(unit_num)
+
+    ! Test READ with iostat/iomsg
+    read(unit_num, *, iostat=io_stat, iomsg=io_msg) value
+
+    ! Test CLOSE
+    close(unit_num)
+
+    ! Test PRINT
+    print *, 'Value:', value
+end program test_io_format
+--- program: reject io 01 12
+program main
+  logical :: file_exists
+  integer :: i
+  character(len=20) :: buffer
+  inquire(unit=6,exist=file_exists)
+  write (6,'(a)') 'valid'
+  write (buffer,'(a)') 'internal'
+  i = 42
+  print *, i
+  print '(a)', 'done'
+  stop 0
+end program main

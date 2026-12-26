@@ -1,0 +1,557 @@
+! Tokens and statements of Fortran in free form (J3/24-007, clause 6). A token is known by its number.
+module fortran_tokens
+  use buffers, only: buffer
+  use names, only: name_table, open_names, enter_name, enter_text
+  implicit none
+  private
+  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, symbol_code
+  public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end
+
+  integer, parameter :: k_name = 1, k_integer = 2, k_real = 3, k_text = 4, k_boz = 5
+  integer, parameter :: k_symbol = 6                 ! value = symbol_code
+  integer, parameter :: k_dotted = 7                 ! .and., .my_operator.: value = name between the dots
+  integer, parameter :: k_format = 8                 ! everything behind the word format
+  integer, parameter :: k_end = 9                    ! end of a statement
+
+  type :: source_token
+    integer :: kind, value
+    integer :: place, length                         ! in the source
+    integer :: suffix                                ! name or digits behind _ or in front of a text, 0: none
+  end type source_token
+  type :: source_statement
+    integer :: first                                 ! token
+    integer :: label                                 ! its value, 0: none
+  end type source_statement
+
+  type(buffer) :: source_text
+  type(source_token), allocatable :: token(:)
+  type(source_statement), allocatable :: statement(:)
+  integer :: tokens, statements
+  type(name_table) :: spelling
+  logical :: at_start                                ! of a statement
+  integer :: label                                   ! in front of the next statement, 0: none
+  integer :: w_common, w_format
+  integer, parameter :: pair_limit = 40
+  integer :: pair(pair_limit), first_word(pair_limit), second_word(pair_limit), pairs        ! enddo is end do
+  integer :: start_pairs                             ! the first ones are such only at the beginning of a statement
+
+contains
+
+  function symbol_code(a, b) result(r)
+    character(len=1), intent(in) :: a, b             ! b = ' ' for one character
+    integer :: r
+    r = ichar(a) + 256*ichar(b)
+  end function symbol_code
+
+  subroutine add_token(kind, value, place, length)
+    integer, intent(in) :: kind, value, place, length
+    type(source_token), allocatable :: larger(:)
+    integer :: i
+    if (tokens == size(token)) then
+      allocate (larger(2*tokens))
+      do i = 1, tokens
+        larger(i) = token(i)
+      end do
+      call move_alloc(larger, token)
+    end if
+    tokens = tokens + 1
+    token(tokens)%kind = kind
+    token(tokens)%value = value
+    token(tokens)%place = place
+    token(tokens)%length = length
+    token(tokens)%suffix = 0
+    if (at_start) call add_statement()
+  end subroutine add_token
+
+  subroutine add_statement()
+    type(source_statement), allocatable :: larger(:)
+    integer :: i
+    if (statements == size(statement)) then
+      allocate (larger(2*statements))
+      do i = 1, statements
+        larger(i) = statement(i)
+      end do
+      call move_alloc(larger, statement)
+    end if
+    statements = statements + 1
+    statement(statements)%first = tokens
+    statement(statements)%label = label
+    label = 0
+    at_start = .false.
+  end subroutine add_statement
+
+  subroutine end_statement(place)
+    integer, intent(in) :: place
+    if (.not. at_start) call add_token(k_end, 0, place, 0)
+    at_start = .true.
+  end subroutine end_statement
+
+  ! Words that may be written together (table 6.2)
+  subroutine enter_pairs()
+    pairs = 0
+    call enter_pair('else', 'if')
+    call enter_pair('end', 'associate')
+    call enter_pair('end', 'block')
+    call enter_pair('end', 'critical')
+    call enter_pair('end', 'do')
+    call enter_pair('end', 'enum')
+    call enter_pair('end', 'forall')
+    call enter_pair('end', 'function')
+    call enter_pair('end', 'if')
+    call enter_pair('end', 'interface')
+    call enter_pair('end', 'module')
+    call enter_pair('end', 'procedure')
+    call enter_pair('end', 'program')
+    call enter_pair('end', 'select')
+    call enter_pair('end', 'submodule')
+    call enter_pair('end', 'subroutine')
+    call enter_pair('end', 'team')
+    call enter_pair('end', 'type')
+    call enter_pair('end', 'where')
+    start_pairs = pairs
+    call enter_pair('block', 'data')
+    call enter_pair('double', 'precision')
+    call enter_pair('go', 'to')
+    call enter_pair('select', 'case')
+    call enter_pair('select', 'rank')
+    call enter_pair('select', 'type')
+    call enter_text(spelling, 'common', w_common)
+    call enter_text(spelling, 'format', w_format)
+  end subroutine enter_pairs
+
+  subroutine enter_pair(first, second)
+    character(len=*), intent(in) :: first, second
+    integer :: ignored
+    character(len=1) :: both(30)
+    integer :: i
+    pairs = pairs + 1
+    call enter_text(spelling, first, first_word(pairs))
+    call enter_text(spelling, second, second_word(pairs))
+    do i = 1, len(first)
+      both(i) = first(i:i)
+    end do
+    do i = 1, len(second)
+      both(len(first) + i) = second(i:i)
+    end do
+    call enter_name(spelling, both(1:len(first) + len(second)), ignored)
+    pair(pairs) = ignored
+  end subroutine enter_pair
+
+  subroutine separate_words(source, behind)          ! of the last token
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: behind
+    integer :: p, i, length
+    p = 0
+    do i = 1, pairs
+      if (pair(i) == token(tokens)%value) p = i
+    end do
+    if (p == 0) return
+    if (p <= start_pairs .and. statement(statements)%first /= tokens) return
+    i = behind
+    do while (source%c(i) == ' ')
+      i = i + 1
+    end do
+    if (source%c(i) == '%' .or. (source%c(i) == ':' .and. source%c(i + 1) /= ':')) return   ! a variable or construct with this name
+    if (source%c(i) == '=' .and. source%c(i + 1) /= '=') return
+    length = spelling%first(first_word(p) + 1) - spelling%first(first_word(p))
+    i = token(tokens)%length
+    token(tokens)%value = first_word(p)
+    token(tokens)%length = length
+    call add_token(k_name, second_word(p), token(tokens)%place + length, i - length)
+  end subroutine separate_words
+
+  subroutine read_tokens(source)                     ! the source ends with a line end
+    type(buffer), intent(inout) :: source
+    integer :: i
+    character(len=1) :: c
+    call enter_pairs()
+    allocate (token(source%length/4 + 100), statement(source%length/20 + 100))
+    tokens = 0
+    statements = 0
+    at_start = .true.
+    label = 0
+    i = 1
+    if (ichar(source%c(1)) == 239 .and. ichar(source%c(2)) == 187) i = 4       ! mark of UTF-8
+    do while (i <= source%length)
+      c = source%c(i)
+      if (c == ' ' .or. c == achar(9) .or. c == achar(13)) then
+        i = i + 1
+      else if (is_letter(c)) then
+        call read_name(source, i)
+      else if (is_digit(c)) then
+        if (at_start .and. label == 0) then
+          do while (is_digit(source%c(i)))
+            label = mod(10*label, 1000000) + ichar(source%c(i)) - ichar('0')
+            i = i + 1
+          end do
+          cycle
+        end if
+        call read_number(source, i)
+      else if (c == achar(10) .or. c == ';') then
+        if (at_start .and. label > 0) call add_token(k_symbol, 0, i, 0)        ! a label alone, not allowed
+        call end_statement(i)
+        i = i + 1
+      else
+        select case (c)
+        case ('!')
+          call skip_line(source, i)
+        case ('''', '"')
+          call read_text(source, i)
+        case ('&')
+          call skip_continuation(source, i)
+          if (tokens > 0) call join_word(source, i)
+        case ('#')
+          if (at_start) then
+            call skip_line(source, i)
+          else
+            call read_symbol(source, i)
+          end if
+        case default
+          call read_symbol(source, i)
+        end select
+      end if
+    end do
+    call end_statement(i)
+    call add_token(k_end, 0, i, 0)                   ! an empty statement stands at the end
+  end subroutine read_tokens
+
+  subroutine skip_line(source, i)                    ! i = place of the line end
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    do while (source%c(i) /= achar(10))
+      i = i + 1
+    end do
+  end subroutine skip_line
+
+  subroutine skip_continuation(source, i)            ! from & to the text of the next line that is not empty or a comment
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    call skip_line(source, i)
+    do while (i <= source%length)
+      if (source%c(i) == '!') call skip_line(source, i)
+      if (source%c(i) == '#' .and. source%c(max(i - 1, 1)) == achar(10)) call skip_line(source, i)
+      if (source%c(i) /= ' ' .and. source%c(i) /= achar(9) .and. source%c(i) /= achar(10) .and. source%c(i) /= achar(13)) exit
+      i = i + 1
+    end do
+    if (i <= source%length) then
+      if (source%c(i) == '&') i = i + 1
+    end if
+  end subroutine skip_continuation
+
+  ! A word can go on behind the & of the next line. Its first part is copied there and read again
+  subroutine join_word(source, i)
+    type(buffer), intent(inout) :: source
+    integer, intent(inout) :: i
+    integer :: n, first, length
+    if (i > source%length) return
+    if (source%c(i - 1) /= '&' .or. .not. (is_letter(source%c(i)) .or. is_digit(source%c(i)))) return
+    first = token(tokens)%place
+    length = token(tokens)%length
+    if (token(tokens)%kind /= k_name .and. token(tokens)%kind /= k_integer .and. token(tokens)%kind /= k_real) return
+    if (source%c(first + length) /= '&' .or. token(tokens)%suffix > 0 .or. i - length <= first + length) return
+    do n = 1, length
+      source%c(i - length + n - 1) = source%c(first + n - 1)
+    end do
+    if (statement(statements)%first == tokens) then
+      label = statement(statements)%label
+      statements = statements - 1
+      at_start = .true.
+    end if
+    tokens = tokens - 1
+    i = i - length
+  end subroutine join_word
+
+  function is_letter(c) result(r)
+    character(len=1), intent(in) :: c
+    logical :: r
+    r = (c >= 'a' .and. c <= 'z') .or. (c >= 'A' .and. c <= 'Z') .or. c == '_'
+  end function is_letter
+
+  function is_digit(c) result(r)
+    character(len=1), intent(in) :: c
+    logical :: r
+    r = c >= '0' .and. c <= '9'
+  end function is_digit
+
+  function word_end(source, i) result(r)             ! behind the letters and digits
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i
+    integer :: r
+    r = i
+    do while (is_letter(source%c(r)) .or. is_digit(source%c(r)) .or. source%c(r) == '$')
+      r = r + 1
+    end do
+  end function word_end
+
+  subroutine enter_word(source, first, behind, n)    ! in lower case
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: first, behind
+    integer, intent(out) :: n
+    character(len=1) :: word(256)
+    integer :: i, length
+    length = min(behind - first, 256)
+    do i = 1, length
+      word(i) = source%c(first + i - 1)
+      if (word(i) >= 'A' .and. word(i) <= 'Z') word(i) = achar(ichar(word(i)) + 32)
+    end do
+    call enter_name(spelling, word(1:length), n)
+  end subroutine enter_word
+
+  subroutine read_name(source, i)
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    integer :: behind, n, kind
+    character(len=1) :: next
+    behind = word_end(source, i)
+    next = source%c(behind)
+    if (next == '''' .or. next == '"') then
+      if (behind - i == 1 .and. index('bozxBOZX', source%c(i)) > 0) then
+        kind = tokens + 1
+        n = i
+        i = behind
+        call read_text(source, i)
+        token(kind)%kind = k_boz
+        token(kind)%value = ichar(source%c(n))
+        return
+      else if (source%c(behind - 1) == '_') then     ! kind of a text
+        call enter_word(source, i, behind - 1, n)
+        kind = tokens + 1
+        i = behind
+        call read_text(source, i)
+        token(kind)%suffix = n
+        return
+      end if
+    end if
+    call enter_word(source, i, behind, n)
+    call add_token(k_name, n, i, behind - i)
+    i = behind
+    if (n == w_format) then
+      if (statement(statements)%first == tokens) call read_format(source, i)
+    else if (behind - token(tokens)%place > 3) then
+      call separate_words(source, behind)
+    end if
+  end subroutine read_name
+
+  subroutine read_format(source, i)                  ! a format is not made of tokens: 1pe10.3, 3habc
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    integer :: n, start, depth
+    character(len=1) :: quote
+    start = i
+    do while (source%c(start) == ' ')
+      start = start + 1
+    end do
+    if (source%c(start) /= '(') return
+    n = start
+    depth = 0
+    quote = ' '
+    do while (n < source%length)
+      if (source%c(n) == '&' .and. (quote == ' ' .or. ends_line(source, n + 1))) call skip_continuation(source, n)
+      if (quote /= ' ') then
+        if (source%c(n) == quote) quote = ' '
+        if (source%c(n) == achar(10)) return
+      else if (source%c(n) == '''' .or. source%c(n) == '"') then
+        quote = source%c(n)
+      else if (source%c(n) == '(') then
+        depth = depth + 1
+      else if (source%c(n) == ')') then
+        depth = depth - 1
+        if (depth == 0) exit
+      else if (source%c(n) == achar(10)) then
+        return
+      end if
+      n = n + 1
+    end do
+    depth = n + 1                                    ! nothing may follow, otherwise format is a variable
+    do while (source%c(depth) == ' ')
+      depth = depth + 1
+    end do
+    if (source%c(depth) /= '!' .and. source%c(depth) /= ';' .and. source%c(depth) /= achar(10) .and. &
+        source%c(depth) /= achar(13)) return
+    call add_token(k_format, 0, start, n + 1 - start)
+    i = n + 1
+  end subroutine read_format
+
+  subroutine read_number(source, i)
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    integer :: start, kind, next, n
+    start = i
+    kind = k_integer
+    call skip_digits(source, i)
+    if (source%c(i) == '.' .and. .not. operator_follows(source, i)) then
+      kind = k_real
+      i = i + 1
+      call skip_digits(source, i)
+    end if
+    if (index('eEdDqQ', source%c(i)) > 0) then
+      next = i + 1
+      if (source%c(next) == '+' .or. source%c(next) == '-') next = next + 1
+      if (is_digit(source%c(next))) then
+        kind = k_real
+        i = next
+        call skip_digits(source, i)
+      end if
+    end if
+    n = 0
+    if (kind == k_integer .and. i - start <= 9) then
+      do next = start, i - 1
+        n = 10*n + ichar(source%c(next)) - ichar('0')
+      end do
+    end if
+    call add_token(kind, n, start, i - start)         ! the value of short integers, also used for labels
+    if (source%c(i) == '_') then
+      if (source%c(i + 1) == '''' .or. source%c(i + 1) == '"') then        ! 1_'text'
+        call enter_word(source, start, i, n)
+        tokens = tokens - 1
+        i = i + 1
+        next = tokens + 1
+        if (statement(statements)%first == next) statements = statements - 1
+        call read_text(source, i)
+        token(next)%suffix = n
+        return
+      end if
+      next = word_end(source, i)
+      call enter_word(source, i + 1, next, n)
+      token(tokens)%suffix = n
+      i = next
+    end if
+  end subroutine read_number
+
+  subroutine skip_digits(source, i)
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    do while (is_digit(source%c(i)))
+      i = i + 1
+    end do
+  end subroutine skip_digits
+
+  function operator_follows(source, i) result(r)     ! 1.eq.2 is no real number, 1.e2 and 1.d0 are
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i
+    logical :: r
+    integer :: n
+    n = i + 1
+    do while (is_letter(source%c(n)))
+      n = n + 1
+    end do
+    r = n > i + 1 .and. source%c(n) == '.'
+  end function operator_follows
+
+  subroutine read_text(source, i)
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    integer :: start
+    character(len=1) :: quote
+    start = i
+    quote = source%c(i)
+    i = i + 1
+    do while (i <= source%length)
+      if (source%c(i) == quote) then
+        if (source%c(i + 1) /= quote) exit
+        i = i + 1
+      else if (source%c(i) == '&') then
+        if (ends_line(source, i + 1)) then
+          call skip_continuation(source, i)
+          i = i - 1
+        end if
+      else if (source%c(i) == achar(10)) then
+        call add_token(k_symbol, 0, start, 0)        ! a text without end
+        return
+      end if
+      i = i + 1
+    end do
+    i = i + 1
+    call add_token(k_text, 0, start, i - start)
+  end subroutine read_text
+
+  function ends_line(source, i) result(r)            ! nothing but blanks from here
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i
+    logical :: r
+    integer :: n
+    n = i
+    do while (source%c(n) == ' ' .or. source%c(n) == achar(13))
+      n = n + 1
+    end do
+    r = source%c(n) == achar(10)
+  end function ends_line
+
+  subroutine read_symbol(source, i)
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    character(len=1) :: a, b
+    integer :: n, length, code
+    a = source%c(i)
+    b = source%c(i + 1)
+    length = 1
+    if (a == '.') then
+      if (is_digit(b)) then
+        call read_fraction(source, i)
+        return
+      end if
+      n = i + 1
+      do while (is_letter(source%c(n)))
+        n = n + 1
+      end do
+      if (n > i + 1 .and. source%c(n) == '.') then
+        call enter_word(source, i + 1, n, code)
+        call add_token(k_dotted, code, i, n + 1 - i)
+        i = n + 1
+        if (source%c(i) == '_') then                 ! .true._kind
+          n = word_end(source, i)
+          call enter_word(source, i + 1, n, code)
+          token(tokens)%suffix = code
+          i = n
+        end if
+        return
+      end if
+    end if
+    select case (a)
+    case ('*', '/', '=', ':')
+      if (a == b) length = 2
+      if ((a == '=' .and. b == '>') .or. (a == '/' .and. b == '=')) length = 2
+      if (a == '/' .and. b == ')') then
+        if (.not. (token(tokens)%kind == k_symbol .and. token(tokens)%value == symbol_code('(', ' '))) length = 2
+      end if
+    case ('.')
+      if (b == '.') length = 2
+    case ('<', '>')
+      if (b == '=') length = 2
+    case ('(')
+      if (b == '/' .and. .not. closes(source, i + 2)) length = 2
+    end select
+    code = symbol_code(a, ' ')
+    if (length == 2) code = symbol_code(a, b)
+    if (code == symbol_code('/', '/') .and. .not. at_start) then
+      if (token(statement(statements)%first)%value == w_common) then       ! two slashes around a missing name
+        code = symbol_code('/', ' ')
+        length = 1
+      end if
+    end if
+    if (a == '[' .or. (a == '(' .and. length == 2)) code = symbol_code('{', ' ')
+    if (a == ']' .or. (a == '/' .and. b == ')' .and. length == 2)) code = symbol_code('}', ' ')
+    call add_token(k_symbol, code, i, length)
+    i = i + length
+  end subroutine read_symbol
+
+  function closes(source, i) result(r)               ! operator (/), (/=) and (//)
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i
+    logical :: r
+    r = source%c(i) == ')' .or. ((source%c(i) == '=' .or. source%c(i) == '/') .and. source%c(i + 1) == ')')
+  end function closes
+
+  subroutine read_fraction(source, i)                ! .5
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    integer :: start
+    start = i
+    i = i + 1
+    call read_number(source, i)
+    token(tokens)%kind = k_real
+    token(tokens)%length = token(tokens)%length + token(tokens)%place - start
+    token(tokens)%place = start
+  end subroutine read_fraction
+
+end module fortran_tokens

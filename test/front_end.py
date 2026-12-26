@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""The front end: trees of expressions, programs with the answer of gfortran, whole folders. front_end.py BUILD CHAIN [FOLDER...]
+
+Every source is read by the program that F1 built and by the one of gfortran, with the same result. The front end has to accept its own source.
+In a folder every program that gfortran accepts has to be read, except those in unread.txt."""
+import glob
+import os
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BUILD, CHAIN = (os.path.abspath(path) for path in sys.argv[1:3])
+NAME, UNARY, BINARY, PARENTHESES = 3001, 3003, 3004, 3017
+
+
+def read(source, program='fortran_to_tree'):
+    """Output or message of both builds: (accepted, text)"""
+    results = []
+    for command in ([CHAIN + '/starter', f'{BUILD}/{program}'], [f'{BUILD}/host-{program}']):
+        run = subprocess.run(command, input=source, capture_output=True, timeout=60)
+        message = run.stderr.replace(b'STOP 1\n', b'')
+        results.append((run.returncode, run.stdout, message))
+    if results[0] != results[1] or results[0][0] not in (0, 1):
+        raise SystemExit(f'the two programs differ or fail: {results[0][2][:200]} {results[1][2][:300]}\n{source[:500]}')
+    code, tree, message = results[0]
+    return code == 0, (message if code else tree).decode(errors='replace')
+
+
+def expression(lines, at, depth):
+    """The node in a line in the notation of trees.txt, and the line behind it"""
+    kind, token = lines[at].split()
+    parts = []
+    at += 1
+    while at < len(lines) and len(lines[at]) - len(lines[at].lstrip()) > depth:
+        part, at = expression(lines, at, depth + 1)
+        parts.append(part)
+    if int(kind) in (UNARY, BINARY):
+        return f'({token} {" ".join(parts)})', at
+    if int(kind) == PARENTHESES:
+        return f'({parts[0]})', at
+    return token, at
+
+
+def test_trees():
+    count = 0
+    for line in open(HERE + '/trees.txt'):
+        if line.startswith('!'):
+            continue
+        source, expected = (part.strip() for part in line.split(' => '))
+        accepted, tree = read(f'{source}\nend\n'.encode())
+        lines = tree.splitlines()
+        start = next((i for i, text in enumerate(lines) if 'assignment-stmt' in text), None)
+        if not accepted or start is None:
+            raise SystemExit(f'not read: {source}\n{tree}')
+        depth = len(lines[start]) - len(lines[start].lstrip()) + 1
+        found = expression(lines, start + 2, depth)[0]
+        if found != expected:
+            raise SystemExit(f'{source}: {found} instead of {expected}')
+        count += 1
+    print(count, 'expressions have the right tree')
+
+
+def gfortran(path, modules, standard):
+    run = subprocess.run(['gfortran', '-fsyntax-only', '-w', '-fcoarray=single', '-std=' + standard, '-J', modules,
+                          '-I', os.path.dirname(path), path], capture_output=True, timeout=60)
+    return b'Error' not in run.stderr
+
+
+def test_programs(name, program):
+    """Blocks behind --- valid: TITLE, --- invalid: TITLE or --- invalid LINE: TITLE"""
+    counts = {'valid': 0, 'invalid': 0}
+    with tempfile.TemporaryDirectory() as work:
+        for block in open(f'{HERE}/{name}').read().split('--- ')[1:]:
+            title, source = block.split('\n', 1)
+            kind, *line = title.split(':')[0].split()
+            path = work + '/program.f90'
+            open(path, 'w').write(source)
+            if gfortran(path, work, 'gnu') != (kind == 'valid'):
+                raise SystemExit(f'gfortran disagrees: {title}')
+            accepted, text = read(source.encode(), program)
+            if accepted != (kind == 'valid') or line and not text.startswith(f'line {line[0]}:'):
+                raise SystemExit(f'{title}: {"accepted" if accepted else text}')
+            counts[kind] += 1
+    print(f"{name}: {counts['valid']} valid programs accepted, {counts['invalid']} invalid ones rejected")
+
+
+def test_collection():
+    """Every program in programs/ is valid Fortran 2023 and has to be read"""
+    blocks = []
+    for path in sorted(glob.glob(HERE + '/programs/*.txt')):
+        blocks += [(path, *block.split('\n', 1)) for block in ('\n' + open(path).read()).split('\n--- ')[1:]]
+    known = {line.split('!')[0].strip() for line in open(HERE + '/unread.txt')}
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        results = list(pool.map(lambda block: read((block[2] + '\n').encode()), blocks))
+    unread = [f'{os.path.basename(path)}: {title}: {text}' for (path, title, _), (accepted, text) in zip(blocks, results)
+              if not accepted and title.split(': ')[1] not in known]
+    if unread:
+        raise SystemExit('\n'.join(unread))
+    print(len(blocks), 'programs of the collection read')
+
+
+def test_own_source():
+    paths = [path for path in glob.glob(BUILD + '/*.f90') + [CHAIN + '/../../chain/f1.f90'] if os.path.exists(path)]
+    for path in paths:
+        accepted, text = read(open(path, 'rb').read(), 'check_fortran')
+        if not accepted:
+            raise SystemExit(f'{path}: {text}')
+    print('accepted:', *sorted(map(os.path.basename, paths)))
+
+
+def test_folder(folder):
+    known = {line.split()[0] for line in open(HERE + '/unread.txt') if not line.startswith('!')}
+    paths = [os.path.join(place, name) for place, _, names in os.walk(folder) for name in names if name.endswith('.f90')]
+
+    def one(path):
+        try:
+            with tempfile.TemporaryDirectory() as work:
+                valid = gfortran(path, work, 'f2023')
+        except subprocess.TimeoutExpired:
+            valid = False
+        return path, valid, read(open(path, 'rb').read())
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        results = list(pool.map(one, paths))
+    valid = [result for result in results if result[1]]
+    unread = [(path, text) for path, _, (accepted, text) in valid if not accepted]
+    rejected = sum(not accepted for _, is_valid, (accepted, _) in results if not is_valid)
+    print(f'{folder}: {len(valid) - len(unread)} of {len(valid)} valid programs read, '
+          f'{rejected} of {len(results) - len(valid)} others rejected by syntax alone')
+    new = [f'{path}: {text.strip()}' for path, text in unread if os.path.basename(path) not in known]
+    if new:
+        raise SystemExit('\n'.join(new))
+
+
+test_trees()
+test_programs('programs.txt', 'fortran_to_tree')
+test_programs('meaning.txt', 'check_fortran')
+test_collection()
+test_own_source()
+for name in sys.argv[3:]:
+    test_folder(name)

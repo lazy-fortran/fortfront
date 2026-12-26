@@ -1,0 +1,895 @@
+--- program: derived alloc array finalizer
+module m
+  implicit none
+  integer :: sum_id = 0
+  type :: box_t
+    integer :: id = 0
+  contains
+    final :: box_final
+  end type
+contains
+  subroutine box_final(self)
+    type(box_t), intent(inout) :: self
+    sum_id = sum_id + self%id
+  end subroutine box_final
+  subroutine owner()
+    type(box_t), allocatable :: a(:)
+    allocate(a(3))
+    a(1)%id = 10
+    a(2)%id = 20
+    a(3)%id = 30
+    deallocate(a)
+  end subroutine owner
+end module m
+program main
+  use m
+  implicit none
+  call owner()
+  if (sum_id /= 60) stop 1
+  stop 0
+end program main
+--- program: derived alloc array finalizer 2
+module m
+  implicit none
+  integer :: n_final = 0
+  type :: box_t
+    integer :: id = 0
+  contains
+    final :: box_final
+  end type
+contains
+  subroutine box_final(self)
+    type(box_t), intent(inout) :: self
+    n_final = n_final + 1
+  end subroutine box_final
+  subroutine owner()
+    type(box_t), allocatable :: a(:)
+    allocate(a(4))
+    a(1)%id = 1
+    a(2)%id = 2
+    a(3)%id = 3
+    a(4)%id = 4
+  end subroutine owner
+end module m
+program main
+  use m
+  implicit none
+  call owner()
+  if (n_final /= 4) stop 1
+  stop 0
+end program main
+--- program: derived alloc array finalizer 3
+module m
+  implicit none
+  integer :: n_final = 0
+  type :: box_t
+    integer :: id = 0
+  contains
+    final :: box_final
+  end type
+contains
+  subroutine box_final(self)
+    type(box_t), intent(inout) :: self
+    n_final = n_final + 1
+  end subroutine box_final
+  subroutine owner()
+    type(box_t), allocatable :: a(:,:)
+    allocate(a(2,4))
+    a(1,1)%id = 1
+    deallocate(a)
+  end subroutine owner
+end module m
+program main
+  use m
+  implicit none
+  call owner()
+  if (n_final /= 8) stop 1
+  stop 0
+end program main
+--- program: derived alloc array finalizer 6
+module m
+  implicit none
+  integer :: n_final = 0
+  type :: box_t
+  contains
+    final :: box_final
+  end type
+contains
+  subroutine box_final(self)
+    type(box_t), intent(inout) :: self
+    n_final = n_final + 1
+  end subroutine box_final
+  subroutine explicit_deallocate()
+    type(box_t), allocatable :: a(:,:,:)
+    allocate(a(2,2,2))
+    deallocate(a)
+  end subroutine explicit_deallocate
+  subroutine scope_exit()
+    type(box_t), allocatable :: a(:,:,:)
+    allocate(a(1,2,3))
+  end subroutine scope_exit
+end module m
+program main
+  use m
+  implicit none
+  call explicit_deallocate()
+  if (n_final /= 8) stop 1
+  call scope_exit()
+  if (n_final /= 14) stop 1
+  stop 0
+end program main
+--- program: derived alloc array finalizer rank4
+module m
+  implicit none
+  integer :: n_final = 0
+  type :: box_t
+  contains
+    final :: box_final
+  end type
+contains
+  subroutine box_final(self)
+    type(box_t), intent(inout) :: self
+    n_final = n_final + 1
+  end subroutine box_final
+  subroutine explicit_deallocate()
+    type(box_t), allocatable :: a(:,:,:,:)
+    allocate(a(2,3,1,2))
+    deallocate(a)
+  end subroutine explicit_deallocate
+  subroutine scope_exit()
+    type(box_t), allocatable :: a(:,:,:,:)
+    allocate(a(1,2,2,2))
+  end subroutine scope_exit
+end module m
+program main
+  use m
+  implicit none
+  call explicit_deallocate()
+  if (n_final /= 12) stop 1
+  call scope_exit()
+  if (n_final /= 20) stop 1
+  stop 0
+end program main
+--- program: derived constructor 8
+module m
+  type :: twoint
+    integer :: m1
+    integer :: m2
+  end type twoint
+  interface twoint
+    procedure :: reverse_constructor
+  end interface twoint
+contains
+  function reverse_constructor(i, j) result(n)
+    integer, intent(in) :: i, j
+    type(twoint) :: n
+    n%m1 = j
+    n%m2 = i
+  end function reverse_constructor
+end module m
+program main
+  use m
+  type(twoint) :: x
+  x = twoint(1, 2)
+  stop x%m1
+end program main
+--- program: derived type 20
+module m
+  implicit none
+  type :: obj_t
+    integer :: val = 0
+  contains
+    final :: cleanup
+  end type
+contains
+  subroutine cleanup(self)
+    type(obj_t), intent(inout) :: self
+    self%val = 0
+  end subroutine
+end module
+program main
+  use m
+  implicit none
+  type(obj_t) :: c
+  c%val = 42
+  stop c%val
+end program main
+--- part: f2003 abstract interface
+! Example demonstrating abstract interface in module and procedure scope
+! ISO/IEC 1539-1:2018 Section 15.4.3.2 - Abstract interface blocks
+module abstract_interface_demo_mod
+    implicit none
+
+    ! Module-level abstract interface
+    abstract interface
+        function transform_func(x) result(y)
+            real, intent(in) :: x
+            real :: y
+        end function transform_func
+    end interface
+
+    ! Module-level procedure pointer using abstract interface
+    procedure(transform_func), pointer :: module_func_ptr => null()
+
+contains
+
+    subroutine apply_transform(x, result_val)
+        real, intent(in) :: x
+        real, intent(out) :: result_val
+
+        ! Procedure-level abstract interface
+        abstract interface
+            function unary_func(val) result(res)
+                real, intent(in) :: val
+                real :: res
+            end function unary_func
+        end interface
+
+        procedure(unary_func), pointer :: local_op
+
+        local_op => null()
+        result_val = x * 2.0
+    end subroutine apply_transform
+
+end module abstract_interface_demo_mod
+--- part: pure interface
+module issue_2250_pure_interface_mod
+    implicit none
+    interface
+        pure function double(text)
+            character(len=*), intent(in) :: text
+            character(len=len(text)*2) :: double
+        end function double
+
+        pure subroutine consume_value(length)
+            integer, intent(in) :: length
+        end subroutine consume_value
+    end interface
+contains
+    subroutine invoke_callback(callback, value)
+        procedure(double) :: callback
+        character(len=*), intent(in) :: value
+        character(len=:), allocatable :: doubled
+
+        doubled = callback(value)
+        call consume_value(len(doubled))
+    end subroutine invoke_callback
+end module issue_2250_pure_interface_mod
+--- part: procedure interface
+module issue_2253_procedure_interface
+    implicit none
+    interface my_iface
+        procedure :: foo
+    end interface my_iface
+contains
+    subroutine foo()
+    end subroutine foo
+end module issue_2253_procedure_interface
+--- program: interface block procedures
+program issue_2348_interface_block_procedures
+    use, intrinsic :: iso_fortran_env, only: dp => real64, sp => real32
+    implicit none
+
+    interface check_real
+        procedure :: check_r4
+        procedure check_r8
+    end interface check_real
+
+    interface math_helpers
+        integer function integer_abs_value(x)
+            integer, intent(in) :: x
+        end function integer_abs_value
+
+        double precision function double_abs_value(x)
+            double precision, intent(in) :: x
+        end function double_abs_value
+
+        logical function is_positive(x)
+            real, intent(in) :: x
+        end function is_positive
+
+        character(len=1) function status_flag(flag)
+            logical, intent(in) :: flag
+        end function status_flag
+    end interface math_helpers
+
+contains
+
+    real(sp) function check_r4(value)
+        real(sp), intent(in) :: value
+        check_r4 = value
+    end function check_r4
+
+    real(dp) function check_r8(value)
+        real(dp), intent(in) :: value
+        check_r8 = value
+    end function check_r8
+
+end program issue_2348_interface_block_procedures
+--- program: procedure interfaces
+program issue_2450_procedure_interfaces
+    implicit none
+    real, external :: external_scale
+    procedure(real), pointer :: proc_ptr
+
+    proc_ptr => internal_double
+    print *, proc_ptr(5.0)
+
+    proc_ptr => get_proc()
+    print *, proc_ptr(2.0)
+    print *, external_scale(3.0)
+
+contains
+
+    real function internal_double(x)
+        real, intent(in) :: x
+        internal_double = x * 2.0
+    end function internal_double
+
+    function apply_proc(fn, value) result(res)
+        procedure(real) :: fn
+        real, intent(in) :: value
+        real :: res
+
+        res = fn(value)
+    end function apply_proc
+
+    function get_proc() result(p)
+        procedure(real), pointer :: p
+        p => internal_double
+    end function get_proc
+end program issue_2450_procedure_interfaces
+
+real function external_scale(y)
+    real, intent(in) :: y
+    external_scale = y * 3.0
+end function external_scale
+--- program: proc ptr comp 3 ok
+! Corrected neighbours: the `::` separator and a single POINTER attribute.
+! NOPASS is required because the procedure pointer has no explicit interface.
+program p
+  type :: t
+    procedure(), pointer, nopass :: ptr4
+    procedure(), pointer, nopass :: ptr5
+  end type t
+end program p
+--- program: pointer proc 3
+program main
+implicit none
+integer :: result
+procedure(), pointer :: sp
+result = 0
+sp => add_ten
+call sp(result)
+stop result
+contains
+subroutine add_ten(x)
+integer, intent(inout) :: x
+x = x + 10
+end subroutine add_ten
+end program main
+--- program: proc pointer component associated 6
+module m4
+  implicit none
+  abstract interface
+    real function area_i(r)
+      real, intent(in) :: r
+    end function area_i
+    integer function count_i(n)
+      integer, intent(in) :: n
+    end function count_i
+    real(8) function scale_i(x, y)
+      real(8), intent(in) :: x, y
+    end function scale_i
+    subroutine act_i(x)
+      integer, intent(inout) :: x
+    end subroutine act_i
+  end interface
+  type :: shape
+    procedure(area_i), pointer, nopass :: area => null()
+    procedure(count_i), pointer, nopass :: sides => null()
+    procedure(scale_i), pointer, nopass :: scale => null()
+    procedure(act_i), pointer, nopass :: act => null()
+  end type shape
+contains
+  real function circle(r)
+    real, intent(in) :: r
+    circle = 3.0*r*r
+  end function circle
+  real function square(r)
+    real, intent(in) :: r
+    square = r*r
+  end function square
+  integer function four(n)
+    integer, intent(in) :: n
+    four = 4*n
+  end function four
+  subroutine bump(x)
+    integer, intent(inout) :: x
+    x = x + 10
+  end subroutine bump
+  real(8) function mul(x, y)
+    real(8), intent(in) :: x, y
+    mul = x*y
+  end function mul
+end module m4
+program main
+  use m4
+  implicit none
+  type(shape) :: s
+  real :: a
+  integer :: k
+  s%area => circle
+  s%sides => four
+  s%scale => mul
+  print *, s%area(3.0)
+  a = 2.0*s%area(1.0) + 1.0
+  print *, a, s%sides(2) + 1, s%scale(1.5d0, 2.0d0)
+  s%area => square
+  print *, s%area(3.0), associated(s%area)
+  k = 1
+  s%act => bump
+  call s%act(k)
+  print *, k
+end program main
+--- program: proc pointer init
+module proc_init_mod
+    implicit none
+    abstract interface
+        integer function iface(x)
+            integer, intent(in) :: x
+        end function iface
+    end interface
+    type :: holder
+        procedure(iface), pointer, nopass :: op => twice
+    end type holder
+contains
+    integer function plus_ten(x)
+        integer, intent(in) :: x
+        plus_ten = x + 10
+    end function plus_ten
+    integer function twice(x)
+        integer, intent(in) :: x
+        twice = 2 * x
+    end function twice
+end module proc_init_mod
+program proc_init
+    use proc_init_mod
+    implicit none
+    procedure(iface), pointer :: p => plus_ten
+    type(holder) :: h
+    print *, p(1), p(5), h%op(7)
+end program proc_init
+--- program: proc pointer type interface
+module proc_type_m
+contains
+  real function half(n)
+    integer :: n
+    half = n / 2.0
+  end function half
+  double precision function third(n)
+    integer :: n
+    third = n / 3.0d0
+  end function third
+  subroutine show(f, g)
+    procedure(real), pointer :: f
+    procedure(double precision), pointer :: g
+    print *, f(5), g(2)
+  end subroutine show
+end module proc_type_m
+program main
+  use proc_type_m
+  procedure(real), pointer :: p => null()
+  procedure(double precision), pointer :: q => null()
+  p => half
+  q => third
+  call show(p, q)
+end program main
+--- program: proc ptr scalar f64
+program main
+  implicit none
+  procedure(add), pointer :: f
+  real(8) :: result
+  f => add
+  result = f(1.0d0, 2.0d0)
+  if (result /= 3.0d0) stop 1
+  write(*,'(A)') "PASS: scalar real(8) procedure pointer call"
+  stop 0
+contains
+  real(8) function add(x, y)
+    real(8), intent(in) :: x, y
+    add = x + y
+  end function add
+end program main
+--- program: proc ptr scalar f64 2
+program main
+  implicit none
+  procedure(add), pointer :: f
+  logical :: choose
+  real(8) :: result
+  choose = .false.
+  if (choose) then
+    f => add
+  else
+    f => other
+  end if
+  result = f(1.0d0, 2.0d0)
+  print '(F5.1)', result
+contains
+  real(8) function add(x, y)
+    real(8), intent(in) :: x, y
+    add = x + y
+  end function add
+  real(8) function other(x, y)
+    real(8), intent(in) :: x, y
+    other = x - y
+  end function other
+end program main
+--- program: procedure actual interface query
+module procedure_actual_interface_query_example
+implicit none
+
+abstract interface
+    real(8) function callback_iface(value)
+        real(8), intent(in) :: value
+    end function callback_iface
+end interface
+
+contains
+
+    subroutine apply(operation, value)
+        procedure(callback_iface), optional :: operation
+        real(8), intent(inout) :: value
+
+        if (present(operation)) then
+            value = operation(value)
+        end if
+    end subroutine apply
+
+    subroutine direct_case(value)
+        real(8), intent(inout) :: value
+
+        call apply(operation=increment, value=value)
+    end subroutine direct_case
+
+    subroutine pointer_case(value)
+        real(8), intent(inout) :: value
+        procedure(callback_iface), pointer :: callback
+
+        callback => increment
+        call apply(value=value, operation=callback)
+    end subroutine pointer_case
+
+    real(8) function increment(value)
+        real(8), intent(in) :: value
+
+        increment = value + 1.0d0
+    end function increment
+
+end module procedure_actual_interface_query_example
+
+program procedure_actual_interface_query_runtime
+    use procedure_actual_interface_query_example, only: pointer_case
+    implicit none
+    real(8) :: value
+
+    value = 2.0d0
+    call pointer_case(value)
+    if (abs(value - 3.0d0) > 1.0d-12) error stop 1
+    print *, 'PASS: procedure actual/formal interface runtime'
+end program procedure_actual_interface_query_runtime
+--- part: procedure actual mapping query
+module procedure_actual_mapping_query_example
+    implicit none
+contains
+
+    subroutine apply(operation, value)
+        procedure(real) :: operation
+        real, intent(inout) :: value
+
+        value = operation(value)
+    end subroutine apply
+
+    subroutine direct_case(value)
+        real, intent(inout) :: value
+
+        call apply(increment, value)
+    end subroutine direct_case
+
+    subroutine pointer_context_case(value)
+        real, intent(inout) :: value
+        procedure(real), pointer :: callback
+
+        callback => increment
+        call apply(callback, value)
+    end subroutine pointer_context_case
+
+    subroutine null_pointer_case(value)
+        real, intent(inout) :: value
+        procedure(real), pointer :: callback
+
+        callback => null()
+        call apply(callback, value)
+    end subroutine null_pointer_case
+
+    subroutine reassigned_case(value)
+        real, intent(inout) :: value
+        procedure(real), pointer :: callback
+
+        callback => increment
+        callback => decrement
+        call apply(callback, value)
+    end subroutine reassigned_case
+
+    subroutine branched_case(value, choose_increment)
+        real, intent(inout) :: value
+        logical, intent(in) :: choose_increment
+        procedure(real), pointer :: callback
+
+        if (choose_increment) then
+            callback => increment
+        else
+            callback => decrement
+        end if
+        call apply(callback, value)
+    end subroutine branched_case
+
+    real function increment(x)
+        real, intent(in) :: x
+
+        increment = x + 1.0
+    end function increment
+
+    real function decrement(x)
+        real, intent(in) :: x
+
+        decrement = x - 1.0
+    end function decrement
+
+end module procedure_actual_mapping_query_example
+--- part: procedure callback flow loop
+module procedure_callback_flow_loop
+    implicit none
+contains
+
+    subroutine left_target(x, y)
+        real, intent(in) :: x
+        real, intent(out) :: y
+        y = x + 1.0
+    end subroutine left_target
+
+    subroutine right_target(x, y)
+        real, intent(in) :: x
+        real, intent(out) :: y
+        y = x - 1.0
+    end subroutine right_target
+
+    subroutine kernel(x, choose_left, value)
+        real, intent(in) :: x
+        logical, intent(in) :: choose_left
+        real, intent(out) :: value
+        procedure(left_target), pointer :: callback
+        integer :: i
+
+        if (choose_left) then
+            callback => left_target
+            do i = 1, 1
+                value = x
+            end do
+        else
+            callback => right_target
+        end if
+        call callback(x, value)
+    end subroutine kernel
+
+    subroutine kernel_while(x, choose_left, value)
+        real, intent(in) :: x
+        logical, intent(in) :: choose_left
+        real, intent(out) :: value
+        procedure(left_target), pointer :: callback
+        integer :: i
+
+        if (choose_left) then
+            callback => left_target
+        else
+            callback => right_target
+            i = 0
+            do while (i < 1)
+                i = i + 1
+            end do
+        end if
+        call callback(x, value)
+    end subroutine kernel_while
+
+end module procedure_callback_flow_loop
+--- part: procedure callback flow missing assignment
+module procedure_callback_flow_missing_assignment
+implicit none
+contains
+
+    subroutine left_target(x)
+        real, intent(in) :: x
+    end subroutine left_target
+
+    subroutine right_target(x)
+        real, intent(in) :: x
+    end subroutine right_target
+
+    subroutine kernel(x, choose_left)
+        real, intent(in) :: x
+        logical, intent(in) :: choose_left
+        procedure(left_target), pointer :: callback
+        real :: scratch
+
+        if (choose_left) then
+            scratch = x
+        else
+            callback => right_target
+        end if
+        call callback(x)
+    end subroutine kernel
+
+end module procedure_callback_flow_missing_assignment
+--- program: procedure pointer association query
+program procedure_pointer_association_query
+    implicit none
+    procedure(real), pointer :: active_callback
+    procedure(real), pointer :: cleared_callback
+    procedure(real), pointer :: reassigned_callback
+    procedure(real), pointer :: branched_callback
+    real, target :: storage
+    real, pointer :: data_pointer
+    logical :: active_state
+    logical :: cleared_state
+    logical :: reassigned_state
+    logical :: branched_state
+    logical :: data_state
+    logical :: pair_state
+    logical :: flag
+
+    flag = .false.
+    active_callback => callback_scale
+    active_state = associated(active_callback)
+
+    cleared_callback => callback_scale
+    nullify (cleared_callback)
+    cleared_state = associated(cleared_callback)
+
+    reassigned_callback => callback_scale
+    reassigned_callback => callback_shift
+    reassigned_state = associated(reassigned_callback)
+
+    nullify (branched_callback)
+    if (flag) branched_callback => callback_scale
+    branched_state = associated(branched_callback)
+
+    storage = 4.0
+    data_pointer => storage
+    data_state = associated(data_pointer)
+    pair_state = associated(data_pointer, storage)
+
+    if (.not. active_state) error stop 'active callback is not associated'
+    if (cleared_state) error stop 'cleared callback is associated'
+    if (.not. reassigned_state) error stop 'reassigned callback is not associated'
+    if (branched_state) error stop 'branched callback is associated'
+    if (.not. data_state) error stop 'data pointer is not associated'
+    if (.not. pair_state) error stop 'associated target comparison failed'
+
+contains
+
+    real function callback_scale(value)
+        real, intent(in) :: value
+
+        callback_scale = 2.0 * value
+    end function callback_scale
+
+    real function callback_shift(value)
+        real, intent(in) :: value
+
+        callback_shift = value + 1.0
+    end function callback_shift
+
+end program procedure_pointer_association_query
+--- program: procedure pointer state boundaries
+module procedure_pointer_state_global
+    implicit none
+    procedure(real), pointer :: global_callback
+
+contains
+
+    real function global_target(value)
+        real, intent(in) :: value
+
+        global_target = value + 2.0
+    end function global_target
+
+end module procedure_pointer_state_global
+
+program procedure_pointer_state_boundaries
+    use procedure_pointer_state_global, only: global_callback, global_target
+    implicit none
+    procedure(real), pointer :: local_callback
+    logical :: local_state
+    logical :: if_state
+    logical :: global_state
+    logical :: host_state
+    logical :: dummy_state
+
+    local_callback => local_target
+    global_callback => global_target
+    local_state = associated(local_callback)
+    global_state = associated(global_callback)
+    if (associated(local_callback)) then
+        if_state = .true.
+    else
+        if_state = .false.
+    end if
+    call observe_dummy_alias(local_callback)
+    call observe_host_alias()
+
+    if (.not. local_state) error stop 'local callback is not associated'
+    if (.not. if_state) error stop 'associated IF guard is false'
+    if (.not. global_state) error stop 'global callback is not associated'
+    if (.not. dummy_state) error stop 'dummy callback is not associated'
+    if (.not. host_state) error stop 'host callback is not associated'
+
+contains
+
+    real function local_target(value)
+        real, intent(in) :: value
+
+        local_target = 3.0 * value
+    end function local_target
+
+    subroutine observe_dummy_alias(dummy_callback)
+        procedure(real), pointer :: dummy_callback
+
+        dummy_state = associated(dummy_callback)
+    end subroutine observe_dummy_alias
+
+    subroutine observe_host_alias()
+        local_callback => local_target
+        host_state = associated(local_callback)
+        nullify (local_callback)
+    end subroutine observe_host_alias
+
+end program procedure_pointer_state_boundaries
+--- program: procedure reassignment call query
+program procedure_reassignment_call_query
+    implicit none
+    procedure(real(kind=8)), pointer :: callback
+    real(kind=8) :: value
+
+    callback => first_target
+    callback => second_target
+    value = callback(3.0d0)
+
+contains
+
+    real(kind=8) function first_target(x)
+        real(kind=8), intent(in) :: x
+        first_target = 2.0d0 * x
+    end function first_target
+
+    real(kind=8) function second_target(x)
+        real(kind=8), intent(in) :: x
+        second_target = 3.0d0 * x + 1.0d0
+    end function second_target
+
+end program procedure_reassignment_call_query
+--- program: reject decl 02 3
+program main
+  integer :: e
+  procedure() :: e
+  stop 3
+end program main
+--- program: reject purity 01 8
+program main
+  interface
+    real function x(y)
+      real, intent(in) :: y
+    end function x
+  end interface
+  procedure(x), pointer :: xx2
+  print *, 1
+end program main

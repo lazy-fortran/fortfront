@@ -1,0 +1,1188 @@
+--- program: aint anint
+program main
+  real :: x = 3.7
+  print *, aint(x)
+end program main
+--- program: aint anint 2
+program main
+  real :: x = -3.7
+  print *, aint(x)
+end program main
+--- program: aint anint 3
+program main
+  real :: x = 3.5
+  print *, anint(x)
+end program main
+--- program: aint anint 4
+program main
+  real :: x = -3.5
+  print *, anint(x)
+end program main
+--- program: aint anint 5
+program main
+  double precision :: x = 2.9d0
+  print *, aint(x), anint(x)
+end program main
+--- program: aint anint 6
+program main
+  real :: x = 3.7
+  print *, aint(x, 8)
+end program main
+--- program: aint anint 7
+program main
+  real :: x = 3.7
+  print *, anint(x, kind=8)
+end program main
+--- program: aint anint 8
+program main
+  double precision :: d = -2.75d0
+  print *, aint(d, 4), anint(d, 4)
+end program main
+--- program: api pipeline minimal program
+! Minimal program for API pipeline integration tests
+program test
+    implicit none
+    real :: x, y
+
+    x = 3.0
+    y = 4.0
+    print *, x + y
+end program test
+--- program: array literal print 2
+program main
+  print *, [1.0, 2.5, 3.0]
+end program main
+--- program: associate 9
+program main
+real :: val
+real :: out
+val = 3.0
+associate (scaled => val * 2.0)
+    out = scaled + 1.0
+    print *, out
+end associate
+end program main
+--- program: associate selectors 8
+program main
+real :: x
+x = 41.0
+stop int(compute(x))
+contains
+pure function compute(x) result(r)
+real, intent(in) :: x
+real :: r
+associate(n => 1)
+    associate(z => x + real(n))
+        r = z
+    end associate
+end associate
+end function compute
+end program main
+--- program: comparison typecheck 8
+program main
+  real :: r
+  r = 2.5
+  if (r > 1.0) stop 8
+  stop 0
+end program main
+--- program: contained call operand 2
+program main
+  implicit none
+  integer :: calls
+  real(8) :: value
+  calls = 0
+  value = 2.0*sqrt(4.0)
+  value = value + abs(-1.0d0)
+  if (calls /= 2) stop 81
+  if (value < 13.199999999d0) stop 82
+  if (value > 13.200000001d0) stop 83
+  stop calls
+contains
+  real(8) function sqrt(x)
+    real, intent(in) :: x
+    calls = calls + 1
+    sqrt = x + 0.1d0
+  end function sqrt
+  real function abs(x)
+    real(8), intent(in) :: x
+    calls = calls + 1
+    abs = x + 6.0d0
+  end function abs
+end program main
+--- program: cycle branch values 5
+program main
+integer :: i
+real(8) :: s
+logical :: flag
+s=0.0_8
+flag=.false.
+do i=1,4
+ s=s+dble(i)
+ if (i==2) then
+  s=s+100.0_8
+  flag=.true.
+  cycle
+ end if
+ s=s+10.0_8
+end do
+print *, i,int(s),flag
+end program
+--- program: declaration kind parameter
+program main
+  integer, parameter :: prec = 8
+  real(prec) :: v
+  v = 1.0_prec / 3.0_prec
+  print *, v
+end program main
+--- program: declaration kind parameter 2
+program main
+  integer, parameter :: prec = 4
+  real(prec) :: v
+  v = 1.0_prec / 3.0_prec
+  print *, v
+end program main
+--- program: declaration kind parameter 4
+program main
+  integer, parameter :: prec = 8
+  real(prec), parameter :: r = 1.0_prec / 3.0_prec
+  print *, r
+end program main
+--- program: docs mixed type operations out
+program main
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    real(dp) :: value
+    value = mixed_calc(1, 2.5_8)
+contains
+
+    real(dp) function mixed_calc(i, x) result(y)
+        implicit none
+        integer, intent(in) :: i
+        real(dp), intent(in) :: x
+        y = i + x
+    end function mixed_calc
+end program main
+--- program: docs type validation calculate out
+program main
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    real(dp) :: val
+    val = calculate(1.0_8, 2.0_8)
+contains
+
+    real(dp) function calculate(a, b) result(res)
+        implicit none
+        real(dp), intent(in) :: a
+        real(dp), intent(in) :: b
+        res = a + b
+    end function calculate
+end program main
+--- program: dotted operators 4
+program main
+  real :: x = 1.5, y = 2.5
+  if (x .lt. y .and. y .gt. x) stop 5
+  stop 1
+end program main
+--- part: dummy arg expression
+function calc_sum(x, y)
+    real :: x, y
+    real :: calc_sum
+    calc_sum = x * 2.0 + y / 3.0
+end function
+--- part: dummy arg multiple
+subroutine calc(a, b, c)
+    real :: a, b, c
+    c = a + b
+end subroutine
+--- program: hoisted contained name
+subroutine outer()
+contains
+    subroutine first_helper()
+    end subroutine
+    real function dup_name()
+        dup_name = 1.0
+    end function
+end subroutine
+real function dup_name()
+    dup_name = 2.0
+end function
+program p
+    print *, 'ok'
+end program
+--- program: host dummy
+subroutine outer(n, x, flag)
+  integer, intent(in) :: n
+  double precision, intent(inout) :: x
+  logical, intent(out) :: flag
+  call add()
+  print *, n, x, get()
+contains
+  subroutine add()
+    x = x + n
+    flag = x > 4d0
+  end subroutine add
+  integer function get()
+    get = n * 10
+  end function get
+end subroutine outer
+program main
+  double precision :: y
+  logical :: big
+  y = 1.5d0
+  call outer(3, y, big)
+  print *, y, big
+  call outer(-2, y, big)
+  print *, y, big
+end program main
+--- program: if merge 4
+program main
+real :: x
+if (2 < 3) then
+    x = 4.5
+else
+    x = 1.25
+end if
+print *, x
+end program main
+--- program: implicit function result 2
+program main
+  real :: r
+  r = afun(2.0)
+  print *, r
+contains
+  function afun(x)
+    real :: x
+    afun = x * 1.5
+  end function afun
+end program main
+--- program: implicit function result 4
+program main
+  print *, g(5), f(2.0)
+end program main
+function g(m)
+  g = m / 2
+end function g
+real function f(a)
+  f = a * 2.5
+end function f
+--- program: implicit function result 5
+program main
+  implicit integer (z), double precision (d)
+  z = 7.9
+  d = 1.0d0 / 3.0d0
+  print *, z, d
+end program main
+--- program: implicit letter spec forms
+! Valid IMPLICIT letter-spec lists that must keep compiling: a range and
+! several implicit-specs separated by commas in one statement.
+program implicit_letter_spec_forms
+    implicit integer (a-h), real (i-n)
+    integer :: apple
+    real :: index
+
+    apple = 1
+    index = 2.0
+    print *, apple, index
+end program implicit_letter_spec_forms
+--- program: inferred real
+program main
+x = 3.14
+y = 2.0
+z = x + y
+stop int(z)
+end program main
+--- program: integer call real operand
+program main
+  implicit none
+  integer :: calls
+  real :: single_value
+  real(8) :: double_value
+  calls = 0
+  double_value = 2.0d0*floor(-1.5d0)
+  single_value = 0.5*shift(6)
+  if (calls /= 2) stop 81
+  if (double_value /= 14.0d0) stop 82
+  if (single_value /= 5.0) stop 83
+  print *, calls
+contains
+  integer function floor(x)
+    real(8), intent(in) :: x
+    calls = calls + 1
+    floor = int(x) + 8
+  end function floor
+  integer function shift(n)
+    integer, intent(in) :: n
+    calls = calls + 1
+    shift = n + 4
+  end function shift
+end program main
+--- program: integer intrinsic 13
+program main
+  integer :: x
+  x = int(5.7) - int(-5.7)
+  stop x
+end program main
+--- program: integer intrinsic 14
+program main
+  integer :: x
+  x = nint(2.5) - nint(-2.5)
+  stop x
+end program main
+--- program: integer intrinsic 15
+program main
+  integer :: x
+  x = abs(floor(-1.5))
+  stop x
+end program main
+--- program: integer intrinsic 16
+program main
+  integer(8) :: wide
+  integer :: narrow
+  wide = floor(-3.5, kind=8)
+  narrow = floor(-3.5, kind=4)
+  if (wide /= -4_8) error stop 1
+  if (narrow /= -4) error stop 2
+  stop abs(narrow)
+end program main
+--- program: integer intrinsic 17
+program main
+  integer :: x
+  x = ceiling(1.5)
+  stop x
+end program main
+--- program: integer intrinsic 18
+program main
+  real :: x
+  x = abs(0.0 - 2.5) + min(3.5, 1.25, 2.0) + max(0.5, 4.25)
+  print *, x
+end program main
+--- program: integer intrinsic 19
+program main
+  integer :: i
+  real :: x
+  i = 4
+  x = real(i) + 1.5
+  print *, x
+end program main
+--- program: integer intrinsic 22
+program main
+  print *, mod(-8.5d0, 5.0d0), modulo(-8.5d0, 5.0d0)
+  print *, mod(8.5d0, -5.0d0), modulo(8.5d0, -5.0d0)
+end program main
+--- program: integer intrinsic 30
+program main
+  integer(8) :: n
+  real(8) :: x
+  real :: r
+  n = 1
+  x = 1.0d0
+  r = 1.0
+  print *, digits(x), digits(r), digits(1), digits(n)
+  print *, precision(x), range(x), range(r), range(n), radix(x)
+  print *, maxexponent(x), minexponent(r), digits(x) + 1
+  print *, huge(n), huge(1_8), huge(n) - n, huge(1)
+end program main
+--- program: integer kind compare 5
+program main
+  use, intrinsic :: iso_fortran_env, only: wp => real64
+  real(wp) :: x
+  x = 1.0_wp / 3.0_wp
+  print *, x
+end program main
+--- program: integer pow 5
+program main
+  integer :: j, n, k
+  real :: r
+  j = 2
+  n = 4
+  print *, 3**n, (-2)**n, 2**(-1), (-1)**(-3), (-1)**(-4)
+  k = 0
+  do n = 0, 5
+    k = k + 2**n
+  end do
+  r = j**n
+  print *, k, r
+end program main
+--- program: integer pow 6
+program main
+  integer :: i, j
+  real :: r
+  double precision :: d
+  i = 7
+  j = 2
+  r = i / j
+  d = mod(i, 4) / j + 0.5d0
+  print *, r, d
+end program main
+--- program: intrinsic dispatch 14
+program main
+  real :: x
+  x = float(3)
+  print *, x
+contains
+  real function float(i)
+    integer :: i
+    float = 7.0
+  end function float
+end program main
+--- program: intrinsic dispatch 15
+program main
+  real(8) :: x
+  x = float(3)
+  print *, x
+contains
+  real(8) function float(i)
+    integer :: i
+    float = 8.0d0
+  end function float
+end program main
+--- program: intrinsic dispatch 16
+program main
+  real :: x
+  x = dfloat(3)
+  print *, x
+contains
+  real function dfloat(i)
+    integer :: i
+    dfloat = 9.0
+  end function dfloat
+end program main
+--- program: intrinsic dispatch 17
+program main
+  real(8) :: x
+  x = dfloat(3)
+  print *, x
+contains
+  real(8) function dfloat(i)
+    integer :: i
+    dfloat = 10.0d0
+  end function dfloat
+end program main
+--- program: intrinsic functions math expr complex
+program test
+    implicit none
+    real :: a = 1.0, b = 2.0, c = 3.0
+    real :: result
+    result = (a + b) * c / (a - b) + sqrt(a**2 + b**2)
+    print *, result
+end program
+--- program: intrinsic functions math expr nested
+program test_nested
+    real :: x = 4.0, y = 9.0
+    real :: result
+    result = sqrt(sqrt(x) + sqrt(y))
+end program
+--- program: intrinsic functions math expr simple
+program test_simple
+    real :: x = 4.0
+    real :: result
+    result = sqrt(x)
+end program
+--- program: intrinsic statement program
+! INTRINSIC statement should be preserved during transformation
+program intrinsic_statement_program
+    implicit none
+    intrinsic :: sin, cos
+    real :: x
+    x = sin(0.0)
+    print *, cos(x)
+end program intrinsic_statement_program
+--- program: if inside do loop
+program inline_if_fixture
+    implicit none
+    real :: x
+    integer :: i, j, n
+    n = 3
+    call random_number(x)
+    do i = 1, n
+        call random_number(x)
+        print*, "x =", x
+        if (x > 0.3) print*, "x larger than 0.3"
+        if (x > 0.2) then
+            if (x > 0.1) print*, "nested inline if"
+            print*, "x larger than 0.2"
+        end if
+        do j = 1, 2
+            if (j == 1) print*, "nested iteration", j
+        end do
+    end do
+end program inline_if_fixture
+--- program: external separate
+program test_external
+    implicit none
+    real, external :: my_func
+    real :: result
+
+    result = my_func(5.0)
+    print *, result
+end program test_external
+
+function my_func(x) result(y)
+    real, intent(in) :: x
+    real :: y
+    y = x * 2.0
+end function my_func
+--- program: implicit range
+program test_implicit
+    implicit integer (a-h)
+    implicit real (o-z)
+
+    apple = 5
+    zebra = 3.14
+
+    print *, apple, zebra
+end program test_implicit
+--- program: multi function merged
+program test_multi_function_call
+    implicit none
+
+    print *, 'hypotenuse(3, 4):', hypotenuse(3.0, 4.0)
+
+contains
+
+    real function square(x)
+        real, intent(in) :: x
+        square = x * x
+    end function square
+
+    real function hypotenuse(a, b)
+        real, intent(in) :: a, b
+        hypotenuse = sqrt(square(a) + square(b))
+    end function hypotenuse
+
+end program test_multi_function_call
+--- program: identifier else
+program issue_2267_identifier_else
+    implicit none
+    real :: else
+else = 2.0
+    print *, else
+end program issue_2267_identifier_else
+--- program: internal implicit none
+! Demonstrates that internal procedures need their own implicit none
+! even when the host has implicit none.
+!
+! ISO/IEC 1539-1:2018 Section 8.7: Implicit typing rules apply
+! independently in each scoping unit.
+
+program test_internal_implicit
+    implicit none
+    real :: result
+
+    result = compute(5.0)
+    print *, result
+contains
+    ! This internal function needs its own implicit none
+    real function compute(x)
+        real, intent(in) :: x
+        compute = x * 2.0
+    end function compute
+end program test_internal_implicit
+--- program: operator precedence
+! Issue #2498: Operator precedence bugs
+! Tests ISO/IEC 1539-1:2018 Table 10.1 operator precedence
+!
+! Case 1: .not. should have lower precedence than comparison operators
+! .not. x == x should parse as .not. (x == x), NOT as (.not. x) == x
+!
+! Case 2: Old-style comparison operators (.ne., .eq., etc.)
+! should have same precedence as modern comparison operators (==, /=, etc.)
+program test_operator_precedence
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    logical :: result1, result2, result3
+    real(dp) :: x
+    integer :: a, b
+
+    ! Case 1: .not. precedence - should bind looser than ==
+    x = 1.0d0
+    result1 = .not. x == x
+    ! Expected: .not. (x == x) = .not. .true. = .false.
+
+    ! Case 2: Old-style comparisons should have PREC_COMPARISON
+    a = 2
+    b = 1
+    result2 = a .ne. 2 .and. b .ne. 1
+    ! Expected: (a .ne. 2) .and. (b .ne. 1) = .false. .and. .false. = .false.
+
+    ! Case 3: Mix of old and new style
+    result3 = a == 2 .and. b .ne. 1
+    ! Expected: (a == 2) .and. (b .ne. 1) = .true. .and. .false. = .false.
+
+    print *, "Case 1 (.not. precedence):", result1
+    print *, "Case 2 (old-style comparison):", result2
+    print *, "Case 3 (mixed comparison):", result3
+end program test_operator_precedence
+--- program: intrinsic subroutine calls ok
+program issue_2639_intrinsic_subroutine_calls_ok
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+
+    real(dp) :: t
+    real(dp) :: r
+    integer :: count
+    integer :: rate
+    integer :: max_count
+
+    call cpu_time(t)
+    call system_clock(count=count, count_rate=rate, count_max=max_count)
+    call random_number(r)
+end program issue_2639_intrinsic_subroutine_calls_ok
+--- program: intrinsics timing
+! Issue #2820: CPU_TIME and SYSTEM_CLOCK intrinsic calls must round-trip.
+program issue_2820_intrinsics_timing
+    implicit none
+    real :: t
+    integer :: n
+
+    call cpu_time(t)
+    call system_clock(n)
+    print *, t, n
+end program issue_2820_intrinsics_timing
+--- program: nested associate local dummy
+program issue_2975_nested_associate_local_dummy
+    implicit none
+    real :: result
+
+    result = evaluate(2.0)
+    if (abs(result - 5.0) > 1.0e-6) error stop 'wrong nested ASSOCIATE result'
+
+contains
+
+    pure function evaluate(value) result(result_value)
+        real, intent(in) :: value
+        real :: result_value
+
+        associate (offset => 1.0)
+            associate (combined => value + offset + 2.0)
+                result_value = combined
+            end associate
+        end associate
+    end function evaluate
+
+end program issue_2975_nested_associate_local_dummy
+--- program: expression assignment
+program test
+    implicit none
+    real :: a = 1.0
+    real :: b = 2.0
+    real :: result
+    result = a * b
+end program test
+--- program: simple assignment
+program test
+    implicit none
+    real :: x
+    x = 42.0
+end program test
+--- program: lazy defaults
+program p
+    implicit none
+    real(8) :: y
+    y = 1.0d0/3.0d0
+    print *, y
+end program p
+--- program: lazy defaults 2
+program p
+    implicit none
+    real :: y
+    y = 1.0d0/3.0d0
+    print *, y
+end program p
+--- program: lazy defaults 6
+program p
+    implicit none
+    real :: v
+    v = 1.0d0/3.0d0
+    call show(v)
+contains
+    subroutine show(x)
+        real, intent(in) :: x
+        print *, x
+    end subroutine show
+end program p
+--- program: lazy monomorph 2
+function twice(x)
+  twice = 2 * x
+end function
+program main
+  print *, twice(2.5)
+end program
+--- program: lazy standard declarations
+program test
+    implicit none
+    integer :: i, j, k
+    real :: x
+    i = 1
+    j = i + 2
+    x = 3.14
+end program test
+--- program: libm extra
+program main
+real :: input, actual
+input = 1.0
+actual = asin(input)
+print *, actual
+end program main
+--- program: literal kind parameter
+program main
+  integer, parameter :: rk = 8
+  print *, 1.0_rk
+end program main
+--- program: literal kind parameter 2
+program main
+  integer, parameter :: sp = 4
+  print *, 1.5_sp
+end program main
+--- program: non integer procedure
+program main
+  real :: x
+  x = 1.5
+  call bump(x)
+  print *, x
+contains
+  subroutine bump(value)
+    real, intent(inout) :: value
+    value = value + 1.0
+  end subroutine bump
+end program main
+--- program: non integer procedure 3
+program main
+  real :: x
+  x = add(1.5, 3.0)
+  print *, x
+contains
+  real function add(a, b)
+    real, intent(in) :: a
+    real, intent(in) :: b
+    add = a + b
+  end function add
+end program main
+--- program: non integer procedure 4
+program main
+  real :: x
+  logical :: enabled
+  x = 1.25
+  enabled = .true.
+  print *, choose(x, enabled)
+contains
+  real function choose(value, flag)
+    real, intent(in) :: value
+    logical, intent(in) :: flag
+    if (flag) then
+      choose = value + 0.75
+    else
+      choose = value
+    end if
+  end function choose
+end program main
+--- program: optional scalar kinds 2
+program main
+  integer :: total
+  double precision :: d
+  real :: r
+  total = 0
+  r = 2.5
+  d = 4.5d0
+  call sub(total, r, d)
+  call sub(total)
+  stop total
+contains
+  subroutine sub(total, x, y)
+    integer, intent(inout) :: total
+    real, optional, intent(in) :: x
+    double precision, optional, intent(in) :: y
+    if (present(x)) then
+      total = total + int(x * 2.0)
+    else
+      total = total + 1
+    end if
+    if (present(y)) then
+      total = total + int(y * 2.0d0)
+    else
+      total = total + 2
+    end if
+  end subroutine sub
+end program main
+--- program: random number
+program main
+  real :: x
+  call random_number(x)
+  if (x < 0.0) then
+    print *, "LOW"
+  else if (x >= 1.0) then
+    print *, "HIGH"
+  else
+    print *, "INRANGE"
+  end if
+end program main
+--- program: random number 2
+program main
+  real :: a, b
+  call random_number(a)
+  call random_number(b)
+  if (a == b) then
+    print *, "SAME"
+  else
+    print *, "DIFFER"
+  end if
+end program main
+--- program: random seed
+program main
+  real :: x
+  call random_seed()
+  call random_number(x)
+  if (x < 0.0) then
+    print *, "LOW"
+  else if (x >= 1.0) then
+    print *, "HIGH"
+  else
+    print *, "INRANGE"
+  end if
+end program main
+--- program: real conversion kind
+program main
+  integer :: i = 3
+  print *, real(i)
+end program main
+--- program: real conversion kind 2
+program main
+  real(8) :: d = 2.5d0
+  print *, real(d)
+end program main
+--- program: real conversion kind 3
+program main
+  integer :: i = 3
+  print *, real(i, 8)
+end program main
+--- program: real inquiry 5
+program main
+  print *, epsilon(1.0)
+end program main
+--- program: real kind expr
+program main
+  use, intrinsic :: iso_fortran_env, only: dp => real64
+  integer :: i
+  real(dp) :: y
+  i = 7
+  y = i / 2.0_dp
+  print *, y
+end program main
+--- program: real kind expr 2
+program main
+  use, intrinsic :: iso_fortran_env, only: dp => real64
+  integer :: i
+  real(dp) :: y
+  i = 7
+  y = real(i, kind=dp)
+  print *, y
+end program main
+--- program: real kind expr 3
+program main
+  use, intrinsic :: iso_fortran_env, only: dp => real64
+  integer :: i
+  real(dp) :: y
+  i = 7
+  y = real(i, 8)
+  print *, y
+end program main
+--- program: real kind expr 4
+program main
+  use, intrinsic :: iso_fortran_env, only: dp => real64
+  integer :: i
+  real(dp) :: y
+  i = 7
+  y = i * 1.0_dp + 3
+  print *, y
+end program main
+--- program: real kind expr 5
+program main
+  integer :: i
+  real :: y
+  i = 7
+  y = i / 2.0
+  print *, y
+end program main
+--- program: real list directed
+program main
+  real(8) :: x
+  x = 0.01d0
+  print *, x
+end program main
+--- program: real list directed 2
+program main
+  real(8) :: x, y, z
+  x = 1.0d0
+  y = 2.5d0
+  z = -3.0d0
+  print *, x, y, z
+end program main
+--- program: real list directed 3
+program main
+  real(8) :: x
+  x = 1.5d10
+  print *, x
+  x = 1.5d-10
+  print *, x
+end program main
+--- program: real list directed 4
+program main
+  real(8) :: x, z
+  z = 0.0d0
+  x = 1.0d0 / z
+  print *, x
+  x = -1.0d0 / z
+  print *, x
+  x = z / z
+  print *, x
+end program main
+--- program: real literal print
+program main
+  print *, 2.5
+end program main
+--- program: real literal print 2
+program main
+  print *, 2.5d0
+end program main
+--- program: real loop accumulation
+program main
+  real(8) :: s
+  integer :: i
+  s = 0.0d0
+  do i = 1, 5
+    s = s + real(i, 8)
+  end do
+  print *, s
+end program main
+--- program: real loop accumulation 2
+program main
+  real(4) :: s
+  integer :: i
+  s = 0.0
+  do i = 1, 5
+    s = s + real(i, 4)
+  end do
+  print *, s
+end program main
+--- program: real loop accumulation 3
+program main
+  real(8) :: s
+  integer :: i
+  integer :: j
+  s = 0.0d0
+  do i = 1, 3
+    do j = 1, 2
+      s = s + real(i, 8)
+    end do
+  end do
+  print *, s
+end program main
+--- program: real pow
+program main
+real :: x
+x = 2.0 ** 3.0
+print *, x
+end program main
+--- program: real pow 2
+program main
+real :: x
+x = 4.0 ** 0.5
+print *, x
+end program main
+--- program: real pow 3
+program main
+real :: b
+real :: e
+real :: x
+b = 3.0
+e = 2.0
+x = b ** e
+print *, x
+end program main
+--- program: real to integer literal 3
+program main
+  integer :: x
+  x = int(1.0D0)
+  if (x /= 1) error stop
+  print *, x
+end program main
+--- program: real to integer literal 4
+program main
+  integer :: x
+  x = int(5.6_8)
+  if (x /= 5) error stop
+  print *, x
+end program main
+--- program: real to integer literal 6
+program main
+  real :: r
+  r = real(b'01101')
+  print *, r
+end program main
+--- program: real variable
+program main
+  real :: x
+  real :: y
+  x = 2.0
+  y = x + 1.5
+  print *, y
+end program main
+--- program: real variable 2
+program main
+  real :: x
+  x = sign(2.5, -4.0)
+  print *, x
+end program main
+--- program: reject const 01 11
+program main
+  print *, real(huge(1.0_4), 4)
+end program main
+--- program: save attribute 4
+subroutine acc()
+  real, save :: s = 1.5
+  s = s + 0.5
+  print *, s
+end subroutine acc
+program main
+  call acc()
+  call acc()
+end program main
+--- program: scalar expression
+program main
+  real :: a
+  real(8) :: x
+  a = 0.5
+  x = 0.5d0 + 1.0d-9
+  if (x > a) then
+    stop 3
+  else
+    stop 7
+  end if
+end program main
+--- program: scalar expression 2
+program main
+  real(8) :: x
+  x = 0.1d0
+  print *, 2.0*x
+end program main
+--- program: scalar expression 3
+program main
+  real(8) :: x
+  x = 2.0d0
+  print *, sqrt(sqrt(x*1.0))
+end program main
+--- program: scalar expression 4
+program main
+  real(8) :: x
+  real :: r
+  x = 0.1d0
+  r = real(x, kind=4)
+  print *, r
+end program main
+--- program: scalar expression 5
+program main
+  real :: a
+  real :: b
+  a = 1.0
+  b = 3.0
+  print *, a/b
+end program main
+--- program: scalar expression 6
+program main
+  integer :: n
+  real(8) :: x
+  n = 1
+  x = 1.0d0 + 1.0d-12
+  if (x > n) then
+    stop 3
+  else
+    stop 7
+  end if
+end program main
+--- program: scope resolution 3
+program main
+  implicit none
+  integer, parameter :: dp = 4
+  print *, value()
+contains
+  real(dp) function value()
+    value = 1.5_dp
+  end function value
+end program main
+--- program: scope resolution 4
+program main
+  implicit none
+  integer, parameter :: dp = 4
+  print *, value()
+contains
+  function value() result(r)
+    real(dp) :: r
+    r = 1.5_dp
+  end function value
+end program main
+--- program: trailing comments
+program test_trailing_comments
+    implicit none ! This is the implicit none statement
+    integer :: x ! Variable declaration for x
+    real :: y ! Variable declaration for y
+    x = 1 ! Assign one to x
+    y = 2.0 ! Assign two to y
+    print *, x, y ! Print both variables
+end program test_trailing_comments
+--- program: transfer
+program main
+  implicit none
+  integer :: x
+  x = 21432
+  print *, transfer(x, 1.0)
+end program main
+--- program: transfer 2
+program main
+  implicit none
+  real :: r
+  integer :: i
+  r = 1.0
+  i = transfer(r, i)
+  print *, i
+end program main
+--- program: transfer 3
+program main
+  implicit none
+  real(8) :: d
+  integer(8) :: n
+  d = 1.0d0
+  n = transfer(d, n)
+  print *, n
+end program main
+--- program: undefined source oracles 2
+program if_inside_do
+  implicit none
+  real :: x
+  integer :: i, j, n
+  n = 3
+  do i = 1, n
+    x = real(i) * 0.11
+    print*, "x =", x
+    if (x > 0.3) print*, "x larger than 0.3"
+    if (x > 0.2) then
+      if (x > 0.1) print*, "nested inline if"
+      print*, "x larger than 0.2"
+    end if
+    do j = 1, 2
+      if (j == 1) print*, "nested iteration", j
+    end do
+  end do
+end program if_inside_do
+--- program: unsupported expression node
+program main
+    implicit none
+    integer :: i
+    i = int((1.0, 2.0))
+    print *, i
+end program main
+--- program: unsupported kind rejection
+program main
+  real(16) :: x
+  x = 1.0_16
+  stop 7
+end program main
