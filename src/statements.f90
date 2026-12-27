@@ -898,7 +898,12 @@ contains
       end do
     case (r_namelist_stmt)
       do while (child > 0)
-        if (node(child)%kind == r_namelist_group_object) call find_named((node(child)%child))
+        if (node(child)%kind == r_namelist_group_object) then
+          call find_named((node(child)%child))
+        else
+          node(child)%symbol = find((token(node(child)%token)%value))
+          node(n)%symbol = node(child)%symbol        ! nodes of attempts that did not fit have none
+        end if
         child = node(child)%next
       end do
     case (r_stmt_function_stmt)
@@ -912,6 +917,7 @@ contains
     call new_node(e_name, (node(n)%token), name)
     call find_types(name)
     node(n)%symbol = node(name)%symbol
+    node(n)%child = name
   end subroutine find_named
 
   subroutine find_data(set)                          ! a, b / 1, 2*3 /
