@@ -5,7 +5,7 @@ module messages
   use fortran_tokens, only: source_text, token, tokens, statement, statement_of, is_gap, gap_name, gap_checked
   implicit none
   private
-  public :: find_file, is_same_file, note
+  public :: find_file, is_same_file, note, advise
   public :: reject, reject_name, reject_place, reject_end, complain, limit, is_limited, is_extended, is_repeated, first_action, &
     last_action
 
@@ -75,6 +75,12 @@ contains
     character(len=*), intent(in) :: reason
     call write_message(t, reason, 'v')
   end subroutine note
+
+  subroutine advise(t, reason)                       ! no mistake, but better changed. Goes on
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    call write_message(t, reason, 'u')
+  end subroutine advise
 
   subroutine write_message(t, reason, kind)
     integer, intent(in) :: t
