@@ -3,7 +3,7 @@ module buffers
   use, intrinsic :: iso_fortran_env, only: int64
   implicit none
   private
-  public :: buffer, open_buffer, put_byte_to, put_text, put_decimal, put_hexadecimal, put_buffer
+  public :: buffer, open_buffer, put_byte_to, put_text, put_decimal, put_hexadecimal, put_buffer, put_part
 
   type :: buffer
     character(len=1), allocatable :: c(:)
@@ -83,12 +83,20 @@ contains
   subroutine put_buffer(b, more)
     type(buffer), intent(inout) :: b
     type(buffer), intent(in) :: more
-    integer :: i
-    call need_room(b, more%length)
-    do i = 1, more%length
-      b%c(b%length + i) = more%c(i)
-    end do
-    b%length = b%length + more%length
+    call put_part(b, more, 1, more%length)
   end subroutine put_buffer
+
+  subroutine put_part(b, more, first, last)          ! these characters of the other one
+    type(buffer), intent(inout) :: b
+    type(buffer), intent(in) :: more
+    integer, intent(in) :: first, last
+    integer :: i, before
+    call need_room(b, last - first + 1)
+    before = b%length + 1 - first
+    do i = first, last
+      b%c(before + i) = more%c(i)
+    end do
+    b%length = before + last
+  end subroutine put_part
 
 end module buffers

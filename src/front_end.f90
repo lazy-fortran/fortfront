@@ -28,7 +28,7 @@ contains
     call open_buffer(source_text, 1000000)
     call forget_places()
     call get_byte(byte)
-    do while (byte >= 0)
+    do while (byte > 0)                              ! behind a byte 0 stands something else than Fortran
       call put_byte_to(source_text, byte)
       call get_byte(byte)
     end do
