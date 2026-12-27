@@ -63,6 +63,14 @@ program p
   integer :: i
   logical :: i
 end program p
+--- invalid 3: its type is declared twice
+module m
+contains
+  integer function f() result(r)
+    integer :: r
+    r = 1
+  end function f
+end module m
 --- invalid 4: text to a number
 program p
   implicit none

@@ -1424,7 +1424,7 @@ contains
   subroutine set_result_type(n, result)
     integer, intent(in) :: n, result
     integer :: type
-    if (symbol(result)%type /= 0 .or. symbol(result)%is_procedure) call reject(symbol(result)%token, 'declared twice')
+    if (symbol(result)%type /= 0 .or. symbol(result)%is_procedure) call reject(symbol(result)%token, 'its type is declared twice')
     call find_type(n, type)
     symbol(result)%type = type
   end subroutine set_result_type
