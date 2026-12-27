@@ -17,7 +17,8 @@ module intrinsics
             i_repeat, i_reduce, i_cshift, i_eoshift, i_storage, i_real, i_selected_char, i_popcnt, i_leadz, i_trailz, i_sign, &
             i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_bessel, i_next, i_trim, i_nint, i_floor, i_ceiling, i_c_sizeof, &
             i_dim, &
-            i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function
+            i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function, &
+            i_minexponent, i_maxexponent, i_radix
   public :: enter_extensions, x_double_complex
   public :: x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, x_double, x_complex, x_part, x_absolute, &
             x_special, x_derived, x_round, x_text, x_real_first
@@ -37,7 +38,8 @@ module intrinsics
   integer, parameter :: i_ibset = 61, i_ibclr = 62, i_btest = 63, i_merge = 64, i_logical = 65, i_bessel = 66, i_next = 67, &
                         i_trim = 68, i_nint = 69, i_floor = 70, i_ceiling = 71, i_c_sizeof = 72, i_dim = 73, i_new_line = 74, &
                         i_iachar = 75, i_maxval = 76, i_minval = 77, i_sum = 78, i_product = 79, i_count = 80, i_any = 81, &
-                        i_all = 82, i_max_real = 83, i_c_function = 84
+                        i_all = 82, i_max_real = 83, i_c_function = 84, i_minexponent = 85, &
+                        i_maxexponent = 86, i_radix = 87
   integer, parameter :: other = 0                    ! gets the next number
   integer, parameter :: intrinsic_limit = 500
 
@@ -83,6 +85,7 @@ module intrinsics
   integer :: arguments
   integer :: t_team
   integer :: module_type                             ! result of x_derived
+  integer :: last_value                              ! of a constant of this type
 
 contains
 
@@ -413,13 +416,13 @@ contains
     call add('is_iostat_eor', other, c_elemental, x_logical, 'i:i')
     call add('kind', i_kind, c_inquiry, x_integer, 'x:.')
     call add('lbound', i_lbound, c_special, x_integer, 'array:. dim?i= kind?i=')
-    call add('maxexponent', other, c_inquiry, x_integer, 'x:r')
-    call add('minexponent', other, c_inquiry, x_integer, 'x:r')
+    call add('maxexponent', i_maxexponent, c_inquiry, x_integer, 'x:r')
+    call add('minexponent', i_minexponent, c_inquiry, x_integer, 'x:r')
     call add('null', i_null, c_special, x_special, 'mold?.')
     call add('out_of_range', other, c_elemental, x_logical, 'x:ir mold:ir round?l=')
     call add('precision', i_precision, c_inquiry, x_integer, 'x:rc')
     call add('present', i_present, c_inquiry, x_logical, 'a:.')
-    call add('radix', other, c_inquiry, x_integer, 'x:ir')
+    call add('radix', i_radix, c_inquiry, x_integer, 'x:ir')
     call add('range', i_range, c_inquiry, x_integer, 'x:irc')
     call add('rank', i_rank, c_inquiry, x_integer, 'a:.')
     call add('same_type_as', other, c_inquiry, x_logical, 'a:e b:e')
@@ -621,17 +624,26 @@ contains
     call enter(n, s_type, 0, s)
     call get_type(b_derived, 0, 0, s, module_type)
     symbol(s)%type = module_type
+    last_value = 0
     call open_scope(s)
     call leave_scope()
   end subroutine add_type
 
-  subroutine add_value(name)                         ! a constant of the last type
+  subroutine add_value(name)                         ! a constant of the last type, which gets the next number
+    character(len=*), intent(in) :: name
+    last_value = last_value + 1
+    call add_same(name)
+  end subroutine add_value
+
+  subroutine add_same(name)                          ! another name for the last value
     character(len=*), intent(in) :: name
     integer :: n, s
     call enter_text(spelling, name, n)
     call enter(n, s_constant, 0, s)
     symbol(s)%type = module_type
-  end subroutine add_value
+    symbol(s)%value = last_value
+    symbol(s)%is_known = .true.
+  end subroutine add_same
 
   subroutine enter_c_binding()                       ! 18.2
     call open_module('iso_c_binding')
@@ -675,10 +687,10 @@ contains
     call add_character('c_horizontal_tab', 9)
     call add_character('c_vertical_tab', 11)
     call add_type('c_funptr')
-    call add_value('c_null_funptr')
+    call add_same('c_null_funptr')
     call add('c_funloc', i_c_function, c_inquiry, x_derived, 'x:p')
     call add_type('c_ptr')
-    call add_value('c_null_ptr')
+    call add_same('c_null_ptr')
     call add('c_loc', other, c_inquiry, x_derived, 'x:.')
     call add('c_associated', other, c_inquiry, x_logical, 'c_ptr_1:e= c_ptr_2?e=')
     call add('c_f_pointer', other, c_subroutine, x_nothing, 'cptr:e= fptr:. shape?i1 lower?i1')
@@ -747,6 +759,8 @@ contains
       symbol(s)%type = module_type
       symbol(s)%rank = 1
       symbol(s)%elements = 7 - 2*item
+      symbol(s)%value = 10302                        ! overflow, divide by zero, invalid, the first one last
+      if (item == 1) symbol(s)%value = 504010302
     end do
     call add('ieee_get_flag', other, c_subroutine, x_nothing, 'flag:e flag_value:l')
     call add('ieee_get_halting_mode', other, c_subroutine, x_nothing, 'flag:e halting:l')
@@ -769,11 +783,13 @@ contains
     call enter(n, s_generic, 0, generic)
   end subroutine add_comparison
 
-  subroutine add_compared(generic)                   ! two values of the last type
+  subroutine add_compared(generic, value)            ! two values of the last type. value: 1 if it is true for different ones
     integer, intent(in) :: generic
+    integer(int64), intent(in) :: value
     integer :: procedure, a, n, i
     call enter_at(current_scope, 0, s_function, 0, procedure)
     symbol(procedure)%type = t_logical
+    symbol(procedure)%value = value
     symbol(procedure)%arguments = 2
     symbol(procedure)%is_elemental = .true.
     symbol(procedure)%is_pure = .true.
@@ -795,8 +811,8 @@ contains
     call add_comparison('.==.', equal)
     call add_comparison('./=.', different)
     call add_type('ieee_round_type')
-    call add_compared(equal)
-    call add_compared(different)
+    call add_compared(equal, 0_int64)
+    call add_compared(different, 1_int64)
     call add_value('ieee_nearest')
     call add_value('ieee_to_zero')
     call add_value('ieee_up')
@@ -809,18 +825,18 @@ contains
     call add('ieee_set_underflow_mode', other, c_subroutine, x_nothing, 'gradual:l=')
     call add('ieee_support_rounding', other, c_inquiry, x_logical, 'round_value:e= x?r')
     call add_type('ieee_class_type')
-    call add_compared(equal)
-    call add_compared(different)
+    call add_compared(equal, 0_int64)
+    call add_compared(different, 1_int64)
     call add_value('ieee_signaling_nan')
     call add_value('ieee_quiet_nan')
     call add_value('ieee_negative_inf')
     call add_value('ieee_negative_normal')
     call add_value('ieee_negative_denormal')
-    call add_value('ieee_negative_subnormal')
+    call add_same('ieee_negative_subnormal')
     call add_value('ieee_negative_zero')
     call add_value('ieee_positive_zero')
     call add_value('ieee_positive_denormal')
-    call add_value('ieee_positive_subnormal')
+    call add_same('ieee_positive_subnormal')
     call add_value('ieee_positive_normal')
     call add_value('ieee_positive_inf')
     call add_value('ieee_other_value')
