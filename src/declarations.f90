@@ -15,7 +15,8 @@ module declarations
                           r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt, r_intrinsic_stmt, &
                           r_common_stmt, r_enum_def, r_enumeration_type_def, r_namelist_stmt, r_generic_stmt, r_entry_stmt, &
                           r_include_stmt, r_data_stmt, r_equivalence_stmt, r_format_stmt, r_execution_part, r_assignment_stmt, &
-                          r_implicit_none_spec, r_letter_spec, r_intrinsic_type_spec, r_coarray_spec, r_array_spec, &
+                          r_implicit_none_spec, r_letter_spec, r_intrinsic_type_spec, r_coarray_spec, r_upper_cobound, &
+                              r_array_spec, &
                           r_assumed_size_spec, r_implied_shape_spec, r_assumed_implied_spec, r_assumed_rank_spec, &
                           r_deferred_shape_spec, r_common_block_object, r_namelist_group_object, r_attr_spec, &
                           r_component_attr_spec, r_access_spec, r_language_binding_spec, r_rank_clause, r_entity_decl, &
@@ -33,7 +34,7 @@ module declarations
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              can_convert, set_usual_type, is_declaring, found_length
+                              pend_target, can_convert, set_usual_type, is_declaring, found_length
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
                      change_length, current_scope, enter, enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
@@ -442,20 +443,39 @@ contains
     if (owner > 0) answer = is_procedure_kind(owner)
   end function can_become_dummy
 
-  subroutine find_coshape(s, n)
+  subroutine find_coshape(s, n)                      ! n: the declaration or attribute with [2:4, 0:*] or [:, :]
     integer, intent(in) :: s, n
-    integer :: child
     symbol(s)%corank = 0
-    child = node(n)%child
-    if (child > 0) then
-      if (node(child)%kind == r_coarray_spec) child = node(child)%child
-    end if
-    do while (child > 0)
-      symbol(s)%corank = symbol(s)%corank + 1
-      child = node(child)%next
-    end do
+    symbol(s)%cobounds = 0
+    call read_coshape(s, n)
     if (symbol(s)%corank == 0) symbol(s)%corank = 1
   end subroutine find_coshape
+
+  recursive subroutine read_coshape(s, n)
+    integer, intent(in) :: s, n
+    integer :: child, bound
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_coarray_spec) call read_coshape(s, child)
+      if (node(child)%kind == r_deferred_coshape_spec) symbol(s)%corank = symbol(s)%corank + 1
+      if (node(child)%kind == r_explicit_coshape_spec) then
+        symbol(s)%cobounds = child
+        symbol(s)%corank = 1
+        bound = node(child)%child
+        do while (bound > 0)
+          if (node(bound)%kind == r_upper_cobound) symbol(s)%corank = symbol(s)%corank + 1
+          if (names_are_known(node(bound)%child)) then
+            call find_types((node(bound)%child))
+            call need_scalar((node(bound)%child), b_integer)
+          else
+            call pend((node(bound)%child))
+          end if
+          bound = node(bound)%next
+        end do
+      end if
+      child = node(child)%next
+    end do
+  end subroutine read_coshape
 
   subroutine set_attributes(n)                       ! target :: a, b(3)
     integer, intent(in) :: n
@@ -537,6 +557,7 @@ contains
       if (node(child)%kind == r_common_block_object) then
         name = node(child)%child
         call get_name(name, s)
+        node(name)%symbol = s
         if (symbol(s)%argument > 0) call reject(node(name)%token, 'a dummy argument')
         symbol(s)%is_saved = .true.
         if (node(name)%next > 0) call find_shape((node(name)%next), s)
@@ -638,8 +659,7 @@ contains
       case (r_initialization, r_component_initialization)
         start = child
       case (r_coarray_spec, r_explicit_coshape_spec, r_deferred_coshape_spec)
-        if (symbol(s)%corank == 0) call find_coshape(s, n)
-        symbol(s)%corank = 1
+        call find_coshape(s, n)
       case default
         call reject(node(child)%token, 'not supported in a declaration')
       end select
@@ -859,7 +879,10 @@ contains
     integer, intent(in) :: s, n
     symbol(s)%start = n
     if (.not. symbol(s)%is_pointer) call reject(node(n)%token, 'no pointer')
-    if (.not. names_are_known(n)) return
+    if (.not. names_are_known(n)) then
+      call pend_target(n)
+      return
+    end if
     call find_actual(n)
     if (types(node(n)%type)%base == b_nothing .or. is_unknown(n)) return
     if (symbol(s)%is_procedure .neqv. types(node(n)%type)%base == b_procedure) call reject(node(n)%token, 'the target does not fit')
@@ -1201,6 +1224,8 @@ contains
         symbol(s)%is_procedure = .true.
         call add_attributes(s, attributes)
         if (attributes%access > 0) call set_entry_access(symbol(s)%name, attributes%access)
+        if (symbol(s)%kind == s_variable .and. (is_saved_unit() .or. name /= child .and. node(name)%next > 0)) &
+          symbol(s)%is_saved = .true.
         if (name /= child .and. node(name)%next > 0) call find_start(s, (node(node(name)%next)%child), .true.)
       case (r_language_binding_spec)
       case (0)

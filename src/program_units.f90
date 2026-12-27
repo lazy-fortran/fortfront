@@ -11,7 +11,8 @@ module program_units
   use symbols, only: forget_names, forget_procedure, last_entry
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
-  use intrinsics, only: enter_intrinsics, enter_extensions
+  use gnu_procedures, only: enter_gnu_procedures
+  use intrinsics, only: enter_intrinsics
   use references, only: open_references
   use expression_types, only: open_expression_types, find_pending
   use constraints, only: check_symbols
@@ -55,7 +56,7 @@ contains
     last_action = 0
     call open_scope(0)
     call enter_intrinsics()
-    if (is_extended) call enter_extensions()
+    if (is_extended) call enter_gnu_procedures()
     call open_scope(0)                               ! names of the program can be those of intrinsic procedures
     global_scope = current_scope
     file_entries = last_entry()

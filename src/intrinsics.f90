@@ -4,7 +4,7 @@ module intrinsics
   use fortran_tokens, only: spelling
   use names, only: enter_name, enter_text
   use symbols, only: b_derived, b_any, get_type, enter, symbol, s_intrinsic, s_module, s_constant, s_type, t_integer, &
-                     t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, s_unknown, t_unknown, &
+                     t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, find_in, &
                      s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
   implicit none
   private
@@ -18,8 +18,8 @@ module intrinsics
             i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_bessel, i_next, i_trim, i_nint, i_floor, i_ceiling, i_c_sizeof, &
             i_dim, &
             i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function, &
-            i_minexponent, i_maxexponent, i_radix
-  public :: enter_extensions, x_double_complex
+            i_minexponent, i_maxexponent, i_radix, i_lcobound, i_ucobound, i_coshape, i_this_image, i_no_images, i_image_index
+  public :: add, add_statement, other, x_double_complex, x_long
   public :: x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, x_double, x_complex, x_part, x_absolute, &
             x_special, x_derived, x_round, x_text, x_real_first
   public :: c_elemental, c_inquiry, c_reduction, c_special, c_subroutine, c_impure
@@ -39,7 +39,8 @@ module intrinsics
                         i_trim = 68, i_nint = 69, i_floor = 70, i_ceiling = 71, i_c_sizeof = 72, i_dim = 73, i_new_line = 74, &
                         i_iachar = 75, i_maxval = 76, i_minval = 77, i_sum = 78, i_product = 79, i_count = 80, i_any = 81, &
                         i_all = 82, i_max_real = 83, i_c_function = 84, i_minexponent = 85, &
-                        i_maxexponent = 86, i_radix = 87
+                        i_maxexponent = 86, i_radix = 87, i_lcobound = 88, i_ucobound = 89, i_coshape = 90, &
+                        i_this_image = 91, i_no_images = 92, i_image_index = 93
   integer, parameter :: other = 0                    ! gets the next number
   integer, parameter :: intrinsic_limit = 500
 
@@ -56,6 +57,7 @@ module intrinsics
   integer, parameter :: x_real_first = 16            ! real of the default kind or of a complex argument
 
   integer, parameter :: x_double_complex = 17
+  integer, parameter :: x_long = 18                  ! integer(int64)
 
   integer, parameter :: c_elemental = 1              ! works on each element
   integer, parameter :: c_inquiry = 2                ! one value about an argument
@@ -112,51 +114,22 @@ contains
     call enter_ieee()
   end subroutine enter_intrinsics
 
-  subroutine enter_extensions()                      ! of the dialect gnu, into the current scope
-    module_type = 0
-    call add('dcmplx', other, c_elemental, x_double_complex, 'x:irc y?ir')
-    call add('dconjg', other, c_elemental, x_first, 'z:c')
-    call add('dfloat', other, c_elemental, x_double, 'a:i')
-    call add('dreal', other, c_elemental, x_double, 'a:c')
-    call add('dimag', other, c_elemental, x_double, 'z:c')
-    call add('imag', other, c_elemental, x_part, 'z:c')
-    call add('imagpart', other, c_elemental, x_part, 'z:c')
-    call add('realpart', other, c_elemental, x_part, 'z:c')
-    call add('isnan', other, c_elemental, x_logical, 'x:r')
-    call add('sizeof', i_c_sizeof, c_inquiry, x_integer, 'x:.')
-    call add('and', other, c_elemental, x_first, 'i:il j:t')
-    call add('or', other, c_elemental, x_first, 'i:il j:t')
-    call add('xor', other, c_elemental, x_first, 'i:il j:t')
-    call add('lshift', other, c_elemental, x_first, 'i:i shift:i')
-    call add('rshift', other, c_elemental, x_first, 'i:i shift:i')
-    call add_open('etime')
-    call add_open('second')
-    call add_open('fdate')
-    call add_open('time')
-    call add_open('time8')
-    call add_open('iargc')
-    call add_open('getarg')
-    call add_open('getenv')
-    call add_open('system')
-    call add_open('exit')
-    call add_open('abort')
-    call add_open('flush')
-    call add_open('getcwd')
-    call add_open('chdir')
-    call add_open('getpid')
-    call add_open('hostnm')
-    call add_open('sleep')
-    call add_open('rename')
-    call add_open('unlink')
-  end subroutine enter_extensions
-
-  subroutine add_open(name)                          ! a function and a subroutine, with arguments that nothing describes
-    character(len=*), intent(in) :: name
-    integer :: n, s
+  ! A procedure of the dialect gnu that is called with call. A function with the same name is another one: it is found by the
+  ! name, and its result is this one, which gets a name of its own
+  subroutine add_statement(name, own_name, list)
+    character(len=*), intent(in) :: name, own_name, list
+    integer :: n, e, s
     call enter_text(spelling, name, n)
-    call enter(n, s_unknown, 0, s)
-    symbol(s)%type = t_unknown
-  end subroutine add_open
+    e = find_in(current_scope, n)
+    if (e == 0) then
+      call add(name, other, c_impure, x_nothing, list)
+      return
+    end if
+    call add(own_name, other, c_impure, x_nothing, list)
+    call enter_text(spelling, own_name, n)
+    s = find_in(current_scope, n)
+    symbol(entry(e)%symbol)%result = entry(s)%symbol
+  end subroutine add_statement
 
   ! Arguments: name, ? if it can be missing, letters of the types: i r c l h (character) e (derived) b (z'ff') p (procedure) . (all)
   ! t (that of the first argument). = one value, * array, 1 with one dimension. + the last argument can be repeated
@@ -472,17 +445,17 @@ contains
     call add('co_reduce', other, c_subroutine, x_nothing, 'a:. operation:p result_image?i= stat?i= errmsg?h=')
     call add('co_sum', other, c_subroutine, x_nothing, 'a:irc result_image?i= stat?i= errmsg?h=')
     call add('event_query', other, c_subroutine, x_nothing, 'event:e= count:i= stat?i=')
-    call add('coshape', i_shape, c_special, x_integer, 'coarray:. kind?i=')
-    call add('failed_images', i_shape, c_special, x_integer, 'team?e= kind?i=')
-    call add('stopped_images', i_shape, c_special, x_integer, 'team?e= kind?i=')
+    call add('coshape', i_coshape, c_special, x_integer, 'coarray:. kind?i=')
+    call add('failed_images', i_no_images, c_special, x_integer, 'team?e= kind?i=')
+    call add('stopped_images', i_no_images, c_special, x_integer, 'team?e= kind?i=')
     call add('get_team', i_null, c_special, x_special, 'level?i=')
-    call add('image_index', other, c_inquiry, x_integer, 'coarray:. sub:i1 team?ei=')
+    call add('image_index', i_image_index, c_inquiry, x_integer, 'coarray:. sub:i1 team?ei=')
     call add('image_status', other, c_elemental, x_integer, 'image:i team?e=')
-    call add('lcobound', i_lbound, c_special, x_integer, 'coarray:. dim?i= kind?i=')
-    call add('ucobound', i_ubound, c_special, x_integer, 'coarray:. dim?i= kind?i=')
+    call add('lcobound', i_lcobound, c_special, x_integer, 'coarray:. dim?i= kind?i=')
+    call add('ucobound', i_ucobound, c_special, x_integer, 'coarray:. dim?i= kind?i=')
     call add('num_images', other, c_inquiry, x_integer, 'team?ei=')
     call add('team_number', other, c_inquiry, x_integer, 'team?e=')
-    call add('this_image', i_lbound, c_special, x_integer, 'coarray?. dim?i= team?e=')
+    call add('this_image', i_this_image, c_special, x_integer, 'coarray?. dim?i= team?e=')
   end subroutine enter_images
 
   subroutine enter_old_names()                       ! for one type each (16.8)

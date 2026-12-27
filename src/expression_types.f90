@@ -27,9 +27,10 @@ module expression_types
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, want_scalar, want_array, want_vector, i_index, i_achar, &
-                        i_ichar, i_size, i_allocated, i_move_alloc, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
+                        i_ichar, i_size, i_allocated, i_move_alloc, i_lcobound, i_ucobound, i_coshape, i_this_image, &
+                            i_no_images, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
                         i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
-                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex
+                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long
   use constant_values, only: get_integer, text_length, find_value, is_constant_expression
   use array_sizes, only: count_elements, part, is_control
   use references, only: operator_name, find_component, interface_of, choose_specific, check_arguments, types_fit, same_types, &
@@ -37,7 +38,8 @@ module expression_types
                         concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
   implicit none
   private
-  public :: open_expression_types, find_types, find_actual, find_call, find_object, get_constant, need_type, need_scalar, &
+  public :: open_expression_types, find_types, find_actual, pend_target, find_call, find_object, get_constant, need_type, &
+               need_scalar, &
             check_counts, find_type, find_length, find_operator, find_items, list_components, &
             is_component_of, names_are_known, pend, find_pending, can_convert, set_index, &
             set_usual_type, is_declaring, found_length
@@ -230,7 +232,12 @@ contains
     pending_scope(pendings) = current_scope
   end subroutine pend
 
-  subroutine find_pending()                          ! integers in scopes within the current one
+  subroutine pend_target(n)                          ! of a pointer: a procedure or variable that is declared later
+    integer, intent(in) :: n
+    call pend(-n)
+  end subroutine pend_target
+
+  subroutine find_pending()                          ! integers and targets in scopes within the current one
     integer :: i, n, place
     is_declaring = .false.
     i = 1
@@ -238,8 +245,12 @@ contains
       n = pending(i)
       place = current_scope
       call visit_scope(pending_scope(i), place)
-      call find_types(n)
-      call need_scalar(n, b_integer)
+      if (n < 0) then
+        call find_actual(-n)
+      else
+        call find_types(n)
+        call need_scalar(n, b_integer)
+      end if
       do while (current_scope /= place)
         call leave_scope()
       end do
@@ -1168,6 +1179,8 @@ contains
     if (symbol(s)%kind == s_variable .and. is_statement .and. .not. symbol(s)%is_procedure .and. symbol(s)%argument > 0 .and. &
         symbol(s)%is_undeclared) call make_subroutine(s)
     if (symbol(s)%kind == s_intrinsic) then
+      if (is_statement .and. symbol(s)%result > 0) s = symbol(s)%result
+      node(a)%symbol = s
       is_misused = is_statement
       if (intrinsic(int(symbol(s)%value))%result == x_nothing) is_misused = .not. is_statement
       if (is_misused .and. sees_unknown()) then      ! perhaps another procedure
@@ -1485,6 +1498,8 @@ contains
     case (x_integer, x_kind)
       call get_kind_of(b_integer, 4, kind, type)
       if (number == i_c_sizeof) call get_type(b_integer, 8, 0, 0, type)
+    case (x_long)
+      call get_type(b_integer, 8, 0, 0, type)
     case (x_real)
       call get_kind_of(b_real, 4, kind, type)
     case (x_real_first)
@@ -1512,7 +1527,7 @@ contains
       call get_kind_of(b_logical, 4, kind, type)
     case (x_text)
       kind = 1
-      if (first > 0) kind = types(type)%kind
+      if (first > 0 .and. types(max(type, 1))%base == b_character) kind = types(type)%kind
       call get_type(b_character, kind, l_unknown, 0, type)
     case (x_derived)
       type = symbol(s)%type
@@ -1602,14 +1617,10 @@ contains
     end do
     rank = first
     select case (intrinsic(number)%rule)
-    case (i_shape)
+    case (i_shape, i_coshape, i_no_images)
       rank = 1
-    case (i_lbound, i_ubound)
-      if (first == 0 .and. slot(1) > 0) then
-        rank = 1                                     ! cobounds, this_image
-      else
-        rank = 1
-      end if
+    case (i_lbound, i_ubound, i_lcobound, i_ucobound, i_this_image)
+      rank = 1
       if (dim > 0 .or. slot(1) == 0) rank = 0
       if (slot(1) > 0) then
         if (node(slot(1))%type == t_team) rank = 0

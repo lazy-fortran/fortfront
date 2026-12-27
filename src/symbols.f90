@@ -91,6 +91,7 @@ module symbols
     integer :: bounds                                ! node with a dimension per child, 0: none
     integer :: length                                ! node of the length of a text, if it is not constant. 0: none
     integer :: corank
+    integer :: cobounds                              ! node explicit-coshape-spec, 0: none or deferred
     integer :: pass                                  ! name of the argument that gets the object, 0: the first
     integer :: target                                ! name of the interface or of the procedure of a binding, 0: none
     integer :: parent                                ! symbol of the type that is extended, 0: none
@@ -420,6 +421,7 @@ contains
     symbol(s)%bounds = 0
     symbol(s)%length = 0
     symbol(s)%corank = 0
+    symbol(s)%cobounds = 0
     symbol(s)%pass = 0
     symbol(s)%target = 0
     symbol(s)%parent = 0

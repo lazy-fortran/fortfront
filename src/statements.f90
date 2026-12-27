@@ -5,8 +5,9 @@ module statements_meaning
   use names, only: enter_text
   use messages, only: reject, reject_end, is_extended, last_action
   use tree, only: node, nodes, new_node, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, e_alternate, &
+               e_unary, &
                   e_element, e_part, e_substring, e_implied_do
-  use expressions, only: read_expression
+  use expressions, only: read_expression, is_symbol
   use rule_numbers, only: r_select_type_stmt, r_select_rank_stmt, r_label_do_stmt, r_block, r_execution_part, &
                           r_specification_part, r_block_specification_part, r_goto_stmt, r_computed_goto_stmt, &
                           r_forall_construct, r_where_construct, r_forall_stmt, r_if_construct, r_case_construct, &
@@ -928,11 +929,31 @@ contains
           call check_data_object(item)
         end if
       else
+        item = node(n)%child
+        do while (item > 0)
+          call find_sign(item)
+          item = node(item)%next
+        end do
         call find_parts(n)
       end if
       n = node(n)%next
     end do
   end subroutine find_data
+
+  subroutine find_sign(n)                            ! -1: a value with a sign becomes an expression
+    integer, intent(in) :: n
+    integer :: at, value, unary
+    at = node(n)%token
+    value = node(n)%child
+    if (value == 0) return
+    if (.not. is_symbol(at, '-', ' ') .and. .not. is_symbol(at, '+', ' ')) return
+    if (node(value)%token == at) return
+    call new_node(e_unary, at, unary)
+    node(unary)%child = value
+    node(unary)%last = node(n)%last
+    node(n)%child = unary
+    node(n)%last = unary
+  end subroutine find_sign
 
   subroutine check_data_object(n)                    ! a, a(1), a%b(2)
     integer, intent(in) :: n
