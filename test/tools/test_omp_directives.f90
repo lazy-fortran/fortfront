@@ -16,6 +16,8 @@ program test_omp_directives
   call expect('!$ompx parallel'//NL//'! !$omp parallel'//NL//'print *, "'//'&'//NL//'  &!$omp parallel"'//NL, '')
   call expect('!$omp barrier'//NL//'!$omp'//NL//'!$omp atomic'//NL//'x = x + 1'//NL, '[1: barrier][1: atomic]')
   call expect('!$omp parallel &'//NL//'x = 1'//NL, '[1: parallel]')
+  call expect(achar(9)//'!$omp do &'//NL//'#if 1'//NL//NL//'! a comment'//NL//' !$omp private(i)'//NL//'x = 1'//NL, &
+    '[1: do private ( i )]')
   if (failures > 0) error stop 1
   print '(a)', 'directives of OpenMP: all right'
 
