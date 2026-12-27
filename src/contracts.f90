@@ -2,6 +2,7 @@
 ! The expressions are read behind the program, with the names of the procedure around them. The compiler does not need them.
 module contracts
   use fortran_tokens, only: source_text, spelling, token, tokens, read_more_tokens, k_name
+  use directive_lines, only: find_line
   use names, only: enter_text
   use messages, only: reject, reject_name
   use tree, only: node, nodes, e_name
@@ -33,7 +34,7 @@ module contracts
 contains
 
   subroutine find_contracts()                        ! after find_meaning
-    integer :: i, last, own_tokens, t
+    integer :: start, first, last, own_tokens, t
     call enter_text(spelling, 'require', w_kind(c_require))
     call enter_text(spelling, 'ensure', w_kind(c_ensure))
     call enter_text(spelling, 'invariant', w_kind(c_invariant))
@@ -43,34 +44,16 @@ contains
     contract_count = 0
     own_tokens = tokens
     t = 1
-    i = 1
-    do while (i <= source_text%length)
-      last = i
-      do while (source_text%c(last) /= achar(10))
-        last = last + 1
+    call find_line('!$fo', 1, first, last)
+    do while (first > 0)
+      do while (t < own_tokens .and. token(t)%place < first)
+        t = t + 1
       end do
-      do while (source_text%c(i) == ' ')
-        i = i + 1
-      end do
-      if (is_directive(i)) then
-        do while (t < own_tokens .and. token(t)%place < i)
-          t = t + 1
-        end do
-        call read_contract(i + 5, last, t)
-      end if
-      i = last + 1
+      call read_contract(first, last, t)
+      start = last + 1
+      call find_line('!$fo', start, first, last)
     end do
   end subroutine find_contracts
-
-  function is_directive(i) result(answer)            ! !$fo and a blank
-    integer, intent(in) :: i
-    logical :: answer
-    answer = .false.
-    if (i + 5 > source_text%length) return
-    if (source_text%c(i) /= '!' .or. source_text%c(i + 1) /= '$') return
-    if (source_text%c(i + 2) /= 'f' .and. source_text%c(i + 2) /= 'F') return
-    answer = (source_text%c(i + 3) == 'o' .or. source_text%c(i + 3) == 'O') .and. source_text%c(i + 4) == ' '
-  end function is_directive
 
   subroutine read_contract(first, last, behind)
     integer, intent(in) :: first, last               ! places
