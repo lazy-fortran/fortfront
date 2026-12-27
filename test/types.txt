@@ -1,0 +1,257 @@
+! Programs beyond Core for names and types. gfortran has to agree. The number is the line of the mistake. Valid ones are in programs/ too.
+--- valid: attributes from several statements, and names without a declaration
+program p
+  implicit real (a-h), integer (i-n)
+  parameter (n = 3)
+  dimension a(n), b(0:n)
+  allocatable c(:)
+  target a
+  pointer q(:)
+  a = 1
+  b = 2
+  q => a
+  allocate (c(n))
+  c = a + b(1:)
+  x = q(1) + c(2)
+  if (x /= 4) stop 1
+end program p
+--- valid: generic names, operators and assignment for a type
+module m
+  implicit none
+  type :: point
+    real :: x = 0, y = 0
+  contains
+    procedure, private :: add, scaled
+    generic :: operator(+) => add
+    generic :: operator(*) => scaled
+    procedure :: size => size_of
+  end type point
+  interface point
+    procedure from_integers
+  end interface point
+  interface assignment(=)
+    module procedure from_real
+  end interface
+contains
+  type(point) function add(a, b)
+    class(point), intent(in) :: a, b
+    add%x = a%x + b%x
+    add%y = a%y + b%y
+  end function add
+  function scaled(a, f) result(r)
+    class(point), intent(in) :: a
+    real, intent(in) :: f
+    type(point) :: r
+    r = point(a%x*f, a%y*f)
+  end function scaled
+  type(point) function from_integers(i, j)
+    integer, intent(in) :: i, j
+    from_integers = point(real(i), real(j))
+  end function from_integers
+  subroutine from_real(a, r)
+    type(point), intent(out) :: a
+    real, intent(in) :: r
+    a%x = r
+  end subroutine from_real
+  real function size_of(this)
+    class(point), intent(in) :: this
+    size_of = hypot(this%x, this%y)
+  end function size_of
+end module m
+program p
+  use m
+  type(point) :: a, b
+  a = point(3, 4)
+  b = 2.0
+  if (abs(a%size() - 5) > 1e-6) stop 1
+  a = (a + b)*2.0
+  if (abs(a%x - 10) > 1e-6) stop 2
+end program p
+--- valid: the bounds of an argument need a function that comes later
+module m
+contains
+  subroutine s(a, k)
+    integer, intent(in) :: k
+    real, intent(out) :: a(twice(k))
+    a = 0
+  end subroutine s
+  pure integer function twice(k)
+    integer, intent(in) :: k
+    twice = 2*k
+  end function twice
+end module m
+--- valid: names of constructs
+program p
+  implicit none
+  class(*), allocatable :: any
+  integer :: i, a(3)
+  allocate (any, source=1.5)
+  select type (any)
+  type is (real)
+    if (any < 1) stop 1
+  end select
+  associate (i => 2.5)
+    if (i < 2) stop 2
+  end associate
+  do concurrent (integer :: j = 1:3)
+    a(j) = j
+  end do
+  i = sum([(i*2, i = 1, 3)])
+  block
+    real :: i
+    i = 0.5
+  end block
+  if (i /= 12 .or. sum(a) /= 6) stop 3
+end program p
+--- invalid 3: text to a number
+program p
+  integer :: i
+  i = 'a'
+end program p
+--- invalid 3: different ranks
+program p
+  real :: a(3), b(3, 3)
+  a = b
+end program p
+--- invalid 3: operands
+program p
+  logical :: l
+  l = .true. + 1
+end program p
+--- invalid 3: number of indices
+program p
+  real :: a(3, 3)
+  a(1) = 1
+end program p
+--- invalid 5: no such component
+program p
+  type t
+    integer :: a
+  end type t
+  type(t) :: x = t(b = 1)
+end program p
+--- invalid 5: component missing
+program p
+  type t
+    integer :: a, b
+  end type t
+  type(t) :: x = t(1)
+end program p
+--- invalid 7: too many arguments
+program p
+  call s()
+contains
+  subroutine s()
+  end subroutine s
+  subroutine u()
+    call s(2)
+  end subroutine u
+end program p
+--- invalid 2: type of an argument
+program p
+  call s(1.0)
+contains
+  subroutine s(i)
+    integer, intent(in) :: i
+  end subroutine s
+end program p
+--- invalid 2: a constant for an argument that is changed
+program p
+  call s(1)
+contains
+  subroutine s(i)
+    integer, intent(out) :: i
+    i = 1
+  end subroutine s
+end program p
+--- invalid 2: name of an argument
+program p
+  call s(k=1)
+contains
+  subroutine s(i)
+    integer, intent(in) :: i
+  end subroutine s
+end program p
+--- invalid 9: no procedure fits
+module m
+  interface g
+    module procedure a
+  end interface g
+contains
+  subroutine a(i)
+    integer, intent(in) :: i
+    print *, i
+    call g('x')
+  end subroutine a
+end module m
+--- invalid 4: target without the attribute
+program p
+  real, pointer :: q
+  real :: a
+  q => a
+end program p
+--- invalid 4: allocate without a size
+program p
+  real, allocatable :: a(:)
+  integer :: i
+  allocate (a)
+end program p
+--- invalid 3: index of a loop changed in do concurrent
+program p
+  do concurrent (integer :: i = 1:3)
+    i = 1
+  end do
+end program p
+--- invalid 9: private name of a module
+module m
+  private
+  integer :: a
+end module m
+program p
+  use m
+  implicit none
+  integer :: b
+  b = a
+end program p
+--- invalid 3: assumed size of a variable
+program p
+  implicit none
+  real :: a(:)
+  real :: b
+end program p
+--- invalid 3: pointer attribute missing for a deferred length
+program p
+  implicit none
+  character(len=:) :: a
+end program p
+--- invalid 10: no extension of the type
+program p
+  type a
+  end type a
+  type b
+  end type b
+contains
+  subroutine s(x)
+    class(a), intent(in) :: x
+    select type (x)
+    type is (b)
+    end select
+  end subroutine s
+end program p
+--- invalid 4: a function with an unknown intrinsic argument
+program p
+  implicit none
+  real :: x
+  x = sin(y=1.0)
+end program p
+--- invalid 3: wrong type for an intrinsic function
+program p
+  implicit none
+  print *, sqrt('a')
+end program p
+--- invalid 4: assignment to a constant
+program p
+  integer :: n
+  parameter (n = 3)
+  n = 4
+end program p

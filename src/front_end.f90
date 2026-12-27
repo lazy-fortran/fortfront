@@ -3,7 +3,7 @@ module front_end
   use buffers, only: open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: source_text, token, tokens, spelling, read_tokens, k_end
-  use messages, only: reject
+  use messages, only: reject, is_limited
   use tree, only: open_tree
   use expressions, only: open_expressions
   use syntax, only: open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -69,7 +69,10 @@ contains
     if (first_line_has('language(1966)')) language = fortran_1966
     if (first_line_has('language(1958)')) language = fortran_1958
     if (first_line_has('language(1956)')) language = fortran_1956
-    if (first_line_has('language(core)')) language = core
+    if (first_line_has('language(core)')) then
+      language = core
+      is_limited = .true.
+    end if
     if (first_line_has('language(lfortran)')) language = lfortran
     if (language > 0) return
     call read_tokens(source_text)

@@ -103,18 +103,18 @@ def test_languages():
 
 
 def test_collection():
-    """Every program in programs/ is valid Fortran 2023 and has to be read"""
+    """Every program in programs/ is valid Fortran 2023 and has to be accepted with all its names and types"""
     blocks = []
     for path in sorted(glob.glob(HERE + '/programs/*.txt')):
         blocks += [(path, *block.split('\n', 1)) for block in ('\n' + open(path).read()).split('\n--- ')[1:]]
     known = {line.split('!')[0].strip() for line in open(HERE + '/unread.txt')}
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        results = list(pool.map(lambda block: read((block[2] + '\n').encode()), blocks))
+        results = list(pool.map(lambda block: read((block[2] + '\n').encode(), 'check_fortran'), blocks))
     unread = [f'{os.path.basename(path)}: {title}: {text}' for (path, title, _), (accepted, text) in zip(blocks, results)
               if not accepted and title.split(': ')[1] not in known]
     if unread:
         raise SystemExit('\n'.join(unread))
-    print(len(blocks), 'programs of the collection read')
+    print(len(blocks), 'programs of the collection accepted')
 
 
 def test_own_source():
@@ -153,6 +153,7 @@ def test_folder(folder):
 test_trees()
 test_programs('programs.txt', 'fortran_to_tree')
 test_programs('meaning.txt', 'check_fortran')
+test_programs('types.txt', 'check_fortran')
 test_languages()
 test_collection()
 test_own_source()

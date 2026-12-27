@@ -5,11 +5,18 @@ module messages
   use fortran_tokens, only: source_text, token
   implicit none
   private
-  public :: reject
+  public :: reject, limit, is_limited
 
   type(buffer) :: message
+  logical :: is_limited = .true.                     ! to Core, for a compiler that knows no more. Set before the input is read
 
 contains
+
+  subroutine limit(t, reason)                        ! valid Fortran, but not in Core
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    if (is_limited) call reject(t, reason)
+  end subroutine limit
 
   subroutine reject(t, reason)                       ! ends the program
     integer, intent(in) :: t

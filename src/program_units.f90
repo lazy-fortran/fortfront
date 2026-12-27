@@ -1,23 +1,21 @@
-! Modules, programs and procedures, and the checks of their statements. After find_meaning every name in the tree has its symbol, every
-! expression its type, and node%symbol of a module, program or procedure is its symbol.
+! Modules, programs and procedures. After find_meaning every name in the tree has its symbol, every expression its type, and node%symbol of
+! a module, program or procedure is its symbol.
 module program_units
-  use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token
   use names, only: enter_text
-  use messages, only: reject
-  use tree, only: node, new_node, e_name, e_arguments, e_call, e_intrinsic, e_empty
-  use rule_numbers, only: r_module, r_main_program, r_program_stmt, r_specification_part, r_execution_part, &
-                          r_module_subprogram_part, r_internal_subprogram_part, r_function_subprogram, r_subroutine_subprogram, &
-                          r_assignment_stmt, r_call_stmt, r_if_stmt, r_if_then_stmt, r_else_if_stmt, r_else_stmt, r_end_if_stmt, &
-                          r_if_construct, r_do_construct, r_nonlabel_do_stmt, r_end_do_stmt, r_loop_control, r_block, &
-                          r_case_construct, r_select_case_stmt, r_case_stmt, r_case_selector, r_case_value_range, r_case_value, &
-                          r_end_select_stmt, r_cycle_stmt, r_exit_stmt, r_return_stmt, r_stop_stmt, r_stop_code, r_continue_stmt, &
-                          r_allocate_stmt, r_allocation, r_deallocate_stmt, r_allocate_object
-  use symbols, only: symbol, types, enter, open_scope, leave_scope, resume_scope, open_symbols, current_scope, scope, &
-                     b_integer, b_logical, b_character, b_derived, s_module, s_program, s_function
+  use messages, only: reject, limit, is_limited
+  use tree, only: node
+  use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
+                          r_specification_part, r_module_subprogram_part, r_program_stmt, r_internal_subprogram_part, &
+                          r_execution_part, r_separate_module_subprogram
+  use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
+                     open_symbols, current_scope, global_scope, scope, s_module, s_program
   use intrinsics, only: enter_intrinsics
-  use expression_types, only: find_types, find_call, find_object, find_value, need_type, same_types, is_variable
-  use declarations, only: open_declarations, declare_all, declare_procedure, set_access
+  use references, only: open_references
+  use expression_types, only: open_expression_types, find_pending
+  use shared_names, only: open_shared_names, set_access, enter_procedure
+  use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, copy_interface
+  use statements_meaning, only: open_statements, find_statements, find_late, child_of_kind, check_names
   implicit none
   private
   public :: open_meaning, find_meaning
@@ -26,8 +24,12 @@ module program_units
 
 contains
 
-  subroutine open_meaning()                          ! behind open_syntax and before the tokens are read
+  subroutine open_meaning()                          ! behind open_front_end and before the tokens are read
+    call open_references()
+    call open_expression_types()
+    call open_shared_names()
     call open_declarations()
+    call open_statements()
     call enter_text(spelling, 'main_program', w_main)
   end subroutine open_meaning
 
@@ -38,6 +40,7 @@ contains
     call open_scope(0)
     call enter_intrinsics()
     call open_scope(0)                               ! names of the program can be those of intrinsic procedures
+    global_scope = current_scope
     n = node(program)%child
     do while (n > 0)
       select case (node(n)%kind)
@@ -46,9 +49,16 @@ contains
       case (r_main_program)
         call find_main_program(n)
       case (r_function_subprogram, r_subroutine_subprogram)
-        call declare_procedure(n)
+        call declare_procedure(n, .false.)
         symbol(node(n)%symbol)%is_external = .true.
+        if (.not. is_limited) call declare_entries(n, node(n)%symbol)
         call find_body(n)
+      case (r_submodule)
+        call limit(node(n)%token, 'not supported')
+        call find_submodule(n)
+      case (r_block_data)
+        call limit(node(n)%token, 'not supported')
+        call find_block_data(n)
       case default
         call reject(node(n)%token, 'not supported')
       end select
@@ -56,66 +66,113 @@ contains
     end do
   end subroutine find_meaning
 
-  function child_of_kind(n, kind) result(child)      ! 0: none
-    integer, intent(in) :: n, kind
-    integer :: child
-    child = node(n)%child
-    do while (child > 0)
-      if (node(child)%kind == kind) return
-      child = node(child)%next
-    end do
-  end function child_of_kind
-
-  ! The name in front of a construct or in the first statement of a unit is the only one that its other statements can have
-  subroutine check_names(n, is_construct)
-    integer, intent(in) :: n
-    logical, intent(in) :: is_construct              ! the last statement repeats the name
-    integer :: name, other, child
-    other = 0
-    child = node(n)%child
-    name = child_of_kind(child, 0)
-    do while (node(child)%next > 0)
-      child = node(child)%next
-      other = child_of_kind(child, 0)
-      if (other > 0) then
-        if (name == 0) call reject(node(other)%token, 'a name without one at the beginning')
-        if (token(node(other)%token)%value /= token(node(name)%token)%value) &
-          call reject(node(other)%token, 'another name than at the beginning')
-      end if
-    end do
-    if (is_construct .and. name > 0 .and. other == 0) call reject(node(child)%token, 'needs the name of the construct')
-  end subroutine check_names
-
   subroutine find_module(n)
     integer, intent(in) :: n
-    integer :: name, specification
+    integer :: name
     call check_names(n, .false.)
     name = node(node(node(n)%child)%child)%token
     call enter(token(name)%value, s_module, name, node(n)%symbol)
     call open_scope(node(n)%symbol)
-    specification = child_of_kind(n, r_specification_part)
-    call declare_all(specification)
-    call declare_procedures(child_of_kind(n, r_module_subprogram_part))
-    call set_access(specification)
-    call find_bodies(child_of_kind(n, r_module_subprogram_part))
+    call find_module_parts(n)
     call leave_scope()
   end subroutine find_module
 
+  subroutine find_module_parts(n)
+    integer, intent(in) :: n
+    integer :: specification, procedures
+    specification = child_of_kind(n, r_specification_part)
+    procedures = child_of_kind(n, r_module_subprogram_part)
+    call declare_all(specification)
+    call complete_names()
+    call declare_procedures(procedures)
+    call find_pending()
+    call set_access(specification)
+    call find_late(specification)
+    call find_bodies(procedures)
+  end subroutine find_module_parts
+
+  subroutine find_submodule(n)                       ! submodule (m:n) s. It is known by its name and that of the module m
+    integer, intent(in) :: n
+    integer :: parent, module, e, s, name
+    call check_names(n, .false.)
+    parent = node(node(node(n)%child)%child)%child
+    e = find_in(global_scope, token(node(parent)%token)%value)
+    module = 0
+    if (e > 0) module = entry(e)%symbol
+    if (module > 0) then
+      if (symbol(module)%kind /= s_module) module = 0
+    end if
+    if (module == 0) call reject(node(parent)%token, 'module unknown here, it must stand before its use')
+    s = module
+    if (node(parent)%next > 0) then
+      call find_submodule_named(token(node(node(parent)%next)%token)%value, module, s)
+      if (s == 0) call reject(node(node(parent)%next)%token, 'no submodule')
+    end if
+    call resume_all(symbol(s)%inner)
+    name = node(node(node(node(n)%child)%child)%next)%token
+    call enter_at(global_scope, 0, s_module, name, node(n)%symbol)
+    s = node(n)%symbol
+    symbol(s)%name = token(name)%value
+    symbol(s)%parent = module
+    call open_scope(s)
+    call find_module_parts(n)
+    do while (current_scope /= global_scope)
+      call leave_scope()
+    end do
+  end subroutine find_submodule
+
+  subroutine find_submodule_named(name, module, s)   ! 0: none
+    integer, intent(in) :: name, module
+    integer, intent(out) :: s
+    integer :: i
+    s = 0
+    do i = 1, symbols_used
+      if (symbol(i)%kind == s_module .and. symbol(i)%parent == module .and. symbol(i)%name == name) s = i
+    end do
+  end subroutine find_submodule_named
+
+  recursive subroutine resume_all(place)             ! a scope and those around it
+
+    integer, intent(in) :: place
+    if (place == global_scope) return
+    call resume_all(scope(place)%outer)
+    call resume_scope(place)
+  end subroutine resume_all
+
   subroutine find_main_program(n)
     integer, intent(in) :: n
-    integer :: name, stmt
+    integer :: name, stmt, specification, procedures
     call check_names(n, .false.)
     stmt = child_of_kind(n, r_program_stmt)
     name = w_main
     if (stmt > 0) name = token(node(node(stmt)%child)%token)%value
     call enter(name, s_program, node(n)%token, node(n)%symbol)
     call open_scope(node(n)%symbol)
-    call declare_all(child_of_kind(n, r_specification_part))
-    call declare_procedures(child_of_kind(n, r_internal_subprogram_part))
+    specification = child_of_kind(n, r_specification_part)
+    procedures = child_of_kind(n, r_internal_subprogram_part)
+    call declare_all(specification)
+    call complete_names()
+    call declare_procedures(procedures)
+    call find_pending()
+    call find_late(specification)
     call find_statements(child_of_kind(n, r_execution_part))
-    call find_bodies(child_of_kind(n, r_internal_subprogram_part))
+    call find_bodies(procedures)
     call leave_scope()
   end subroutine find_main_program
+
+  subroutine find_block_data(n)
+    integer, intent(in) :: n
+    integer :: specification, s
+    specification = child_of_kind(n, r_specification_part)
+    call enter_at(global_scope, 0, s_program, node(n)%token, s)
+    node(n)%symbol = s
+    call open_scope(s)
+    call declare_all(specification)
+    call complete_names()
+    call find_pending()
+    call find_late(specification)
+    call leave_scope()
+  end subroutine find_block_data
 
   subroutine declare_procedures(part)                ! behind contains, 0: none
     integer, intent(in) :: part
@@ -123,12 +180,43 @@ contains
     if (part == 0) return
     n = node(node(part)%child)%next
     do while (n > 0)
-      if (node(n)%kind /= r_function_subprogram .and. node(n)%kind /= r_subroutine_subprogram) &
+      if (node(n)%kind == r_separate_module_subprogram) then
+        call limit(node(n)%token, 'not supported')
+        call declare_separate_procedure(n)
+      else if (node(n)%kind == r_function_subprogram .or. node(n)%kind == r_subroutine_subprogram) then
+        call declare_procedure(n, .false.)
+        if (.not. is_limited) call declare_entries(n, node(n)%symbol)
+      else
         call reject(node(n)%token, 'not supported')
-      call declare_procedure(n)
+      end if
       n = node(n)%next
     end do
   end subroutine declare_procedures
+
+  subroutine declare_separate_procedure(n)           ! module procedure s, whose arguments are in an interface
+    integer, intent(in) :: n
+    integer :: name, from, s, specification
+    name = node(node(node(n)%child)%child)%token
+    from = find(token(name)%value)
+    if (from > 0) then
+      if (symbol(from)%result > 0 .and. symbol(from)%arguments < 0) from = symbol(from)%result     ! of a generic name
+      if (.not. symbol(from)%is_module_procedure) from = 0
+    end if
+    if (from == 0) call reject(name, 'needs an interface with module')
+    if (symbol(from)%scope == current_scope) then
+      s = from
+      symbol(s)%is_module_procedure = .false.
+    else
+      call enter_procedure(token(name)%value, symbol(from)%kind, name, s)
+      call copy_interface(from, s)
+    end if
+    node(n)%symbol = s
+    specification = child_of_kind(n, r_specification_part)
+    call resume_scope(symbol(s)%inner)
+    call declare_all(specification)
+    call complete_names()
+    call leave_scope()
+  end subroutine declare_separate_procedure
 
   recursive subroutine find_bodies(part)
     integer, intent(in) :: part
@@ -143,182 +231,17 @@ contains
 
   recursive subroutine find_body(n)
     integer, intent(in) :: n
+    integer :: procedures
     call check_names(n, .false.)
-    if (child_of_kind(n, r_internal_subprogram_part) > 0) &
-      call reject(node(child_of_kind(n, r_internal_subprogram_part))%token, 'procedures in a procedure not supported')
+    procedures = child_of_kind(n, r_internal_subprogram_part)
+    if (procedures > 0) call limit(node(procedures)%token, 'procedures in a procedure not supported')
     call resume_scope(symbol(node(n)%symbol)%inner)
+    call declare_procedures(procedures)
+    call find_pending()
+    call find_late(child_of_kind(n, r_specification_part))
     call find_statements(child_of_kind(n, r_execution_part))
+    call find_bodies(procedures)
     call leave_scope()
   end subroutine find_body
-
-  ! ------ Statements
-
-  recursive subroutine find_statements(n)            ! n and everything in it
-    integer, intent(in) :: n
-    integer :: child
-    if (n == 0) return
-    child = node(n)%child
-    select case (node(n)%kind)
-    case (r_execution_part, r_block, r_if_construct, r_do_construct, r_case_construct)
-      if (node(n)%kind /= r_execution_part .and. node(n)%kind /= r_block) call check_names(n, .true.)
-      do while (child > 0)
-        call find_statements(child)
-        child = node(child)%next
-      end do
-    case (r_if_stmt)
-      call find_condition(child)
-      call find_statements(node(child)%next)
-    case (r_if_then_stmt, r_else_if_stmt)
-      if (node(child)%kind == 0) child = node(child)%next        ! the name of the construct
-      call find_condition(child)
-    case (r_assignment_stmt)
-      call find_assignment(n)
-    case (r_call_stmt)
-      call find_call_statement(n)
-    case (r_nonlabel_do_stmt)
-      if (child > 0) then
-        if (node(child)%kind == 0) child = node(child)%next
-      end if
-      if (child > 0) call find_loop(child)
-    case (r_select_case_stmt)
-      call find_selection(n)
-    case (r_allocate_stmt)
-      do while (child > 0)
-        if (node(child)%kind /= r_allocation) call reject(node(child)%token, 'not supported')
-        call find_allocation(child)
-        child = node(child)%next
-      end do
-    case (r_deallocate_stmt)
-      do while (child > 0)
-        if (node(child)%kind /= r_allocate_object) call reject(node(child)%token, 'not supported')
-        call find_object(node(child)%child)
-        child = node(child)%next
-      end do
-    case (r_stop_stmt)
-      if (child > 0) then
-        if (node(child)%next > 0) call reject(node(child)%token, 'not supported')
-        call find_types(node(child)%child)
-        call need_type(node(child)%child, b_integer)
-      end if
-    case (r_return_stmt)
-      if (child > 0) call reject(node(n)%token, 'not supported')
-    case (r_case_stmt)                               ! read with select case
-    case (r_else_stmt, r_end_if_stmt, r_end_do_stmt, r_end_select_stmt, r_cycle_stmt, r_exit_stmt, r_continue_stmt)
-    case default
-      call reject(node(n)%token, 'statement not supported')
-    end select
-  end subroutine find_statements
-
-  subroutine find_condition(n)
-    integer, intent(in) :: n
-    call find_types(n)
-    call need_type(n, b_logical)
-  end subroutine find_condition
-
-  subroutine find_assignment(n)
-    integer, intent(in) :: n
-    integer :: a, b
-    a = node(n)%child
-    b = node(a)%next
-    call find_types(a)
-    call find_types(b)
-    if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
-    if (types(node(a)%type)%base /= types(node(b)%type)%base .or. types(node(a)%type)%symbol /= types(node(b)%type)%symbol) &
-      call reject(node(n)%token, 'the types do not fit together')
-    if (node(a)%rank > 0 .or. node(b)%rank > 0) call reject(node(n)%token, 'assignment of arrays not supported')
-  end subroutine find_assignment
-
-  subroutine find_call_statement(n)
-    integer, intent(in) :: n
-    integer :: child, name
-    child = node(n)%child
-    if (node(child)%kind == e_name) then             ! without arguments and parentheses
-      call new_node(e_name, node(child)%token, name)
-      node(child)%kind = e_arguments
-      node(child)%child = name
-      node(child)%last = name
-    end if
-    if (node(child)%kind /= e_arguments) call reject(node(n)%token, 'not supported')
-    if (node(node(child)%child)%kind /= e_name) call reject(node(n)%token, 'not supported')
-    call find_call(child)
-    if (node(child)%type /= 0) call reject(node(n)%token, 'no subroutine')
-  end subroutine find_call_statement
-
-  subroutine find_loop(n)                            ! while (a), i = first, last, step
-    integer, intent(in) :: n
-    integer :: child
-    child = node(n)%child
-    if (node(n)%kind /= r_loop_control .or. child == 0) call reject(node(n)%token, 'not supported')
-    if (node(child)%next == 0) then
-      call find_condition(child)
-      return
-    end if
-    call find_types(child)
-    if (node(child)%kind /= e_name) call reject(node(child)%token, 'no variable')
-    if (.not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
-    call need_type(child, b_integer)
-    child = node(child)%next
-    do while (child > 0)
-      call find_types(child)
-      call need_type(child, b_integer)
-      child = node(child)%next
-    end do
-  end subroutine find_loop
-
-  subroutine find_selection(n)                       ! select case and all its case statements
-    integer, intent(in) :: n
-    integer :: value, choice, range, bound, defaults
-    value = node(n)%child
-    if (node(value)%kind == 0) value = node(value)%next
-    call find_types(value)
-    if (node(value)%rank > 0) call reject(node(value)%token, 'needs one value')
-    if (types(node(value)%type)%base == b_derived) call reject(node(value)%token, 'type not possible here')
-    defaults = 0
-    choice = node(n)%next
-    do while (choice > 0)
-      if (node(choice)%kind == r_case_stmt) then
-        range = node(node(choice)%child)%child
-        if (range == 0) defaults = defaults + 1
-        if (defaults > 1) call reject(node(choice)%token, 'a second default')
-        do while (range > 0)
-          bound = node(range)%child
-          if (node(range)%kind == r_case_value) then
-            call find_case_value(bound, node(value)%type)
-            bound = 0
-          end if
-          do while (bound > 0)                       ! of a range
-            call find_case_value(node(bound)%child, node(value)%type)
-            bound = node(bound)%next
-          end do
-          range = node(range)%next
-        end do
-      end if
-      choice = node(choice)%next
-    end do
-  end subroutine find_selection
-
-  subroutine find_case_value(n, type)
-    integer, intent(in) :: n, type
-    integer(int64) :: value
-    logical :: is_known
-    call find_types(n)
-    if (types(node(n)%type)%base /= types(type)%base) call reject(node(n)%token, 'other type than the value behind select case')
-    if (types(type)%base == b_character) return
-    call find_value(n, value, is_known)
-    if (.not. is_known) call reject(node(n)%token, 'has to be constant')
-  end subroutine find_case_value
-
-  subroutine find_allocation(n)                      ! allocate (a%b(n)): the node of a%b(n) stays as it is
-    integer, intent(in) :: n
-    integer :: object, size
-    object = node(n)%child
-    if (node(object)%kind /= e_arguments) call reject(node(n)%token, 'needs a size')
-    size = node(node(object)%child)%next
-    call find_object(node(object)%child)
-    if (size == 0) call reject(node(n)%token, 'needs a size')
-    if (node(size)%next > 0) call reject(node(size)%token, 'only one dimension is supported')
-    call find_types(size)
-    call need_type(size, b_integer)
-  end subroutine find_allocation
 
 end module program_units
