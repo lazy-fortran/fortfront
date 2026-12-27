@@ -423,7 +423,8 @@ contains
     integer, intent(in) :: first
     logical :: r
     r = begins(first, 'INTEGER') .or. begins(first, 'REAL') .or. begins(first, 'DOUBLEPRECISION') .or. begins(first, 'COMPLEX') &
-        .or. begins(first, 'LOGICAL') .or. begins(first, 'CHARACTER') .or. begins(first, 'TYPE(') .or. begins(first, 'CLASS(')
+        .or. begins(first, 'DOUBLECOMPLEX') .or. begins(first, 'LOGICAL') .or. begins(first, 'CHARACTER') &
+        .or. begins(first, 'TYPE(') .or. begins(first, 'CLASS(')
   end function is_type
 
   subroutine write_behind_type(first)                ! *8 X, (KIND=4) X, FUNCTION F(X)
@@ -490,6 +491,7 @@ contains
     call try(first, 'DATA')
     call try(first, 'DEALLOCATE')
     call try(first, 'DIMENSION')
+    call try(first, 'DOUBLE COMPLEX')
     call try(first, 'DOUBLE PRECISION')
     call try(first, 'DO WHILE')
     call try(first, 'DO')
