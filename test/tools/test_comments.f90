@@ -1,9 +1,9 @@
 program test_comments
   !! Comments of whole sources, one after the other in the same program. A `!`
   !! or `#` in a text, a format or behind other characters is none.
-  use buffers, only: buffer, open_buffer, put_byte_to, put_text
+  use buffers, only: buffer, open_buffer, put_text
   use comments, only: comment, comment_count, find_comments
-  use fortran_tokens, only: read_tokens, spelling, token, tokens
+  use fortran_tokens, only: read_tokens, spelling
   use names, only: open_names
   implicit none
   character(len=1), parameter :: NL = achar(10)

@@ -1,7 +1,7 @@
 ! Tokens and statements of Fortran in free form (J3/24-007, clause 6). A token is known by its number.
 module fortran_tokens
   use buffers, only: buffer
-  use names, only: name_table, open_names, enter_name, enter_text
+  use names, only: name_table, enter_name, enter_text
   implicit none
   private
   public :: source_text, token, tokens, statement, statements, spelling, read_tokens, symbol_code
