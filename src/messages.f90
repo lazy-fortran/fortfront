@@ -2,15 +2,24 @@
 module messages
   use, intrinsic :: iso_fortran_env, only: int64
   use buffers, only: buffer, open_buffer, put_byte_to, put_decimal, put_text
-  use fortran_tokens, only: source_text, token
+  use fortran_tokens, only: source_text, token, tokens, statement, statement_of, is_gap, gap_name, gap_checked
   implicit none
   private
-  public :: reject, limit, is_limited, is_extended
+  public :: reject, reject_name, reject_place, reject_end, complain, limit, is_limited, is_extended, is_repeated, first_action, &
+    last_action
 
   type(buffer) :: message
   logical :: is_limited = .true.                     ! to Core, for a compiler that knows no more. Set before the input is read
 
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
+
+  ! For a program that starts the front end again after a mistake: a line in front of the message has what add_gap needs, the place of the
+  ! statement, the place of the token and one letter. s: no statement of the language, m: a statement that is not possible here, n: a name
+  ! without a declaration, c: all else can still be checked, e: the same for the end of
+  ! a construct, a: a statement of an execution part, d: another one
+  logical :: is_repeated = .false.
+  integer :: first_action = 0                        ! tokens of the execution part. It begins after the syntax was read
+  integer :: last_action = -1
 
 contains
 
@@ -23,15 +32,44 @@ contains
   subroutine reject(t, reason)                       ! ends the program
     integer, intent(in) :: t
     character(len=*), intent(in) :: reason
+    if (first_action == 0) call stop_with(t, reason, 's')
+    if (t >= first_action .and. t <= last_action) call stop_with(t, reason, 'a')
+    call stop_with(t, reason, 'd')
+  end subroutine reject
+
+  subroutine reject_place(t, reason)                 ! of a statement
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    call stop_with(t, reason, 'm')
+  end subroutine reject_place
+
+  subroutine reject_name(t, reason)                  ! unless a former run has done it
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    if (.not. is_gap(gap_name, token(t)%place)) call stop_with(t, reason, 'n')
+  end subroutine reject_name
+
+  subroutine complain(t, reason)                     ! the same for a mistake that disturbs nothing else
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    if (.not. is_gap(gap_checked, token(t)%place)) call stop_with(t, reason, 'c')
+  end subroutine complain
+
+  subroutine reject_end(t, reason)
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    if (.not. is_gap(gap_checked, token(t)%place)) call stop_with(t, reason, 'e')
+  end subroutine reject_end
+
+  subroutine stop_with(t, reason, kind)
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    character(len=1), intent(in) :: kind
     external :: put_error_byte
-    integer :: i, line
+    integer :: i
     call open_buffer(message, 200)
-    line = 1
-    do i = 1, min(token(t)%place - 1, source_text%length)
-      if (source_text%c(i) == achar(10)) line = line + 1
-    end do
-    call put_text(message, 'line ')
-    call put_decimal(message, int(line, int64))
+    if (is_repeated) call put_places(t, kind)
+    call put_line(token(t)%place)
     call put_text(message, ': ')
     call put_text(message, reason)
     if (token(t)%place <= source_text%length) then
@@ -47,6 +85,78 @@ contains
       call put_error_byte(ichar(message%c(i)))
     end do
     stop 1
-  end subroutine reject
+  end subroutine stop_with
+
+  subroutine put_places(t, kind)
+    integer, intent(in) :: t
+    character(len=1), intent(in) :: kind
+    call put_text(message, kind)
+    call put_text(message, ' ')
+    call put_decimal(message, int(token(statement(statement_of(t))%first)%place, int64))
+    call put_text(message, ' ')
+    call put_decimal(message, int(token(t)%place, int64))
+    call put_byte_to(message, 10)
+  end subroutine put_places
+
+  ! file:line:column after a line such as # 12 "file", which says where the next line comes from. Without one: line N
+  subroutine put_line(place)
+    integer, intent(in) :: place
+    integer :: i, line, start, marker
+    line = 1
+    start = 1
+    marker = 0
+    do i = 1, min(place - 1, source_text%length)
+      if (source_text%c(i) == achar(10)) then
+        line = line + 1
+        if (is_marker(start)) then
+          marker = start
+          line = marked_line(start)
+        end if
+        start = i + 1
+      end if
+    end do
+    if (marker == 0) then
+      call put_text(message, 'line ')
+    else
+      i = marker
+      do while (source_text%c(i) /= '"')
+        i = i + 1
+      end do
+      i = i + 1
+      do while (source_text%c(i) /= '"' .and. source_text%c(i) /= achar(10))
+        call put_byte_to(message, ichar(source_text%c(i)))
+        i = i + 1
+      end do
+      call put_text(message, ':')
+    end if
+    call put_decimal(message, int(line, int64))
+    if (marker == 0) return
+    call put_text(message, ':')
+    call put_decimal(message, int(max(place - start, 0) + 1, int64))
+  end subroutine put_line
+
+  function is_marker(start) result(answer)           ! # 12 "file"
+    integer, intent(in) :: start
+    logical :: answer
+    integer :: i
+    answer = .false.
+    if (source_text%c(start) /= '#' .or. source_text%c(start + 1) /= ' ') return
+    i = start + 2
+    do while (source_text%c(i) >= '0' .and. source_text%c(i) <= '9')
+      i = i + 1
+    end do
+    answer = i > start + 2 .and. source_text%c(i) == ' ' .and. source_text%c(i + 1) == '"'
+  end function is_marker
+
+  function marked_line(start) result(line)
+    integer, intent(in) :: start
+    integer :: line, i
+    line = 0
+    i = start + 2
+    do while (source_text%c(i) /= ' ')
+      line = 10*line + ichar(source_text%c(i)) - ichar('0')
+      i = i + 1
+    end do
+  end function marked_line
 
 end module messages

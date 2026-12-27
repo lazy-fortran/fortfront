@@ -5,8 +5,9 @@
 module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
   use names, only: enter_text
-  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz
-  use messages, only: reject, limit, is_limited, is_extended
+  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, gap_name, &
+                            gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
+  use messages, only: reject, limit, is_limited, is_extended, reject_name
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses, &
                   e_element, e_part, e_substring, e_call, e_intrinsic, e_structure
@@ -22,7 +23,7 @@ module expression_types
                      b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, &
                      l_unknown, l_assumed, l_deferred, s_variable, s_constant, s_component, s_subroutine, s_function, &
                      s_intrinsic, s_type, s_generic, s_binding, s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
-                     sees_unknown, t_unknown
+                     sees_unknown, can_be_unknown, t_unknown
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, want_scalar, want_array, want_vector, i_index, i_achar, &
@@ -81,6 +82,12 @@ contains
   recursive subroutine find_types(n)
     integer, intent(in) :: n
     integer :: a, type
+    if (gaps > 0) then
+      if (is_gap(gap_values, token(statement(statement_of(node(n)%token))%first)%place)) then
+        call set_type(n, t_unknown, 0)
+        return
+      end if
+    end if
     a = node(n)%child
     select case (node(n)%kind)
     case (e_name)
@@ -159,12 +166,16 @@ contains
     integer :: place
     place = unit_scope(current_scope)
     if (is_limited) call reject(t, 'not declared')
-    if (sees_unknown()) then
+    if (can_be_unknown(name)) then
       call enter_unknown(name, t, s)
       return
     end if
-    if (kind /= s_variable .and. scope(place)%needs_external) call reject(t, 'not declared')
-    if (kind /= s_subroutine .and. usual_type(place, name) == 0) call reject(t, 'not declared')
+    if ((kind /= s_variable .and. scope(place)%needs_external) .or. (kind /= s_subroutine .and. usual_type(place, name) == 0)) then
+      call reject_name(t, 'not declared')
+      call enter_at(place, name, s_unknown, t, s)
+      symbol(s)%type = t_unknown
+      return
+    end if
     call enter_at(place, name, kind, t, s)
     if (kind /= s_subroutine) symbol(s)%type = usual_type(place, name)
     if (kind /= s_variable) symbol(s)%is_external = .true.
@@ -173,7 +184,10 @@ contains
   subroutine set_usual_type(s, t)
     integer, intent(in) :: s, t
     symbol(s)%type = usual_type(unit_scope(symbol(s)%scope), symbol(s)%name)
-    if (symbol(s)%type == 0) call reject(t, 'has no type')
+    if (is_lost(symbol(s)%name)) symbol(s)%type = t_unknown
+    if (symbol(s)%type > 0) return
+    call reject_name(t, 'has no type')
+    symbol(s)%type = t_unknown
   end subroutine set_usual_type
 
   ! ------ Expressions that wait until all names are known
@@ -850,7 +864,7 @@ contains
     if (symbol(types(node(a)%type)%symbol)%inner == 0) call reject(node(n)%token, 'the type is not known here')
     s = find_component(types(node(a)%type)%symbol, name)
     if (s == 0) then
-      if (is_open_type(types(node(a)%type)%symbol)) then
+      if (is_open_type(types(node(a)%type)%symbol) .or. is_lost(name)) then
         call set_type(n, t_unknown, 0)
         return
       end if
@@ -1809,7 +1823,8 @@ contains
     s = find(token(node(n)%token)%value)
     if (s == 0) then
       if (is_limited) call reject(node(n)%token, 'type not declared')
-      if (sees_unknown()) then
+      if (is_gap(gap_name, token(node(n)%token)%place)) call lose_name(token(node(n)%token)%value)       ! one message is enough
+      if (can_be_unknown(token(node(n)%token)%value)) then
         type = t_unknown
         return
       end if

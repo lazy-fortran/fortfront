@@ -3,7 +3,7 @@ module statements_meaning
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token, symbol_code
   use names, only: enter_text
-  use messages, only: reject, limit, is_limited, is_extended
+  use messages, only: reject, reject_end, limit, is_limited, is_extended, last_action
   use tree, only: node, nodes, new_node, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, e_alternate, &
                   e_element, e_part, e_substring, e_implied_do
   use expressions, only: read_expression
@@ -80,7 +80,7 @@ contains
       if (other > 0) then
         if (name == 0) call reject(node(other)%token, 'a name without one at the beginning')
         if (token(node(other)%token)%value /= token(node(name)%token)%value) &
-          call reject(node(other)%token, 'another name than at the beginning')
+          call reject_end(node(other)%token, 'another name than at the beginning')
       end if
     end do
     if (is_construct .and. name > 0 .and. other == 0) call reject(node(child)%token, 'needs the name of the construct')
@@ -667,14 +667,17 @@ contains
 
   recursive subroutine find_block(n)
     integer, intent(in) :: n
-    integer :: specification
+    integer :: specification, last
     call open_block()
     specification = child_of_kind(n, r_block_specification_part)
     if (specification > 0) then
+      last = last_action
+      last_action = 0                                ! these are no actions
       call declare_all(specification)
       call complete_names()
       call find_pending()
       call find_late(specification)
+      last_action = last
     end if
     call find_statements(child_of_kind(n, r_execution_part)) ! made from what looks like a statement function
     call find_statements(child_of_kind(n, r_block))

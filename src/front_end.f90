@@ -2,11 +2,11 @@
 module front_end
   use buffers, only: open_buffer, put_byte_to
   use names, only: open_names
-  use fortran_tokens, only: source_text, token, tokens, spelling, read_tokens, k_end
-  use messages, only: reject, is_limited, is_extended
+  use fortran_tokens, only: statement, statement_of, source_text, token, tokens, spelling, read_tokens, k_end
+  use messages, only: reject, reject_place, is_limited, is_extended
   use tree, only: open_tree
   use expressions, only: open_expressions
-  use syntax, only: open_syntax, close_syntax, read_rule, farthest, program_rule
+  use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
   use syntax_rules, only: add_all_rules
   use languages, only: fortran_2028, fortran_2023, fortran_2018, fortran_2008, fortran_2003, fortran_1995, fortran_1990, &
                        fortran_1977, fortran_1966, fortran_1958, fortran_1956, core, lfortran, gnu
@@ -23,7 +23,8 @@ contains
 
   subroutine read_program()
     external :: get_byte
-    integer :: byte, behind, language
+    integer :: byte, behind, language, place
+    logical :: fits
     call open_buffer(source_text, 1000000)
     call get_byte(byte)
     do while (byte >= 0)
@@ -49,6 +50,9 @@ contains
     if (behind > tokens) return
     behind = max(behind, farthest)
     if (token(behind)%place >= source_text%length) call reject(behind, 'the program ends too early')
+    place = statement(statement_of(behind))%first
+    call fits_alone(place, fits)
+    if (fits) call reject_place(place, 'this statement is not possible here')
     call reject(behind, 'does not fit from here')
   end subroutine read_program
 

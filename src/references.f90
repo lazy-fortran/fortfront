@@ -2,7 +2,7 @@
 ! of a call fit. The types of the arguments are known before.
 module references
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: spelling, token
+  use fortran_tokens, only: spelling, token, is_lost
   use names, only: enter_name, enter_text
   use messages, only: reject, is_limited
   use tree, only: node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
@@ -410,10 +410,12 @@ contains
     x = scope(symbol(a)%inner)%first
     y = scope(symbol(b)%inner)%first
     do i = 1, symbol(a)%arguments
-      if (.not. same_object(entry(x)%symbol, entry(y)%symbol)) answer = .false.
-      if (symbol(entry(x)%symbol)%intent /= symbol(entry(y)%symbol)%intent) answer = .false.
-      if (symbol(entry(x)%symbol)%is_optional .neqv. symbol(entry(y)%symbol)%is_optional) answer = .false.
-      if (symbol(entry(x)%symbol)%is_value .neqv. symbol(entry(y)%symbol)%is_value) answer = .false.
+      if (.not. is_lost(symbol(entry(x)%symbol)%name) .and. .not. is_lost(symbol(entry(y)%symbol)%name)) then
+        if (.not. same_object(entry(x)%symbol, entry(y)%symbol)) answer = .false.
+        if (symbol(entry(x)%symbol)%intent /= symbol(entry(y)%symbol)%intent) answer = .false.
+        if (symbol(entry(x)%symbol)%is_optional .neqv. symbol(entry(y)%symbol)%is_optional) answer = .false.
+        if (symbol(entry(x)%symbol)%is_value .neqv. symbol(entry(y)%symbol)%is_value) answer = .false.
+      end if
       x = entry(x)%next
       y = entry(y)%next
     end do

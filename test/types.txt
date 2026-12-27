@@ -569,3 +569,13 @@ program p
   integer :: i
   i = random_seed()
 end program p
+--- invalid 2: an allocatable variable with a first value
+program p
+  integer, allocatable :: a = 3
+end program p
+--- invalid 3: an allocatable component with a first value
+module m
+  type :: t
+    integer, allocatable :: a(:) = [1, 2]
+  end type t
+end module m

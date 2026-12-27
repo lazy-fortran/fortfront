@@ -103,6 +103,18 @@ def test_languages():
     print(len(blocks), 'programs read in', len(languages), 'languages')
 
 
+def test_places():
+    """A line # NUMBER "FILE" says where the next line comes from"""
+    source = b'program p\n  implicit none\n# 7 "folder/b.f90"\n  logical :: a\n  real :: b\n# 1 "c.f90" 1\n  a = 1\n  b = 2\nend program p\n'
+    accepted, text = read(source, 'check_fortran')
+    if not text.startswith('c.f90:1:3: the types do not fit together: a = 1'):
+        raise SystemExit(f'place in an included file: {text}')
+    accepted, text = read(source.replace(b'a = 1', b'a = .true.').replace(b':: b', b':: b, b'), 'check_fortran')
+    if not text.startswith('folder/b.f90:8:14: declared twice'):
+        raise SystemExit(f'place in a file: {text}')
+    print('places in files as expected')
+
+
 def test_collection():
     """Every program in programs/ is valid Fortran 2023 and has to be accepted with all its names and types"""
     blocks = []
@@ -156,6 +168,7 @@ test_programs('programs.txt', 'fortran_to_tree')
 test_programs('meaning.txt', 'check_fortran')
 test_programs('types.txt', 'check_fortran')
 test_languages()
+test_places()
 test_collection()
 test_own_source()
 for name in sys.argv[3:]:

@@ -6,14 +6,13 @@
 module syntax
   use buffers, only: buffer
   use names, only: enter_name, enter_text
-  use fortran_tokens, only: token, tokens, statement, statements, spelling, symbol_code, &
+  use fortran_tokens, only: token, tokens, statement, statements, statement_of, spelling, symbol_code, &
                             k_name, k_integer, k_symbol, k_dotted, k_format, k_end
   use tree, only: node, nodes, new_node, set_end
   use expressions, only: read_expression, read_primary
   implicit none
   private
-  public :: statement_of
-  public :: program_rule, open_syntax, add_part, add_rule, close_syntax, is_used, read_rule, rule_name, farthest, wanted
+  public :: fits_alone, program_rule, open_syntax, add_part, add_rule, close_syntax, is_used, read_rule, rule_name, farthest, wanted
 
   integer, parameter :: g_word = 1                   ! value = name
   integer, parameter :: g_symbol = 2                 ! value = symbol_code
@@ -601,21 +600,6 @@ contains
     end do
   end subroutine read_labelled
 
-  function statement_of(t) result(low)               ! statement with this token
-    integer, intent(in) :: t
-    integer :: low, high, middle
-    low = 1
-    high = statements
-    do while (low < high)
-      middle = (low + high + 1)/2
-      if (statement(middle)%first <= t) then
-        low = middle
-      else
-        high = middle - 1
-      end if
-    end do
-  end function statement_of
-
   function has_label(s, t) result(r)                 ! the same as the digits of token t, without zeros in front
     integer, intent(in) :: s, t
     logical :: r
@@ -623,6 +607,25 @@ contains
     if (statement(s)%label == 0) return
     r = statement(s)%label == token(t)%value
   end function has_label
+
+  subroutine fits_alone(first, fits)                 ! whether a statement is right, but not possible at its place
+    integer, intent(in) :: first
+    logical, intent(out) :: fits
+    integer :: r, behind, saved, place, wish
+    fits = .false.
+    saved = nodes
+    place = farthest
+    wish = wanted
+    do r = 1, rule_limit
+      if (rule(r)%is_used .and. rule(r)%is_statement .and. .not. fits) then
+        call read_rule(r, first, behind)
+        if (behind > 0) fits = token(behind - 1)%kind == k_end
+        nodes = saved
+      end if
+    end do
+    farthest = place
+    wanted = wish
+  end subroutine fits_alone
 
   function rule_name(r) result(name)                 ! 0 if there is none
     integer, intent(in) :: r

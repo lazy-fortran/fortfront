@@ -5,6 +5,8 @@ module fortran_tokens
   implicit none
   private
   public :: source_text, token, tokens, statement, statements, spelling, read_tokens, symbol_code
+  public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
+  public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
 
   integer, parameter :: k_name = 1, k_integer = 2, k_real = 3, k_text = 4, k_boz = 5
@@ -37,7 +39,80 @@ module fortran_tokens
   integer :: pair(pair_limit), first_word(pair_limit), second_word(pair_limit), pairs        ! enddo is end do
   integer :: start_pairs                             ! the first ones are such only at the beginning of a statement
 
+  ! What an earlier run has rejected, so that this one finds the next mistake. A statement is known by the place of its first token
+  integer, parameter :: gap_statement = 1            ! the statement is left out
+  integer, parameter :: gap_declaration = 2          ! too, and names that are not declared are no mistake any more
+  integer, parameter :: gap_values = 3               ! the statement begins a construct: its expressions have no known type
+  integer, parameter :: gap_name = 4                 ! the place is that of a name that counts as declared
+  integer, parameter :: gap_checked = 5              ! a mistake that disturbs nothing else is known at this place
+  integer, parameter :: gap_limit = 200
+  integer :: gap_kind(gap_limit), gap_place(gap_limit)
+  integer :: gaps = 0
+  logical :: has_lost_names = .false.                ! a declaration was left out
+  integer :: lost(gap_limit)                         ! the names in it
+  integer :: losses = 0                              ! more than gap_limit: any name can be lost
+
 contains
+
+  subroutine add_gap(kind, place)
+    integer, intent(in) :: kind, place
+    if (gaps == gap_limit) return
+    gaps = gaps + 1
+    gap_kind(gaps) = kind
+    gap_place(gaps) = place
+    if (kind == gap_declaration) has_lost_names = .true.
+  end subroutine add_gap
+
+  function is_gap(kind, place) result(answer)
+    integer, intent(in) :: kind, place
+    logical :: answer
+    integer :: i
+    answer = .false.
+    do i = 1, gaps
+      if (gap_kind(i) == kind .and. gap_place(i) == place) answer = .true.
+    end do
+  end function is_gap
+
+  subroutine lose_names(first)                       ! of the last statement
+    integer, intent(in) :: first
+    integer :: i, w_use
+    call enter_text(spelling, 'use', w_use)
+    if (token(first)%value == w_use) losses = gap_limit + 1
+    do i = first, tokens
+      if (token(i)%kind == k_name) call lose_name(token(i)%value)
+    end do
+  end subroutine lose_names
+
+  subroutine lose_name(name)
+    integer, intent(in) :: name
+    losses = min(losses + 1, gap_limit + 1)
+    if (losses <= gap_limit) lost(losses) = name
+  end subroutine lose_name
+
+  function is_lost(name) result(answer)
+    integer, intent(in) :: name
+    logical :: answer
+    integer :: i
+    answer = losses > gap_limit
+    do i = 1, min(losses, gap_limit)
+      if (lost(i) == name) answer = .true.
+    end do
+  end function is_lost
+
+  function statement_of(t) result(low)               ! statement with this token
+    integer, intent(in) :: t
+    integer :: low, high, middle
+    low = 1
+    high = statements
+    do while (low < high)
+      middle = (low + high + 1)/2
+      if (statement(middle)%first <= t) then
+        low = middle
+      else
+        high = middle - 1
+      end if
+    end do
+  end function statement_of
 
   function symbol_code(a, b) result(r)
     character(len=1), intent(in) :: a, b             ! b = ' ' for one character
@@ -84,8 +159,18 @@ contains
 
   subroutine end_statement(place)
     integer, intent(in) :: place
+    integer :: first
     if (.not. at_start) call add_token(k_end, 0, place, 0)
     at_start = .true.
+    if (gaps == 0 .or. statements == 0) return
+    first = statement(statements)%first
+    if (is_gap(gap_declaration, token(first)%place)) then
+      call lose_names(first)
+    else if (.not. is_gap(gap_statement, token(first)%place)) then
+      return
+    end if
+    tokens = first - 1
+    statements = statements - 1
   end subroutine end_statement
 
   ! Words that may be written together (table 6.2)
@@ -164,7 +249,7 @@ contains
 
   subroutine read_tokens(source)                     ! the source ends with a line end
     type(buffer), intent(inout) :: source
-    integer :: i
+    integer :: i, n
     character(len=1) :: c
     call enter_pairs()
     if (allocated(token)) deallocate (token, statement)        ! a program can read one source after the other
@@ -216,6 +301,11 @@ contains
     end do
     call end_statement(i)
     call add_token(k_end, 0, i, 0)                   ! an empty statement stands at the end
+    if (gaps == 0) return
+    do n = tokens + 1, size(token)                   ! what was left out
+      token(n)%kind = k_end
+      token(n)%place = i
+    end do
   end subroutine read_tokens
 
   subroutine skip_line(source, i)                    ! i = place of the line end

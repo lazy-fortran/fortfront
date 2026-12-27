@@ -1,7 +1,7 @@
 ! Types, and everything that has a name: where it is known and what it is. All are records known by their number.
 module symbols
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: spelling, tokens
+  use fortran_tokens, only: spelling, tokens, has_lost_names, is_lost
   use messages, only: reject, is_limited
   implicit none
   private
@@ -9,7 +9,7 @@ module symbols
     t_character, t_real, t_double, t_complex
   public :: t_typeless, t_nothing, t_procedure
   public :: b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, b_unknown, &
-    t_unknown, s_unknown, sees_unknown, enter_unknown, enter_module
+    t_unknown, s_unknown, sees_unknown, can_be_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
   public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
   public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_outward, scope_record, scope, unit_scope, global_scope, &
@@ -292,10 +292,22 @@ contains
     end do
   end function unit_scope
 
+  function can_be_unknown(name) result(answer)       ! the same for one name, if a declaration was left out
+    integer, intent(in) :: name
+    logical :: answer
+    integer :: p
+    answer = is_lost(name)
+    p = current_scope
+    do while (p > 0 .and. .not. answer)
+      answer = scope(p)%has_unknown
+      p = scope(p)%outer
+    end do
+  end function can_be_unknown
+
   function sees_unknown() result(answer)             ! a name that is not declared can come from an unknown module
     logical :: answer
     integer :: p
-    answer = .false.
+    answer = has_lost_names
     p = current_scope
     do while (p > 0 .and. .not. answer)
       answer = scope(p)%has_unknown
@@ -475,10 +487,13 @@ contains
     e = seen(name)
     do while (e > 0)
       s = entry(e)%symbol
-      if (.not. is_part_of_type(s)) return           ! these are only found behind %
+      if (.not. is_part_of_type(s)) exit             ! these are only found behind %
       e = entry(e)%hidden
       s = 0
     end do
+    if (has_lost_names .and. s > 0) then             ! the declaration hid an intrinsic procedure
+      if (symbol(s)%kind == s_intrinsic .and. is_lost(name)) s = 0
+    end if
   end function find
 
   function find_behind(name, before) result(s)       ! what the name means around the scope of the symbol before. 0: nothing
