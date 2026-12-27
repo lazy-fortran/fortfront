@@ -14,6 +14,7 @@ module declarations
                           r_target_stmt, r_optional_stmt, r_value_stmt, r_protected_stmt, r_contiguous_stmt, r_codimension_stmt, &
                           r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt, r_intrinsic_stmt, &
                           r_common_stmt, r_enum_def, r_enumeration_type_def, r_namelist_stmt, r_generic_stmt, r_entry_stmt, &
+                              r_final_procedure_stmt, &
                           r_include_stmt, r_data_stmt, r_equivalence_stmt, r_format_stmt, r_execution_part, r_assignment_stmt, &
                           r_implicit_none_spec, r_letter_spec, r_intrinsic_type_spec, r_coarray_spec, r_upper_cobound, &
                               r_array_spec, &
@@ -1054,9 +1055,20 @@ contains
     do while (n > 0)
       if (node(n)%kind == r_type_bound_procedure_stmt) call declare_binding(n)
       if (node(n)%kind == r_type_bound_generic_stmt) call declare_bound_generic(n, type)
+      if (node(n)%kind == r_final_procedure_stmt) call declare_finals(n, type)
       n = node(n)%next
     end do
   end subroutine declare_bindings
+
+  subroutine declare_finals(n, type)                 ! the specific procedures of a type are those that end its objects
+    integer, intent(in) :: n, type
+    integer :: child
+    child = node(n)%child
+    do while (child > 0)
+      call add_specific(type, word_of(child), current_scope, 0)
+      child = node(child)%next
+    end do
+  end subroutine declare_finals
 
   subroutine declare_binding(n)                      ! procedure, nopass :: a => b, c
     integer, intent(in) :: n
@@ -1514,6 +1526,8 @@ contains
     child = node(n)%child
     result = node(n)%symbol
     call enter_procedure(word_of(child), (symbol(procedure)%kind), node(child)%token, s)
+    node(n)%symbol = s
+    symbol(s)%is_external = symbol(procedure)%is_external
     symbol(s)%is_pure = symbol(procedure)%is_pure
     symbol(s)%is_elemental = symbol(procedure)%is_elemental
     symbol(s)%is_recursive = symbol(procedure)%is_recursive
