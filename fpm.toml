@@ -17,3 +17,8 @@ implicit-external = true
 name = "test_comments"
 source-dir = "test/tools"
 main = "test_comments.f90"
+
+[[test]]
+name = "test_omp_directives"
+source-dir = "test/tools"
+main = "test_omp_directives.f90"

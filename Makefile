@@ -16,7 +16,7 @@ PROGRAMS := fortran_to_tree check_fortran
 all: $(PROGRAMS:%=$(B)/%) $(PROGRAMS:%=$(B)/host-%)
 
 $(B)/fortran_to_tree.f90: $(TREE) fortran_to_tree.f90
-$(B)/check_fortran.f90: $(TREE) $(MEANING) contracts.f90 check_fortran.f90
+$(B)/check_fortran.f90: $(TREE) $(MEANING) directive_lines.f90 contracts.f90 omp_directives.f90 check_fortran.f90
 $(B)/%.f90:
 	@mkdir -p $(B)
 	cat $^ > $@
