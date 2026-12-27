@@ -167,6 +167,7 @@ contains
     integer :: i
     character(len=1) :: c
     call enter_pairs()
+    if (allocated(token)) deallocate (token, statement)        ! a program can read one source after the other
     allocate (token(source%length/4 + 100), statement(source%length/20 + 100))
     tokens = 0
     statements = 0
@@ -490,7 +491,7 @@ contains
           i = i - 1
         end if
       else if (source%c(i) == achar(10)) then
-        call add_token(k_symbol, 0, start, 0)        ! a text without end
+        call add_token(k_symbol, 0, start, i - start) ! a text without end
         return
       end if
       i = i + 1

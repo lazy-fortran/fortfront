@@ -1,0 +1,19 @@
+name = "fortfront"
+version = "0.1.0"
+license = "MIT"
+description = "Front end for Fortran: tokens, comments, tree, names, types"
+
+# The compiler and its tests are built by the Makefile. This package is for
+# programs that read Fortran, such as fortfmt.
+[build]
+auto-executables = false
+auto-examples = false
+auto-tests = false
+
+[fortran]
+implicit-external = true
+
+[[test]]
+name = "test_comments"
+source-dir = "test/tools"
+main = "test_comments.f90"
