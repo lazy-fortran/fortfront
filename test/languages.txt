@@ -271,6 +271,15 @@ end program p
 program p
   i = (i > 1 ? 2 : 3)
 end program p
+--- fixed gnu: DOUBLE COMPLEX, without blanks too
+      DOUBLE COMPLEX FUNCTION F(X)
+      DOUBLE COMPLEX X
+      F=X
+      END
+      DOUBLECOMPLEXFUNCTIONG(X)
+      DOUBLECOMPLEXX,Y(3)
+      G=X
+      END
 --- fixed: a label on a continued line, letters in the columns of the label
       A = 1
    10+B
