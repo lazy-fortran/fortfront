@@ -1,4 +1,4 @@
-name = "fortfront"
+name = "fortfront_old"
 version = "0.2.0"
 description = "Core analysis frontend for lazy fortran - lexer, parser, semantic analysis, AST operations"
 author = "krystophny"
