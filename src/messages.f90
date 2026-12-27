@@ -2,7 +2,7 @@
 module messages
   use, intrinsic :: iso_fortran_env, only: int64
   use buffers, only: buffer, open_buffer, put_byte_to, put_decimal, put_text
-  use fortran_tokens, only: source_text, token, tokens, statement, statement_of, is_gap, gap_name, gap_checked
+  use fortran_tokens, only: source_text, token, statement, statement_of, is_gap, gap_name, gap_checked
   implicit none
   private
   public :: find_file, is_same_file, note, advise

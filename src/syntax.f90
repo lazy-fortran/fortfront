@@ -4,9 +4,8 @@
 ! Several ways to read something are tried in turn and the longest wins. A rule whose name ends in -stmt takes a whole statement, so the same
 ! procedure reads statements and constructs. Expressions and variables are read by expressions.f90.
 module syntax
-  use buffers, only: buffer
   use names, only: enter_name, enter_text
-  use fortran_tokens, only: token, tokens, statement, statements, statement_of, spelling, symbol_code, &
+  use fortran_tokens, only: token, statement, statement_of, spelling, symbol_code, &
                             k_name, k_integer, k_symbol, k_dotted, k_format, k_end
   use tree, only: node, nodes, new_node, set_end
   use expressions, only: read_expression, read_primary
