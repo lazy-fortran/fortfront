@@ -26,7 +26,11 @@ It is written in Core itself, so F1 of [FortOS](https://github.com/lazy-fortran/
 | `symbols.f90` | types, names and scopes |
 | `intrinsics.f90` | table of the intrinsic procedures |
 | `constant_values.f90` | values of constant expressions |
+| `array_sizes.f90` | how many elements an array has, if that is known |
 | `references.f90` | which procedure a name means, and whether the arguments fit |
+| `constraints.f90` | attributes, types and generic names that contradict each other |
+| `labels.f90` | labels that are used and given |
+| `transfers.f90` | input and output |
 | `expression_types.f90` | names and types in expressions |
 | `shared_names.f90` | use, public and private, generic names |
 | `declarations.f90` | specification parts and interfaces |

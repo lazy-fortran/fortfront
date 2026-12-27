@@ -29,16 +29,18 @@ module declarations
                           r_proc_decl, r_end_interface_stmt, r_procedure_stmt, r_interface_body, r_prefix, r_function_stmt, &
                           r_specification_part, r_dummy_arg, r_suffix, r_integer_type_spec, r_declaration_type_spec
   use constant_values, only: find_value, is_constant_expression
-  use references, only: find_component, intrinsic_named, types_fit
+  use references, only: find_component, intrinsic_named, types_fit, is_protected
+  use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              can_convert, count_elements, set_usual_type, is_declaring
-  use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_public, add_specific, &
-                     any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, change_length, current_scope, enter, &
-                     enter_alias, enter_at, entry, find, find_in, get_type, intent_in, intent_inout, intent_none, intent_out, &
-                     is_procedure_kind, l_assumed, l_deferred, leave_scope, open_scope, s_binding, s_component, s_constant, &
-                     s_function, s_generic, s_group, s_intrinsic, s_module, s_parameter, s_program, s_subroutine, s_type, &
-                     s_variable, scope, set_usual_types, symbol, t_integer, t_procedure, types, unit_scope
+                              can_convert, set_usual_type, is_declaring
+  use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
+                     access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
+                     change_length, current_scope, enter, enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
+                     intent_inout, intent_none, intent_out, is_procedure_kind, l_assumed, l_deferred, leave_scope, open_scope, &
+                     s_binding, s_component, s_constant, s_function, s_generic, s_group, s_intrinsic, s_module, s_parameter, &
+                     s_program, s_subroutine, s_type, s_variable, scope, set_usual_types, symbol, t_integer, t_procedure, types, &
+                     unit_scope
   implicit none
   private
   public :: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, copy_interface
@@ -251,6 +253,7 @@ contains
     call get_name(child, s)
     if (symbol(s)%type == 0) call set_usual_type(s, node(child)%token)
     symbol(s)%kind = s_function
+    symbol(s)%is_pure = .true.
     node(n)%symbol = s
     call open_scope(s)
     count = 0
@@ -264,6 +267,7 @@ contains
       end if
       call enter(word_of(child), s_variable, node(child)%token, dummy)
       symbol(dummy)%argument = count
+      symbol(dummy)%intent = intent_in
       symbol(dummy)%type = dummy_type
       if (dummy_type == 0) call set_usual_type(dummy, node(child)%token)
       child = node(child)%next
@@ -786,6 +790,15 @@ contains
     end select
   end subroutine find_dimension
 
+  function needs_constants() result(answer)          ! outside of a procedure, where no variable has a value yet
+    logical :: answer
+    integer :: owner
+    owner = scope(current_scope)%owner
+    answer = .false.
+    if (owner > 0 .and. .not. scope(current_scope)%is_block) answer = symbol(owner)%kind == s_module .or. &
+      symbol(owner)%kind == s_program .or. symbol(owner)%kind == s_type
+  end function needs_constants
+
   subroutine find_bound(n, value, is_known)
     integer, intent(in) :: n
     integer(int64), intent(out) :: value
@@ -798,6 +811,9 @@ contains
       call find_types(n)
       call need_scalar(n, b_integer)
       call find_value(n, value, is_known)
+      if (.not. is_known .and. needs_constants()) then
+        if (.not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
+      end if
     else
       call pend(n)
     end if
@@ -869,7 +885,9 @@ contains
 
   subroutine declare_type(n)
     integer, intent(in) :: n
+    logical :: is_private
     integer :: child, name, s
+    is_private = .false.
     child = node(n)%child
     name = node(child)%child
     do while (node(name)%kind == r_type_attr_spec .or. node(name)%kind == r_access_spec .or. &
@@ -894,13 +912,25 @@ contains
       case (r_private_components_stmt, r_sequence_stmt)
         call limit(node(child)%token, 'not supported in a type')
         if (node(child)%kind == r_sequence_stmt) symbol(s)%is_sequence = .true.
+        if (node(child)%kind == r_private_components_stmt) is_private = .true.
       case default
         call reject(node(child)%token, 'not supported in a type')
       end select
       child = node(child)%next
     end do
+    if (is_private) call hide_components()
     call leave_scope()
   end subroutine declare_type
+
+  subroutine hide_components()                       ! those without an access of their own, in the scope of a type
+    integer :: e
+    e = scope(current_scope)%first
+    do while (e > 0)
+      if (symbol(entry(e)%symbol)%kind == s_component .and. symbol(entry(e)%symbol)%parent == 0 .and. &
+          entry(e)%access == access_usual) entry(e)%access = access_private
+      e = entry(e)%next
+    end do
+  end subroutine hide_components
 
   subroutine enter_type(name, t, s)                  ! the name can stand for procedures too, or have been used already
     integer, intent(in) :: name, t

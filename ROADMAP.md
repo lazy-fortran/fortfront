@@ -33,7 +33,9 @@ pins them. A copy of everything before the rewrite is in [fortfront-archive](htt
 
 ## Steps
 
-1. Core and the features of the FortOS kernel, together with step 1 of ffc. Done: tree, names and types for all of Fortran 2023, all checks for Core.
+1. Core and the features of the FortOS kernel, together with step 1 of ffc. Done: tree, names and types for all of Fortran 2023, all checks for Core,
+   and most constraints beyond it. Of the 2,172 test programs that gfortran 16 rejects as Fortran 2023, 1,431 are rejected. Open: the values of arguments
+   of intrinsic procedures, formats, locality in `do concurrent`, global and binding names, `equivalence` and `common`, shapes by dimension.
 2. Done: the syntax of all Fortran from 1956 to the draft of 2028, with one table for all, and fixed form.
 3. Fortran 2023 by area, in the order of ffc.
 4. Lazy Fortran and the printer.

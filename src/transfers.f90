@@ -1,0 +1,242 @@
+! The statements for input and output: the types of their specifiers, and what can be read or written.
+module transfers
+  use fortran_tokens, only: spelling, token, k_integer
+  use names, only: enter_text
+  use messages, only: reject
+  use tree, only: node, e_name, e_literal, e_implied_do
+  use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
+                          r_write_stmt
+  use symbols, only: symbol, types, entry, scope, find, s_group, s_component, b_integer, b_character, b_logical, b_derived, &
+                     b_any, b_nothing, b_procedure, b_typeless
+  use references, only: is_variable, is_in_pure, find_component, is_hidden
+  use expression_types, only: find_types, find_items
+  use labels, only: use_label
+  implicit none
+  private
+  public :: open_transfers, find_transfer
+
+  integer, parameter :: specifiers = 60
+  integer :: word(specifiers), base(specifiers), defined
+  logical :: is_result(specifiers)                   ! it is given a value
+  integer :: defined_transfer(4)
+  integer :: w_id
+
+contains
+
+  subroutine open_transfers()                        ! before the tokens are read
+    defined = 0
+    call add('iostat', b_integer, .true.)
+    call add('size', b_integer, .true.)
+    call add('newunit', b_integer, .true.)
+    call add('number', b_integer, .true.)
+    call add('nextrec', b_integer, .true.)
+    call add('exist', b_logical, .true.)
+    call add('named', b_logical, .true.)
+    call add('opened', b_logical, .true.)
+    call add('pending', b_logical, .true.)
+    call add('iomsg', b_character, .true.)
+    call add('unit', b_integer, .false.)
+    call add('id', b_integer, .false.)
+    w_id = word(defined)
+    call add('file', b_character, .false.)
+    call add('rec', b_integer, .false.)
+    call add('recl', b_integer, .false.)
+    call add('pos', b_integer, .false.)
+    call add('access', b_character, .false.)
+    call add('action', b_character, .false.)
+    call add('advance', b_character, .false.)
+    call add('asynchronous', b_character, .false.)
+    call add('blank', b_character, .false.)
+    call add('decimal', b_character, .false.)
+    call add('delim', b_character, .false.)
+    call add('direct', b_character, .false.)
+    call add('encoding', b_character, .false.)
+    call add('form', b_character, .false.)
+    call add('formatted', b_character, .false.)
+    call add('leading_zero', b_character, .false.)
+    call add('name', b_character, .false.)
+    call add('pad', b_character, .false.)
+    call add('position', b_character, .false.)
+    call add('read', b_character, .false.)
+    call add('readwrite', b_character, .false.)
+    call add('round', b_character, .false.)
+    call add('sequential', b_character, .false.)
+    call add('sign', b_character, .false.)
+    call add('status', b_character, .false.)
+    call add('stream', b_character, .false.)
+    call add('unformatted', b_character, .false.)
+    call add('write', b_character, .false.)
+    call enter_text(spelling, 'read(formatted)', defined_transfer(1))
+    call enter_text(spelling, 'read(unformatted)', defined_transfer(2))
+    call enter_text(spelling, 'write(formatted)', defined_transfer(3))
+    call enter_text(spelling, 'write(unformatted)', defined_transfer(4))
+  end subroutine open_transfers
+
+  subroutine add(text, type, result)
+    character(len=*), intent(in) :: text
+    integer, intent(in) :: type
+    logical, intent(in) :: result
+    defined = defined + 1
+    call enter_text(spelling, text, word(defined))
+    base(defined) = type
+    is_result(defined) = result
+  end subroutine add
+
+  subroutine find_transfer(n)
+    integer, intent(in) :: n
+    integer :: child
+    logical :: is_internal
+    is_internal = .false.
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_input_item .or. node(child)%kind == r_output_item) then
+        call find_item(node(child)%child, node(child)%kind == r_input_item)
+      else if (node(child)%kind == r_format) then    ! print
+        call find_format(child)
+      else if (node(child)%kind == r_io_unit .or. node(child)%kind == r_file_unit_number) then
+        call find_unit(child, is_internal)
+      else if (node(child)%kind >= e_name) then
+        call find_types(child)
+        call need(child, b_integer)
+      else
+        call find_specifier(child, node(n)%kind, is_internal)
+      end if
+      child = node(child)%next
+    end do
+    if (is_in_pure(0) .and. .not. is_internal) call reject(node(n)%token, 'no input and output in a pure procedure')
+  end subroutine find_transfer
+
+  subroutine need(n, wanted)                         ! one value of a type
+    integer, intent(in) :: n, wanted
+    if (types(node(n)%type)%base /= wanted) then
+      if (wanted == b_integer) call reject(node(n)%token, 'needs an integer')
+      if (wanted == b_logical) call reject(node(n)%token, 'needs a logical value')
+      call reject(node(n)%token, 'needs a text')
+    end if
+    if (node(n)%rank > 0) call reject(node(n)%token, 'needs one value')
+    if (wanted == b_character .and. types(node(n)%type)%kind > 1) call reject(node(n)%token, 'needs a text of the usual kind')
+  end subroutine need
+
+  subroutine find_specifier(n, statement_kind, is_internal)
+    integer, intent(in) :: n, statement_kind
+    logical, intent(inout) :: is_internal
+    integer :: child, i, name
+    child = node(n)%child
+    if (child == 0) return
+    if (node(child)%kind == r_io_unit .or. node(child)%kind == r_file_unit_number) then
+      call find_unit(child, is_internal)
+    else if (node(child)%kind == r_format) then
+      call find_format(child)
+    else if (node(child)%kind == 0) then             ! err=10, nml=group
+      if (token(node(child)%token)%kind == k_integer) call use_label(node(child)%token)
+    else if (node(child)%kind >= e_name) then
+      call find_types(child)
+      name = token(node(n)%token)%value
+      do i = 1, defined
+        if (word(i) == name) then
+          call need(child, base(i))
+          if (is_result(i) .or. (statement_kind == r_inquire_stmt .and. i > 13) .or. &
+              (name == w_id .and. (statement_kind == r_read_stmt .or. statement_kind == r_write_stmt))) then
+            if (.not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
+          end if
+        end if
+      end do
+    end if
+  end subroutine find_specifier
+
+  subroutine find_unit(n, is_internal)               ! a number, or a text as an internal file
+    integer, intent(in) :: n
+    logical, intent(inout) :: is_internal
+    integer :: child
+    child = node(n)%child
+    if (child == 0) return
+    if (is_group(child)) return
+    call find_types(child)
+    if (types(node(child)%type)%base == b_character .and. node(n)%kind == r_io_unit) then
+      is_internal = .true.
+      return
+    end if
+    call need(child, b_integer)
+  end subroutine find_unit
+
+  subroutine find_format(n)
+    integer, intent(in) :: n
+    integer :: child
+    child = node(n)%child
+    if (child == 0) return
+    if (is_group(child)) return
+    if (node(child)%kind == e_literal) then
+      if (token(node(child)%token)%kind == k_integer) then
+        call use_label(node(child)%token)
+        return
+      end if
+    end if
+    call find_types(child)
+    if (types(node(child)%type)%base /= b_character) call reject(node(child)%token, 'needs a text')
+    if (types(node(child)%type)%kind > 1) call reject(node(child)%token, 'needs a text of the usual kind')
+  end subroutine find_format
+
+  function is_group(n) result(answer)                ! read (5, group)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    answer = .false.
+    if (node(n)%kind /= e_name) return
+    s = find(token(node(n)%token)%value)
+    if (s > 0) answer = symbol(s)%kind == s_group
+  end function is_group
+
+  ! ------ What is read or written
+
+  subroutine find_item(n, is_input)
+    integer, intent(in) :: n
+    logical, intent(in) :: is_input
+    integer :: type
+    if (node(n)%kind == e_implied_do) then
+      call find_items(n)
+      return
+    end if
+    call find_types(n)
+    if (is_input .and. .not. is_variable(n)) call reject(node(n)%token, 'cannot be changed')
+    type = node(n)%type
+    if (types(type)%base == b_procedure .or. types(type)%base == b_nothing) call reject(node(n)%token, 'no value')
+    if (types(type)%base == b_typeless) call reject(node(n)%token, 'has no type')
+    if (types(type)%base /= b_derived .and. types(type)%base /= b_any) return
+    if (types(type)%base == b_derived) then
+      if (has_defined_transfer(types(type)%symbol)) return
+    end if
+    if (types(type)%is_class) call reject(node(n)%token, 'class needs a procedure for input and output')
+    if (types(type)%base == b_derived) call check_parts(types(type)%symbol, node(n)%token)
+  end subroutine find_item
+
+  function has_defined_transfer(type) result(answer)
+    integer, intent(in) :: type
+    logical :: answer
+    integer :: i
+    answer = .false.
+    do i = 1, size(defined_transfer)
+      if (find_component(type, defined_transfer(i)) > 0 .or. find(defined_transfer(i)) > 0) answer = .true.
+    end do
+  end function has_defined_transfer
+
+  recursive subroutine check_parts(type, t)          ! components that cannot be read or written on their own
+    integer, intent(in) :: type, t
+    integer :: e, c
+    if (symbol(type)%inner == 0) return
+    if (symbol(type)%parent > 0) call check_parts(symbol(type)%parent, t)
+    e = scope(symbol(type)%inner)%first
+    do while (e > 0)
+      c = entry(e)%symbol
+      if (symbol(c)%kind == s_component .and. symbol(c)%parent == 0) then
+        if (symbol(c)%is_procedure .or. symbol(c)%is_pointer .or. symbol(c)%is_allocatable) &
+          call reject(t, 'a pointer or allocatable component needs a procedure for input and output')
+        if (is_hidden(type, symbol(c)%name)) call reject(t, 'a private component needs a procedure for input and output')
+        if (types(symbol(c)%type)%base == b_derived) then
+          if (.not. has_defined_transfer(types(symbol(c)%type)%symbol)) call check_parts(types(symbol(c)%type)%symbol, t)
+        end if
+      end if
+      e = entry(e)%next
+    end do
+  end subroutine check_parts
+
+end module transfers

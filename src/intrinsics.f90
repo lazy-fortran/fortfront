@@ -20,7 +20,7 @@ module intrinsics
             i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function
   public :: x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, x_double, x_complex, x_part, x_absolute, &
             x_special, x_derived, x_round, x_text, x_real_first
-  public :: c_elemental, c_inquiry, c_reduction, c_special, c_subroutine
+  public :: c_elemental, c_inquiry, c_reduction, c_special, c_subroutine, c_impure
   public :: want_scalar, want_array, want_vector
 
   integer, parameter :: i_iand = 1, i_ior = 2, i_ieor = 3, i_ishft = 4, i_mod = 5, i_min = 6, i_max = 7, i_abs = 8, i_int = 9, &
@@ -55,7 +55,7 @@ module intrinsics
   integer, parameter :: c_elemental = 1              ! works on each element
   integer, parameter :: c_inquiry = 2                ! one value about an argument
   integer, parameter :: c_reduction = 3              ! of an array to one value, or along dim
-  integer, parameter :: c_special = 4, c_subroutine = 5
+  integer, parameter :: c_special = 4, c_subroutine = 5, c_impure = 6
   type :: intrinsic_record
     integer :: rule                                  ! number of the one whose type, rank and value are found in the same way
     integer :: fewest, most                          ! arguments
@@ -390,19 +390,19 @@ contains
   end subroutine enter_inquiries
 
   subroutine enter_subroutines()
-    call add('cpu_time', other, c_subroutine, x_nothing, 'time:r=')
-    call add('date_and_time', other, c_subroutine, x_nothing, 'date?h= time?h= zone?h= values?i1')
-    call add('execute_command_line', other, c_subroutine, x_nothing, 'command:h= wait?l= exitstat?i= cmdstat?i= cmdmsg?h=')
-    call add('get_command', other, c_subroutine, x_nothing, 'command?h= length?i= status?i= errmsg?h=')
-    call add('get_command_argument', other, c_subroutine, x_nothing, 'number:i= value?h= length?i= status?i= errmsg?h=')
-    call add('get_environment_variable', other, c_subroutine, x_nothing, &
+    call add('cpu_time', other, c_impure, x_nothing, 'time:r=')
+    call add('date_and_time', other, c_impure, x_nothing, 'date?h= time?h= zone?h= values?i1')
+    call add('execute_command_line', other, c_impure, x_nothing, 'command:h= wait?l= exitstat?i= cmdstat?i= cmdmsg?h=')
+    call add('get_command', other, c_impure, x_nothing, 'command?h= length?i= status?i= errmsg?h=')
+    call add('get_command_argument', other, c_impure, x_nothing, 'number:i= value?h= length?i= status?i= errmsg?h=')
+    call add('get_environment_variable', other, c_impure, x_nothing, &
              'name:h= value?h= length?i= status?i= trim_name?l= errmsg?h=')
     call add('mvbits', other, c_subroutine, x_nothing, 'from:i frompos:i len:i to:t topos:i')
-    call add('random_init', other, c_subroutine, x_nothing, 'repeatable:l= image_distinct:l=')
-    call add('random_number', other, c_subroutine, x_nothing, 'harvest:ir')
-    call add('random_seed', other, c_subroutine, x_nothing, 'size?i= put?i1 get?i1')
+    call add('random_init', other, c_impure, x_nothing, 'repeatable:l= image_distinct:l=')
+    call add('random_number', other, c_impure, x_nothing, 'harvest:ir')
+    call add('random_seed', other, c_impure, x_nothing, 'size?i= put?i1 get?i1')
     call add('split', other, c_subroutine, x_nothing, 'string:h= set:h= pos:i= back?l=')
-    call add('system_clock', other, c_subroutine, x_nothing, 'count?i= count_rate?ir= count_max?i=')
+    call add('system_clock', other, c_impure, x_nothing, 'count?i= count_rate?ir= count_max?i=')
     call add('tokenize', other, c_subroutine, x_nothing, 'string:h= set:h= tokens:hi1 separator?hi1')
   end subroutine enter_subroutines
 

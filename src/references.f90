@@ -7,11 +7,14 @@ module references
   use messages, only: reject, is_limited
   use tree, only: node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
   use expressions, only: operator_at, op_defined
-  use symbols, only: symbol, types, find_in, find_outward, scope, entry, specific, is_procedure_kind, b_character, b_derived, &
-                     b_any, b_nothing, b_procedure, any_rank, s_variable, s_component, s_intrinsic, s_generic, s_binding, &
-                     intent_in, intent_none, a_explicit, a_assumed_size
+  use array_sizes, only: count_elements
+  use symbols, only: access_private, current_scope, symbol, types, find_in, find_outward, scope, entry, specific, &
+                     is_procedure_kind, b_character, b_derived, b_any, b_nothing, b_procedure, any_rank, s_variable, &
+                     s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, a_assumed_size
   implicit none
   private
+  public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
+  public :: fits_procedure
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
             choose_specific, check_arguments, types_fit, same_types, is_variable, intrinsic_named, is_procedure_value, &
             can_be_allocated, has_attribute, n_kind, n_len, n_re, n_im
@@ -19,9 +22,11 @@ module references
   integer :: operator_names(20), n_assignment
   integer :: n_kind, n_len, n_re, n_im
 
+  integer :: concurrent_loops = 0                    ! around the statement
+
   integer, parameter :: slot_limit = 1000
   integer, parameter :: f_many = 1, f_name = 2, f_twice = 3, f_missing = 4, f_type = 5, f_rank = 6, f_allocatable = 7, &
-                        f_changed = 8, f_procedure = 9, f_pointer = 10, f_kind = 11
+                        f_changed = 8, f_procedure = 9, f_pointer = 10, f_kind = 11, f_size = 12, f_length = 13, f_interface = 14
   integer :: misfit, misfit_token                    ! reason and place, if the arguments do not fit
 
 contains
@@ -284,6 +289,12 @@ contains
       call reject(misfit_token, 'no pointer')
     case (f_changed)
       call reject(misfit_token, 'the procedure changes this argument, it has to be a variable')
+    case (f_size)
+      call reject(misfit_token, 'the array has too few elements')
+    case (f_length)
+      call reject(misfit_token, 'the text is too short')
+    case (f_interface)
+      call reject(misfit_token, 'a procedure with other arguments or another result is expected')
     case default
       call reject(misfit_token, 'needs a procedure')
     end select
@@ -327,6 +338,9 @@ contains
     base = types(node(actual)%type)%base
     if (symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) then
       if (base /= b_procedure .and. base /= b_nothing) call miss(f_procedure, t)
+      if (base == b_procedure .and. .not. is_limited) then
+        if (.not. fits_procedure(actual, dummy)) call miss(f_interface, t)
+      end if
       return
     end if
     wanted = symbol(dummy)%type
@@ -342,12 +356,67 @@ contains
       return
     end if
     call check_rank(actual, dummy, is_elemental)
+    if (misfit == 0) call check_size(actual, dummy)
     if (misfit > 0) return
     if (symbol(dummy)%is_allocatable .and. .not. can_be_allocated(actual)) call miss(f_allocatable, t)
     if (symbol(dummy)%is_pointer .and. .not. fits_pointer(actual, dummy)) call miss(f_pointer, t)
     if (symbol(dummy)%intent == intent_in .or. symbol(dummy)%intent == intent_none .or. symbol(dummy)%is_pointer) return
     if (.not. is_variable(actual)) call miss(f_changed, t)
   end subroutine check_argument
+
+  ! A procedure for an argument or pointer s that has a known interface
+  function fits_procedure(n, s) result(answer)
+    integer, intent(in) :: n, s
+    logical :: answer
+    integer :: a, b
+    answer = .true.
+    if (node(n)%kind /= e_name .and. node(n)%kind /= e_member) return
+    if (node(n)%symbol == 0) return
+    if (symbol(node(n)%symbol)%kind == s_intrinsic) return
+    a = interface_of(node(n)%symbol)
+    b = interface_of(s)
+    if (a == 0 .or. b == 0) return
+    if (symbol(a)%arguments < 0 .or. symbol(b)%arguments < 0) return
+    if (.not. is_procedure_kind(a) .or. .not. is_procedure_kind(b)) return
+    if (symbol(node(n)%symbol)%kind == s_component .and. .not. symbol(node(n)%symbol)%is_procedure) return
+    answer = same_interface(a, b)
+    if (symbol(b)%is_pure .and. .not. symbol(a)%is_pure) answer = .false.
+  end function fits_procedure
+
+  function same_interface(a, b) result(answer)       ! arguments and result, whatever their names are
+    integer, intent(in) :: a, b
+    logical :: answer
+    integer :: i, x, y
+    answer = symbol(a)%arguments == symbol(b)%arguments .and. (symbol(a)%result > 0 .eqv. symbol(b)%result > 0)
+    if (.not. answer) return
+    if (symbol(a)%result > 0) answer = same_object(symbol(a)%result, symbol(b)%result)
+    if (symbol(a)%arguments == 0) return
+    x = scope(symbol(a)%inner)%first
+    y = scope(symbol(b)%inner)%first
+    do i = 1, symbol(a)%arguments
+      if (.not. same_object(entry(x)%symbol, entry(y)%symbol)) answer = .false.
+      if (symbol(entry(x)%symbol)%intent /= symbol(entry(y)%symbol)%intent) answer = .false.
+      if (symbol(entry(x)%symbol)%is_optional .neqv. symbol(entry(y)%symbol)%is_optional) answer = .false.
+      if (symbol(entry(x)%symbol)%is_value .neqv. symbol(entry(y)%symbol)%is_value) answer = .false.
+      x = entry(x)%next
+      y = entry(y)%next
+    end do
+  end function same_interface
+
+  function same_object(a, b) result(answer)          ! arguments or results that can stand for each other
+    integer, intent(in) :: a, b
+    logical :: answer
+    integer :: t, u
+    answer = symbol(a)%is_procedure .or. is_procedure_kind(a)
+    if (answer .or. symbol(b)%is_procedure .or. is_procedure_kind(b)) return
+    t = symbol(a)%type
+    u = symbol(b)%type
+    answer = t == 0 .or. u == 0
+    if (answer) return
+    answer = symbol(a)%rank == symbol(b)%rank .and. (symbol(a)%is_pointer .eqv. symbol(b)%is_pointer) .and. &
+             (symbol(a)%is_allocatable .eqv. symbol(b)%is_allocatable) .and. (types(t)%is_class .eqv. types(u)%is_class)
+    if (answer) answer = same_types(t, u) .or. types(t)%base == b_any .or. types(u)%base == b_any
+  end function same_object
 
   subroutine check_rank(actual, dummy, is_elemental)
     integer, intent(in) :: actual, dummy
@@ -369,6 +438,23 @@ contains
     end if
     call miss(f_rank, node(actual)%token)
   end subroutine check_rank
+
+  subroutine check_size(actual, dummy)               ! an array or text that is larger than what is given for it
+    integer, intent(in) :: actual, dummy
+    integer(int64) :: count
+    integer :: length, wanted
+    if (is_limited) return
+    length = types(node(actual)%type)%length
+    wanted = types(symbol(dummy)%type)%length
+    if (types(node(actual)%type)%base == b_character .and. types(symbol(dummy)%type)%base == b_character) then
+      if (node(actual)%rank == 0 .and. symbol(dummy)%rank == 0 .and. length >= 0 .and. length < wanted) &
+        call miss(f_length, node(actual)%token)
+      if (length /= wanted) return
+    end if
+    if (symbol(dummy)%rank <= 0 .or. symbol(dummy)%shape /= a_explicit .or. node(actual)%rank <= 0) return
+    call count_elements(actual, count)
+    if (count >= 0 .and. count < symbol(dummy)%elements) call miss(f_size, node(actual)%token)
+  end subroutine check_size
 
   function has_attribute(n, wants_pointer) result(answer)        ! pointer or allocatable, of the last part of n
     integer, intent(in) :: n
@@ -402,6 +488,75 @@ contains
     answer = has_attribute(actual, .true.) .or. symbol(dummy)%intent == intent_in
   end function fits_pointer
 
+  function is_inside(place) result(answer)           ! whether the current scope is this one or in it
+    integer, intent(in) :: place
+    logical :: answer
+    integer :: p
+    answer = .false.
+    p = current_scope
+    do while (p > 0 .and. .not. answer)
+      answer = p == place
+      p = scope(p)%outer
+    end do
+  end function is_inside
+
+  ! Whether the statement stands in a pure procedure, or in one within it. s > 0: and the variable s comes from outside of it
+  function is_in_pure(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: p, e
+    answer = .false.
+    p = current_scope
+    do while (p > 0 .and. .not. answer)
+      if (s > 0) then
+        if (symbol(s)%scope == p) return
+        e = find_in(p, symbol(s)%name)               ! arguments of a procedure whose interface stands elsewhere
+        if (e > 0) then
+          if (entry(e)%symbol == s) return
+        end if
+      end if
+      if (scope(p)%owner > 0 .and. .not. scope(p)%is_block) then
+        if (is_procedure_kind(scope(p)%owner)) answer = symbol(scope(p)%owner)%is_pure
+      end if
+      p = scope(p)%outer
+    end do
+  end function is_in_pure
+
+  subroutine need_pure(s, t)                         ! the procedure s is called at t
+    integer, intent(in) :: s, t
+    integer :: p
+    if (is_limited .or. s == 0) return
+    if (concurrent_loops == 0 .and. .not. is_in_pure(0)) return
+    p = interface_of(s)
+    if (p == 0) return
+    if (.not. symbol(p)%is_pure .and. symbol(p)%kind /= s_intrinsic) call reject(t, 'the procedure has to be pure here')
+  end subroutine need_pure
+
+  ! A private component or procedure of a type from another module
+  function is_hidden(type, name) result(answer)
+    integer, intent(in) :: type, name
+    logical :: answer
+    integer :: t, e
+    answer = .false.
+    t = type
+    do while (t > 0)
+      e = 0
+      if (symbol(t)%inner > 0) e = find_in(symbol(t)%inner, name)
+      if (e > 0) then
+        if (entry(e)%access == access_private) answer = .not. is_inside(symbol(t)%scope)
+        return
+      end if
+      t = symbol(t)%parent
+    end do
+  end function is_hidden
+
+  function is_protected(s) result(answer)            ! from outside of its module
+    integer, intent(in) :: s
+    logical :: answer
+    answer = symbol(s)%is_protected
+    if (answer) answer = .not. is_inside(symbol(s)%scope)
+  end function is_protected
+
   recursive function is_variable(n) result(answer)   ! something that may be changed
     integer, intent(in) :: n
     logical :: answer
@@ -411,6 +566,8 @@ contains
     select case (node(n)%kind)
     case (e_name)
       if (symbol(s)%kind /= s_variable .or. symbol(s)%is_fixed) return
+      if (is_protected(s) .and. .not. symbol(s)%is_pointer) return
+      if (is_in_pure(s)) return
       answer = symbol(s)%intent /= intent_in .or. symbol(s)%is_pointer
     case (e_member)
       if (s == 0) then                               ! x%re

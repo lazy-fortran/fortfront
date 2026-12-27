@@ -5,13 +5,13 @@
 module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
   use names, only: enter_text
-  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, k_symbol
+  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz
   use messages, only: reject, limit, is_limited
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses, &
                   e_element, e_part, e_substring, e_call, e_intrinsic, e_structure
   use expressions, only: read_expression, operator_at, w_not, op_power, op_add, op_subtract, op_join, op_equal, op_not_equal, &
-                         op_greater_equal, op_and, op_or, op_equivalent, op_different
+                         op_greater_equal, op_and, op_or, op_equivalent, op_different, op_divide
   use rule_numbers, only: r_type_spec, r_integer_type_spec, r_intrinsic_type_spec, r_kind_selector, r_char_length, &
                           r_declaration_type_spec, r_derived_type_spec, r_enum_type_spec, r_enumeration_type_spec, &
                           r_type_param_spec, r_type_param_value, r_length_selector, r_char_selector
@@ -24,18 +24,21 @@ module expression_types
                      s_intrinsic, s_type, s_generic, s_binding, s_parameter, any_rank
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
-                        c_elemental, c_reduction, c_special, want_scalar, want_array, want_vector, i_index, i_achar, i_ichar, &
-                        i_size, i_allocated, i_move_alloc, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, i_pack, &
-                        i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, i_bessel, &
-                        i_c_sizeof, i_new_line, i_int
+                        c_elemental, c_reduction, c_special, c_impure, want_scalar, want_array, want_vector, i_index, i_achar, &
+                        i_ichar, i_size, i_allocated, i_move_alloc, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
+                        i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
+                        i_bessel, i_c_sizeof, i_new_line, i_int
   use constant_values, only: get_integer, text_length, find_value, is_constant_expression
+  use array_sizes, only: count_elements, part, is_control
   use references, only: operator_name, find_component, interface_of, choose_specific, check_arguments, types_fit, same_types, &
-                        intrinsic_named, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, is_extension
+                        intrinsic_named, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, is_extension, &
+                        concurrent_loops, is_hidden, is_in_pure, need_pure
   implicit none
   private
-  public :: open_expression_types, find_types, find_actual, find_call, find_object, get_constant, need_type, need_scalar, part, &
-            find_type, find_length, find_operator, find_items, names_are_known, pend, find_pending, can_convert, set_index, &
-            count_elements, set_usual_type, is_declaring
+  public :: open_expression_types, find_types, find_actual, find_call, find_object, get_constant, need_type, need_scalar, &
+            check_counts, find_type, find_length, find_operator, find_items, names_are_known, pend, find_pending, can_convert, &
+    set_index, &
+            set_usual_type, is_declaring
 
   integer :: n_dim, n_scalar, n_array
   integer :: w_logical, w_character, w_real, w_complex, w_double, w_integer, w_class, w_type, w_typeof, w_classof
@@ -67,15 +70,6 @@ contains
     call enter_text(spelling, 'typeof', w_typeof)
     call enter_text(spelling, 'classof', w_classof)
   end subroutine enter_words
-
-  function part(n, number) result(child)             ! 0: none
-    integer, intent(in) :: n, number
-    integer :: child, i
-    child = node(n)%child
-    do i = 2, number
-      if (child > 0) child = node(child)%next
-    end do
-  end function part
 
   subroutine set_type(n, type, rank)
     integer, intent(in) :: n, type, rank
@@ -365,6 +359,7 @@ contains
     node(n)%symbol = op
     call find_operation(op, node(a)%type, node(b)%type, type)
     if (type > 0) then
+      call check_operands(n, a, b)
       if (node(a)%rank > 0 .or. node(b)%rank > 0) call limit(node(n)%token, 'operations with arrays not supported')
       rank = max(node(a)%rank, node(b)%rank)
       if (node(a)%rank == node(b)%rank .or. min(node(a)%rank, node(b)%rank) == 0) then
@@ -377,6 +372,28 @@ contains
     if (type > 0) call reject(node(n)%token, 'the arrays do not fit together')
     call reject(node(n)%token, 'the types do not fit together')
   end subroutine find_binary
+
+  subroutine check_operands(n, a, b)
+    integer, intent(in) :: n, a, b
+    integer(int64) :: second
+    logical :: is_known
+    if (is_limited) return
+    if (node(n)%symbol == op_divide .and. types(node(a)%type)%base == b_integer .and. types(node(b)%type)%base == b_integer .and. &
+        node(b)%rank == 0) then
+      call find_value(b, second, is_known)
+      if (is_known .and. second == 0) call reject(node(b)%token, 'division by zero')
+    end if
+    if (node(a)%rank == node(b)%rank) call check_counts(a, b, node(n)%token)
+  end subroutine check_operands
+
+  subroutine check_counts(a, b, t)                   ! arrays that have to have the same shape
+    integer, intent(in) :: a, b, t
+    integer(int64) :: first, second
+    if (node(a)%rank <= 0 .or. node(b)%rank <= 0) return
+    call count_elements(a, first)
+    call count_elements(b, second)
+    if (first >= 0 .and. second >= 0 .and. first /= second) call reject(t, 'the arrays have different sizes')
+  end subroutine check_counts
 
   subroutine find_operation(op, a, b, type)          ! type of the result for two types, 0 if the language has none
     integer, intent(in) :: op, a, b
@@ -438,6 +455,7 @@ contains
     node(n)%child = node(call_node)%child
     node(n)%symbol = s
     call set_result(n, s)
+    call need_pure(s, node(n)%token)
     if (node(n)%type == 0) call reject(node(n)%token, 'has no value')
   end subroutine find_defined
 
@@ -561,14 +579,6 @@ contains
     node(before)%next = name
     call leave_scope()
   end subroutine find_implied_do
-
-  function is_control(n) result(answer)              ! the name in front of =
-    integer, intent(in) :: n
-    logical :: answer
-    integer :: t
-    t = node(n)%token + 1
-    answer = node(n)%kind == e_name .and. token(t)%kind == k_symbol .and. token(t)%value == symbol_code('=', ' ')
-  end function is_control
 
   recursive subroutine find_items(first)             ! of input or output
     integer, intent(in) :: first
@@ -793,6 +803,7 @@ contains
     if (symbol(types(node(a)%type)%symbol)%inner == 0) call reject(node(n)%token, 'the type is not known here')
     s = find_component(types(node(a)%type)%symbol, name)
     if (s == 0) call reject(node(node(a)%next)%token, 'no component of this type')
+    if (is_hidden(types(node(a)%type)%symbol, name)) call reject(node(node(a)%next)%token, 'private in its module')
     node(n)%symbol = s
     if (symbol(s)%is_procedure .or. symbol(s)%kind == s_binding .or. symbol(s)%kind == s_generic) then
       call set_type(n, t_procedure, 0)
@@ -1076,6 +1087,7 @@ contains
     node(n)%kind = e_call
     node(n)%symbol = s
     call set_result(n, s)
+    call need_pure(s, node(a)%token)
     if (node(n)%type == 0 .and. .not. is_statement) call find_unknown_result(n, s)
   end subroutine find_call
 
@@ -1110,8 +1122,19 @@ contains
     if (procedure == 0) call reject(node(n)%token, 'the interface is not known')
     if (symbol(procedure)%kind == s_intrinsic) return
     call check_arguments(n, s, object, .false., fits)
-    if (symbol(procedure)%arguments >= 0 .or. .not. is_limited) return
+    if (symbol(procedure)%arguments >= 0) return
     actual = node(node(n)%child)%next
+    if (.not. is_limited) then
+      do while (actual > 0)
+        if (node(actual)%kind == e_named) call reject(node(actual)%token, 'the interface has to be known for this')
+        if (node(actual)%type > 0) then
+          if (types(node(actual)%type)%is_class .or. types(node(actual)%type)%base == b_any) &
+            call reject(node(actual)%token, 'class needs a procedure with a known interface')
+        end if
+        actual = node(actual)%next
+      end do
+      return
+    end if
     do while (actual > 0)
       if (types(node(actual)%type)%base /= b_integer .or. node(actual)%rank > 0) &
         call reject(node(actual)%token, 'needs a procedure with a known interface')
@@ -1235,6 +1258,9 @@ contains
     if (is_limited) call check_core(n, number, count, slot(1))
     if (number == i_allocated .or. number == i_move_alloc) call find_object(slot(1))
     if (number == i_move_alloc) call find_object(slot(2))
+    if (intrinsic(number)%class == c_impure) then
+      if (is_in_pure(0) .or. concurrent_loops > 0) call reject(node(n)%token, 'the procedure has to be pure here')
+    end if
     if (number == i_size) then
       if (node(slot(1))%rank == 0) call reject(node(slot(1))%token, 'no array')
     end if
@@ -1472,116 +1498,6 @@ contains
       end if
     end select
   end subroutine find_rank
-
-  recursive subroutine count_elements(n, count)      ! -1: not known
-    integer, intent(in) :: n
-    integer(int64), intent(out) :: count
-    integer :: child, rule
-    integer(int64) :: more, first, last
-    logical :: is_known, both
-    count = 1
-    if (node(n)%rank == 0) return
-    count = -1
-    select case (node(n)%kind)
-    case (e_parentheses, e_unary)
-      call count_elements(node(n)%child, count)
-    case (e_binary)
-      call count_elements(node(n)%child, count)
-      if (node(node(n)%child)%rank == 0) call count_elements(part(n, 2), count)
-    case (e_name)
-      count = symbol(node(n)%symbol)%elements
-    case (e_member)
-      if (node(node(n)%child)%rank > 0) then
-        call count_elements(node(n)%child, count)
-      else if (node(n)%symbol > 0) then
-        count = symbol(node(n)%symbol)%elements
-      end if
-    case (e_intrinsic)
-      child = part(n, 2)
-      rule = intrinsic(node(n)%symbol)%rule
-      if (rule == i_shape .or. rule == i_lbound .or. rule == i_ubound) count = node(child)%rank
-      if (intrinsic(node(n)%symbol)%class /= c_elemental) return
-      do while (child > 0)
-        if (node(child)%rank > 0) then
-          call count_elements(child, count)
-          return
-        end if
-        child = node(child)%next
-      end do
-    case (e_part)
-      child = part(n, 2)
-      if (node(child)%next > 0) return
-      if (node(child)%kind /= e_section) then
-        call count_elements(child, count)
-        return
-      end if
-      if (node(child)%rank > 0 .or. part(child, 3) > 0) return
-      first = 1
-      last = -1
-      is_known = .true.
-      if (node(node(n)%child)%kind == e_name) then
-        first = symbol(node(n)%symbol)%lower
-        last = first + symbol(node(n)%symbol)%elements - 1
-        both = symbol(node(n)%symbol)%elements >= 0
-      else
-        both = .false.
-      end if
-      if (node(part(child, 1))%kind /= e_empty) call find_value(part(child, 1), first, is_known)
-      if (node(part(child, 2))%kind /= e_empty) call find_value(part(child, 2), last, both)
-      if (is_known .and. both) count = max(last - first + 1, 0_int64)
-    case (e_constructor)
-      count = 0
-      child = node(n)%child
-      do while (child > 0)
-        if (node(child)%kind == e_implied_do) then
-          call count_loop(child, more)
-        else if (node(child)%kind == e_typed) then
-          more = 0
-        else
-          call count_elements(child, more)
-        end if
-        if (more < 0) then
-          count = -1
-          return
-        end if
-        count = count + more
-        child = node(child)%next
-      end do
-    end select
-  end subroutine count_elements
-
-  recursive subroutine count_loop(n, count)
-    integer, intent(in) :: n
-    integer(int64), intent(out) :: count
-    integer :: child
-    integer(int64) :: more, first, last, step
-    logical :: is_known
-    count = 0
-    child = node(n)%child
-    do while (.not. is_control(child))
-      more = 0
-      if (node(child)%kind == e_implied_do) call count_loop(child, more)
-      if (node(child)%kind /= e_implied_do .and. node(child)%kind /= e_typed) call count_elements(child, more)
-      if (more < 0) then
-        count = -1
-        return
-      end if
-      count = count + more
-      child = node(child)%next
-    end do
-    child = node(child)%next
-    call find_value(child, first, is_known)
-    child = node(child)%next
-    more = count
-    count = -1
-    if (.not. is_known) return
-    call find_value(child, last, is_known)
-    if (.not. is_known) return
-    step = 1
-    if (node(child)%next > 0) call find_value(node(child)%next, step, is_known)
-    if (.not. is_known .or. step == 0) return
-    count = more*max((last - first + step)/step, 0_int64)
-  end subroutine count_loop
 
   recursive subroutine find_object(n)                ! an allocatable variable
     integer, intent(in) :: n
