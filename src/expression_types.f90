@@ -7,7 +7,7 @@ module expression_types
   use names, only: enter_text
   use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, gap_name, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
-  use messages, only: reject, limit, is_limited, is_extended, reject_name
+  use messages, only: reject, is_extended, reject_name
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses, &
                   e_element, e_part, e_substring, e_call, e_intrinsic, e_structure
@@ -150,7 +150,7 @@ contains
     name = token(node(n)%token)%value
     s = find(name)
     if (s > 0) then                                  ! min = 1 without a declaration
-      if (symbol(s)%kind == s_intrinsic .and. .not. is_limited .and. (sees_unknown() .or. &
+      if (symbol(s)%kind == s_intrinsic .and. (sees_unknown() .or. &
           usual_type(unit_scope(current_scope), name) > 0)) s = 0
     end if
     if (s == 0) call use_undeclared(name, node(n)%token, s_variable, s)
@@ -166,7 +166,6 @@ contains
     integer, intent(out) :: s
     integer :: place
     place = unit_scope(current_scope)
-    if (is_limited) call reject(t, 'not declared')
     if (can_be_unknown(name)) then
       call enter_unknown(name, t, s)
       return
@@ -198,7 +197,7 @@ contains
     logical :: answer
     integer :: s, child
     answer = .true.
-    if (is_limited .or. .not. is_declaring) return
+    if (.not. is_declaring) return
     if (node(n)%kind == e_name) then
       s = find(token(node(n)%token)%value)
       answer = s > 0
@@ -275,14 +274,12 @@ contains
       call find_suffix(t, b_logical, 4, kind)
       call get_type(b_logical, kind, 0, 0, type)
     case (k_real)
-      call limit(t, 'constant not supported')
       kind = 4
       if (has_letter_d(t)) kind = 8
       usual = kind
       call find_suffix(t, b_real, usual, kind)
       call get_type(b_real, kind, 0, 0, type)
     case (k_boz)
-      call limit(t, 'constant not supported')
     case default
       call reject(t, 'constant not supported')
     end select
@@ -307,7 +304,6 @@ contains
     kind = usual
     name = token(t)%suffix
     if (name == 0) return
-    if (base == b_character) call limit(t, 'kind of a text not supported')
     kind = 0
     s = find(name)
     if (s > 0) then
@@ -328,7 +324,6 @@ contains
     integer, intent(in) :: base, kind
     logical :: answer
     answer = kind == 1 .or. kind == 2 .or. kind == 4 .or. kind == 8
-    if (is_limited) return
     answer = answer .or. kind == 16
     if (base == b_real .or. base == b_complex) answer = kind == 4 .or. kind == 8 .or. kind == 10 .or. kind == 16 .or. kind == 2 &
                                                         .or. kind == 3
@@ -338,7 +333,6 @@ contains
   subroutine find_complex(n, a)                      ! (1.0, 2.0)
     integer, intent(in) :: n, a
     integer :: i, part, kind, type
-    call limit(node(n)%token, 'constant not supported')
     kind = 0
     part = a
     do i = 1, 2
@@ -373,7 +367,6 @@ contains
     end if
     if (fits) then
       call set_type(n, node(a)%type, node(a)%rank)
-      if (node(a)%rank > 0) call limit(node(n)%token, 'operations with arrays not supported')
       return
     end if
     call find_defined(n, a, s)
@@ -392,7 +385,6 @@ contains
     call find_operation(op, node(a)%type, node(b)%type, type)
     if (type > 0) then
       call check_operands(n, a, b)
-      if (node(a)%rank > 0 .or. node(b)%rank > 0) call limit(node(n)%token, 'operations with arrays not supported')
       rank = max(node(a)%rank, node(b)%rank)
       if (node(a)%rank == node(b)%rank .or. min(node(a)%rank, node(b)%rank) == 0) then
         call set_type(n, type, rank)
@@ -409,7 +401,6 @@ contains
     integer, intent(in) :: n, a, b
     integer(int64) :: second
     logical :: is_known
-    if (is_limited) return
     if (node(n)%symbol == op_divide .and. types(node(a)%type)%base == b_integer .and. types(node(b)%type)%base == b_integer .and. &
         node(b)%rank == 0) then
       call find_value(b, second, is_known)
@@ -435,13 +426,12 @@ contains
     second = types(b)%base
     type = 0
     if (op == op_join) then
-      if (first /= b_character .or. second /= b_character .or. types(a)%kind /= types(b)%kind .or. is_limited) return
+      if (first /= b_character .or. second /= b_character .or. types(a)%kind /= types(b)%kind) return
       length = l_unknown
       if (types(a)%length >= 0 .and. types(b)%length >= 0) length = types(a)%length + types(b)%length
       call get_type(b_character, types(a)%kind, length, 0, type)
     else if (op >= op_power .and. op <= op_subtract) then
       if (first > b_complex .or. second > b_complex) return
-      if (is_limited .and. (op == op_power .or. first > b_integer .or. second > b_integer)) return
       call join_types(a, b, type)
     else if (op >= op_equal .and. op <= op_greater_equal) then
       if (first <= b_complex .and. second <= b_complex) then
@@ -482,7 +472,6 @@ contains
     integer, intent(out) :: s
     integer :: name, call_node
     s = 0
-    if (is_limited) return
     call operator_name(node(n)%token, name)
     call find_operator(name, a, (node(n)%token), s, call_node)
     if (s == 0) then
@@ -541,7 +530,6 @@ contains
     type = 0
     has_type = node(a)%kind == e_typed
     if (has_type) then
-      call limit(node(a)%token, 'type in an array not supported')
       call find_typed(a, type)
       a = node(a)%next
     end if
@@ -573,20 +561,18 @@ contains
         cycle
       end if
       if (node(a)%kind == e_implied_do) then
-        call limit(node(a)%token, 'loop in an array not supported')
         call find_implied_do(a, type, has_type)
         node(a)%type = type
         node(a)%rank = 1
       else
         call find_types(a)
-        if (node(a)%rank > 0) call limit(node(a)%token, 'arrays in an array not supported')
         if (type == 0) type = node(a)%type
         if (has_type) then
           if (.not. can_convert(node(a)%type, type)) call reject(node(a)%token, 'other type than the array')
         else
           if (.not. same_types(node(a)%type, type)) call reject(node(a)%token, 'other type than the first value')
           length = types(type)%length
-          if (types(node(a)%type)%length /= length .and. types(type)%base == b_character .and. .not. is_limited) then
+          if (types(node(a)%type)%length /= length .and. types(type)%base == b_character) then
             if (length >= 0 .and. types(node(a)%type)%length >= 0) call reject(node(a)%token, 'other length than the first text')
             call change_length(type, l_unknown)
           end if
@@ -673,7 +659,6 @@ contains
     integer :: a, value, count, number, i, s, generic
     integer :: component(1000)
     logical :: is_given(1000)
-    call limit(node(n)%token, 'values of derived types not supported')
     a = node(n)%child
     generic = symbol(type)%generic
     if (generic > 0) then
@@ -851,7 +836,7 @@ contains
       call set_type(n, t_unknown, 0)
       return
     end if
-    if (.not. is_limited .and. base /= b_derived) then
+    if (base /= b_derived) then
       type = 0
       if (name == n_kind) type = t_integer
       if (name == n_len .and. base == b_character) type = t_integer
@@ -878,7 +863,6 @@ contains
       call set_type(n, t_procedure, 0)
       return
     end if
-    if (node(a)%rank /= 0) call limit(node(n)%token, 'component of a whole array not supported')
     if (node(a)%rank /= 0 .and. symbol(s)%rank /= 0 .and. .not. has_index) call reject(node(n)%token, 'an array of arrays')
     if (node(a)%rank /= 0 .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer)) &
       call reject(node(node(a)%next)%token, 'an allocatable component or pointer of a whole array')
@@ -921,7 +905,7 @@ contains
     integer, intent(in) :: n
     integer :: a, s, inner
     a = node(n)%child
-    if (node(a)%kind == e_arguments .and. .not. is_limited) then ! t(4)(1, 2): type with parameters
+    if (node(a)%kind == e_arguments) then ! t(4)(1, 2): type with parameters
       inner = node(a)%child
       if (node(inner)%kind == e_name) then
         s = find(token(node(inner)%token)%value)
@@ -941,7 +925,7 @@ contains
         call find_structure(n, s)
         return
       end if
-      if (symbol(s)%kind == s_variable .and. .not. is_limited) call make_function(n, s)
+      if (symbol(s)%kind == s_variable) call make_function(n, s)
       node(a)%symbol = s
       if (symbol(s)%kind == s_unknown) then
         call find_unknown_call(n)
@@ -1040,8 +1024,7 @@ contains
         call find_types(i)
         if (is_unknown(i)) has_unknown_index = .true.
         if ((types(node(i)%type)%base /= b_integer .and. .not. is_unknown(i) .and. &
-          .not. (is_extended .and. types(node(i)%type)%base == b_real)) .or. node(i)%rank > 1 .or. &
-          (is_limited .and. node(i)%rank > 0)) &
+          .not. (is_extended .and. types(node(i)%type)%base == b_real)) .or. node(i)%rank > 1) &
           call reject(node(i)%token, 'needs an integer')
         if (node(i)%rank == 1) then
           node(n)%kind = e_part
@@ -1064,7 +1047,6 @@ contains
   recursive subroutine find_bounds(n)
     integer, intent(in) :: n
     integer :: i
-    if (part(n, 3) > 0) call limit(node(n)%token, 'step not supported')
     i = node(n)%child
     do while (i > 0)
       if (node(i)%kind /= e_empty) then
@@ -1081,7 +1063,6 @@ contains
     integer(int64) :: low, high
     logical :: is_known, both
     if (node(a)%kind == e_substring) call reject(node(n)%token, 'part of a part of a text')
-    if (node(a)%kind == e_literal) call limit(node(n)%token, 'part of a constant not supported')
     i = node(a)%next
     if (i == 0) call reject(node(n)%token, 'needs a range')
     if (node(i)%kind /= e_section .or. node(i)%next > 0 .or. part(i, 3) > 0) call reject(node(n)%token, 'needs a range')
@@ -1135,7 +1116,6 @@ contains
   recursive subroutine find_images(n, a)             ! a[2], a[2, team = t]
     integer, intent(in) :: n, a
     integer :: i
-    call limit(node(n)%token, 'images not supported')
     call find_types(a)
     i = node(a)%next
     do while (i > 0)
@@ -1285,20 +1265,12 @@ contains
     call check_arguments(n, s, object, .false., fits)
     if (symbol(procedure)%arguments >= 0) return
     actual = node(node(n)%child)%next
-    if (.not. is_limited) then
-      do while (actual > 0)
-        if (node(actual)%kind == e_named) call reject(node(actual)%token, 'the interface has to be known for this')
-        if (node(actual)%type > 0) then
-          if (types(node(actual)%type)%is_class .or. types(node(actual)%type)%base == b_any) &
-            call reject(node(actual)%token, 'class needs a procedure with a known interface')
-        end if
-        actual = node(actual)%next
-      end do
-      return
-    end if
     do while (actual > 0)
-      if (types(node(actual)%type)%base /= b_integer .or. node(actual)%rank > 0) &
-        call reject(node(actual)%token, 'needs a procedure with a known interface')
+      if (node(actual)%kind == e_named) call reject(node(actual)%token, 'the interface has to be known for this')
+      if (node(actual)%type > 0) then
+        if (types(node(actual)%type)%is_class .or. types(node(actual)%type)%base == b_any) &
+          call reject(node(actual)%token, 'class needs a procedure with a known interface')
+      end if
       actual = node(actual)%next
     end do
   end subroutine check_call
@@ -1365,7 +1337,7 @@ contains
         if (node(node(n)%child)%next > 0) node(n)%rank = node(node(node(n)%child)%next)%rank
         return
       end if
-      if (symbol(procedure)%arguments < 0 .and. .not. is_limited) then
+      if (symbol(procedure)%arguments < 0) then
         symbol(procedure)%type = usual_type(unit_scope(symbol(procedure)%scope), symbol(procedure)%name)
         symbol(procedure)%kind = s_function
       end if
@@ -1380,12 +1352,9 @@ contains
     actual = node(node(n)%child)%next
     do while (actual > 0)
       if (node(actual)%kind == e_named) then
-        call limit(node(actual)%token, 'names of arguments not supported')
         call find_actual((node(actual)%child))
         call set_type(actual, node(node(actual)%child)%type, node(node(actual)%child)%rank)
-      else if (node(actual)%kind == e_alternate) then
-        call limit(node(actual)%token, 'not supported')
-      else
+      else if (node(actual)%kind /= e_alternate) then
         call find_actual(actual)
       end if
       actual = node(actual)%next
@@ -1395,7 +1364,7 @@ contains
   recursive subroutine find_actual(n)                ! a value, a variable or the name of a procedure
     integer, intent(in) :: n
     integer :: s
-    if (node(n)%kind == e_name .and. .not. is_limited) then
+    if (node(n)%kind == e_name) then
       s = find(token(node(n)%token)%value)
       if (s > 0) then
         node(n)%symbol = s
@@ -1452,7 +1421,6 @@ contains
       if (slot(i) == 0 .and. .not. argument(intrinsic(number)%first + i - 1)%is_optional) &
         call reject(node(n)%token, 'wrong number of arguments')
     end do
-    if (is_limited) call check_core(n, number, count, slot(1))
     if (number == i_allocated .or. number == i_move_alloc) call find_object(slot(1))
     if (number == i_move_alloc) call find_object(slot(2))
     if (intrinsic(number)%class == c_impure) then
@@ -1499,23 +1467,6 @@ contains
     if (wanted == want_array .and. node(a)%rank == 0) call reject(node(a)%token, 'needs an array')
     if (wanted == want_vector .and. node(a)%rank /= 1) call reject(node(a)%token, 'needs an array with one dimension')
   end subroutine check_intrinsic_argument
-
-  subroutine check_core(n, number, count, first)     ! the forms that Core has
-    integer, intent(in) :: n, number, count, first
-    integer :: base, most
-    base = types(node(first)%type)%base
-    most = intrinsic(number)%most
-    if (number == i_index .or. number == i_move_alloc .or. number == i_int) most = 2
-    if (number >= i_ichar .and. number <= i_size .and. number /= i_index) most = 1
-    if (count > most) call reject(node(n)%token, 'wrong number of arguments')
-    if (number <= i_int .or. number == i_achar) then
-      if (base /= b_integer .or. node(first)%rank > 0) call reject(node(first)%token, 'needs an integer')
-    end if
-    if (number == i_ichar) then
-      if (types(node(first)%type)%length /= 1 .and. types(node(first)%type)%length /= l_unknown) &
-        call reject(node(first)%token, 'needs one character')
-    end if
-  end subroutine check_core
 
   subroutine set_intrinsic_result(n, s, number, slot)
     integer, intent(in) :: n, s, number
@@ -1593,7 +1544,7 @@ contains
     kind = -1
     if (is_known) kind = int(value)
     if (.not. is_known) then
-      if (.not. is_constant_expression(n) .or. is_limited) call reject(node(n)%token, 'the kind has to be constant')
+      if (.not. is_constant_expression(n)) call reject(node(n)%token, 'the kind has to be constant')
     end if
   end subroutine find_kind
 
@@ -1629,7 +1580,6 @@ contains
     a = node(node(n)%child)%next
     do while (a > 0)
       if (node(a)%rank > 0) then
-        call limit(node(a)%token, 'operations with arrays not supported')
         if (rank > 0 .and. node(a)%rank /= rank) call reject(node(a)%token, 'the arrays do not fit together')
         rank = node(a)%rank
       end if
@@ -1751,7 +1701,7 @@ contains
     call find_value(n, value, is_known)
     kind = 0
     if (.not. is_known) then
-      if (is_limited .or. .not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
+      if (.not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
       return
     end if
     if (value > 0 .and. value < 1000) kind = int(value)
@@ -1778,7 +1728,6 @@ contains
         call find_text_type(child, type)
         return
       end if
-      if (word /= w_logical .or. child > 0) call limit(node(n)%token, 'type not supported')
       base = b_logical
       if (word == w_real) base = b_real
       if (word == w_complex) base = b_complex
@@ -1797,7 +1746,6 @@ contains
     case (r_char_length)                             ! character*8, a
       call find_text_type(n, type)
     case (r_declaration_type_spec)
-      if (word /= w_type) call limit(node(n)%token, 'not supported')
       if (word == w_typeof .or. word == w_classof) then
         spec = nodes + 1
         call read_expression(node(n)%token + 2, behind)
@@ -1827,7 +1775,6 @@ contains
     integer :: s, child, value, place
     s = find(token(node(n)%token)%value)
     if (s == 0) then
-      if (is_limited) call reject(node(n)%token, 'type not declared')
       if (is_gap(gap_name, token(node(n)%token)%place)) call lose_name(token(node(n)%token)%value)       ! one message is enough
       if (can_be_unknown(token(node(n)%token)%value)) then
         type = t_unknown
@@ -1888,7 +1835,6 @@ contains
           if (node(child)%kind == r_type_param_value .or. node(child)%kind == r_length_selector) then
             call find_length(child, length)
           else
-            call limit(node(child)%token, 'kind of a text not supported')
             if (node(child)%kind == r_kind_selector) then
               call get_kind((node(child)%child), b_character, kind)
             else
@@ -1916,15 +1862,9 @@ contains
       if (node(n)%child > 0) then
         call find_length((node(n)%child), length)
       else if (token(node(n)%token)%value /= symbol_code('*', ' ')) then
-        call limit(node(n)%token, 'length not supported')
         length = l_deferred
       end if
     case default
-      if (is_limited) then
-        call get_constant(n, value)
-        length = int(max(value, 0_int64))
-        return
-      end if
       length = l_unknown
       found_length = n
       call find_or_pend(n)

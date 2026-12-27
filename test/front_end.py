@@ -90,7 +90,7 @@ def test_programs(name, program):
 
 def test_languages():
     """Blocks behind --- LANGUAGE...: TITLE. The other languages have to reject the program"""
-    languages = '1956 1958 1966 1977 1990 1995 2003 2008 2018 2023 2028 core lfortran gnu'.split()
+    languages = '1956 1958 1966 1977 1990 1995 2003 2008 2018 2023 2028 lfortran gnu'.split()
     blocks = open(HERE + '/languages.txt').read().split('--- ')[1:]
     for block in blocks:
         title, source = block.split('\n', 1)
@@ -169,10 +169,10 @@ def test_collection():
 def test_own_source():
     paths = [path for path in glob.glob(BUILD + '/*.f90') + [CHAIN + '/../../chain/f1.f90'] if os.path.exists(path)]
     for path in paths:
-        accepted, text = read(b'!$fo language(core)\n' + open(path, 'rb').read(), 'check_fortran')
+        accepted, text = read(b'!$fo language(2008)\n' + open(path, 'rb').read(), 'check_fortran')
         if not accepted:
             raise SystemExit(f'{path}: {text}')
-    print('accepted as Core:', *sorted(map(os.path.basename, paths)))
+    print('accepted as Fortran 2008:', *sorted(map(os.path.basename, paths)))
 
 
 def test_folder(folder):

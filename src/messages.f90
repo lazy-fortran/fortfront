@@ -6,12 +6,9 @@ module messages
   implicit none
   private
   public :: forget_places, find_file, is_same_file, note, advise
-  public :: reject, reject_name, reject_place, reject_end, complain, limit, is_limited, is_extended, is_repeated, first_action, &
-    last_action
+  public :: reject, reject_name, reject_place, reject_end, complain, is_extended, is_repeated, first_action, last_action
 
   type(buffer) :: message
-  logical :: is_limited = .true.                     ! to Core, for a compiler that knows no more. Set before the input is read
-
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 
   ! For a program that starts the front end again after a mistake: a line in front of the message has what add_gap needs, the place of the
@@ -28,12 +25,6 @@ module messages
   integer :: counted_marker = 0                      ! the last line # 12 "file" in front of it
 
 contains
-
-  subroutine limit(t, reason)                        ! valid Fortran, but not in Core
-    integer, intent(in) :: t
-    character(len=*), intent(in) :: reason
-    if (is_limited) call reject(t, reason)
-  end subroutine limit
 
   subroutine reject(t, reason)                       ! ends the program
     integer, intent(in) :: t

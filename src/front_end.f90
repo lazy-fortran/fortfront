@@ -3,13 +3,13 @@ module front_end
   use buffers, only: open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: statement, statement_of, source_text, token, tokens, spelling, read_tokens, k_end
-  use messages, only: reject, reject_place, forget_places, is_limited, is_extended
+  use messages, only: reject, reject_place, forget_places, is_extended
   use tree, only: open_tree
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
   use syntax_rules, only: add_all_rules
   use languages, only: fortran_2028, fortran_2023, fortran_2018, fortran_2008, fortran_2003, fortran_1995, fortran_1990, &
-                       fortran_1977, fortran_1966, fortran_1958, fortran_1956, core, lfortran, gnu
+                       fortran_1977, fortran_1966, fortran_1958, fortran_1956, lfortran, gnu
   use fixed_form, only: make_free_form
   implicit none
   private
@@ -74,10 +74,6 @@ contains
     if (first_line_has('language(1966)')) language = fortran_1966
     if (first_line_has('language(1958)')) language = fortran_1958
     if (first_line_has('language(1956)')) language = fortran_1956
-    if (first_line_has('language(core)')) then
-      language = core
-      is_limited = .true.
-    end if
     if (first_line_has('language(lfortran)')) language = lfortran
     if (first_line_has('language(gnu)')) then
       language = gnu

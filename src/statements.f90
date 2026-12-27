@@ -3,7 +3,7 @@ module statements_meaning
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token, symbol_code
   use names, only: enter_text
-  use messages, only: reject, reject_end, limit, is_limited, is_extended, last_action
+  use messages, only: reject, reject_end, is_extended, last_action
   use tree, only: node, nodes, new_node, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, e_alternate, &
                   e_element, e_part, e_substring, e_implied_do
   use expressions, only: read_expression
@@ -143,7 +143,6 @@ contains
         if (node(child)%kind == r_allocate_object) then
           call find_allocated((node(child)%child))
         else
-          call limit(node(child)%token, 'not supported')
           call find_parts(child)
         end if
         child = node(child)%next
@@ -151,12 +150,10 @@ contains
     case (r_stop_stmt)
       if (child > 0) call find_stop(child)
     case (r_return_stmt)
-      if (child > 0) call limit(node(n)%token, 'not supported')
       call find_parts(n)
     case (r_case_stmt)                               ! read with select case
     case (r_else_stmt, r_end_if_stmt, r_end_do_stmt, r_end_select_stmt, r_cycle_stmt, r_exit_stmt, r_continue_stmt)
     case default
-      if (is_limited) call reject(node(n)%token, 'statement not supported')
       call find_other(n)
     end select
   end subroutine find_statements
@@ -171,7 +168,7 @@ contains
     end do
   end subroutine find_children
 
-  recursive subroutine find_other(n)                 ! what Core does not have
+  recursive subroutine find_other(n)
     integer, intent(in) :: n
     integer :: child
     child = node(n)%child
@@ -280,10 +277,9 @@ contains
 
   subroutine find_stop(n)
     integer, intent(in) :: n
-    if (node(n)%next > 0) call limit(node(n)%token, 'not supported')
     if (node(n)%kind == r_stop_code) then
       call find_types((node(n)%child))
-      if (is_limited .or. types(node(node(n)%child)%type)%base /= b_character) call need_type(node(n)%child, b_integer)
+      if (types(node(node(n)%child)%type)%base /= b_character) call need_type(node(n)%child, b_integer)
     end if
     if (node(n)%kind /= r_stop_code) call find_condition(n)
     if (node(n)%next > 0) call find_condition((node(n)%next))
@@ -300,12 +296,6 @@ contains
     call find_types(b)
     if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
     if (is_unknown(a) .or. is_unknown(b)) return
-    if (is_limited) then
-      if (types(node(a)%type)%base /= types(node(b)%type)%base .or. types(node(a)%type)%symbol /= types(node(b)%type)%symbol) &
-        call reject(node(n)%token, 'the types do not fit together')
-      if (node(a)%rank > 0 .or. node(b)%rank > 0) call reject(node(n)%token, 'assignment of arrays not supported')
-      return
-    end if
     if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type)) then
       call find_operator(n_assignment, a, (node(n)%token), s, call_node)
       node(a)%next = b
@@ -432,7 +422,7 @@ contains
     integer, intent(in) :: n
     integer :: child, name
     child = node(n)%child
-    if (node(child)%kind == e_name .or. (node(child)%kind == e_member .and. .not. is_limited)) then      ! without parentheses
+    if (node(child)%kind == e_name .or. node(child)%kind == e_member) then      ! without parentheses
       call new_node((node(child)%kind), (node(child)%token), name)
       node(name)%child = node(child)%child
       node(name)%last = node(child)%last
@@ -441,7 +431,6 @@ contains
       node(child)%last = name
     end if
     if (node(child)%kind /= e_arguments) call reject(node(n)%token, 'not supported')
-    if (is_limited .and. node(node(child)%child)%kind /= e_name) call reject(node(n)%token, 'not supported')
     call find_call(child, .true.)
     if (node(child)%type /= 0) call reject(node(n)%token, 'no subroutine')
   end subroutine find_call_statement
@@ -458,7 +447,6 @@ contains
       call find_counted(n)
       return
     end if
-    call limit(node(control)%token, 'not supported')
     call find_header(header)
     call find_localities(control)
     concurrent_loops = concurrent_loops + 1
@@ -473,7 +461,7 @@ contains
     call find_statements((node(n)%child))
     s = 0
     control = child_of_kind(node(n)%child, r_loop_control)
-    if (control > 0 .and. .not. is_limited) then
+    if (control > 0) then
       if (node(node(control)%child)%next > 0) s = node(node(control)%child)%symbol
     end if
     if (s > 0) symbol(s)%is_fixed = .true.
@@ -629,10 +617,9 @@ contains
     call find_types(n)
     if (is_unknown(n) .or. types(type)%base == b_unknown) return
     if (types(node(n)%type)%base /= types(type)%base) call reject(node(n)%token, 'other type than the value behind select case')
-    if (types(type)%base == b_character .and. is_limited) return
     call find_value(n, value, is_known)
     if (is_known) return
-    if (is_limited .or. .not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
+    if (.not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
   end subroutine find_case_value
 
   ! A name for an expression, in the current scope. s: its symbol
@@ -787,7 +774,6 @@ contains
       if (node(child)%kind == r_allocation) then
         call find_allocation(child, has_shape)
       else
-        call limit(node(child)%token, 'not supported')
         if (node(child)%kind == r_alloc_opt) then
           call find_parts(child)
           if (token(node(child)%token)%value == w_source) source = node(child)%child
@@ -821,10 +807,6 @@ contains
 
   subroutine find_allocated(n)                       ! an allocatable variable or pointer
     integer, intent(in) :: n
-    if (is_limited) then
-      call find_object(n)
-      return
-    end if
     call find_types(n)
     if (.not. is_changeable_pointer(n)) call reject(node(n)%token, 'not allocatable')
     if (.not. has_attribute(n, .true.) .and. .not. has_attribute(n, .false.)) call reject(node(n)%token, 'not allocatable')
@@ -836,12 +818,10 @@ contains
     integer :: object, size, count
     object = node(n)%child
     if (node(object)%kind == e_images) then
-      call limit(node(object)%token, 'images not supported')
       call find_images_of((node(object)%child))
       object = node(object)%child
     end if
     if (node(object)%kind /= e_arguments) then
-      call limit(node(n)%token, 'needs a size')
       call find_allocated(object)
       if (node(object)%rank /= 0 .and. .not. has_shape) call reject(node(n)%token, 'needs a size')
       return
@@ -852,9 +832,7 @@ contains
     count = 0
     do while (size > 0)
       count = count + 1
-      if (count > 1) call limit(node(size)%token, 'only one dimension is supported')
       if (node(size)%kind == e_section) then
-        call limit(node(size)%token, 'needs an integer')
         call find_size((node(size)%child))
         call find_size((node(node(size)%child)%next))
       else
@@ -862,7 +840,7 @@ contains
       end if
       size = node(size)%next
     end do
-    if (.not. is_limited .and. .not. is_unknown(node(object)%child) .and. count /= node(node(object)%child)%rank .and. &
+    if (.not. is_unknown(node(object)%child) .and. count /= node(node(object)%child)%rank .and. &
         node(node(object)%child)%rank >= 0) &
       call reject(node(object)%token, 'wrong number of dimensions')
   end subroutine find_allocation
@@ -893,7 +871,7 @@ contains
   recursive subroutine find_late(specification)      ! 0: none
     integer, intent(in) :: specification
     integer :: n
-    if (specification == 0 .or. is_limited) return
+    if (specification == 0) return
     n = node(specification)%child
     do while (n > 0)
       if (node(n)%kind == r_implicit_part) call find_late(n)

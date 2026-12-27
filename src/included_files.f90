@@ -1,5 +1,5 @@
 ! Replaces the include lines of a source by their files, for programs that read whole files. In front of an included text and behind it stands
-! a line # NUMBER "FILE", so messages name the right place. The compiler of the chain has no files, so this is not Core.
+! a line # NUMBER "FILE", so messages name the right place. The compiler of the chain has no files, so this is not written in F1.
 module included_files
   use buffers, only: buffer, open_buffer, put_text
   use fixed_form, only: make_free_form

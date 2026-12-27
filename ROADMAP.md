@@ -17,8 +17,8 @@ expression, and rejects invalid programs with a reason. It serves the compiler f
 - Messages name place, rule, cause and a possible repair, in one record for all tools.
 - The pass that determines types also fills in the declarations that Lazy Fortran leaves out.
 - One printer writes source from the tree, for generated code and Lazy Fortran. Source written by people is formatted by fortfmt from its tokens.
-- Written in [Core](https://github.com/lazy-fortran/standard/blob/main/docs/core.md), a small subset of
-  Fortran 2008 that the bootstrap chain of FortOS can translate.
+- Written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md), a small subset of
+  Fortran 2008 whose compiler is built from machine code.
 - Parts that do not depend on Fortran form a file list of their own, `common.txt`: source files and places, messages, tree storage,
   tables of names with scopes, exact arithmetic for constants, layout of C types (for `bind(c)`), and one preprocessor for `.F90` and C with two sets of tokens. The
   C mode of ffc uses the same list. Tokens, grammar, types and checks stay separate for each language.
@@ -35,8 +35,8 @@ pins them. A copy of everything before the rewrite is in [fortfront-archive](htt
 
 ## Steps
 
-1. Core and the features of the FortOS kernel, together with step 1 of ffc. Done: tree, names and types for all of Fortran 2023, all checks for Core,
-   and most constraints beyond it. Of the 2,172 test programs that gfortran 16 rejects as Fortran 2023, 1,374 are rejected. Open: the values of arguments
+1. The language F1 and the features of the FortOS kernel, together with step 1 of ffc. Done: tree, names and types for all of Fortran 2023, and most
+   constraints. Of the 2,172 test programs that gfortran 16 rejects as Fortran 2023, 1,374 are rejected. Open: the values of arguments
    of intrinsic procedures, formats, locality in `do concurrent`, global and binding names, `equivalence` and `common`, shapes by dimension.
 2. Done: the syntax of all Fortran from 1956 to the draft of 2028, with one table for all, and fixed form.
 3. Fortran 2023 by area, in the order of ffc.

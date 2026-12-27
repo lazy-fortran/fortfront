@@ -3,7 +3,6 @@ module intrinsics
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling
   use names, only: enter_name, enter_text
-  use messages, only: is_limited
   use symbols, only: b_derived, b_any, get_type, enter, symbol, s_intrinsic, s_module, s_constant, s_type, t_integer, &
                      t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, s_unknown, t_unknown, &
                      s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
@@ -95,23 +94,19 @@ contains
       is_taken(i) = .false.
     end do
     module_type = 0
-    call enter_core()
-    if (.not. is_limited) then
-      call enter_mathematics()
-      call enter_numbers()
-      call enter_bits()
-      call enter_texts()
-      call enter_arrays()
-      call enter_inquiries()
-      call enter_subroutines()
-      call enter_images()
-      call enter_old_names()
-    end if
+    call enter_basics()
+    call enter_mathematics()
+    call enter_numbers()
+    call enter_bits()
+    call enter_texts()
+    call enter_arrays()
+    call enter_inquiries()
+    call enter_subroutines()
+    call enter_images()
+    call enter_old_names()
     call enter_kinds()
-    if (.not. is_limited) then
-      call enter_c_binding()
-      call enter_ieee()
-    end if
+    call enter_c_binding()
+    call enter_ieee()
   end subroutine enter_intrinsics
 
   subroutine enter_extensions()                      ! of the dialect gnu, into the current scope
@@ -242,7 +237,7 @@ contains
     end do
   end subroutine read_arguments
 
-  subroutine enter_core()                            ! what the language Core has
+  subroutine enter_basics()
     call add('iand', i_iand, c_elemental, x_first, 'i:ib j:ib')
     call add('ior', i_ior, c_elemental, x_first, 'i:ib j:ib')
     call add('ieor', i_ieor, c_elemental, x_first, 'i:ib j:ib')
@@ -260,7 +255,7 @@ contains
     call add('size', i_size, c_inquiry, x_integer, 'array:. dim?i= kind?i=')
     call add('allocated', i_allocated, c_inquiry, x_logical, 'array:.')
     call add('move_alloc', i_move_alloc, c_subroutine, x_nothing, 'from:. to:. stat?i= errmsg?h=')
-  end subroutine enter_core
+  end subroutine enter_basics
 
   subroutine enter_mathematics()
     call add('acos', other, c_elemental, x_first, 'x:rc')
@@ -555,45 +550,43 @@ contains
     call add_kind('int64', 8)
     call add_kind('real32', 4)
     call add_kind('real64', 8)
-    if (.not. is_limited) then
-      call add_kind('real16', 2)
-      call add_kind('real128', 16)
-      call add_kind('logical8', 1)
-      call add_kind('logical16', 2)
-      call add_kind('logical32', 4)
-      call add_kind('logical64', 8)
-      call add_kind('atomic_int_kind', 4)
-      call add_kind('atomic_logical_kind', 4)
-      call add_kind('character_storage_size', 8)
-      call add_kind('numeric_storage_size', 32)
-      call add_kind('file_storage_size', 8)
-      call add_kind('input_unit', 5)
-      call add_kind('output_unit', 6)
-      call add_kind('error_unit', 0)
-      call add_kind('iostat_end', -1)
-      call add_kind('iostat_eor', -2)
-      call add_kind('iostat_inquire_internal_unit', 5018)
-      call add_kind('stat_failed_image', 6001)
-      call add_kind('stat_locked', 1)
-      call add_kind('stat_locked_other_image', 2)
-      call add_kind('stat_stopped_image', 6000)
-      call add_kind('stat_unlocked', 0)
-      call add_kind('stat_unlocked_failed_image', 6002)
-      call add_kind('current_team', -1)
-      call add_kind('initial_team', -3)
-      call add_kind('parent_team', -2)
-      call add_list('character_kinds', 2, 0401_int64)
-      call add_list('integer_kinds', 5, 1608040201_int64)
-      call add_list('logical_kinds', 5, 1608040201_int64)
-      call add_list('real_kinds', 4, 16100804_int64)
-      call add_type('event_type')
-      call add_type('lock_type')
-      call add_type('notify_type')
-      call add_type('team_type')
-      t_team = module_type
-      call add('compiler_options', other, c_inquiry, x_text, '')
-      call add('compiler_version', other, c_inquiry, x_text, '')
-    end if
+    call add_kind('real16', 2)
+    call add_kind('real128', 16)
+    call add_kind('logical8', 1)
+    call add_kind('logical16', 2)
+    call add_kind('logical32', 4)
+    call add_kind('logical64', 8)
+    call add_kind('atomic_int_kind', 4)
+    call add_kind('atomic_logical_kind', 4)
+    call add_kind('character_storage_size', 8)
+    call add_kind('numeric_storage_size', 32)
+    call add_kind('file_storage_size', 8)
+    call add_kind('input_unit', 5)
+    call add_kind('output_unit', 6)
+    call add_kind('error_unit', 0)
+    call add_kind('iostat_end', -1)
+    call add_kind('iostat_eor', -2)
+    call add_kind('iostat_inquire_internal_unit', 5018)
+    call add_kind('stat_failed_image', 6001)
+    call add_kind('stat_locked', 1)
+    call add_kind('stat_locked_other_image', 2)
+    call add_kind('stat_stopped_image', 6000)
+    call add_kind('stat_unlocked', 0)
+    call add_kind('stat_unlocked_failed_image', 6002)
+    call add_kind('current_team', -1)
+    call add_kind('initial_team', -3)
+    call add_kind('parent_team', -2)
+    call add_list('character_kinds', 2, 0401_int64)
+    call add_list('integer_kinds', 5, 1608040201_int64)
+    call add_list('logical_kinds', 5, 1608040201_int64)
+    call add_list('real_kinds', 4, 16100804_int64)
+    call add_type('event_type')
+    call add_type('lock_type')
+    call add_type('notify_type')
+    call add_type('team_type')
+    t_team = module_type
+    call add('compiler_options', other, c_inquiry, x_text, '')
+    call add('compiler_version', other, c_inquiry, x_text, '')
     call leave_scope()
   end subroutine enter_kinds
 
