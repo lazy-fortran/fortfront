@@ -7,11 +7,12 @@ module shared_names
   use rule_numbers, only: r_module_nature, r_rename, r_use_stmt, r_access_stmt
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
                      is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
-                     access_private
+                     access_private, open_scope, s_unknown, sees_unknown, t_unknown, enter_module
   use references, only: procedure_named, operator_name, n_assignment
   implicit none
   private
-  public :: open_shared_names, use_module, set_access, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
+  public :: open_shared_names, use_module, set_access, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
+            enter_unknown_module
 
   integer :: w_private, w_only, w_operator, w_assignment, w_read, w_formatted, w_intrinsic
   integer :: n_read_formatted, n_read_unformatted, n_write_formatted, n_write_unformatted
@@ -77,7 +78,10 @@ contains
       child = node(child)%next
     end if
     call find_module(word_of(child), is_intrinsic, module)
-    if (module == 0) call reject(node(child)%token, 'module unknown here, it must stand before its use')
+    if (module == 0) then
+      call limit(node(child)%token, 'module unknown here, it must stand before its use')
+      call enter_unknown_module(word_of(child), node(child)%token, module)
+    end if
     name = word_of(child)
     module = symbol(module)%inner
     first = node(child)%next
@@ -90,6 +94,18 @@ contains
       call use_names(module, first)
     end if
   end subroutine use_module
+
+  subroutine enter_unknown_module(name, t, s)        ! its source is not there. Nothing is said about what comes from it
+    integer, intent(in) :: name, t
+    integer, intent(out) :: s
+    integer :: place
+    place = current_scope
+    call enter_module(name, t, s)
+    call open_scope(s)
+    scope(current_scope)%outer = global_scope
+    scope(current_scope)%has_unknown = .true.
+    current_scope = place
+  end subroutine enter_unknown_module
 
   subroutine find_module(name, is_intrinsic, s)      ! 0: unknown
     integer, intent(in) :: name
@@ -108,7 +124,7 @@ contains
 
   subroutine use_names(module, first)                ! a, b => c
     integer, intent(in) :: module, first
-    integer :: n, local, original, name, e
+    integer :: n, local, original, name, e, unknown
     n = first
     do while (n > 0)
       local = n
@@ -119,10 +135,18 @@ contains
       end if
       call generic_name(original, name)
       e = find_in(module, name)
-      if (e == 0) call reject(node(n)%token, 'not in this module')
-      if (entry(e)%access == access_private) call reject(node(n)%token, 'private in this module')
-      call generic_name(local, name)
-      call enter_used(name, entry(e)%symbol, node(local)%token)
+      if (e > 0) then
+        if (entry(e)%access == access_private) call reject(node(n)%token, 'private in this module')
+        call generic_name(local, name)
+        call enter_used(name, entry(e)%symbol, node(local)%token)
+      else
+        if (.not. scope(module)%has_unknown) call reject(node(n)%token, 'not in this module')
+        call generic_name(local, name)
+        call enter_at(module, 0, s_unknown, node(local)%token, unknown)
+        symbol(unknown)%name = name
+        symbol(unknown)%type = t_unknown
+        call enter_used(name, unknown, node(local)%token)
+      end if
       n = node(n)%next
     end do
   end subroutine use_names
@@ -130,6 +154,7 @@ contains
   subroutine use_everything(module, module_name, first_use, t)
     integer, intent(in) :: module, module_name, first_use, t
     integer :: e
+    if (scope(module)%has_unknown) scope(current_scope)%has_unknown = .true.
     e = scope(module)%first
     do while (e /= 0)
       if (entry(e)%access /= access_private) then
@@ -183,6 +208,11 @@ contains
     old = entry(e)%symbol
     if (old == s) return
     if (is_limited) call reject(t, 'declared twice')
+    if (symbol(old)%kind == s_unknown) return
+    if (symbol(s)%kind == s_unknown) then
+      entry(e)%symbol = s
+      return
+    end if
     if (symbol(old)%kind == s_generic .and. symbol(s)%kind == s_generic) then
       call own_generic(e, t, generic)
       call add_specific(generic, name, current_scope, s)
@@ -221,7 +251,8 @@ contains
           call generic_name(id, name)
           e = find_in(current_scope, name)
           if (e == 0) then
-            if (name == word_of(id) .and. (is_limited .or. .not. is_module(name))) call enter_undeclared(id)
+            if (name == word_of(id) .and. (is_limited .or. .not. is_module(name)) .and. .not. sees_unknown()) &
+              call enter_undeclared(id)
             e = find_in(current_scope, name)
             if (e > 0) entry(e)%access = access
           else
@@ -281,11 +312,17 @@ contains
       if (symbol(outside)%kind == s_generic) then
         call add_specific(s, name, current_scope, outside)
         symbol(s)%result = symbol(outside)%result
+        symbol(s)%is_incomplete = symbol(outside)%is_incomplete
       end if
       return
     end if
     old = entry(e)%symbol
-    if (symbol(old)%kind == s_generic) then
+    if (symbol(old)%kind == s_unknown) then
+      call enter_at(current_scope, 0, s_generic, t, s)
+      symbol(s)%name = name
+      symbol(s)%is_incomplete = .true.
+      entry(e)%symbol = s
+    else if (symbol(old)%kind == s_generic) then
       call own_generic(e, t, s)
     else if (symbol(old)%kind == s_type) then
       s = symbol(old)%generic
@@ -313,6 +350,7 @@ contains
     call enter_at(current_scope, 0, s_generic, t, s)
     symbol(s)%name = entry(e)%name
     symbol(s)%result = symbol(old)%result
+    symbol(s)%is_incomplete = symbol(old)%is_incomplete
     call add_specific(s, entry(e)%name, current_scope, old)
     entry(e)%symbol = s
   end subroutine own_generic

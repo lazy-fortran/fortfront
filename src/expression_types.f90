@@ -6,13 +6,13 @@ module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
   use names, only: enter_text
   use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz
-  use messages, only: reject, limit, is_limited
+  use messages, only: reject, limit, is_limited, is_extended
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses, &
                   e_element, e_part, e_substring, e_call, e_intrinsic, e_structure
   use expressions, only: read_expression, operator_at, w_not, op_power, op_add, op_subtract, op_join, op_equal, op_not_equal, &
                          op_greater_equal, op_and, op_or, op_equivalent, op_different, op_divide
-  use rule_numbers, only: r_type_spec, r_integer_type_spec, r_intrinsic_type_spec, r_kind_selector, r_char_length, &
+  use rule_numbers, only: r_type_spec, r_integer_type_spec, r_kind_selector, r_intrinsic_type_spec, r_char_length, &
                           r_declaration_type_spec, r_derived_type_spec, r_enum_type_spec, r_enumeration_type_spec, &
                           r_type_param_spec, r_type_param_value, r_length_selector, r_char_selector
   use syntax, only: read_rule
@@ -21,18 +21,19 @@ module expression_types
                      is_procedure_kind, t_integer, t_logical, t_character, t_real, t_typeless, t_nothing, t_procedure, &
                      b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, &
                      l_unknown, l_assumed, l_deferred, s_variable, s_constant, s_component, s_subroutine, s_function, &
-                     s_intrinsic, s_type, s_generic, s_binding, s_parameter, any_rank
+                     s_intrinsic, s_type, s_generic, s_binding, s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
+                     sees_unknown, t_unknown
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, want_scalar, want_array, want_vector, i_index, i_achar, &
                         i_ichar, i_size, i_allocated, i_move_alloc, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
                         i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
-                        i_bessel, i_c_sizeof, i_new_line, i_int
+                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex
   use constant_values, only: get_integer, text_length, find_value, is_constant_expression
   use array_sizes, only: count_elements, part, is_control
   use references, only: operator_name, find_component, interface_of, choose_specific, check_arguments, types_fit, same_types, &
                         intrinsic_named, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, is_extension, &
-                        concurrent_loops, is_hidden, is_in_pure, need_pure
+                        concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
   implicit none
   private
   public :: open_expression_types, find_types, find_actual, find_call, find_object, get_constant, need_type, need_scalar, &
@@ -85,7 +86,8 @@ contains
     case (e_name)
       call find_name(n)
       a = symbol(node(n)%symbol)%kind
-      if ((a /= s_variable .and. a /= s_constant .and. a /= s_parameter) .or. symbol(node(n)%symbol)%is_procedure) &
+      if ((a /= s_variable .and. a /= s_constant .and. a /= s_parameter .and. a /= s_unknown) .or. &
+        symbol(node(n)%symbol)%is_procedure) &
         call reject(node(n)%token, 'no value')
     case (e_literal)
       call find_literal(n)
@@ -140,7 +142,8 @@ contains
     name = token(node(n)%token)%value
     s = find(name)
     if (s > 0) then                                  ! min = 1 without a declaration
-      if (symbol(s)%kind == s_intrinsic .and. .not. is_limited .and. usual_type(unit_scope(current_scope), name) > 0) s = 0
+      if (symbol(s)%kind == s_intrinsic .and. .not. is_limited .and. (sees_unknown() .or. &
+          usual_type(unit_scope(current_scope), name) > 0)) s = 0
     end if
     if (s == 0) call use_undeclared(name, node(n)%token, s_variable, s)
     if (symbol(s)%kind == s_variable .and. symbol(s)%type == 0 .and. .not. symbol(s)%is_procedure) call set_usual_type(s, &
@@ -156,6 +159,10 @@ contains
     integer :: place
     place = unit_scope(current_scope)
     if (is_limited) call reject(t, 'not declared')
+    if (sees_unknown()) then
+      call enter_unknown(name, t, s)
+      return
+    end if
     if (kind /= s_variable .and. scope(place)%needs_external) call reject(t, 'not declared')
     if (kind /= s_subroutine .and. usual_type(place, name) == 0) call reject(t, 'not declared')
     call enter_at(place, name, kind, t, s)
@@ -289,9 +296,11 @@ contains
     kind = 0
     s = find(name)
     if (s > 0) then
-      if (symbol(s)%kind == s_parameter) return
+      if (symbol(s)%kind == s_parameter .or. symbol(s)%kind == s_unknown) return
+      if (symbol(s)%kind == s_constant .and. .not. symbol(s)%is_known .and. sees_unknown()) return
       if (symbol(s)%kind == s_constant .and. symbol(s)%is_known) kind = int(symbol(s)%value)
     else
+      if (sees_unknown() .and. ichar(spelling%text%c(spelling%first(name))) > ichar('9')) return
       do i = spelling%first(name), spelling%first(name + 1) - 1
         kind = 10*kind + ichar(spelling%text%c(i)) - ichar('0')
         if (kind < 0 .or. kind > 1000) kind = 1000
@@ -336,6 +345,10 @@ contains
     integer :: base, s
     logical :: fits
     base = types(node(a)%type)%base
+    if (base == b_unknown) then
+      call set_type(n, t_unknown, 0)
+      return
+    end if
     if (token(node(n)%token)%value == w_not .and. token(node(n)%token)%kind == k_dotted) then
       fits = base == b_logical
       if (fits) node(n)%symbol = op_different        ! from .true.
@@ -357,6 +370,10 @@ contains
     integer :: op, type, rank, s
     op = operator_at(node(n)%token)
     node(n)%symbol = op
+    if (is_unknown(a) .or. is_unknown(b)) then
+      call set_type(n, t_unknown, 0)
+      return
+    end if
     call find_operation(op, node(a)%type, node(b)%type, type)
     if (type > 0) then
       call check_operands(n, a, b)
@@ -433,6 +450,9 @@ contains
     integer :: kind
     if (types(a)%base == types(b)%base) then
       type = a
+      if (types(a)%kind == 0) return
+      if (types(b)%kind == 0) type = b
+      if (type == b) return
       if (types(b)%kind > types(a)%kind) type = b
       return
     end if
@@ -450,7 +470,14 @@ contains
     if (is_limited) return
     call operator_name(node(n)%token, name)
     call find_operator(name, a, node(n)%token, s, call_node)
+    if (s == 0) then
+      if (sees_unknown()) call enter_unknown(name, node(n)%token, s)
+    end if
     if (s == 0) return
+    if (symbol(s)%kind == s_unknown) then
+      call set_type(n, t_unknown, 0)
+      return
+    end if
     node(n)%kind = e_call
     node(n)%child = node(call_node)%child
     node(n)%symbol = s
@@ -470,7 +497,13 @@ contains
     node(head)%next = a
     s = 0
     generic = find(name)
-    if (generic > 0) call choose_visible(generic, call_node, 0, 0, s)
+    if (generic > 0) then
+      if (symbol(generic)%kind == s_unknown) then
+        s = generic
+      else
+        call choose_visible(generic, call_node, 0, 0, s)
+      end if
+    end if
     operand = a
     do while (operand > 0 .and. s == 0)
       if (types(node(operand)%type)%base == b_derived) then
@@ -604,10 +637,12 @@ contains
       old = find(name)
       if (old > 0) then
         if (symbol(old)%kind == s_variable) type = symbol(old)%type
+        if (symbol(old)%kind == s_unknown) type = t_integer
       end if
       if (type == 0) type = usual_type(unit_scope(current_scope), name)
       if (type == 0) call reject(node(n)%token, 'not declared')
     end if
+    if (types(type)%base == b_unknown) type = t_integer
     if (types(type)%base /= b_integer) call reject(node(n)%token, 'needs an integer')
     call enter(name, s_variable, node(n)%token, s)
     symbol(s)%type = type
@@ -636,6 +671,13 @@ contains
       end if
     end if
     if (symbol(type)%is_abstract) call reject(node(n)%token, 'an abstract type has no values')
+    if (symbol(type)%is_incomplete) then
+      if (generic == 0) call find_actuals(n)
+      node(n)%kind = e_structure
+      node(n)%symbol = type
+      call set_type(n, symbol(type)%type, 0)
+      return
+    end if
     count = 0
     call list_components(type, component, count)
     do i = 1, count
@@ -693,6 +735,7 @@ contains
     integer :: e, type
     answer = symbol(s)%start > 0 .or. symbol(s)%is_allocatable
     if (answer .or. symbol(s)%is_procedure .or. symbol(s)%is_pointer) return
+    if (types(symbol(s)%type)%base == b_unknown) answer = .true.
     if (types(symbol(s)%type)%base /= b_derived) return
     type = types(symbol(s)%type)%symbol
     e = scope(symbol(type)%inner)%first
@@ -775,7 +818,7 @@ contains
     answer = .false.
     if (a <= b_complex .and. b <= b_complex) answer = .true.
     if (a == b .and. (a == b_logical .or. a == b_character)) answer = .true.
-    if (b == b_any) answer = .true.
+    if (b == b_any .or. a == b_unknown .or. b == b_unknown) answer = .true.
     if (a == b_derived .and. b == b_derived) answer = types_fit(from, to)
   end function can_convert
 
@@ -788,6 +831,10 @@ contains
     base = types(node(a)%type)%base
     name = token(node(node(a)%next)%token)%value
     node(n)%symbol = 0
+    if (base == b_unknown) then
+      call set_type(n, t_unknown, 0)
+      return
+    end if
     if (.not. is_limited .and. base /= b_derived) then
       type = 0
       if (name == n_kind) type = t_integer
@@ -802,7 +849,13 @@ contains
     if (base /= b_derived) call reject(node(n)%token, 'no derived type')
     if (symbol(types(node(a)%type)%symbol)%inner == 0) call reject(node(n)%token, 'the type is not known here')
     s = find_component(types(node(a)%type)%symbol, name)
-    if (s == 0) call reject(node(node(a)%next)%token, 'no component of this type')
+    if (s == 0) then
+      if (is_open_type(types(node(a)%type)%symbol)) then
+        call set_type(n, t_unknown, 0)
+        return
+      end if
+      call reject(node(node(a)%next)%token, 'no component of this type')
+    end if
     if (is_hidden(types(node(a)%type)%symbol, name)) call reject(node(node(a)%next)%token, 'private in its module')
     node(n)%symbol = s
     if (symbol(s)%is_procedure .or. symbol(s)%kind == s_binding .or. symbol(s)%kind == s_generic) then
@@ -814,6 +867,37 @@ contains
     call set_type(n, symbol(s)%type, symbol(s)%rank)
     if (symbol(s)%rank == 0) node(n)%rank = node(a)%rank
   end subroutine find_member
+
+  function is_open_type(type) result(answer)         ! it extends something unknown
+    integer, intent(in) :: type
+    logical :: answer
+    integer :: t
+    t = type
+    answer = .false.
+    do while (t > 0 .and. .not. answer)
+      answer = symbol(t)%is_incomplete
+      t = symbol(t)%parent
+    end do
+  end function is_open_type
+
+  recursive subroutine find_unknown_call(n)          ! or elements of an array
+    integer, intent(in) :: n
+    integer :: a
+    a = node(node(n)%child)%next
+    do while (a > 0)
+      if (node(a)%kind == e_section) then
+        call find_bounds(a)
+      else if (node(a)%kind == e_named) then
+        call find_actual(node(a)%child)
+      else if (node(a)%kind /= e_empty .and. node(a)%kind /= e_alternate) then
+        call find_actual(a)
+      end if
+      a = node(a)%next
+    end do
+    node(n)%kind = e_call
+    node(n)%symbol = node(node(n)%child)%symbol
+    call set_type(n, t_unknown, 0)
+  end subroutine find_unknown_call
 
   recursive subroutine find_arguments(n)
     integer, intent(in) :: n
@@ -841,6 +925,10 @@ contains
       end if
       if (symbol(s)%kind == s_variable .and. .not. is_limited) call make_function(n, s)
       node(a)%symbol = s
+      if (symbol(s)%kind == s_unknown) then
+        call find_unknown_call(n)
+        return
+      end if
       if (is_procedure_value(a)) then
         call find_call(n, .false.)
         return
@@ -852,7 +940,9 @@ contains
     else
       call find_types(a)
     end if
-    if (types(node(a)%type)%base == b_procedure) then
+    if (is_unknown(a)) then
+      call find_unknown_call(n)
+    else if (types(node(a)%type)%base == b_procedure) then
       call find_call(n, .false.)
     else if (node(a)%rank /= 0 .and. .not. is_part(a) .and. .not. is_text_of_array(a)) then
       call find_index(n, a)
@@ -893,6 +983,7 @@ contains
     end if
     if (is_result(s)) return
     if (symbol(s)%type == 0) call set_usual_type(s, node(n)%token)
+    if (types(symbol(s)%type)%base == b_unknown) return
     if (symbol(s)%argument == 0 .and. intrinsic_named(symbol(s)%name) > 0) then
       s = intrinsic_named(symbol(s)%name)
       return
@@ -913,6 +1004,8 @@ contains
   recursive subroutine find_index(n, a)
     integer, intent(in) :: n, a
     integer :: i, count, rank
+    logical :: has_unknown_index
+    has_unknown_index = .false.
     count = 0
     rank = 0
     node(n)%kind = e_element
@@ -927,7 +1020,10 @@ contains
         call reject(node(i)%token, 'no index')
       else
         call find_types(i)
-        if (types(node(i)%type)%base /= b_integer .or. node(i)%rank > 1 .or. (is_limited .and. node(i)%rank > 0)) &
+        if (is_unknown(i)) has_unknown_index = .true.
+        if ((types(node(i)%type)%base /= b_integer .and. .not. is_unknown(i) .and. &
+          .not. (is_extended .and. types(node(i)%type)%base == b_real)) .or. node(i)%rank > 1 .or. &
+          (is_limited .and. node(i)%rank > 0)) &
           call reject(node(i)%token, 'needs an integer')
         if (node(i)%rank == 1) then
           node(n)%kind = e_part
@@ -944,6 +1040,7 @@ contains
       rank = max(rank, node(node(a)%child)%rank)
     end if
     call set_type(n, node(a)%type, rank)
+    if (has_unknown_index) call set_type(n, t_unknown, 0)      ! perhaps an array
   end subroutine find_index
 
   recursive subroutine find_bounds(n)
@@ -1043,11 +1140,17 @@ contains
     integer, intent(in) :: n
     logical, intent(in) :: is_statement
     integer :: a, s, object, type, name, generic
+    logical :: is_misused
     a = node(n)%child
     object = 0
     type = 0
     if (node(a)%kind == e_member) then
-      if (node(a)%symbol == 0) call find_types(a)
+      if (node(a)%symbol == 0 .and. .not. is_unknown(a)) call find_types(a)
+      if (is_unknown(a)) then
+        call find_unknown_call(n)
+        if (is_statement) node(n)%type = 0
+        return
+      end if
       if (.not. is_procedure_value(a) .and. symbol(node(a)%symbol)%kind /= s_binding) call reject(node(a)%token, 'no procedure')
       object = node(a)%child
       type = types(node(object)%type)%symbol
@@ -1059,9 +1162,22 @@ contains
       if (node(a)%symbol == 0) call use_undeclared(name, node(a)%token, s_subroutine, node(a)%symbol)
     end if
     s = node(a)%symbol
+    if (symbol(s)%kind == s_unknown) then
+      call find_unknown_call(n)
+      if (is_statement) node(n)%type = 0
+      return
+    end if
     if (symbol(s)%kind == s_variable .and. is_statement .and. .not. symbol(s)%is_procedure .and. symbol(s)%argument > 0 .and. &
         symbol(s)%is_undeclared) call make_subroutine(s)
     if (symbol(s)%kind == s_intrinsic) then
+      is_misused = is_statement
+      if (intrinsic(int(symbol(s)%value))%result == x_nothing) is_misused = .not. is_statement
+      if (is_misused .and. sees_unknown()) then      ! perhaps another procedure
+        call find_unknown_call(n)
+        if (is_statement) node(n)%type = 0
+        return
+      end if
+      if (is_misused .and. .not. is_statement) call reject(node(n)%token, 'a subroutine has no value')
       call find_intrinsic(n, s)
       return
     end if
@@ -1071,12 +1187,22 @@ contains
       call choose_visible(generic, n, object, type, s)
       if (s == 0) then
         s = node(a)%symbol
+        if (symbol(s)%is_incomplete .or. sees_unknown()) then
+          call find_unknown_call(n)
+          if (is_statement) node(n)%type = 0
+          return
+        end if
         if (object == 0 .and. intrinsic_named(symbol(s)%name) > 0) then
           node(a)%symbol = intrinsic_named(symbol(s)%name)
           call find_intrinsic(n, node(a)%symbol)
           return
         end if
         call reject(node(a)%token, 'no procedure of this name fits')
+      end if
+      if (symbol(s)%kind == s_unknown) then
+        call find_unknown_call(n)
+        if (is_statement) node(n)%type = 0
+        return
       end if
     else
       if (.not. is_procedure_kind(s) .and. .not. symbol(s)%is_procedure .and. symbol(s)%kind /= s_binding) &
@@ -1088,6 +1214,7 @@ contains
     node(n)%symbol = s
     call set_result(n, s)
     call need_pure(s, node(a)%token)
+    if (is_unknown(n) .and. is_statement) node(n)%type = 0
     if (node(n)%type == 0 .and. .not. is_statement) call find_unknown_result(n, s)
   end subroutine find_call
 
@@ -1114,12 +1241,28 @@ contains
     symbol(s)%is_external = .true.
   end subroutine make_subroutine
 
+  function has_unknown_target(s) result(answer)      ! procedure(f), pointer :: p with f from an unknown module
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: place, target
+    answer = .false.
+    if (symbol(s)%target == 0) return
+    place = symbol(s)%scope
+    if (symbol(s)%kind == s_binding .or. symbol(s)%kind == s_component) place = scope(place)%outer
+    target = procedure_named(place, symbol(s)%target)
+    answer = target == 0 .and. sees_unknown()
+    if (target > 0) answer = symbol(target)%kind == s_unknown
+  end function has_unknown_target
+
   subroutine check_call(n, s, object)
     integer, intent(in) :: n, s, object
     integer :: procedure, actual
     logical :: fits
     procedure = interface_of(s)
-    if (procedure == 0) call reject(node(n)%token, 'the interface is not known')
+    if (procedure == 0) then
+      if (.not. has_unknown_target(s)) call reject(node(n)%token, 'the interface is not known')
+      return
+    end if
     if (symbol(procedure)%kind == s_intrinsic) return
     call check_arguments(n, s, object, .false., fits)
     if (symbol(procedure)%arguments >= 0) return
@@ -1142,13 +1285,44 @@ contains
     end do
   end subroutine check_call
 
+  function has_unknown_element(n) result(answer)     ! of an array in brackets
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a
+    answer = .false.
+    a = node(n)%child
+    do while (a > 0 .and. .not. answer)
+      answer = is_unknown(a)
+      a = node(a)%next
+    end do
+  end function has_unknown_element
+
+  function has_unknown_argument(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a
+    answer = .false.
+    a = node(node(n)%child)%next
+    do while (a > 0 .and. .not. answer)
+      answer = is_unknown(a)
+      a = node(a)%next
+    end do
+  end function has_unknown_argument
+
   subroutine set_result(n, s)                        ! elements of arrays give an array
     integer, intent(in) :: n, s
     integer :: procedure, rank, actual, a
     procedure = interface_of(s)
-    if (procedure == 0) return
+    if (procedure == 0) then
+      if (has_unknown_target(s)) call set_type(n, t_unknown, 0)
+      return
+    end if
     rank = symbol(procedure)%rank
     if (symbol(procedure)%is_elemental) then
+      if (has_unknown_argument(n) .and. symbol(procedure)%type > 0) then
+        call set_type(n, t_unknown, 0)               ! perhaps an array
+        return
+      end if
       a = node(n)%child
       if (node(a)%kind == e_member) rank = node(node(a)%child)%rank
       actual = node(a)%next
@@ -1226,6 +1400,11 @@ contains
     node(n)%kind = e_intrinsic
     node(n)%symbol = number
     call find_actuals(n)
+    if (has_unknown_argument(n)) then
+      call set_type(n, t_unknown, 0)
+      if (intrinsic(number)%result == x_nothing) node(n)%type = 0
+      return
+    end if
     first = node(node(n)%child)%next
     do i = 1, size(slot)
       slot(i) = 0
@@ -1291,8 +1470,11 @@ contains
     else
       start = first
       if (node(first)%kind == e_named) start = node(first)%child
-      if (.not. types_fit(node(a)%type, node(start)%type) .and. base /= b_nothing) &
+      if (is_extended .and. base <= b_real .and. base == types(node(start)%type)%base) then
+        ! kinds can differ
+      else if (.not. types_fit(node(a)%type, node(start)%type) .and. base /= b_nothing) then
         call reject(node(a)%token, 'other type than the first argument')
+      end if
     end if
     wanted = argument(row)%want
     if (wanted == want_scalar .and. node(a)%rank > 0) call reject(node(a)%token, 'needs one value')
@@ -1345,6 +1527,8 @@ contains
       call get_kind_of(b_real, i, kind, type)
     case (x_double)
       call get_type(b_real, 8, 0, 0, type)
+    case (x_double_complex)
+      call get_type(b_complex, 8, 0, 0, type)
     case (x_complex)
       call get_kind_of(b_complex, 4, kind, type)
     case (x_part)
@@ -1370,7 +1554,7 @@ contains
     end select
     rank = 0
     if (intrinsic(number)%class == c_elemental) call find_common_rank(n, rank)
-    if (intrinsic(number)%class == c_reduction .or. intrinsic(number)%class == c_special) call find_rank(number, slot, rank)
+    if (intrinsic(number)%class == c_reduction .or. intrinsic(number)%class == c_special) call find_rank(number, slot, type, rank)
     call set_type(n, type, rank)
   end subroutine set_intrinsic_result
 
@@ -1435,8 +1619,9 @@ contains
     end do
   end subroutine find_common_rank
 
-  subroutine find_rank(number, slot, rank)
+  subroutine find_rank(number, slot, type, rank)
     integer, intent(in) :: number
+    integer, intent(inout) :: type
     integer, intent(in) :: slot(:)
     integer, intent(out) :: rank
     integer :: first, i, dim
@@ -1468,7 +1653,10 @@ contains
       rank = 0
     case (i_reshape)
       call count_elements(slot(2), count)
-      if (count < 0) call reject(node(slot(2))%token, 'the number of dimensions has to be constant')
+      if (count < 0 .and. .not. sees_unknown() .and. .not. has_unknown_element(slot(2))) &
+        call reject(node(slot(2))%token, 'the number of dimensions has to be constant')
+      if (count < 0) type = t_unknown
+      count = max(count, 0_int64)
       rank = int(count)
     case (i_spread)
       rank = first + 1
@@ -1509,6 +1697,7 @@ contains
 
   subroutine need_type(n, base)                      ! one value, for texts also arrays
     integer, intent(in) :: n, base
+    if (is_unknown(n)) return
     if (types(node(n)%type)%base /= base .or. node(n)%rank > 0) then
       if (base == b_integer) call reject(node(n)%token, 'needs an integer')
       if (base == b_logical) call reject(node(n)%token, 'needs a logical value')
@@ -1560,7 +1749,10 @@ contains
     kind = 4
     select case (node(n)%kind)
     case (r_integer_type_spec)
-      if (child > 0) call get_kind(node(child)%child, b_integer, kind)
+      if (child > 0) then
+        if (node(child)%kind == r_kind_selector) child = node(child)%child       ! integer*8 has the number alone
+        call get_kind(child, b_integer, kind)
+      end if
       call get_type(b_integer, kind, 0, 0, type)
     case (r_intrinsic_type_spec)
       if (word == w_character) then
@@ -1602,7 +1794,7 @@ contains
         return
       end if
       call find_type(child, type)
-      if (word == w_class) call make_class(type)
+      if (word == w_class .and. types(type)%base /= b_unknown) call make_class(type)
     case (r_derived_type_spec, r_enum_type_spec, r_enumeration_type_spec, 0)
       call find_derived_type(n, type)
     case default
@@ -1617,6 +1809,10 @@ contains
     s = find(token(node(n)%token)%value)
     if (s == 0) then
       if (is_limited) call reject(node(n)%token, 'type not declared')
+      if (sees_unknown()) then
+        type = t_unknown
+        return
+      end if
       place = current_scope                          ! it can follow, for a pointer
       do while (symbol(max(scope(place)%owner, 1))%kind == s_type .and. scope(place)%owner > 0)
         place = scope(place)%outer
@@ -1627,6 +1823,10 @@ contains
     end if
     if (symbol(s)%kind == s_generic) s = symbol(s)%generic
     if (s == 0) call reject(node(n)%token, 'no type')
+    if (symbol(s)%kind == s_unknown) then
+      type = t_unknown
+      return
+    end if
     if (symbol(s)%kind /= s_type) call reject(node(n)%token, 'no type')
     type = symbol(s)%type
     child = node(n)%child

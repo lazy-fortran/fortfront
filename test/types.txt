@@ -513,3 +513,59 @@ program p
   external s
   call s(n=1)
 end program p
+--- open: a module, an include file and procedures that nobody can see
+!$fo language(gnu)
+program p
+  use not_here
+  use nor_this, only: thing, dp, compute
+  implicit none
+  include 'constants.h'
+  type(thing) :: t
+  real(dp) :: x, y(3)
+  integer*8 :: i
+  x = 0.5_dp*t%weight(3) + compute(2, t)
+  y = reshape([x, t%size, x], [3])
+  i = random_seed()
+  call t%set(y, any = t%all)
+  call start(x, y)
+  if (t%ready) x = other_constant
+  print *, x, y, i, etime(y)
+end program p
+--- valid: usual names of kinds and functions
+!$fo language(gnu)
+subroutine s(x, z, n)
+  real*8 x, y
+  complex*16 z
+  integer*4 n
+  double complex w
+  w = dcmplx(x, dfloat(n))
+  y = max(dimag(z), 1.0) + imag(w) + dreal(dconjg(z))
+  if (isnan(y)) n = and(n, 255)
+  if (x) 10, 20, 20
+10 x = 0.577350269189625764509148780501957455&
+     &647601751270126876018602326483977&
+     &67230293334569371539558574952522520871d0
+20 continue
+end subroutine s
+--- invalid 6: a name that the module without a source does not give
+program p
+  use not_here, only: thing
+  implicit none
+  integer :: i
+  i = thing(3)
+  i = other
+end program p
+--- invalid 6: a mistake beside what nobody can see
+program p
+  use not_here
+  implicit none
+  logical :: a
+  character(len=3) :: b
+  a = b
+end program p
+--- invalid 4: a subroutine as a function
+program p
+  implicit none
+  integer :: i
+  i = random_seed()
+end program p

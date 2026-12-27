@@ -5,15 +5,15 @@
 program write_syntax_rules
     use fortgram, only: grammar, new_grammar, used, without_missing, next_part, base_rule, &
         operator(+), operator(-), operator(.only.)
-    use fortran_languages, only: fortran, core, lfortran_infer
+    use fortran_languages, only: fortran, core, gnu, lfortran_infer
     implicit none
 
     integer, parameter :: W = 100                ! longest line of a change
     integer, parameter :: LINE = 95              ! longest text on one line of the table
-    integer, parameter :: LANGUAGES(13) = [2023, 2028, 2018, 2008, 2003, 1995, 1990, 1, 2, 1977, 1966, 1958, 1956]
-    character(len=*), parameter :: LANGUAGE_NAMES(13) = [character(len=12) :: 'fortran_2023', 'fortran_2028', 'fortran_2018', &
+    integer, parameter :: LANGUAGES(14) = [2023, 2028, 2018, 2008, 2003, 1995, 1990, 1, 2, 1977, 1966, 1958, 1956, 3]
+    character(len=*), parameter :: LANGUAGE_NAMES(14) = [character(len=12) :: 'fortran_2023', 'fortran_2028', 'fortran_2018', &
         'fortran_2008', 'fortran_2003', 'fortran_1995', 'fortran_1990', 'core', 'lfortran', 'fortran_1977', 'fortran_1966', &
-        'fortran_1958', 'fortran_1956']
+        'fortran_1958', 'fortran_1956', 'gnu']
     !> What only some languages have in expressions: a name for expressions.f90 and the rule, word or sign that stands for it.
     character(len=*), parameter :: FEATURES(2, 23) = reshape([character(len=26) :: &
         'alternate', 'alt-return-spec', &
@@ -77,6 +77,8 @@ contains
             g = core()
         case (2)
             g = lfortran_infer()
+        case (3)
+            g = gnu()
         case default
             g = fortran(code)
         end select

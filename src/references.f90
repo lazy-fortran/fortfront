@@ -8,13 +8,14 @@ module references
   use tree, only: node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
   use expressions, only: operator_at, op_defined
   use array_sizes, only: count_elements
-  use symbols, only: access_private, current_scope, symbol, types, find_in, find_outward, scope, entry, specific, &
-                     is_procedure_kind, b_character, b_derived, b_any, b_nothing, b_procedure, any_rank, s_variable, &
+  use symbols, only: b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, find_outward, scope, entry, &
+                     specific, is_procedure_kind, b_character, b_derived, b_any, b_nothing, b_procedure, any_rank, s_variable, &
                      s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, a_assumed_size
   implicit none
   private
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
   public :: fits_procedure
+  public :: is_unknown
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
             choose_specific, check_arguments, types_fit, same_types, is_variable, intrinsic_named, is_procedure_value, &
             can_be_allocated, has_attribute, n_kind, n_len, n_re, n_im
@@ -112,6 +113,8 @@ contains
   function same_types(a, b) result(answer)           ! texts of any length
     integer, intent(in) :: a, b
     logical :: answer
+    answer = types(a)%base == b_unknown .or. types(b)%base == b_unknown
+    if (answer) return
     answer = types(a)%base == types(b)%base .and. types(a)%symbol == types(b)%symbol
     if (.not. answer .and. types(a)%base == b_derived .and. types(b)%base == b_derived) then
       answer = symbol(types(a)%symbol)%is_sequence .and. symbol(types(b)%symbol)%is_sequence .and. &
@@ -125,8 +128,11 @@ contains
     logical :: answer
     answer = same_types(actual, dummy)
     if (types(dummy)%base == b_any .or. types(actual)%base == b_nothing) answer = .true.
+    if (types(dummy)%base == b_unknown .or. types(actual)%base == b_unknown) answer = .true.
+    if (answer) return
     if (types(dummy)%base /= b_derived .or. types(actual)%base /= b_derived) return
-    if (types(dummy)%is_class) answer = is_extension(types(actual)%symbol, types(dummy)%symbol)
+    if (types(dummy)%is_class) answer = is_extension(types(actual)%symbol, types(dummy)%symbol) .or. &
+                                        symbol(types(actual)%symbol)%is_incomplete
   end function types_fit
 
   ! ------ Procedures
@@ -159,6 +165,9 @@ contains
     if (symbol(r)%kind == s_binding .or. symbol(r)%kind == s_component) place = scope(place)%outer
     r = procedure_named(place, symbol(r)%target)
     if (r == s) r = 0
+    if (r > 0) then
+      if (symbol(r)%kind == s_unknown) r = 0
+    end if
     if (r > 0) r = interface_of(r)
   end function interface_of
 
@@ -190,7 +199,12 @@ contains
         if (candidate == 0 .and. type > 0) candidate = find_component(type, specific(i)%name)
         if (candidate == 0 .and. type == 0) candidate = procedure_named(specific(i)%scope, specific(i)%name)
         if (candidate > 0) then
-          if (symbol(candidate)%kind == s_generic) then
+          if (symbol(candidate)%kind == s_unknown) then
+            if (round == 2) then
+              s = candidate
+              return
+            end if
+          else if (symbol(candidate)%kind == s_generic) then
             if (round == 2) then
               call choose_specific(candidate, n, object, type, s)
               if (s > 0) return
@@ -336,6 +350,7 @@ contains
     integer :: t, base, wanted
     t = node(actual)%token
     base = types(node(actual)%type)%base
+    if (base == b_unknown) return
     if (symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) then
       if (base /= b_procedure .and. base /= b_nothing) call miss(f_procedure, t)
       if (base == b_procedure .and. .not. is_limited) then
@@ -344,7 +359,8 @@ contains
       return
     end if
     wanted = symbol(dummy)%type
-    if (wanted == 0) return
+    if (wanted == 0 .or. base == b_unknown) return
+    if (types(wanted)%base == b_unknown) return
     if (base == b_nothing) then
       if (.not. (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable .or. symbol(dummy)%is_optional)) call miss(f_pointer, t)
       return
@@ -456,12 +472,20 @@ contains
     if (count >= 0 .and. count < symbol(dummy)%elements) call miss(f_size, node(actual)%token)
   end subroutine check_size
 
+  function is_unknown(n) result(answer)              ! nothing is known about this value
+    integer, intent(in) :: n
+    logical :: answer
+    answer = .false.
+    if (node(n)%type > 0) answer = types(node(n)%type)%base == b_unknown
+  end function is_unknown
+
   function has_attribute(n, wants_pointer) result(answer)        ! pointer or allocatable, of the last part of n
     integer, intent(in) :: n
     logical, intent(in) :: wants_pointer
     logical :: answer
     integer :: s, a
-    answer = .false.
+    answer = is_unknown(n)
+    if (answer) return
     a = n
     if (node(a)%kind == e_images) a = node(a)%child
     if (node(a)%kind /= e_name .and. node(a)%kind /= e_member .and. node(a)%kind /= e_call) return
@@ -561,7 +585,8 @@ contains
     integer, intent(in) :: n
     logical :: answer
     integer :: s
-    answer = .false.
+    answer = is_unknown(n)
+    if (answer) return
     s = node(n)%symbol
     select case (node(n)%kind)
     case (e_name)

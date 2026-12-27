@@ -3,7 +3,7 @@ module statements_meaning
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token, symbol_code
   use names, only: enter_text
-  use messages, only: reject, limit, is_limited
+  use messages, only: reject, limit, is_limited, is_extended
   use tree, only: node, nodes, new_node, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, e_alternate, &
                   e_element, e_part, e_substring, e_implied_do
   use expressions, only: read_expression
@@ -17,16 +17,16 @@ module statements_meaning
                           r_nullify_stmt, r_where_stmt, r_where_construct_stmt, r_masked_elsewhere_stmt, r_associate_construct, &
                           r_block_construct, r_select_type_construct, r_select_rank_construct, r_critical_construct, &
                           r_change_team_construct, r_change_team_stmt, r_team_value, r_data_stmt, r_equivalence_stmt, &
-                          r_namelist_stmt, r_format_stmt, r_entry_stmt, r_elsewhere_stmt, r_end_where_stmt, r_end_forall_stmt, &
-                          r_end_critical_stmt, r_end_change_team_stmt, r_read_stmt, r_write_stmt, r_print_stmt, r_open_stmt, &
-                          r_close_stmt, r_inquire_stmt, r_backspace_stmt, r_endfile_stmt, r_rewind_stmt, r_flush_stmt, &
-                          r_wait_stmt, r_error_stop_stmt, r_stop_code, r_concurrent_header, r_concurrent_control, &
-                          r_integer_type_spec, r_concurrent_locality, r_case_value, r_association, r_selector, &
-                          r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, r_implicit_part, &
-                          r_namelist_group_object, r_stmt_function_stmt, r_data_stmt_object
+                          r_namelist_stmt, r_include_stmt, r_arithmetic_if_stmt, r_format_stmt, r_entry_stmt, r_elsewhere_stmt, &
+                          r_end_where_stmt, r_end_forall_stmt, r_end_critical_stmt, r_end_change_team_stmt, r_read_stmt, &
+                          r_write_stmt, r_print_stmt, r_open_stmt, r_close_stmt, r_inquire_stmt, r_backspace_stmt, &
+                          r_endfile_stmt, r_rewind_stmt, r_flush_stmt, r_wait_stmt, r_error_stop_stmt, r_stop_code, &
+                          r_concurrent_header, r_concurrent_control, r_integer_type_spec, r_concurrent_locality, r_case_value, &
+                          r_association, r_selector, r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, &
+                          r_implicit_part, r_namelist_group_object, r_stmt_function_stmt, r_data_stmt_object
   use constant_values, only: find_value, is_constant_expression
-  use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, is_extension, n_assignment, &
-                        need_pure, is_in_pure, is_protected, concurrent_loops
+  use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, n_assignment, need_pure, &
+                        is_in_pure, is_protected, concurrent_loops, is_unknown
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
                               find_items, find_pending, can_convert, set_index, check_counts
   use array_sizes, only: count_elements
@@ -35,7 +35,7 @@ module statements_meaning
   use declarations, only: declare_all, complete_names
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
                      b_procedure, enter, find, leave_scope, make_class, open_block, resume_scope, s_variable, symbol, types, &
-                     b_any
+                     b_any, b_unknown, s_unknown, sees_unknown, b_real
   implicit none
   private
   public :: open_statements, find_statements, find_late, child_of_kind, check_names
@@ -212,6 +212,14 @@ contains
       call find_parts(child_of_kind(n, r_team_value))
     case (r_data_stmt, r_equivalence_stmt, r_namelist_stmt)
       call find_late_statement(n)
+    case (r_include_stmt)
+    case (r_arithmetic_if_stmt)
+      call find_types(child)
+      child = node(child)%next
+      do while (child > 0)
+        call use_label(node(child)%token)
+        child = node(child)%next
+      end do
     case (r_goto_stmt)
       call use_label(node(child)%token)
     case (r_computed_goto_stmt)
@@ -266,6 +274,7 @@ contains
   subroutine find_mask(n)
     integer, intent(in) :: n
     call find_types(n)
+    if (is_unknown(n)) return
     if (types(node(n)%type)%base /= b_logical .or. node(n)%rank == 0) call reject(node(n)%token, 'needs an array of logical values')
   end subroutine find_mask
 
@@ -290,6 +299,7 @@ contains
     call find_types(a)
     call find_types(b)
     if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
+    if (is_unknown(a) .or. is_unknown(b)) return
     if (is_limited) then
       if (types(node(a)%type)%base /= types(node(b)%type)%base .or. types(node(a)%type)%symbol /= types(node(b)%type)%symbol) &
         call reject(node(n)%token, 'the types do not fit together')
@@ -305,6 +315,7 @@ contains
         return
       end if
     end if
+    if (sees_unknown() .and. (types(node(a)%type)%base == b_derived .or. types(node(b)%type)%base == b_derived)) return
     if (.not. can_convert(node(b)%type, node(a)%type)) call reject(node(n)%token, 'the types do not fit together')
     if (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) call reject(node(n)%token, 'the arrays do not fit together')
     if (types(node(a)%type)%is_class .and. .not. has_attribute(a, .false.)) &
@@ -328,6 +339,7 @@ contains
       rank = node(a)%rank
     end if
     call find_actual(b)
+    if (is_unknown(a) .or. is_unknown(b)) return
     if (is_procedure_value(a)) then
       if (.not. symbol(node(a)%symbol)%is_pointer) call reject(node(a)%token, 'no pointer')
       if (types(node(b)%type)%base /= b_procedure .and. types(node(b)%type)%base /= b_nothing) &
@@ -372,7 +384,8 @@ contains
       rank = rank + 1
       dimension = node(dimension)%next
     end do
-    if (rank /= node(node(n)%child)%rank) call reject(node(n)%token, 'wrong number of indices')
+    if (rank /= node(node(n)%child)%rank .and. .not. is_unknown(node(n)%child)) call reject(node(n)%token, &
+      'wrong number of indices')
   end subroutine find_pointer_bounds
 
   function is_changeable_pointer(n) result(answer)   ! intent(in) of a pointer means the pointer
@@ -387,7 +400,8 @@ contains
     integer, intent(in) :: n
     logical :: answer
     integer :: s
-    answer = .false.
+    answer = is_unknown(n)
+    if (answer) return
     s = node(n)%symbol
     select case (node(n)%kind)
     case (e_name)
@@ -524,7 +538,8 @@ contains
           outside = find(token(node(child)%token)%value)
           if (outside == 0) call find_named(child)
           outside = find(token(node(child)%token)%value)
-          if (symbol(outside)%kind /= s_variable) call reject(node(child)%token, 'no variable')
+          if (symbol(outside)%kind /= s_variable .and. symbol(outside)%kind /= s_unknown) call reject(node(child)%token, &
+            'no variable')
           if (token(node(locality)%token)%value == w_local .and. (symbol(outside)%is_allocatable .or. &
               symbol(outside)%is_optional .or. symbol(outside)%intent == intent_in)) &
             call reject(node(child)%token, 'cannot be local')
@@ -549,11 +564,11 @@ contains
     call find_types(child)
     if (node(child)%kind /= e_name) call reject(node(child)%token, 'no variable')
     if (.not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
-    call need_type(child, b_integer)
+    if (.not. is_extended .or. types(node(child)%type)%base /= b_real) call need_type(child, b_integer)
     child = node(child)%next
     do while (child > 0)
       call find_types(child)
-      call need_type(child, b_integer)
+      if (.not. is_extended .or. types(node(child)%type)%base /= b_real) call need_type(child, b_integer)
       child = node(child)%next
     end do
   end subroutine find_loop
@@ -568,7 +583,7 @@ contains
     call find_types(value)
     if (node(value)%rank > 0) call reject(node(value)%token, 'needs one value')
     if (types(node(value)%type)%base /= b_integer .and. types(node(value)%type)%base /= b_character .and. &
-        types(node(value)%type)%base /= b_logical) then
+        types(node(value)%type)%base /= b_logical .and. .not. is_unknown(value)) then
       if (.not. is_enumeration(node(value)%type)) call reject(node(value)%token, 'type not possible here')
     end if
     defaults = 0
@@ -607,6 +622,7 @@ contains
     integer(int64) :: value
     logical :: is_known
     call find_types(n)
+    if (is_unknown(n) .or. types(type)%base == b_unknown) return
     if (types(node(n)%type)%base /= types(type)%base) call reject(node(n)%token, 'other type than the value behind select case')
     if (types(type)%base == b_character .and. is_limited) return
     call find_value(n, value, is_known)
@@ -682,9 +698,9 @@ contains
       if (node(selector)%kind /= e_name) call reject(node(selector)%token, 'needs a name')
       name = node(selector)%token
     end if
-    if (node(n)%kind == r_select_type_construct .and. .not. types(node(selector)%type)%is_class) &
+    if (node(n)%kind == r_select_type_construct .and. .not. types(node(selector)%type)%is_class .and. .not. is_unknown(selector)) &
       call reject(node(selector)%token, 'needs class')
-    if (node(n)%kind == r_select_rank_construct .and. node(selector)%rank /= any_rank) &
+    if (node(n)%kind == r_select_rank_construct .and. node(selector)%rank /= any_rank .and. .not. is_unknown(selector)) &
       call reject(node(selector)%token, 'the rank is known')
     guard = node(stmt)%next
     do while (guard > 0)
@@ -718,10 +734,11 @@ contains
     if (node(child)%kind == 0 .and. token(node(n)%token + 1)%value == w_default) return
     call find_type(child, type)
     if (types(declared)%base == b_derived) then
-      if (types(type)%base /= b_derived) call reject(node(child)%token, 'no extension of the type')
-      if (.not. is_extension(types(type)%symbol, types(declared)%symbol)) call reject(node(child)%token, 'no extension of the type')
+      if (types(type)%base /= b_derived .and. types(type)%base /= b_unknown) call reject(node(child)%token, &
+        'no extension of the type')
+      if (.not. types_fit(type, declared)) call reject(node(child)%token, 'no extension of the type')
     end if
-    if (token(node(n)%token)%value == w_class) call make_class(type)
+    if (token(node(n)%token)%value == w_class .and. types(type)%base == b_derived) call make_class(type)
     symbol(s)%type = type
   end subroutine set_guarded_type
 
@@ -783,6 +800,7 @@ contains
     object = n
     if (node(object)%kind == e_images) object = node(object)%child
     if (node(object)%kind == e_arguments) object = node(object)%child
+    if (is_unknown(source) .or. is_unknown(object)) return
     if (.not. types_fit(node(source)%type, node(object)%type)) call reject(node(source)%token, 'other type than the variable')
     if (node(source)%rank > 0 .and. node(source)%rank /= node(object)%rank) &
       call reject(node(source)%token, 'the arrays do not fit together')
@@ -831,7 +849,8 @@ contains
       end if
       size = node(size)%next
     end do
-    if (.not. is_limited .and. count /= node(node(object)%child)%rank .and. node(node(object)%child)%rank >= 0) &
+    if (.not. is_limited .and. .not. is_unknown(node(object)%child) .and. count /= node(node(object)%child)%rank .and. &
+        node(node(object)%child)%rank >= 0) &
       call reject(node(object)%token, 'wrong number of dimensions')
   end subroutine find_allocation
 
@@ -931,6 +950,7 @@ contains
     do while (node(a)%kind /= e_name)
       if (node(a)%kind == e_call) return
       a = node(a)%child
+      if (is_unknown(a)) return
       if (has_attribute(a, .true.)) call reject(node(a)%token, 'the target of a pointer cannot have a value here')
       if (has_attribute(a, .false.)) call reject(node(a)%token, 'an allocatable variable cannot have a value here')
     end do

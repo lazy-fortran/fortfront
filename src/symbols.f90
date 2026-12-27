@@ -8,7 +8,8 @@ module symbols
   public :: type_record, get_type, get_class, change_length, make_real, make_class, types, t_integer, t_int64, t_logical, &
     t_character, t_real, t_double, t_complex
   public :: t_typeless, t_nothing, t_procedure
-  public :: b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure
+  public :: b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, b_unknown, &
+    t_unknown, s_unknown, sees_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
   public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
   public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_outward, scope_record, scope, unit_scope, global_scope, &
@@ -25,6 +26,7 @@ module symbols
   integer, parameter :: b_any = 7                    ! class(*) and type(*)
   integer, parameter :: b_typeless = 8               ! z'ff'
   integer, parameter :: b_nothing = 9                ! null()
+  integer, parameter :: b_unknown = 11               ! from a module whose source is not there
   integer, parameter :: b_procedure = 10             ! the name of a procedure as an argument or target
   integer, parameter :: l_assumed = -1               ! character(len=*)
   integer, parameter :: l_unknown = -2               ! only known when the program runs
@@ -44,7 +46,8 @@ module symbols
   integer :: type_hash(hash_size)
   integer, parameter :: t_integer = 1, t_int64 = 2, t_logical = 3
   integer, parameter :: t_character = 4              ! one character
-  integer, parameter :: t_real = 5, t_double = 6, t_complex = 7, t_typeless = 8, t_nothing = 9, t_procedure = 10
+  integer, parameter :: t_real = 5, t_double = 6, t_complex = 7, t_typeless = 8, t_nothing = 9, t_procedure = 10, &
+                        t_unknown = 11
 
   ! ------ Names
   integer, parameter :: s_variable = 1, s_constant = 2, s_type = 3, s_component = 4, s_subroutine = 5, s_function = 6, &
@@ -52,6 +55,7 @@ module symbols
   integer, parameter :: s_generic = 10               ! has a list of specific procedures
   integer, parameter :: s_binding = 11               ! a procedure of a type
   integer, parameter :: s_group = 12                 ! of namelist
+  integer, parameter :: s_unknown = 14               ! from a module whose source is not there
   integer, parameter :: s_parameter = 13             ! of a derived type
   integer, parameter :: access_usual = 0, access_public = 1, access_private = 2
   integer, parameter :: intent_none = 0, intent_in = 1, intent_out = 2, intent_inout = 3
@@ -74,6 +78,7 @@ module symbols
     logical :: is_allocatable, is_recursive, is_external, is_saved
     logical :: is_pointer, is_target, is_optional, is_value, is_elemental, is_pure, is_protected, is_contiguous
     logical :: is_sequence                           ! a type that is the same as another one with the same name and parts
+    logical :: is_incomplete                         ! extends something unknown, or a generic name with unknown procedures
     logical :: is_abstract                           ! type or interface
     logical :: is_module_procedure                   ! module subroutine s in an interface: its text can follow in a submodule
     logical :: is_procedure                          ! a component or variable that points to a procedure
@@ -122,6 +127,7 @@ module symbols
     integer :: owner                                 ! symbol
     logical :: is_block                              ! within the statements of the owner
     integer :: usual_type(26)                        ! of names that are not declared, by the first letter. 0: none
+    logical :: has_unknown                           ! uses all names of a module whose source is not there
     logical :: needs_external                        ! procedures have to be declared
   end type scope_record
   type(scope_record), allocatable :: scope(:)
@@ -156,6 +162,7 @@ contains
     call get_type(b_typeless, 0, 0, 0, t)
     call get_type(b_nothing, 0, 0, 0, t)
     call get_type(b_procedure, 0, 0, 0, t)
+    call get_type(b_unknown, 0, 0, 0, t)
   end subroutine open_symbols
 
   subroutine get_type(base, kind, length, derived, t)            ! a type is stored once
@@ -265,6 +272,7 @@ contains
       if (is_limited) scope(s)%usual_type(i) = 0
     end do
     scope(s)%needs_external = is_limited
+    scope(s)%has_unknown = .false.
   end subroutine set_usual_types
 
   function usual_type(place, name) result(type)      ! of a name without a declaration, 0: none
@@ -283,6 +291,44 @@ contains
       r = scope(r)%outer
     end do
   end function unit_scope
+
+  function sees_unknown() result(answer)             ! a name that is not declared can come from an unknown module
+    logical :: answer
+    integer :: p
+    answer = .false.
+    p = current_scope
+    do while (p > 0 .and. .not. answer)
+      answer = scope(p)%has_unknown
+      p = scope(p)%outer
+    end do
+  end function sees_unknown
+
+  subroutine enter_unknown(name, t, s)
+    integer, intent(in) :: name, t
+    integer, intent(out) :: s
+    call enter(name, s_unknown, t, s)
+    symbol(s)%type = t_unknown
+  end subroutine enter_unknown
+
+  ! A module that nothing declares. What is seen under this name stays seen
+  subroutine enter_module(name, t, s)
+    integer, intent(in) :: name, t
+    integer, intent(out) :: s
+    integer :: e, first, last
+    first = seen(name)
+    call enter_at(global_scope, name, s_module, t, s)
+    e = seen(name)
+    if (first == 0) return
+    if (entry(first)%scope <= global_scope) return
+    last = first
+    do while (entry(last)%hidden > 0)
+      if (entry(entry(last)%hidden)%scope <= global_scope) exit
+      last = entry(last)%hidden
+    end do
+    entry(e)%hidden = entry(last)%hidden
+    entry(last)%hidden = e
+    seen(name) = first
+  end subroutine enter_module
 
   subroutine leave_scope()
     integer :: e
@@ -323,6 +369,7 @@ contains
     symbol(s)%token = t
     symbol(s)%type = 0
     symbol(s)%rank = 0
+    symbol(s)%is_incomplete = .false.
     symbol(s)%scope = place
     symbol(s)%inner = 0
     symbol(s)%argument = 0

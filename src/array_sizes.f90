@@ -4,7 +4,7 @@ module array_sizes
   use fortran_tokens, only: token, symbol_code, k_symbol
   use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_empty, e_constructor, e_typed, e_implied_do, &
                   e_parentheses, e_part, e_intrinsic
-  use symbols, only: symbol
+  use symbols, only: symbol, types, b_unknown
   use intrinsics, only: intrinsic, c_elemental, i_shape, i_lbound, i_ubound
   use constant_values, only: find_value
   implicit none
@@ -34,11 +34,12 @@ contains
     integer, intent(in) :: n
     integer(int64), intent(out) :: count
     integer :: child, rule
-    integer(int64) :: more, first, last
+    integer(int64) :: more, first, last, step
     logical :: is_known, both
     count = 1
-    if (node(n)%rank == 0) return
+    if (node(n)%rank == 0 .and. types(node(n)%type)%base /= b_unknown) return
     count = -1
+    if (types(node(n)%type)%base == b_unknown) return
     select case (node(n)%kind)
     case (e_parentheses, e_unary)
       call count_elements(node(n)%child, count)
@@ -72,11 +73,12 @@ contains
         call count_elements(child, count)
         return
       end if
-      if (node(child)%rank > 0 .or. part(child, 3) > 0) return
+      if (node(child)%rank > 0) return
       first = 1
       last = -1
-      is_known = .true.
+      is_known = .false.
       if (node(node(n)%child)%kind == e_name) then
+        is_known = symbol(node(n)%symbol)%elements >= 0
         first = symbol(node(n)%symbol)%lower
         last = first + symbol(node(n)%symbol)%elements - 1
         both = symbol(node(n)%symbol)%elements >= 0
@@ -85,7 +87,10 @@ contains
       end if
       if (node(part(child, 1))%kind /= e_empty) call find_value(part(child, 1), first, is_known)
       if (node(part(child, 2))%kind /= e_empty) call find_value(part(child, 2), last, both)
-      if (is_known .and. both) count = max(last - first + 1, 0_int64)
+      if (.not. is_known .or. .not. both) return
+      step = 1
+      if (part(child, 3) > 0) call find_value(part(child, 3), step, is_known)
+      if (is_known .and. step /= 0) count = max((last - first + step)/step, 0_int64)
     case (e_constructor)
       count = 0
       child = node(n)%child

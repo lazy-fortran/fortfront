@@ -4,7 +4,7 @@ module constraints
   use messages, only: reject
   use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, any_rank, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
-                     s_module, s_intrinsic, intent_none, intent_in, s_parameter
+                     s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown
   use references, only: interface_of, find_component, same_types, is_extension, procedure_named, is_protected
   implicit none
   private
@@ -173,7 +173,10 @@ contains
     t = symbol(b)%token
     if (symbol(b)%is_deferred .and. .not. symbol(type)%is_abstract) call reject(t, 'deferred needs an abstract type')
     procedure = interface_of(b)
-    if (procedure == 0) call reject(t, 'the procedure is not known')
+    if (procedure == 0) then
+      if (.not. sees_unknown()) call reject(t, 'the procedure is not known')
+      return
+    end if
     if (.not. is_procedure_kind(procedure)) call reject(t, 'no procedure')
     if (symbol(procedure)%arguments < 0) call reject(t, 'the interface is not known')
     if (.not. symbol(b)%has_no_pass) call check_object(b, procedure, type)
@@ -248,6 +251,7 @@ contains
         if (symbol(b)%kind == s_binding) then
           if (symbol(b)%is_deferred) then
             b = find_component(s, symbol(b)%name)
+            if (b == 0) return                       ! replaced in an unknown type
             if (symbol(b)%is_deferred) call reject(symbol(s)%token, 'a deferred procedure is missing')
           end if
         end if
@@ -290,8 +294,8 @@ contains
     i = symbol(g)%first_specific
     do while (i > 0)
       a = specific_symbol(i, type)
-      if (a == 0) call reject(symbol(g)%token, 'a procedure of this name is not known')
-      if (symbol(a)%kind /= s_generic) then
+      if (a == 0 .and. .not. sees_unknown()) call reject(symbol(g)%token, 'a procedure of this name is not known')
+      if (is_specific(a)) then
         a = interface_of(a)
         if (a > 0) then
           if (is_procedure_kind(a)) then
@@ -305,7 +309,7 @@ contains
               if (symbol(b)%kind /= s_generic) b = interface_of(b)
             end if
             if (b > 0) then
-              if (symbol(b)%kind /= s_generic) then
+              if (is_specific(b)) then
                 if (is_same_for_calls(a, b)) call reject(symbol(g)%token, 'two procedures fit the same arguments')
               end if
             end if
@@ -327,6 +331,13 @@ contains
     answer = .false.
     if (s > 0) answer = symbol(s)%kind == s_type
   end function has_type_name
+
+  function is_specific(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    answer = .false.
+    if (s > 0) answer = symbol(s)%kind /= s_generic .and. symbol(s)%kind /= s_unknown
+  end function is_specific
 
   function specific_symbol(i, type) result(s)
     integer, intent(in) :: i, type
@@ -376,6 +387,7 @@ contains
     a = symbol(x)%type
     b = symbol(y)%type
     if (a == 0 .or. b == 0) return
+    if (types(a)%base == b_unknown .or. types(b)%base == b_unknown) return
     if (symbol(x)%rank /= symbol(y)%rank .and. symbol(x)%rank /= any_rank .and. symbol(y)%rank /= any_rank) return
     if (symbol(x)%is_allocatable .and. symbol(y)%is_pointer) return
     if (symbol(y)%is_allocatable .and. symbol(x)%is_pointer) return
@@ -387,7 +399,7 @@ contains
       if (types(a)%is_class) answer = answer .and. .not. is_extension(types(b)%symbol, types(a)%symbol)
       if (types(b)%is_class) answer = answer .and. .not. is_extension(types(a)%symbol, types(b)%symbol)
     else
-      answer = .not. same_types(a, b) .or. types(a)%kind /= types(b)%kind
+      answer = .not. same_types(a, b) .or. types(a)%kind /= types(b)%kind .or. types(a)%kind == 0      ! 0: not known
     end if
   end function is_different
 

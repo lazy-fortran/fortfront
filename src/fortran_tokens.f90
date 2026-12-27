@@ -251,8 +251,8 @@ contains
     first = token(tokens)%place
     length = token(tokens)%length
     if (token(tokens)%kind /= k_name .and. token(tokens)%kind /= k_integer .and. token(tokens)%kind /= k_real) return
-    if (source%c(first + length) /= '&' .or. token(tokens)%suffix > 0 .or. i - length <= first + length) return
-    do n = 1, length
+    if (source%c(first + length) /= '&' .or. token(tokens)%suffix > 0) return
+    do n = length, 1, -1                             ! the places can overlap
       source%c(i - length + n - 1) = source%c(first + n - 1)
     end do
     if (statement(statements)%first == tokens) then

@@ -5,7 +5,7 @@ module intrinsics
   use names, only: enter_name, enter_text
   use messages, only: is_limited
   use symbols, only: b_derived, b_any, get_type, enter, symbol, s_intrinsic, s_module, s_constant, s_type, t_integer, &
-                     t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry
+                     t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, s_unknown, t_unknown
   implicit none
   private
   public :: t_team, intrinsic, enter_intrinsics, argument_record, argument
@@ -18,6 +18,7 @@ module intrinsics
             i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_bessel, i_next, i_trim, i_nint, i_floor, i_ceiling, i_c_sizeof, &
             i_dim, &
             i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function
+  public :: enter_extensions, x_double_complex
   public :: x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, x_double, x_complex, x_part, x_absolute, &
             x_special, x_derived, x_round, x_text, x_real_first
   public :: c_elemental, c_inquiry, c_reduction, c_special, c_subroutine, c_impure
@@ -51,6 +52,8 @@ module intrinsics
   integer, parameter :: x_round = 14                 ! type of the first argument, or real with a kind
   integer, parameter :: x_text = 15                  ! text of a length that is not known
   integer, parameter :: x_real_first = 16            ! real of the default kind or of a complex argument
+
+  integer, parameter :: x_double_complex = 17
 
   integer, parameter :: c_elemental = 1              ! works on each element
   integer, parameter :: c_inquiry = 2                ! one value about an argument
@@ -109,6 +112,52 @@ contains
       call enter_ieee()
     end if
   end subroutine enter_intrinsics
+
+  subroutine enter_extensions()                      ! of the dialect gnu, into the current scope
+    module_type = 0
+    call add('dcmplx', other, c_elemental, x_double_complex, 'x:irc y?ir')
+    call add('dconjg', other, c_elemental, x_first, 'z:c')
+    call add('dfloat', other, c_elemental, x_double, 'a:i')
+    call add('dreal', other, c_elemental, x_double, 'a:c')
+    call add('dimag', other, c_elemental, x_double, 'z:c')
+    call add('imag', other, c_elemental, x_part, 'z:c')
+    call add('imagpart', other, c_elemental, x_part, 'z:c')
+    call add('realpart', other, c_elemental, x_part, 'z:c')
+    call add('isnan', other, c_elemental, x_logical, 'x:r')
+    call add('sizeof', i_c_sizeof, c_inquiry, x_integer, 'x:.')
+    call add('and', other, c_elemental, x_first, 'i:il j:t')
+    call add('or', other, c_elemental, x_first, 'i:il j:t')
+    call add('xor', other, c_elemental, x_first, 'i:il j:t')
+    call add('lshift', other, c_elemental, x_first, 'i:i shift:i')
+    call add('rshift', other, c_elemental, x_first, 'i:i shift:i')
+    call add_open('etime')
+    call add_open('second')
+    call add_open('fdate')
+    call add_open('time')
+    call add_open('time8')
+    call add_open('iargc')
+    call add_open('getarg')
+    call add_open('getenv')
+    call add_open('system')
+    call add_open('exit')
+    call add_open('abort')
+    call add_open('flush')
+    call add_open('getcwd')
+    call add_open('chdir')
+    call add_open('getpid')
+    call add_open('hostnm')
+    call add_open('sleep')
+    call add_open('rename')
+    call add_open('unlink')
+  end subroutine enter_extensions
+
+  subroutine add_open(name)                          ! a function and a subroutine, with arguments that nothing describes
+    character(len=*), intent(in) :: name
+    integer :: n, s
+    call enter_text(spelling, name, n)
+    call enter(n, s_unknown, 0, s)
+    symbol(s)%type = t_unknown
+  end subroutine add_open
 
   ! Arguments: name, ? if it can be missing, letters of the types: i r c l h (character) e (derived) b (z'ff') p (procedure) . (all)
   ! t (that of the first argument). = one value, * array, 1 with one dimension. + the last argument can be repeated

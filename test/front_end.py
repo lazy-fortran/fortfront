@@ -69,26 +69,27 @@ def gfortran(path, modules, standard):
 
 
 def test_programs(name, program):
-    """Blocks behind --- valid: TITLE, --- invalid: TITLE or --- invalid LINE: TITLE"""
-    counts = {'valid': 0, 'invalid': 0}
+    """Blocks behind --- valid: TITLE, --- open: TITLE, --- invalid: TITLE or --- invalid LINE: TITLE.
+    An open program is valid, but uses files that are not there, so that gfortran cannot judge it"""
+    counts = {'valid': 0, 'open': 0, 'invalid': 0}
     with tempfile.TemporaryDirectory() as work:
         for block in open(f'{HERE}/{name}').read().split('--- ')[1:]:
             title, source = block.split('\n', 1)
             kind, *line = title.split(':')[0].split()
             path = work + '/program.f90'
             open(path, 'w').write(source)
-            if gfortran(path, work, 'gnu') != (kind == 'valid'):
+            if kind != 'open' and gfortran(path, work, 'gnu') != (kind == 'valid'):
                 raise SystemExit(f'gfortran disagrees: {title}')
             accepted, text = read(source.encode(), program)
-            if accepted != (kind == 'valid') or line and not text.startswith(f'line {line[0]}:'):
+            if accepted != (kind != 'invalid') or line and not text.startswith(f'line {line[0]}:'):
                 raise SystemExit(f'{title}: {"accepted" if accepted else text}')
             counts[kind] += 1
-    print(f"{name}: {counts['valid']} valid programs accepted, {counts['invalid']} invalid ones rejected")
+    print(f"{name}: {counts['valid'] + counts['open']} valid programs accepted, {counts['invalid']} invalid ones rejected")
 
 
 def test_languages():
     """Blocks behind --- LANGUAGE...: TITLE. The other languages have to reject the program"""
-    languages = '1956 1958 1966 1977 1990 1995 2003 2008 2018 2023 2028 core lfortran'.split()
+    languages = '1956 1958 1966 1977 1990 1995 2003 2008 2018 2023 2028 core lfortran gnu'.split()
     blocks = open(HERE + '/languages.txt').read().split('--- ')[1:]
     for block in blocks:
         title, source = block.split('\n', 1)

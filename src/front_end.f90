@@ -3,13 +3,13 @@ module front_end
   use buffers, only: open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: source_text, token, tokens, spelling, read_tokens, k_end
-  use messages, only: reject, is_limited
+  use messages, only: reject, is_limited, is_extended
   use tree, only: open_tree
   use expressions, only: open_expressions
   use syntax, only: open_syntax, close_syntax, read_rule, farthest, program_rule
   use syntax_rules, only: add_all_rules
   use languages, only: fortran_2028, fortran_2023, fortran_2018, fortran_2008, fortran_2003, fortran_1995, fortran_1990, &
-                       fortran_1977, fortran_1966, fortran_1958, fortran_1956, core, lfortran
+                       fortran_1977, fortran_1966, fortran_1958, fortran_1956, core, lfortran, gnu
   use fixed_form, only: make_free_form
   implicit none
   private
@@ -74,6 +74,10 @@ contains
       is_limited = .true.
     end if
     if (first_line_has('language(lfortran)')) language = lfortran
+    if (first_line_has('language(gnu)')) then
+      language = gnu
+      is_extended = .true.
+    end if
     if (language > 0) return
     call read_tokens(source_text)
     call reject(1, 'unknown language in the first line')
@@ -82,7 +86,7 @@ contains
   function is_fixed_form(language) result(r)         ! Fortran had nothing else before 1990
     integer, intent(in) :: language
     logical :: r
-    r = language >= fortran_1977 .or. (first_line_has('!$fo') .and. first_line_has('form(fixed)'))
+    r = (language >= fortran_1977 .and. language <= fortran_1956) .or. (first_line_has('!$fo') .and. first_line_has('form(fixed)'))
   end function is_fixed_form
 
   function first_line_has(text) result(r)
