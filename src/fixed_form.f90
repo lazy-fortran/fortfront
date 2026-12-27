@@ -28,6 +28,7 @@ contains
     call open_buffer(free, 2*source%length + 1000)
     call open_buffer(s, 1000)
     call open_buffer(label, 100)
+    if (allocated(in_text)) deallocate (in_text)
     allocate (in_text(source%length + 80*lines))     ! texts are filled up to column 72
     free_line = 1
     call begin_statement(1)

@@ -15,6 +15,7 @@ contains
   subroutine open_buffer(b, room)
     type(buffer), intent(inout) :: b
     integer, intent(in) :: room
+    if (allocated(b%c)) deallocate (b%c)
     allocate (b%c(room))
     b%length = 0
   end subroutine open_buffer
