@@ -129,7 +129,11 @@ contains
     else if (node(child)%kind == r_format) then
       call find_format(child)
     else if (node(child)%kind == 0) then             ! err=10, nml=group
-      if (token(node(child)%token)%kind == k_integer) call use_label(node(child)%token)
+      if (token(node(child)%token)%kind == k_integer) then
+        call use_label(node(child)%token)
+      else
+        call find_group(child)
+      end if
     else if (node(child)%kind >= e_name) then
       call find_types(child)
       name = token(node(n)%token)%value
@@ -185,6 +189,14 @@ contains
     if (types(node(child)%type)%kind > 1) call reject(node(child)%token, 'needs a text of the usual kind')
   end subroutine find_format
 
+  subroutine find_group(n)                           ! nml=group
+    integer, intent(in) :: n
+    integer :: s
+    s = find(token(node(n)%token)%value)
+    if (s == 0) return
+    if (symbol(s)%kind == s_group) node(n)%symbol = s
+  end subroutine find_group
+
   function is_group(n) result(answer)                ! read (5, group)
     integer, intent(in) :: n
     logical :: answer
@@ -193,6 +205,7 @@ contains
     if (node(n)%kind /= e_name) return
     s = find(token(node(n)%token)%value)
     if (s > 0) answer = symbol(s)%kind == s_group
+    if (answer) node(n)%symbol = s
   end function is_group
 
   ! ------ What is read or written
