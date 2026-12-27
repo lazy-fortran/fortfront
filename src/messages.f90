@@ -23,12 +23,9 @@ module messages
   integer :: last_action = -1
 
   ! Where the last message has counted the lines to. The next one goes on from there
-  type :: line_record
-    integer :: line = 1
-    integer :: start = 1                             ! of the line
-    integer :: marker = 0                            ! the last line # 12 "file" in front of it
-  end type line_record
-  type(line_record) :: counted
+  integer :: counted_line = 1
+  integer :: counted_start = 1                       ! of the line
+  integer :: counted_marker = 0                      ! the last line # 12 "file" in front of it
 
 contains
 
@@ -138,18 +135,18 @@ contains
 
   ! file:line:column after a line such as # 12 "file", which says where the next line comes from. Without one: line N
   subroutine forget_places()                         ! before another source is read
-    counted%line = 1
-    counted%start = 1
-    counted%marker = 0
+    counted_line = 1
+    counted_start = 1
+    counted_marker = 0
   end subroutine forget_places
 
   subroutine put_line(place)
     integer, intent(in) :: place
     integer :: i, line, start, marker
-    if (place < counted%start) call forget_places()
-    line = counted%line
-    start = counted%start
-    marker = counted%marker
+    if (place < counted_start) call forget_places()
+    line = counted_line
+    start = counted_start
+    marker = counted_marker
     do i = start, min(place - 1, source_text%length)
       if (source_text%c(i) == achar(10)) then
         line = line + 1
@@ -160,9 +157,9 @@ contains
         start = i + 1
       end if
     end do
-    counted%line = line
-    counted%start = start
-    counted%marker = marker
+    counted_line = line
+    counted_start = start
+    counted_marker = marker
     if (marker == 0) then
       call put_text(message, 'line ')
     else
