@@ -63,6 +63,7 @@ contains
     elements = 0
     ways = 0
     line_length = 0
+    if (allocated(rule_of)) deallocate (rule_of, start_word, can_begin)        ! of another language
     allocate (rule_of(20000))
     do i = 1, size(rule_of)
       rule_of(i) = 0
