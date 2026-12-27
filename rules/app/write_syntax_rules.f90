@@ -1,11 +1,13 @@
 !> Writes the table of the parser, src/syntax_rules.f90: the ways to read each rule in the editions of
 !> Fortran and in the languages derived from them, each with the set of languages that have it. With the
 !> argument `languages` it writes src/languages.f90, the numbers of the languages and what their
-!> expressions have, which expressions.f90 asks for. `make syntax-rules` runs both.
+!> expressions have, which expressions.f90 asks for, and with `gnu` src/gnu_procedures.f90, the intrinsic
+!> procedures of this dialect. `make syntax-rules` runs all three.
 program write_syntax_rules
     use fortgram, only: grammar, new_grammar, used, without_missing, next_part, base_rule, &
         operator(+), operator(-), operator(.only.)
     use fortran_languages, only: fortran, gnu, lfortran_infer
+    use gnu_intrinsics, only: gnu_procedures
     implicit none
 
     integer, parameter :: W = 100                ! longest line of a change
@@ -51,6 +53,10 @@ program write_syntax_rules
     integer :: languages_with(size(FEATURES, 2)) = 0
 
     call get_command_argument(1, wanted)
+    if (wanted == 'gnu') then
+        call write_gnu_procedures()
+        stop
+    end if
     standard = for_parser(fortran(2023))
     table = new_grammar('program')
     others = ' '
@@ -332,6 +338,70 @@ contains
         print '(a)', ''
         print '(a)', 'end module languages'
     end subroutine write_languages
+
+    subroutine write_gnu_procedures()
+        character(len=80), allocatable :: rows(:)
+        character(len=:), allocatable :: name, form, result, arguments, class, number
+        integer :: i, at
+        rows = gnu_procedures()
+        print '(a)', '! Made by rules/app/write_syntax_rules.f90 from the dialect gnu of the standard. Do not change it.'
+        print '(a)', 'module gnu_procedures'
+        print '(a)', '  use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_shiftl, &'
+        print '(a)', '                        i_shifta, c_elemental, c_inquiry, c_impure, x_first, x_part, &'
+        print '(a)', '                        x_integer, x_long, x_real, x_double, x_complex, x_double_complex, x_logical, x_text'
+        print '(a)', '  implicit none'
+        print '(a)', '  private'
+        print '(a)', '  public :: enter_gnu_procedures'
+        print '(a)', ''
+        print '(a)', 'contains'
+        print '(a)', ''
+        print '(a)', '  subroutine enter_gnu_procedures()                  ! into the current scope'
+        do i = 1, size(rows)
+            at = 1
+            if (.not. next_part(rows(i), at, name)) error stop 'no name'
+            if (.not. next_part(rows(i), at, form)) error stop 'no form'
+            if (.not. next_part(rows(i), at, result)) error stop 'no result'
+            arguments = with_plain_complex(trim(adjustl(rows(i)(at:))))
+            if (form == 'subroutine') then
+                print '(7a)', "    call add_statement('", name, "', 'call_", name, "', '", arguments, "')"
+                cycle
+            end if
+            class = 'c_impure'
+            if (form == 'elemental') class = 'c_elemental'
+            if (name == 'sizeof' .or. name == 'loc') class = 'c_inquiry'
+            select case (name)                   ! what a standard procedure does under another name
+            case ('sizeof')
+                number = 'i_c_sizeof'
+            case ('and')
+                number = 'i_iand'
+            case ('or')
+                number = 'i_ior'
+            case ('xor')
+                number = 'i_ieor'
+            case ('lshift')
+                number = 'i_shiftl'
+            case ('rshift')
+                number = 'i_shifta'
+            case default
+                number = 'other'
+            end select
+            print '(11a)', "    call add('", name, "', ", number, ', ', class, ', x_', with_underscores(result), ", '", arguments, "')"
+        end do
+        print '(a)', '  end subroutine enter_gnu_procedures'
+        print '(a)', ''
+        print '(a)', 'end module gnu_procedures'
+    end subroutine write_gnu_procedures
+
+    !> The parser does not check the kind of a complex argument: z:z becomes z:c
+    pure function with_plain_complex(text) result(r)
+        character(len=*), intent(in) :: text
+        character(len=len(text)) :: r
+        integer :: i
+        r = text
+        do i = 2, len(text)
+            if (text(i - 1:i) == ':z') r(i:i) = 'c'
+        end do
+    end function with_plain_complex
 
     subroutine write_modules()
         integer :: i, j, k, n

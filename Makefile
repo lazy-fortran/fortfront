@@ -11,7 +11,7 @@ vpath %.f90 src app
 
 PARSER := buffers.f90 names.f90 languages.f90 fixed_form.f90 fortran_tokens.f90 tree.f90 expressions.f90 syntax.f90
 TREE := $(PARSER) syntax_rules.f90 messages.f90 front_end.f90
-MEANING := symbols.f90 intrinsics.f90 constant_values.f90 array_sizes.f90 references.f90 constraints.f90 expression_types.f90 shared_names.f90 declarations.f90 \
+MEANING := symbols.f90 intrinsics.f90 gnu_procedures.f90 constant_values.f90 array_sizes.f90 references.f90 constraints.f90 expression_types.f90 shared_names.f90 declarations.f90 \
   labels.f90 transfers.f90 statements.f90 program_units.f90
 PROGRAMS := fortran_to_tree check_fortran write_module_interfaces
 
@@ -32,6 +32,8 @@ syntax-rules:
 	mv $(B)/syntax_rules.new src/syntax_rules.f90
 	$(B)/bin/write_syntax_rules languages > $(B)/languages.new
 	mv $(B)/languages.new src/languages.f90
+	$(B)/bin/write_syntax_rules gnu > $(B)/gnu_procedures.new
+	mv $(B)/gnu_procedures.new src/gnu_procedures.f90
 
 # By F1, which ffc builds from the seed
 $(F1) $(FORTSEED)/tests/bytes.f90 &: $(FFC)/Makefile $(FFC)/chain/f1.f90
