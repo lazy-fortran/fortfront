@@ -1,5 +1,5 @@
 # Builds the front end with F1 of FortOS and with gfortran, and tests it. FortOS stands beside FortFront or is given.
-FORTOS := ../../fortos
+FORTOS := ../fortos
 CHAIN := $(FORTOS)/build/x86_64
 RUN := $(CHAIN)/starter
 B := build/front_end

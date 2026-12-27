@@ -6,7 +6,7 @@ module declarations
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token, symbol_code, is_lost
   use names, only: enter_text, enter_name
-  use messages, only: reject, limit, is_limited, reject_name
+  use messages, only: reject, reject_name
   use tree, only: node, new_node, e_constructor, e_name, e_arguments
   use rule_numbers, only: r_use_stmt, r_implicit_part, r_implicit_stmt, r_import_stmt, r_access_stmt, r_type_declaration_stmt, &
                           r_derived_type_def, r_interface_block, r_external_stmt, r_stmt_function_stmt, &
@@ -138,7 +138,6 @@ contains
           return
         end if
       case default
-        if (is_limited) call reject(node(n)%token, 'declaration not supported')
         call declare_other(n)
       end select
       before = n
@@ -187,8 +186,7 @@ contains
     do while (n > 0)
       if (node(n)%kind == r_stmt_function_stmt) then
         call make_assignment(n)
-      else if (is_limited .or. (node(n)%kind /= r_data_stmt .and. node(n)%kind /= r_format_stmt .and. &
-                                node(n)%kind /= r_entry_stmt)) then
+      else if (node(n)%kind /= r_data_stmt .and. node(n)%kind /= r_format_stmt .and. node(n)%kind /= r_entry_stmt) then
         call reject(node(n)%token, 'a declaration behind the first statement')
       end if
       last = n
@@ -211,12 +209,7 @@ contains
 
   subroutine make_assignment(n)                      ! from the parts a, i, b to a(i), b
     integer, intent(in) :: n
-    integer :: s, argument, element
-    s = find(word_of(node(n)%child))
-    if (s > 0 .and. is_limited) then
-      if (symbol(s)%kind /= s_variable .or. symbol(s)%rank == 0) s = 0
-    end if
-    if (s == 0) call limit(node(n)%token, 'no array, and statement functions are not supported')
+    integer :: argument, element
     call new_node(e_arguments, (node(n)%token), element)
     node(element)%child = node(n)%child
     argument = node(n)%child
@@ -236,7 +229,6 @@ contains
     logical :: answer
     integer :: e, s, name
     answer = .false.
-    if (is_limited) return
     name = word_of(node(n)%child)
     e = find_in(current_scope, name)
     if (e == 0) then
@@ -282,7 +274,6 @@ contains
     integer, intent(in) :: n
     integer :: spec, range, letter, first, last, type
     logical :: clears_types
-    if (node(n)%child > 0) call limit(node(n)%token, 'only implicit none is supported')
     spec = node(n)%child
     clears_types = spec == 0
     do while (spec > 0)
@@ -378,7 +369,6 @@ contains
     else if (word == w_intent) then
       call read_intent(node(n)%child, attributes%intent)
     else
-      call limit(node(n)%token, 'attribute not supported')
       call read_more(n, word, attributes)
     end if
   end subroutine read_attribute
@@ -613,9 +603,7 @@ contains
       case (r_access_spec)
         attributes%access = child
       case (r_language_binding_spec)
-        call limit(node(child)%token, 'not supported in a declaration')
       case (r_rank_clause)
-        call limit(node(child)%token, 'not supported in a declaration')
         attributes%shape = child
       case (r_entity_decl, r_component_decl)
         found_length = length_node
@@ -650,7 +638,6 @@ contains
       case (r_initialization, r_component_initialization)
         start = child
       case (r_coarray_spec, r_explicit_coshape_spec, r_deferred_coshape_spec)
-        call limit(node(child)%token, 'not supported in a declaration')
         if (symbol(s)%corank == 0) call find_coshape(s, n)
         symbol(s)%corank = 1
       case default
@@ -664,7 +651,6 @@ contains
     if (start > 0 .and. .not. attributes%is_parameter .and. symbol(s)%kind == s_variable) symbol(s)%is_saved = .true.
     if (symbol(s)%kind == s_variable .and. is_saved_unit()) symbol(s)%is_saved = .true.
     if (attributes%is_external) then
-      call limit(node(n)%token, 'write external :: and the names')
       symbol(s)%kind = s_function
       symbol(s)%is_external = .true.
     end if
@@ -746,7 +732,6 @@ contains
     do while (dimension > 0)
       if (node(dimension)%kind /= 0) then            ! 0: the name in pointer :: p(:)
         rank = rank + 1
-        if (rank > 1) call limit(node(n)%token, 'only one dimension is supported')
         call find_dimension(dimension, n, s)
       end if
       dimension = node(dimension)%next
@@ -778,13 +763,11 @@ contains
       end if
     case (r_assumed_shape_spec, r_deferred_shape_spec)
       if (bound > 0) then
-        call limit(node(n)%token, 'lower bound not supported')
         call find_bound((node(bound)%child), lower, is_known)
       end if
       symbol(s)%elements = -1
       symbol(s)%shape = a_assumed                    ! or deferred
     case (r_assumed_implied_spec, r_assumed_size_spec, r_implied_shape_spec, r_implied_shape_or_assumed_size_spec)
-      call limit(node(n)%token, 'size not supported')
       if (bound > 0) then
         if (node(bound)%kind == r_lower_bound) call find_bound((node(bound)%child), lower, is_known)
       end if
@@ -792,7 +775,6 @@ contains
       symbol(s)%lower = lower
       symbol(s)%shape = a_assumed_size               ! or implied
     case (r_assumed_rank_spec)
-      call limit(node(n)%token, 'size not supported')
       symbol(s)%rank = any_rank
       symbol(s)%elements = -1
       symbol(s)%shape = a_assumed
@@ -815,10 +797,8 @@ contains
     integer(int64), intent(out) :: value
     logical, intent(out) :: is_known
     value = 0
-    is_known = is_limited
-    if (is_limited) then
-      call get_constant(n, value)
-    else if (names_are_known(n)) then
+    is_known = .false.
+    if (names_are_known(n)) then
       call find_types(n)
       call need_scalar(n, b_integer)
       call find_value(n, value, is_known)
@@ -847,28 +827,23 @@ contains
     symbol(s)%start = n
     type = symbol(s)%type
     if (types(type)%length == l_assumed .and. symbol(s)%kind == s_constant) symbol(s)%type = node(n)%type
-    if (is_limited .and. types(node(n)%type)%base /= types(symbol(s)%type)%base) call reject(node(n)%token, &
-      'the value has another type')
     if (.not. can_convert(node(n)%type, symbol(s)%type)) call reject(node(n)%token, 'the value has another type')
     if (node(n)%rank > 0) then
       call find_start_array(s, n)
       return
     end if
-    if (types(symbol(s)%type)%base == b_character .and. is_limited) return
     call find_value(n, value, is_known)
     if (.not. is_known) then
-      if (is_limited .or. .not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
+      if (.not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
       return
     end if
     symbol(s)%value = value
     symbol(s)%is_known = symbol(s)%kind == s_constant .and. symbol(s)%rank == 0 .and. types(symbol(s)%type)%base == b_integer
-    if (is_limited) symbol(s)%is_known = symbol(s)%kind == s_constant
   end subroutine find_start
 
   subroutine find_start_array(s, n)
     integer, intent(in) :: s, n
     integer(int64) :: count
-    if (is_limited .and. (node(n)%kind /= e_constructor .or. symbol(s)%rank == 0)) call reject(node(n)%token, 'value not supported')
     if (symbol(s)%rank /= node(n)%rank) call reject(node(n)%token, 'the value has another rank')
     call count_elements(n, count)
     if (symbol(s)%shape == a_assumed_size) then
@@ -877,7 +852,7 @@ contains
     else if (symbol(s)%elements >= 0 .and. count >= 0 .and. symbol(s)%elements /= count) then
       call reject(node(n)%token, 'the number of values is not the size of the array')
     end if
-    if (.not. is_limited .and. .not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
+    if (.not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
   end subroutine find_start_array
 
   subroutine find_start_target(s, n)                 ! => null(), => t
@@ -915,13 +890,10 @@ contains
       case (r_component_part)
         call declare_components(child)
       case (r_type_bound_procedure_part)
-        call limit(node(child)%token, 'not supported in a type')
         call declare_bindings(child, s)
       case (r_type_param_def_stmt)
-        call limit(node(child)%token, 'not supported in a type')
         call declare_type_parameters(child)
       case (r_private_components_stmt, r_sequence_stmt)
-        call limit(node(child)%token, 'not supported in a type')
         if (node(child)%kind == r_sequence_stmt) symbol(s)%is_sequence = .true.
         if (node(child)%kind == r_private_components_stmt) is_private = .true.
       case default
@@ -948,7 +920,7 @@ contains
     integer, intent(out) :: s
     integer :: e, generic
     e = find_in(current_scope, name)
-    if (e == 0 .or. is_limited) then
+    if (e == 0) then
       call enter(name, s_type, t, s)
     else
       s = entry(e)%symbol
@@ -978,7 +950,6 @@ contains
         e = scope(current_scope)%outer
         call set_type_access(e, symbol(s)%name, n)
       else if (node(n)%kind == r_type_attr_spec) then
-        call limit(node(n)%token, 'not supported')
         if (word_of(n) == w_abstract) symbol(s)%is_abstract = .true.
         if (word_of(n) == w_bind) symbol(s)%is_sequence = .true.
         if (word_of(n) == w_extends) then
@@ -1023,7 +994,6 @@ contains
     n = node(part)%child
     do while (n > 0)
       if (node(n)%kind == r_proc_component_def_stmt) then
-        call limit(node(n)%token, 'not supported in a type')
         call declare_procedures(n)
       else if (node(n)%kind == r_data_component_def_stmt) then
         call declare_variables(n)
@@ -1184,14 +1154,10 @@ contains
     integer :: child, s
     child = node(n)%child
     do while (child > 0)
-      if (is_limited) then
-        call enter(word_of(child), s_subroutine, node(child)%token, s)
-      else
-        call get_name(child, s)
-        if (symbol(s)%kind /= s_variable .or. symbol(s)%rank /= 0) call reject(node(child)%token, 'declared twice')
-        symbol(s)%kind = s_subroutine
-        if (symbol(s)%type > 0) symbol(s)%kind = s_function
-      end if
+      call get_name(child, s)
+      if (symbol(s)%kind /= s_variable .or. symbol(s)%rank /= 0) call reject(node(child)%token, 'declared twice')
+      symbol(s)%kind = s_subroutine
+      if (symbol(s)%type > 0) symbol(s)%kind = s_function
       symbol(s)%is_external = .true.
       child = node(child)%next
     end do
@@ -1283,14 +1249,12 @@ contains
     generic = 0
     spec = node(child)%child
     if (spec > 0) then
-      call limit(node(child)%token, 'generic names not supported')
       call generic_name(spec, name)
       call enter_generic(name, node(spec)%token, generic)
     end if
     child = node(child)%next
     do while (node(child)%kind /= r_end_interface_stmt)
       if (node(child)%kind == r_procedure_stmt) then
-        call limit(node(child)%token, 'not supported')
         if (generic == 0) call reject(node(child)%token, 'needs a generic name')
         procedure = node(child)%child
         do while (procedure > 0)
@@ -1357,14 +1321,12 @@ contains
       call find_result_name(last, child, result)
       call enter(word_of(result), s_variable, node(result)%token, variable)
       symbol(s)%result = variable
-    else if (last > 0) then
-      call limit(node(last)%token, 'not supported')
     end if
     child = node(node(n)%child)%next
     if (child > 0) then
       if (node(child)%kind == r_specification_part) call declare_all(child)
     end if
-    if (.not. is_limited) call declare_late_entries(n)
+    call declare_late_entries(n)
     if (type_node > 0) call set_result_type(type_node, (symbol(s)%result))
     call complete_names()
     call check_interface(s)
@@ -1381,7 +1343,6 @@ contains
       if (node(argument)%kind /= 0 .and. node(argument)%kind /= r_dummy_arg) exit
       count = count + 1
       if (node(argument)%kind == r_dummy_arg .and. node(argument)%child == 0) then     ! *
-        call limit(node(argument)%token, 'not supported')
         call enter_star(count, node(argument)%token, dummy)
       else
         call enter(word_of(argument), s_variable, node(argument)%token, dummy)
@@ -1412,14 +1373,10 @@ contains
     integer, intent(out) :: n
     n = name
     if (suffix == 0) return
-    if (node(suffix)%kind /= r_suffix) then
-      call limit(node(suffix)%token, 'not supported')
-      return
-    end if
+    if (node(suffix)%kind /= r_suffix) return
     n = node(suffix)%child
     do while (n > 0)
       if (node(n)%kind == 0) return
-      call limit(node(n)%token, 'not supported')
       n = node(n)%next
     end do
     n = name
@@ -1451,7 +1408,6 @@ contains
       else if (word_of(child) == w_pure) then
         symbol(s)%is_pure = .true.
       else
-        call limit(node(child)%token, 'not supported')
         if (word_of(child) == w_simple) symbol(s)%is_pure = .true.
         if (word_of(child) == w_elemental) symbol(s)%is_elemental = .true.
         if (word_of(child) == w_impure) is_impure = .true.
@@ -1471,10 +1427,6 @@ contains
     symbol(s)%rank = symbol(result)%rank
     symbol(s)%elements = symbol(result)%elements
     if (symbol(result)%is_procedure .or. is_procedure_kind(result)) symbol(s)%type = t_procedure
-    if (.not. is_limited) return
-    if (symbol(result)%type == 0) call reject(symbol(result)%token, 'result not declared')
-    if (symbol(s)%rank > 0 .or. types(symbol(s)%type)%base == b_character .or. types(symbol(s)%type)%base == b_derived) &
-      call reject(symbol(result)%token, 'result not supported')
   end subroutine check_interface
 
   ! ------ Entries: entry b(x) in a procedure
@@ -1605,10 +1557,6 @@ contains
     logical, intent(in) :: is_result
     integer :: length
     if (symbol(s)%name <= 0 .or. symbol(s)%is_procedure) return
-    if (symbol(s)%type == 0 .and. is_limited) then
-      if (symbol(s)%argument > 0) call reject(symbol(s)%token, 'dummy argument not declared')
-      if (is_result) call reject(symbol(s)%token, 'result not declared')
-    end if
     if (symbol(s)%type == 0) then
       symbol(s)%is_undeclared = symbol(s)%argument > 0 .and. symbol(s)%rank == 0
       if (symbol(s)%is_undeclared .and. usual_type(current_scope, symbol(s)%name) == 0 .and. .not. is_lost(symbol(s)%name)) &
@@ -1619,8 +1567,6 @@ contains
     length = types(symbol(s)%type)%length
     if (symbol(s)%argument == 0 .and. (symbol(s)%intent /= intent_none .or. symbol(s)%is_optional)) &
       call reject(symbol(s)%token, 'no dummy argument')
-    if (is_limited .and. symbol(s)%argument > 0 .and. symbol(s)%intent == intent_none) &
-      call reject(symbol(s)%token, 'needs an intent')
     if (length == l_assumed .and. symbol(s)%argument == 0 .and. .not. is_result) call reject(symbol(s)%token, 'length unknown')
     if (length == l_deferred .and. .not. symbol(s)%is_allocatable .and. .not. symbol(s)%is_pointer) &
       call reject(symbol(s)%token, 'needs allocatable or pointer')

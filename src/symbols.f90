@@ -2,7 +2,7 @@
 module symbols
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, tokens, has_lost_names, is_lost
-  use messages, only: reject, is_limited
+  use messages, only: reject
   implicit none
   private
   public :: type_record, get_type, get_class, change_length, make_real, make_class, types, t_integer, t_int64, t_logical, &
@@ -272,9 +272,8 @@ contains
     do i = 1, 26
       scope(s)%usual_type(i) = t_real
       if (i >= 9 .and. i <= 14) scope(s)%usual_type(i) = t_integer
-      if (is_limited) scope(s)%usual_type(i) = 0
     end do
-    scope(s)%needs_external = is_limited
+    scope(s)%needs_external = .false.
     scope(s)%has_unknown = .false.
   end subroutine set_usual_types
 

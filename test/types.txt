@@ -1,4 +1,4 @@
-! Programs beyond Core for names and types. gfortran has to agree. The number is the line of the mistake. Valid ones are in programs/ too.
+! Programs for names and types. gfortran has to agree. The number is the line of the mistake. Valid ones are in programs/ too.
 --- valid: attributes from several statements, and names without a declaration
 program p
   implicit real (a-h), integer (i-n)

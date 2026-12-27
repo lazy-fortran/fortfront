@@ -101,7 +101,7 @@ integer :: i
 i = 1
 x := i + 1
 print *, x
---- 1990 1995 2003 2008 2018 2023 2028 lfortran core gnu: Core
+--- 1990 1995 2003 2008 2018 2023 2028 lfortran gnu: the language F1
 module m
   implicit none
   private
@@ -115,7 +115,7 @@ contains
     if (x > 1) call s(x - 1)
   end subroutine s
 end module m
---- 1990 1995 2003 2008 2018 2023 2028 lfortran core gnu: Core with memory
+--- 1990 1995 2003 2008 2018 2023 2028 lfortran gnu: the language F1 with memory
 module m
 contains
   subroutine s(n)
@@ -253,7 +253,7 @@ C     AREA UNDER A CURVE, AND EVERY STATEMENT OF THE IBM 704
       ENDDO
       ENDFUNCTIONF
       ENDMODULEM
---- 2003 2008 2018 2023 2028 lfortran core gnu: square brackets
+--- 2003 2008 2018 2023 2028 lfortran gnu: square brackets
 program p
   integer :: a(2) = [1, 2]
 end program p

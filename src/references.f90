@@ -4,7 +4,7 @@ module references
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token, is_lost
   use names, only: enter_name, enter_text
-  use messages, only: reject, is_limited
+  use messages, only: reject
   use tree, only: node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
   use expressions, only: operator_at, op_defined
   use array_sizes, only: count_elements
@@ -353,7 +353,7 @@ contains
     if (base == b_unknown) return
     if (symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) then
       if (base /= b_procedure .and. base /= b_nothing) call miss(f_procedure, t)
-      if (base == b_procedure .and. .not. is_limited) then
+      if (base == b_procedure) then
         if (.not. fits_procedure(actual, dummy)) call miss(f_interface, t)
       end if
       return
@@ -365,7 +365,7 @@ contains
       if (.not. (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable .or. symbol(dummy)%is_optional)) call miss(f_pointer, t)
       return
     end if
-    if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none .and. .not. is_limited) return
+    if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none) return
     if (.not. types_fit(node(actual)%type, wanted)) then
       call miss(f_type, t)
       if (types(wanted)%base == base .and. base /= b_derived) call miss(f_kind, t)
@@ -443,7 +443,7 @@ contains
     if (symbol(dummy)%rank == any_rank) return
     if (node(actual)%rank == symbol(dummy)%rank) return
     if (is_elemental .and. symbol(dummy)%rank == 0) return
-    if (.not. is_limited .and. symbol(dummy)%rank > 0 .and. .not. symbol(dummy)%is_allocatable .and. &
+    if (symbol(dummy)%rank > 0 .and. .not. symbol(dummy)%is_allocatable .and. &
         .not. symbol(dummy)%is_pointer) then
       if (symbol(dummy)%shape == a_explicit .or. symbol(dummy)%shape == a_assumed_size) then   ! elements in their order
         if (node(actual)%rank /= 0) return
@@ -461,7 +461,6 @@ contains
     integer, intent(in) :: actual, dummy
     integer(int64) :: count
     integer :: length, wanted
-    if (is_limited) return
     length = types(node(actual)%type)%length
     wanted = types(symbol(dummy)%type)%length
     if (types(node(actual)%type)%base == b_character .and. types(symbol(dummy)%type)%base == b_character) then
@@ -551,7 +550,7 @@ contains
   subroutine need_pure(s, t)                         ! the procedure s is called at t
     integer, intent(in) :: s, t
     integer :: p
-    if (is_limited .or. s == 0) return
+    if (s == 0) return
     if (concurrent_loops == 0 .and. .not. is_in_pure(0)) return
     p = interface_of(s)
     if (p == 0) return

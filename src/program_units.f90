@@ -3,7 +3,7 @@
 module program_units
   use fortran_tokens, only: spelling, token, tokens
   use names, only: enter_text
-  use messages, only: find_file, is_same_file, reject, limit, is_limited, is_extended, first_action, last_action
+  use messages, only: find_file, is_same_file, reject, is_extended, first_action, last_action
   use tree, only: node
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
@@ -72,16 +72,13 @@ contains
         call forget_procedure(name_of_procedure(n), file_entries)
         call declare_procedure(n, .false.)
         symbol(node(n)%symbol)%is_external = .true.
-        if (.not. is_limited) call declare_entries(n, node(n)%symbol)
+        call declare_entries(n, node(n)%symbol)
         call find_body(n)
       case (r_submodule)
-        call limit(node(n)%token, 'not supported')
         call find_submodule(n)
       case (r_block_data)
-        call limit(node(n)%token, 'not supported')
         call find_block_data(n)
       case (r_include_stmt)                          ! nobody has replaced it by the file
-        call limit(node(n)%token, 'not supported')
         scope(global_scope)%has_unknown = .true.
       case default
         call reject(node(n)%token, 'not supported')
@@ -154,7 +151,6 @@ contains
       if (symbol(module)%kind /= s_module) module = 0
     end if
     if (module == 0) then
-      call limit(node(parent)%token, 'module unknown here, it must stand before its use')
       call enter_unknown_module(token(node(parent)%token)%value, node(parent)%token, module)
     end if
     s = module
@@ -241,11 +237,10 @@ contains
     n = node(node(part)%child)%next
     do while (n > 0)
       if (node(n)%kind == r_separate_module_subprogram) then
-        call limit(node(n)%token, 'not supported')
         call declare_separate_procedure(n)
       else if (node(n)%kind == r_function_subprogram .or. node(n)%kind == r_subroutine_subprogram) then
         call declare_procedure(n, .false.)
-        if (.not. is_limited) call declare_entries(n, node(n)%symbol)
+        call declare_entries(n, node(n)%symbol)
       else
         call reject(node(n)%token, 'not supported')
       end if
@@ -308,7 +303,6 @@ contains
     if (node(n)%symbol == 0) return                  ! its interface is in an unknown module
     call check_names(n, .false.)
     procedures = child_of_kind(n, r_internal_subprogram_part)
-    if (procedures > 0) call limit(node(procedures)%token, 'procedures in a procedure not supported')
     call resume_scope(symbol(node(n)%symbol)%inner)
     call declare_procedures(procedures)
     call find_pending()

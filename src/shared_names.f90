@@ -2,7 +2,7 @@
 module shared_names
   use fortran_tokens, only: spelling, token, symbol_code, k_name, k_dotted, k_symbol
   use names, only: enter_text
-  use messages, only: reject, limit, is_limited
+  use messages, only: reject
   use tree, only: node
   use rule_numbers, only: r_module_nature, r_rename, r_use_stmt, r_access_stmt
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
@@ -51,7 +51,6 @@ contains
       if (token(t)%kind == k_symbol .and. token(t)%value /= symbol_code('=', ' ')) call operator_name(t, name)
       return
     end if
-    call limit(t, 'operators not supported')
     if (name == w_operator) then
       call operator_name(t + 2, name)
     else if (name == w_assignment) then
@@ -81,7 +80,6 @@ contains
     end if
     call find_module(word_of(child), is_intrinsic, is_own, module)
     if (module == 0) then
-      call limit(node(child)%token, 'module unknown here, it must stand before its use')
       call enter_unknown_module(word_of(child), node(child)%token, module)
     end if
     name = word_of(child)
@@ -91,7 +89,6 @@ contains
         token(node(child)%behind + 2)%value == symbol_code(':', ' ')) then
       call use_names(module, first)
     else
-      if (first > 0) call limit(node(first)%token, 'not supported')
       call use_everything(module, name, first_use, node(n)%token)
       call use_names(module, first)
     end if
@@ -210,7 +207,6 @@ contains
     end if
     old = entry(e)%symbol
     if (old == s) return
-    if (is_limited) call reject(t, 'declared twice')
     if (symbol(old)%kind == s_unknown) return
     if (symbol(s)%kind == s_unknown) then
       entry(e)%symbol = s
@@ -254,7 +250,7 @@ contains
           call generic_name(id, name)
           e = find_in(current_scope, name)
           if (e == 0) then
-            if (name == word_of(id) .and. (is_limited .or. .not. is_module(name)) .and. .not. sees_unknown()) &
+            if (name == word_of(id) .and. .not. is_module(name) .and. .not. sees_unknown()) &
               call enter_undeclared(id)
             e = find_in(current_scope, name)
             if (e > 0) entry(e)%access = access
@@ -369,7 +365,7 @@ contains
       return
     end if
     old = entry(e)%symbol
-    if (is_limited .or. entry(e)%is_used .and. symbol(old)%kind /= s_generic) call reject(t, 'declared twice')
+    if (entry(e)%is_used .and. symbol(old)%kind /= s_generic) call reject(t, 'declared twice')
     if (symbol(old)%kind == s_generic) then
       if (symbol(old)%result > 0) then
         if (symbol(symbol(old)%result)%scope == current_scope .and. .not. symbol(symbol(old)%result)%is_module_procedure) &

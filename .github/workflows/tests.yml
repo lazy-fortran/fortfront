@@ -16,11 +16,11 @@ jobs:
       - uses: actions/checkout@v4
         with: {path: lazy-fortran/fortfront}
       - uses: actions/checkout@v4
-        with: {repository: lazy-fortran/fortos, path: fortos}
+        with: {repository: lazy-fortran/fortos, path: lazy-fortran/fortos}
       - name: gfortran 14 as gfortran
         run: |
           mkdir -p "$HOME/bin" && ln -s "$(command -v gfortran-14)" "$HOME/bin/gfortran" && echo "$HOME/bin" >> "$GITHUB_PATH"
       - name: fpm
         run: curl -fsSL -o "$HOME/bin/fpm" https://github.com/fortran-lang/fpm/releases/download/v0.13.0/fpm-0.13.0-linux-x86_64-gcc-12 && chmod +x "$HOME/bin/fpm"
-      - run: make -C fortos -j4
+      - run: make -C lazy-fortran/fortos -j4
       - run: make -C lazy-fortran/fortfront -j4 -O test
