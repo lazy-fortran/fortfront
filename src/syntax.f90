@@ -12,6 +12,7 @@ module syntax
   use expressions, only: read_expression, read_primary
   implicit none
   private
+  public :: statement_of
   public :: program_rule, open_syntax, add_part, add_rule, close_syntax, is_used, read_rule, rule_name, farthest, wanted
 
   integer, parameter :: g_word = 1                   ! value = name

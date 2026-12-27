@@ -13,6 +13,9 @@ module program_units
   use intrinsics, only: enter_intrinsics
   use references, only: open_references
   use expression_types, only: open_expression_types, find_pending
+  use constraints, only: check_symbols
+  use labels, only: check_labels, open_labels
+  use transfers, only: open_transfers
   use shared_names, only: open_shared_names, set_access, enter_procedure
   use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, copy_interface
   use statements_meaning, only: open_statements, find_statements, find_late, child_of_kind, check_names
@@ -28,6 +31,8 @@ contains
     call open_references()
     call open_expression_types()
     call open_shared_names()
+    call open_labels()
+    call open_transfers()
     call open_declarations()
     call open_statements()
     call enter_text(spelling, 'main_program', w_main)
@@ -86,6 +91,7 @@ contains
     call complete_names()
     call declare_procedures(procedures)
     call find_pending()
+    call check_symbols()
     call set_access(specification)
     call find_late(specification)
     call find_bodies(procedures)
@@ -154,8 +160,10 @@ contains
     call complete_names()
     call declare_procedures(procedures)
     call find_pending()
+    call check_symbols()
     call find_late(specification)
     call find_statements(child_of_kind(n, r_execution_part))
+    call check_labels(n, procedures)
     call find_bodies(procedures)
     call leave_scope()
   end subroutine find_main_program
@@ -170,6 +178,7 @@ contains
     call declare_all(specification)
     call complete_names()
     call find_pending()
+    call check_symbols()
     call find_late(specification)
     call leave_scope()
   end subroutine find_block_data
@@ -238,8 +247,10 @@ contains
     call resume_scope(symbol(node(n)%symbol)%inner)
     call declare_procedures(procedures)
     call find_pending()
+    call check_symbols()
     call find_late(child_of_kind(n, r_specification_part))
     call find_statements(child_of_kind(n, r_execution_part))
+    call check_labels(n, procedures)
     call find_bodies(procedures)
     call leave_scope()
   end subroutine find_body

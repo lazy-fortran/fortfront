@@ -255,3 +255,261 @@ program p
   parameter (n = 3)
   n = 4
 end program p
+--- valid: what pure procedures, protected variables, private components and generic names allow
+module m
+  implicit none
+  integer, protected :: n = 1
+  type t
+    private
+    integer :: k = 2
+  contains
+    procedure :: get
+  end type t
+  interface g
+    module procedure one, two
+  end interface g
+contains
+  pure function get(a) result(k)
+    class(t), intent(in) :: a
+    integer :: k, i
+    k = 0
+    do i = 1, a%k
+      k = k + i
+    end do
+  end function get
+  subroutine one(x)
+    real, intent(in) :: x(:)
+    n = size(x)
+  end subroutine one
+  subroutine two(x)
+    real, intent(in) :: x
+    n = nint(x)
+  end subroutine two
+end module m
+program p
+  use m
+  implicit none
+  type(t) :: a
+  real :: x(2, 3), y(6)
+  integer :: status
+  character(len=80) :: text
+  y = 1
+  x = reshape(y, [2, 3])
+  call g(x(1, :))
+  if (n /= 3) stop 1
+  call g(7.0)
+  if (n /= 7) stop 2
+  if (a%get() /= 3) stop 3
+  write (text, 10, iostat=status) n
+10 format (i3)
+  if (status /= 0) goto 20
+  stop
+20 stop 4
+end program p
+--- invalid 4: arrays of different sizes in an assignment
+program p
+  real :: a(3), b(4)
+  b = 1
+  a = b
+end program p
+--- invalid 5: arrays of different sizes in an operation
+program p
+  real :: a(3), b(4)
+  a = 1
+  b = 1
+  print *, a + b
+end program p
+--- invalid 4: an array with too few elements for an argument
+program p
+  real :: a(3)
+  a = 1
+  call s(a)
+contains
+  subroutine s(x)
+    real, intent(in) :: x(4)
+    print *, x
+  end subroutine s
+end program p
+--- invalid 3: division by zero
+program p
+  integer :: i
+  i = 1/0
+end program p
+--- invalid 4: the variable of a loop changed in it
+program p
+  integer :: i
+  do i = 1, 3
+    i = i + 1
+  end do
+end program p
+--- invalid 5: a pure procedure calls one that is not
+module m
+contains
+  pure subroutine s(a)
+    real, intent(out) :: a
+    call random_number(a)
+  end subroutine s
+end module m
+--- invalid 5: a pure procedure changes a variable of the module
+module m
+  integer :: n
+contains
+  pure subroutine s()
+    n = 1
+  end subroutine s
+end module m
+--- invalid 4: output in a pure procedure
+module m
+contains
+  pure subroutine s()
+    print *, 1
+  end subroutine s
+end module m
+--- invalid 3: an argument of a pure function without an intent
+module m
+contains
+  pure function f(a) result(b)
+    real :: a
+    real :: b
+    b = 1
+  end function f
+end module m
+--- invalid 6: a protected variable changed outside of its module
+module m
+  integer, protected :: n = 1
+end module m
+program p
+  use m
+  n = 2
+end program p
+--- invalid 10: a private component used outside of its module
+module m
+  type t
+    private
+    integer :: n = 1
+  end type t
+end module m
+program p
+  use m
+  type(t) :: a
+  print *, a%n
+end program p
+--- invalid 2: a jump to a label that does not exist
+program p
+  goto 10
+20 continue
+end program p
+--- invalid 3: a label given twice
+program p
+10 continue
+10 continue
+end program p
+--- invalid 3: a number for iomsg
+program p
+  integer :: i, k
+  read (*, *, iostat=k, iomsg=k) i
+end program p
+--- invalid 6: output of a type with an allocatable component
+program p
+  type t
+    integer, allocatable :: a(:)
+  end type t
+  type(t) :: b
+  print *, b
+end program p
+--- invalid 4: class without a dummy argument, allocatable or pointer
+program p
+  type t
+  end type t
+  class(t) :: a
+end program p
+--- invalid 4: a variable of an abstract type
+program p
+  type, abstract :: t
+  end type t
+  type(t) :: a
+end program p
+--- invalid 2: allocatable and pointer
+program p
+  real, allocatable, pointer :: a
+end program p
+--- invalid 2: two procedures of a generic name for the same arguments
+module m
+  interface g
+    module procedure a, b
+  end interface g
+contains
+  subroutine a(x)
+    real, intent(in) :: x
+  end subroutine a
+  subroutine b(y)
+    real, intent(in) :: y
+  end subroutine b
+end module m
+--- invalid 10: a deferred procedure is missing
+module m
+  type, abstract :: a
+  contains
+    procedure(s), deferred, nopass :: f
+  end type a
+  abstract interface
+    subroutine s()
+    end subroutine s
+  end interface
+  type, extends(a) :: b
+  end type b
+end module m
+--- invalid 8: other arguments than in the extended type
+module m
+  type a
+  contains
+    procedure, nopass :: f => f1
+  end type a
+  type, extends(a) :: b
+  contains
+    procedure, nopass :: f => f2
+  end type b
+contains
+  subroutine f1(x)
+    real, intent(in) :: x
+  end subroutine f1
+  subroutine f2(x)
+    integer, intent(in) :: x
+  end subroutine f2
+end module m
+--- invalid 2: a procedure with other arguments as an argument
+program p
+  call s(g)
+contains
+  subroutine s(f)
+    interface
+      subroutine f(x)
+        real, intent(in) :: x
+      end subroutine f
+    end interface
+    call f(1.0)
+  end subroutine s
+  subroutine g(x)
+    integer, intent(in) :: x
+  end subroutine g
+end program p
+--- invalid 3: a size that is not constant in a module
+module m
+  integer :: n
+  real :: a(n)
+end module m
+--- invalid 3: a source of another rank
+program p
+  real, allocatable :: a
+  allocate (a, source=[1.0, 2.0])
+end program p
+--- invalid 3: an allocatable variable in a data statement
+program p
+  integer, allocatable :: n
+  data n /2/
+end program p
+--- invalid 3: a named argument for a procedure without a known interface
+program p
+  external s
+  call s(n=1)
+end program p
