@@ -5,6 +5,7 @@ module messages
   use fortran_tokens, only: source_text, token, tokens, statement, statement_of, is_gap, gap_name, gap_checked
   implicit none
   private
+  public :: find_file, is_same_file
   public :: reject, reject_name, reject_place, reject_end, complain, limit, is_limited, is_extended, is_repeated, first_action, &
     last_action
 
@@ -134,6 +135,42 @@ contains
     call put_text(message, ':')
     call put_decimal(message, int(max(place - start, 0) + 1, int64))
   end subroutine put_line
+
+  ! The last line # 12 "file" between two places, 0: none
+  subroutine find_file(first, last, mark)
+    integer, intent(in) :: first, last
+    integer, intent(out) :: mark
+    integer :: i
+    logical :: is_start                              ! of a line
+    mark = 0
+    is_start = first == 1
+    do i = first, last
+      if (is_start) then
+        if (is_marker(i)) mark = i
+      end if
+      is_start = source_text%c(i) == achar(10)
+    end do
+  end subroutine find_file
+
+  function is_same_file(one, two) result(answer)     ! two such lines
+    integer, intent(in) :: one, two
+    logical :: answer
+    integer :: i, k
+    i = one
+    k = two
+    do while (source_text%c(i) /= '"')
+      i = i + 1
+    end do
+    do while (source_text%c(k) /= '"')
+      k = k + 1
+    end do
+    do while (source_text%c(i) == source_text%c(k) .and. source_text%c(i) /= achar(10))
+      i = i + 1
+      k = k + 1
+      if (source_text%c(i) == '"' .and. source_text%c(k) == '"') exit
+    end do
+    answer = source_text%c(i) == source_text%c(k)
+  end function is_same_file
 
   function is_marker(start) result(answer)           ! # 12 "file"
     integer, intent(in) :: start

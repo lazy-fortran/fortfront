@@ -3,11 +3,12 @@
 module program_units
   use fortran_tokens, only: spelling, token, tokens
   use names, only: enter_text
-  use messages, only: reject, limit, is_limited, is_extended, first_action, last_action
+  use messages, only: find_file, is_same_file, reject, limit, is_limited, is_extended, first_action, last_action
   use tree, only: node
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
                           r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram
+  use symbols, only: forget_names, last_entry
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
   use intrinsics, only: enter_intrinsics, enter_extensions
@@ -25,6 +26,11 @@ module program_units
 
   integer :: w_main                                  ! name of a program without one
 
+  integer :: file                                    ! place of the line that names the file of the current unit, 0: none
+  integer :: file_searched                           ! up to here for such a line
+  integer :: file_entries                            ! the last one in front of the file
+  logical :: file_has_program
+
 contains
 
   subroutine open_meaning()                          ! behind open_front_end and before the tokens are read
@@ -41,6 +47,9 @@ contains
   subroutine find_meaning(program)
     integer, intent(in) :: program
     integer :: n
+    file = 0
+    file_searched = 1
+    file_has_program = .false.
     call open_symbols()
     first_action = 1
     last_action = 0
@@ -49,12 +58,15 @@ contains
     if (is_extended) call enter_extensions()
     call open_scope(0)                               ! names of the program can be those of intrinsic procedures
     global_scope = current_scope
+    file_entries = last_entry()
     n = node(program)%child
     do while (n > 0)
+      call leave_file(token(node(n)%token)%place)
       select case (node(n)%kind)
       case (r_module)
         call find_module(n)
       case (r_main_program)
+        file_has_program = .true.
         call find_main_program(n)
       case (r_function_subprogram, r_subroutine_subprogram)
         call declare_procedure(n, .false.)
@@ -77,6 +89,23 @@ contains
     end do
     call check_symbols()                             ! the procedures outside a module
   end subroutine find_meaning
+
+  ! Several programs can be read at once, each from a file of its own. Its external procedures belong to it, so that
+  ! another program can have others with the same names.
+  subroutine leave_file(place)
+    integer, intent(in) :: place                     ! of the next unit
+    integer :: mark
+    call find_file(file_searched, place, mark)
+    file_searched = place
+    if (mark == 0) return
+    if (file > 0) then
+      if (is_same_file(file, mark)) return
+      if (file_has_program) call forget_names(file_entries)
+    end if
+    file = mark
+    file_entries = last_entry()
+    file_has_program = .false.
+  end subroutine leave_file
 
   subroutine find_module(n)
     integer, intent(in) :: n

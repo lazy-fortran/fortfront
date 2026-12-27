@@ -12,6 +12,7 @@ module symbols
     t_unknown, s_unknown, sees_unknown, can_be_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
   public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
+  public :: forget_names, last_entry
   public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_outward, scope_record, scope, unit_scope, global_scope, &
     entry_record, entry
   public :: s_variable, s_constant, s_type, s_component, s_subroutine, s_function, s_module, s_intrinsic, s_program, s_generic, &
@@ -523,6 +524,23 @@ contains
     owner = scope(symbol(s)%scope)%owner
     if (owner > 0) answer = symbol(owner)%kind == s_type
   end function is_part_of_type
+
+  ! Takes the names of external procedures and programs that entered the current scope behind an entry out of it
+  subroutine forget_names(behind)
+    integer, intent(in) :: behind
+    integer :: e
+    do e = behind + 1, entries
+      if (entry(e)%scope == current_scope .and. entry(e)%name > 0 .and. symbol(entry(e)%symbol)%kind /= s_module) then
+        seen(entry(e)%name) = entry(e)%hidden
+        entry(e)%name = 0
+      end if
+    end do
+  end subroutine forget_names
+
+  function last_entry() result(e)
+    integer :: e
+    e = entries
+  end function last_entry
 
   function find_in(place, name) result(e)            ! the entry in one scope, 0: none
     integer, intent(in) :: place, name
