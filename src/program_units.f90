@@ -7,8 +7,8 @@ module program_units
   use tree, only: node
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
-                          r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram
-  use symbols, only: forget_names, last_entry
+                          r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix
+  use symbols, only: forget_names, forget_procedure, last_entry
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
   use intrinsics, only: enter_intrinsics, enter_extensions
@@ -69,6 +69,7 @@ contains
         file_has_program = .true.
         call find_main_program(n)
       case (r_function_subprogram, r_subroutine_subprogram)
+        call forget_procedure(name_of_procedure(n), file_entries)
         call declare_procedure(n, .false.)
         symbol(node(n)%symbol)%is_external = .true.
         if (.not. is_limited) call declare_entries(n, node(n)%symbol)
@@ -91,7 +92,7 @@ contains
   end subroutine find_meaning
 
   ! Several programs can be read at once, each from a file of its own. Its external procedures belong to it, so that
-  ! another program can have others with the same names.
+  ! another program can have others with the same names. Without a program they stay known, up to another file with the same name.
   subroutine leave_file(place)
     integer, intent(in) :: place                     ! of the next unit
     integer :: mark
@@ -106,6 +107,14 @@ contains
     file_entries = last_entry()
     file_has_program = .false.
   end subroutine leave_file
+
+  function name_of_procedure(n) result(name)
+    integer, intent(in) :: n
+    integer :: name, child
+    child = node(node(n)%child)%child
+    if (node(child)%kind == r_prefix) child = node(child)%next
+    name = token(node(child)%token)%value
+  end function name_of_procedure
 
   subroutine find_module(n)
     integer, intent(in) :: n

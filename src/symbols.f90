@@ -12,7 +12,7 @@ module symbols
     t_unknown, s_unknown, sees_unknown, can_be_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
   public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
-  public :: forget_names, last_entry
+  public :: forget_names, forget_procedure, last_entry
   public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_outward, scope_record, scope, unit_scope, global_scope, &
     entry_record, entry
   public :: s_variable, s_constant, s_type, s_component, s_subroutine, s_function, s_module, s_intrinsic, s_program, s_generic, &
@@ -536,6 +536,17 @@ contains
       end if
     end do
   end subroutine forget_names
+
+  ! The same for an external procedure that entered it up to an entry
+  subroutine forget_procedure(name, last)
+    integer, intent(in) :: name, last
+    integer :: e
+    e = find_in(current_scope, name)
+    if (e == 0 .or. e > last) return
+    if (.not. symbol(entry(e)%symbol)%is_external) return
+    seen(name) = entry(e)%hidden
+    entry(e)%name = 0
+  end subroutine forget_procedure
 
   function last_entry() result(e)
     integer :: e
