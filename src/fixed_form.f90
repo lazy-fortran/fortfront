@@ -14,6 +14,9 @@ module fixed_form
   integer :: first_line                              ! of the statement
   character(len=1) :: quote                          ! of the text that is being read, ' ': none
   integer :: hollerith                               ! characters that still belong to a text such as 5HHELLO
+  type(buffer) :: marks                              ! lines such as # 12 "file" behind the start of the statement
+  integer :: mark_count
+  integer, allocatable :: mark_line(:)               ! their lines in the source
   integer :: word_place                              ! in s, behind the words that were recognised
 
 contains
@@ -28,6 +31,10 @@ contains
     call open_buffer(free, 2*source%length + 1000)
     call open_buffer(s, 1000)
     call open_buffer(label, 100)
+    call open_buffer(marks, 1000)
+    mark_count = 0
+    if (allocated(mark_line)) deallocate (mark_line)
+    allocate (mark_line(lines + 1))
     if (allocated(in_text)) deallocate (in_text)
     allocate (in_text(source%length + 80*lines))     ! texts are filled up to column 72
     free_line = 1
@@ -39,7 +46,11 @@ contains
       do while (source%c(behind) /= achar(10))
         behind = behind + 1
       end do
-      if (.not. is_comment(source, at, behind)) call read_line(source, at, behind, line)
+      if (source%c(at) == '#') then
+        call keep_mark(source, at, behind, line)
+      else if (.not. is_comment(source, at, behind)) then
+        call read_line(source, at, behind, line)
+      end if
       at = behind + 1
       line = line + 1
     end do
@@ -60,7 +71,7 @@ contains
     logical :: r
     integer :: i
     r = .true.
-    if (index('Cc*!#', source%c(first)) > 0) return
+    if (index('Cc*!', source%c(first)) > 0) return
     i = first
     do while (is_blank(source%c(i)))
       i = i + 1
@@ -223,13 +234,49 @@ contains
   end subroutine begin_statement
 
   subroutine end_statement()
+    if (s%length > 0 .or. label%length > 0) call write_whole_statement()
+    call write_marks()
+  end subroutine end_statement
+
+  ! The preprocessor can put a mark between the lines of one statement
+  subroutine keep_mark(source, first, behind, line)
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: first, behind, line
     integer :: i
-    if (s%length == 0 .and. label%length == 0) return
-    if (first_line == free_line .and. free%length > 0) call put_text(free, ';')
-    do while (free_line < first_line)
+    mark_count = mark_count + 1
+    mark_line(mark_count) = line
+    do i = first, behind
+      call put_byte_to(marks, ichar(source%c(i)))
+    end do
+  end subroutine keep_mark
+
+  subroutine write_marks()
+    integer :: i, k
+    i = 1
+    do k = 1, mark_count
+      call go_to_line(mark_line(k))
+      do while (marks%c(i) /= achar(10))
+        call put_byte_to(free, ichar(marks%c(i)))
+        i = i + 1
+      end do
+      i = i + 1
+    end do
+    marks%length = 0
+    mark_count = 0
+  end subroutine write_marks
+
+  subroutine go_to_line(line)
+    integer, intent(in) :: line
+    do while (free_line < line)
       call put_byte_to(free, 10)
       free_line = free_line + 1
     end do
+  end subroutine go_to_line
+
+  subroutine write_whole_statement()
+    integer :: i
+    if (first_line == free_line .and. free%length > 0) call put_text(free, ';')
+    call go_to_line(first_line)
     do i = 1, label%length
       call put_byte_to(free, ichar(label%c(i)))
     end do
@@ -238,7 +285,7 @@ contains
     in_text(s%length) = .false.
     s%length = s%length - 1
     call write_statement(1)
-  end subroutine end_statement
+  end subroutine write_whole_statement
 
   subroutine write_part(first, last)
     integer, intent(in) :: first, last

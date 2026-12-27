@@ -112,6 +112,10 @@ def test_places():
     accepted, text = read(source.replace(b'a = 1', b'a = .true.').replace(b':: b', b':: b, b'), 'check_fortran')
     if not text.startswith('folder/b.f90:8:14: declared twice'):
         raise SystemExit(f'place in a file: {text}')
+    source = b'# 1 "a.f"\n      I = 1 +\n# 5 "a.f"\n     1 2\n      I = J%K\n      END\n'
+    accepted, text = read(b'!$fo language(1977)\n' + source, 'check_fortran')
+    if not text.startswith('a.f:6:'):
+        raise SystemExit(f'place in fixed form: {text}')
     print('places in files as expected')
 
 
