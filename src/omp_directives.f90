@@ -56,10 +56,8 @@ contains
       end do
       if (.not. is_continued) return
       i = last + 1
+      call skip_other_lines(i)
       if (i > source_text%length) return
-      do while (source_text%c(i) == ' ')
-        i = i + 1
-      end do
       call is_directive('!$omp', i, is_found)
       if (.not. is_found) return
       do k = i, i + 4
@@ -72,6 +70,25 @@ contains
       end do
     end do
   end subroutine add_continued
+
+  subroutine skip_other_lines(i)                     ! empty ones, other comments and those of the preprocessor. i: then not a blank
+    integer, intent(inout) :: i
+    character(len=1) :: c
+    logical :: is_found
+    do while (i <= source_text%length)
+      c = source_text%c(i)
+      if (c == '!' .or. c == '#') then
+        call is_directive('!$omp', i, is_found)
+        if (is_found) return
+        do while (source_text%c(i) /= achar(10))
+          i = i + 1
+        end do
+      else if (c /= ' ' .and. c /= achar(9) .and. c /= achar(10) .and. c /= achar(13)) then
+        return
+      end if
+      i = i + 1
+    end do
+  end subroutine skip_other_lines
 
   subroutine add_room()
     type(directive_record), allocatable :: larger(:)

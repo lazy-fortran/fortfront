@@ -21,7 +21,7 @@ contains
       do while (source_text%c(last) /= achar(10))
         last = last + 1
       end do
-      do while (source_text%c(i) == ' ')
+      do while (source_text%c(i) == ' ' .or. source_text%c(i) == achar(9))
         i = i + 1
       end do
       call is_directive(word, i, is_found)
