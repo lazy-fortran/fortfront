@@ -116,6 +116,17 @@ def test_places():
     accepted, text = read(b'!$fo language(1977)\n' + source, 'check_fortran')
     if not text.startswith('a.f:6:'):
         raise SystemExit(f'place in fixed form: {text}')
+    unit = b'# 1 "%s"\nprogram p\n  call help(1)\nend program p\n%ssubroutine help(i)\n  integer, intent(in) :: %s\nend subroutine help\n'
+    two = unit % (b'a.f90', b'', b'i') + unit % (b'b.f90', b'', b'i')
+    accepted, text = read(two, 'check_fortran')
+    if not accepted:
+        raise SystemExit(f'two programs with a procedure of the same name: {text}')
+    for wrong, start in ((unit % (b'a.f90', b'# 5 "a.f90"\n', b'i') + unit % (b'a.f90', b'', b'i'), 'a.f90:1:1: declared twice'),
+                         (two + b'# 1 "c.f90"\nsubroutine s()\n  call help\nend subroutine s\nsubroutine s()\nend subroutine s\n',
+                          'c.f90:4:12: declared twice')):
+        accepted, text = read(wrong, 'check_fortran')
+        if not text.startswith(start):
+            raise SystemExit(f'names of a file: {text}')
     print('places in files as expected')
 
 
