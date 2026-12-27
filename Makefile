@@ -4,7 +4,7 @@ CHAIN := $(FORTOS)/build/x86_64
 RUN := $(CHAIN)/starter
 B := build/front_end
 PROGRAM_FOLDERS :=
-vpath %.f90 src
+vpath %.f90 src app
 .DELETE_ON_ERROR:
 
 PARSER := buffers.f90 names.f90 languages.f90 fixed_form.f90 fortran_tokens.f90 tree.f90 expressions.f90 syntax.f90

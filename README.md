@@ -28,7 +28,8 @@ It is written in Core itself, so F1 of [FortOS](https://github.com/lazy-fortran/
 | `expression_types.f90` | names, types and constant values in expressions |
 | `declarations.f90` | specification parts and interfaces |
 | `program_units.f90` | modules, programs, procedures and the checks of statements |
-| `fortran_to_tree.f90`, `check_fortran.f90` | programs for the tests: the tree, the first mistake |
+| `comments.f90` | the comments between the tokens, for formatters and other tools. The compiler does not use it |
+| `app/fortran_to_tree.f90`, `app/check_fortran.f90` | programs for the tests: the tree, the first mistake |
 
 The rules come from the [standard](https://github.com/lazy-fortran/standard), where each way to read a rule has the editions that contain it.
 [`rules/app/write_syntax_rules.f90`](rules/app/write_syntax_rules.f90) writes one table for all languages with
@@ -38,6 +39,7 @@ What the languages have in expressions comes from the same rules. Not checked is
 
 ```sh
 make -j test                                        # needs FortOS beside FortFront
+fo test                                             # the parts for other programs, as a package
 make syntax-rules                                   # after a change of the rules, needs fpm, fortgram and the standard beside FortFront
 make test-front-end PROGRAM_FOLDERS=FOLDER             # every program there that gfortran accepts has to be read
 ```
