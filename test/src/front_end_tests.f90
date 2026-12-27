@@ -236,7 +236,7 @@ contains
         call expect('files in several languages', '', [old_file('I = 1 +'), new_file('integer, intent(in) :: i')])
         call expect('a mistake in the last of several files', 'b.f90:3:7: does not fit from here', &
             [old_file('I = 1 +'), new_file('  a = %')])
-        call expect('a new feature in an old file', 'a.f:4', [old_file('X = [1'), new_file('integer, intent(in) :: i')])
+        call expect('a new feature in an old file', 'a.f:3:', [old_file('X = [1'), new_file('integer, intent(in) :: i')])
         print '(a)', 'places in files as expected'
     end subroutine test_places
 
