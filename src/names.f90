@@ -20,6 +20,7 @@ contains
     integer, parameter :: room = 4096
     integer :: i
     call open_buffer(t%text, 16*room)
+    if (allocated(t%first)) deallocate (t%first, t%next, t%hash)          ! a program can read one source after the other
     allocate (t%first(room), t%next(room), t%hash(2*room))
     do i = 1, 2*room
       t%hash(i) = 0
