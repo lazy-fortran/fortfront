@@ -104,7 +104,7 @@ contains
     case (e_binary)
       call find_types(a)
       call find_types((node(a)%next))
-      call find_binary(n, a, node(a)%next)
+      call find_binary(n, a, (node(a)%next))
     case (e_member)
       call find_types(a)
       call find_member(n, a, .false.)
