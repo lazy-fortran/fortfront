@@ -68,6 +68,19 @@ subroutine s(a, b)
   a = 1
   b = 2
 end subroutine s
+--- valid: an interface body has the names that it imports
+module m
+  implicit none
+  integer, parameter :: kind_of_x = 4, most = 3
+  interface
+    subroutine other(n, x)
+      !$fo require(n > 0 .and. size(x) >= n .and. n < most)
+      import :: kind_of_x, most
+      integer, intent(in) :: n
+      real(kind_of_x), intent(in) :: x(:)
+    end subroutine other
+  end interface
+end module m
 --- broken 2: the condition is no logical
 subroutine s(n)
   !$fo require(n)

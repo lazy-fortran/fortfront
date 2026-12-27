@@ -6,7 +6,8 @@ module contracts
   use messages, only: reject, reject_name
   use tree, only: node, nodes, e_name
   use expressions, only: read_expression, is_symbol
-  use rule_numbers, only: r_main_program, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram
+  use rule_numbers, only: r_main_program, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, &
+                          r_interface_body
   use expression_types, only: find_types, need_scalar
   use symbols, only: symbol, scope, global_scope, resume_scope, leave_scope, b_logical, symbols_used, s_variable
   implicit none
@@ -120,7 +121,7 @@ contains
     unit = 0
     do n = 1, nodes
       select case (node(n)%kind)
-      case (r_main_program, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram)
+      case (r_main_program, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, r_interface_body)
         if (node(n)%symbol == 0 .or. node(n)%token > t .or. node(n)%behind <= t) cycle       ! 0: the parser has gone back
         if (unit == 0) then
           unit = n
