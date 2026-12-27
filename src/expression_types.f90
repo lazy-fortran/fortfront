@@ -103,7 +103,7 @@ contains
       call find_unary(n, a)
     case (e_binary)
       call find_types(a)
-      call find_types(node(a)%next)
+      call find_types((node(a)%next))
       call find_binary(n, a, node(a)%next)
     case (e_member)
       call find_types(a)
@@ -483,7 +483,7 @@ contains
     s = 0
     if (is_limited) return
     call operator_name(node(n)%token, name)
-    call find_operator(name, a, node(n)%token, s, call_node)
+    call find_operator(name, a, (node(n)%token), s, call_node)
     if (s == 0) then
       if (sees_unknown()) call enter_unknown(name, node(n)%token, s)
     end if
@@ -553,7 +553,7 @@ contains
     integer, intent(out) :: type
     integer :: spec, behind
     spec = nodes + 1
-    call read_rule(r_type_spec, node(n)%token, behind)
+    call read_rule(r_type_spec, (node(n)%token), behind)
     if (behind == 0) call reject(node(n)%token, 'type not known')
     call find_type(spec, type)
     node(n)%type = type
@@ -904,7 +904,7 @@ contains
       if (node(a)%kind == e_section) then
         call find_bounds(a)
       else if (node(a)%kind == e_named) then
-        call find_actual(node(a)%child)
+        call find_actual((node(a)%child))
       else if (node(a)%kind /= e_empty .and. node(a)%kind /= e_alternate) then
         call find_actual(a)
       end if
@@ -951,7 +951,7 @@ contains
       end if
     end if
     if (node(a)%kind == e_member) then
-      call find_types(node(a)%child)
+      call find_types((node(a)%child))
       call find_member(a, node(a)%child, .true.)
     else
       call find_types(a)
@@ -1138,7 +1138,7 @@ contains
     i = node(a)%next
     do while (i > 0)
       if (node(i)%kind == e_named) then
-        call find_types(node(i)%child)
+        call find_types((node(i)%child))
       else if (node(i)%kind /= e_alternate) then
         call find_types(i)
         call need_scalar(i, b_integer)
@@ -1210,7 +1210,7 @@ contains
         end if
         if (object == 0 .and. intrinsic_named(symbol(s)%name) > 0) then
           node(a)%symbol = intrinsic_named(symbol(s)%name)
-          call find_intrinsic(n, node(a)%symbol)
+          call find_intrinsic(n, (node(a)%symbol))
           return
         end if
         call reject(node(a)%token, 'no procedure of this name fits')
@@ -1379,7 +1379,7 @@ contains
     do while (actual > 0)
       if (node(actual)%kind == e_named) then
         call limit(node(actual)%token, 'names of arguments not supported')
-        call find_actual(node(actual)%child)
+        call find_actual((node(actual)%child))
         call set_type(actual, node(node(actual)%child)%type, node(node(actual)%child)%rank)
       else if (node(actual)%kind == e_alternate) then
         call limit(node(actual)%token, 'not supported')
@@ -1851,7 +1851,7 @@ contains
       if (node(child)%kind == r_type_param_spec) then
         value = node(child)%child
         do while (value > 0)
-          if (node(value)%kind == r_type_param_value .and. node(value)%child > 0) call find_or_pend(node(value)%child)
+          if (node(value)%kind == r_type_param_value .and. node(value)%child > 0) call find_or_pend((node(value)%child))
           value = node(value)%next
         end do
       end if
@@ -1887,7 +1887,7 @@ contains
           else
             call limit(node(child)%token, 'kind of a text not supported')
             if (node(child)%kind == r_kind_selector) then
-              call get_kind(node(child)%child, b_character, kind)
+              call get_kind((node(child)%child), b_character, kind)
             else
               call get_kind(child, b_character, kind)
             end if
@@ -1906,11 +1906,11 @@ contains
     logical :: is_known
     select case (node(n)%kind)
     case (r_length_selector, r_char_length, r_char_selector)
-      call find_length(node(n)%child, length)
+      call find_length((node(n)%child), length)
     case (r_type_param_value)
       length = l_assumed
       if (node(n)%child > 0) then
-        call find_length(node(n)%child, length)
+        call find_length((node(n)%child), length)
       else if (token(node(n)%token)%value /= symbol_code('*', ' ')) then
         call limit(node(n)%token, 'length not supported')
         length = l_deferred

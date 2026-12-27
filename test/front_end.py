@@ -130,6 +130,17 @@ def test_places():
     print('places in files as expected')
 
 
+def test_many_names():
+    """The table of the symbols grows while each of the names of a function is entered in one of these programs"""
+    functions = ''.join(f'  function f{i}(a, b, c, d, e, g, h, o, p, q)\n    f{i} = a\n  end function\n' for i in range(1000))
+    for more in range(24):
+        names = ''.join(f', w{i}' for i in range(more))
+        accepted, text = read(f'module m\n  integer :: w{names}\ncontains\n{functions}end module m\n'.encode(), 'check_fortran')
+        if not accepted:
+            raise SystemExit(f'1000 functions and {more + 1} variables: {text}')
+    print('1000 functions accepted with 1 to 24 variables')
+
+
 def test_collection():
     """Every program in programs/ is valid Fortran 2023 and has to be accepted with all its names and types"""
     blocks = []
@@ -184,6 +195,7 @@ test_programs('meaning.txt', 'check_fortran')
 test_programs('types.txt', 'check_fortran')
 test_languages()
 test_places()
+test_many_names()
 test_collection()
 test_own_source()
 for name in sys.argv[3:]:

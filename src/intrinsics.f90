@@ -730,7 +730,7 @@ contains
     call open_module('ieee_arithmetic')
     e = scope(exceptions)%first                      ! it offers everything of ieee_exceptions too
     do while (e > 0)
-      call enter_alias(entry(e)%name, entry(e)%symbol, 0)
+      call enter_alias((entry(e)%name), (entry(e)%symbol), 0)
       e = entry(e)%next
     end do
     call enter_arithmetic()
