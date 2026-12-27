@@ -12,7 +12,8 @@ expression, and rejects invalid programs with a reason. It serves the compiler f
 - All checks are here, one procedure for each rule of the standard, with its number in the message.
 - One interface for tools and compiler: tree, symbols, types, messages, comments. The tree does not change after parsing, types stand in tables beside it.
 - Tokens keep comments, blank lines and line breaks with their places, for formatter and editors.
-- A module interface is a small text with a hash: public names, types, contracts and effects of procedures.
+- A module interface is a small text: public names, types and contracts. It is there. The effects of procedures, such as the module variables that they
+  change, follow. A program that stores the text gives it a hash.
 - Messages name place, rule, cause and a possible repair, in one record for all tools.
 - The pass that determines types also fills in the declarations that Lazy Fortran leaves out.
 - One printer writes source from the tree, for generated code and Lazy Fortran. Source written by people is formatted by fortfmt from its tokens.
@@ -40,7 +41,7 @@ pins them. A copy of everything before the rewrite is in [fortfront-archive](htt
 2. Done: the syntax of all Fortran from 1956 to the draft of 2028, with one table for all, and fixed form.
 3. Fortran 2023 by area, in the order of ffc.
 4. Lazy Fortran and the printer.
-5. Contracts in the tree, module interface, tokens with comments: what fortcheck and fortfmt need. Then fo and fortad change to this front end.
+5. Done: contracts, module interface, tokens with comments. Next: fortad changes to this front end.
 
 ## Speed
 

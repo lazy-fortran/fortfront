@@ -4,7 +4,8 @@ module fortran_tokens
   use names, only: name_table, enter_name, enter_text
   implicit none
   private
-  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, read_more_tokens, symbol_code
+  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, read_more_tokens, symbol_code, &
+            ends_line, skip_continuation
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith

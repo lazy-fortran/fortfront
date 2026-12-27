@@ -1,0 +1,323 @@
+! A module, and behind === its interface. The names of the cases say what has to be left out or kept
+--- unused constant, imported name, local names, bodies and initial values are left out
+module shapes
+  use iso_fortran_env, only: real64, int64
+  use other
+  implicit none
+  private
+  public :: area, shape, operator(+), limit
+  integer, parameter :: hidden = 3, limit = 2*hidden, unused = 4
+  integer, save, public :: counter(hidden) = 0, second
+  type :: shape
+    private
+    real(real64) :: a = 1.0
+  contains
+    procedure :: grow
+  end type shape
+  interface operator(+)
+    module procedure add
+  end interface
+  interface
+    subroutine c_free(p) bind(c, name='free')
+      import :: int64
+      integer(int64), value :: p
+    end subroutine c_free
+  end interface
+  dimension second(4)
+  data second /4*1/
+contains
+  pure function add(x, y) result(z)
+    type(shape), intent(in) :: x, y
+    type(shape) :: z
+    integer :: i, j(limit)
+    z%a = x%a + y%a
+  end function add
+  real(real64) function area(s, work, n)
+    type(shape), intent(in) :: s
+    integer, intent(in) :: n
+    real(real64) :: work(n), local(n)
+    !$fo require(n > 0)
+    area = s%a
+  end function area
+  subroutine grow(this)
+    class(shape), intent(inout) :: this
+  end subroutine grow
+end module shapes
+===
+module shapes
+use iso_fortran_env, only:real64
+use other
+implicit none
+private
+public :: area, shape, operator(+), limit
+integer, parameter :: hidden=3, limit=2*hidden
+integer, save, public :: counter(hidden), second
+type :: shape
+private
+real(real64) :: a=1.0
+contains
+procedure :: grow
+end type shape
+interface operator(+)
+module procedure add
+end interface
+dimension second(4)
+interface
+module pure function add(x, y) result(z)
+type(shape), intent(in) :: x, y
+type(shape) :: z
+end function
+module real(real64) function area(s, work, n)
+type(shape), intent(in) :: s
+integer, intent(in) :: n
+real(real64) :: work(n)
+!$fo require(n>0)
+end function
+module subroutine grow(this)
+class(shape), intent(inout) :: this
+end subroutine
+end interface
+end module shapes
+--- kinds of constants, bits, continued text
+MODULE k
+  use iso_fortran_env
+  implicit none
+  integer(int64), parameter :: a = 1_int64, b = z'FF', c = Int(Z"ff", 8)
+  real(8), parameter :: r = 1.0E0_8, s = -.5D0, q = 3_8 * 1.E-3_real64
+  character(*), parameter :: t = 'it''s &
+     ! a comment
+     &Long & short', u = 1_'x', v = character_kinds(1)//"b"
+  logical, parameter :: w = .true._4 .and. .not. .false.
+end module
+===
+module k
+use iso_fortran_env
+implicit none
+integer(int64), parameter :: a=1_int64, b=z'ff', c=int(z"ff", 8)
+real(8), parameter :: r=1.0e0_8, s=-.5d0, q=3_8*1.e-3_real64
+character(*), parameter :: t='it''s Long & short', u=1_'x', v=character_kinds(1) //"b"
+logical, parameter :: w=.true._4 .and. .not. .false.
+end module k
+--- directives stay, and the operator of division
+module k
+  !$ use omp_lib, only: omp_get_num_threads
+  implicit none
+  interface operator (/)
+    module procedure d
+  end interface
+  integer :: v
+  !$omp threadprivate(v)
+contains
+  integer function d(a, b)
+    !$ use omp_lib
+    logical, intent(in) :: a, b
+    integer :: q
+    !$fo require(a)
+    !$fo ensure(d > 0)
+  end function
+end module
+===
+module k
+!$ use omp_lib, only:omp_get_num_threads
+implicit none
+interface operator( / )
+module procedure d
+end interface
+integer :: v
+!$omp threadprivate(v)
+interface
+module integer function d(a, b)
+!$ use omp_lib
+logical, intent(in) :: a, b
+!$fo require(a)
+!$fo ensure(d>0)
+end function
+end interface
+end module k
+--- entry has no interface, so all stays
+module m
+  implicit none
+  integer a, b, c, d, e, f, g, h
+  parameter (a=1, b=2)
+  allocatable c(:)
+  pointer :: d(:), e
+  target f
+  bind(c, name='g') :: g
+  bind(c) :: /blk/
+  common /blk/ h
+  equivalence (h, f)
+  namelist /nl/ a, b
+  save /blk/, c
+  save
+  external sub1, sub2
+  procedure(sub1), pointer, private :: p1 => null(), p2
+  asynchronous c
+  volatile :: c
+  protected c
+  enum, bind(c)
+    enumerator :: red = 4, blue
+  end enum
+  type, private :: t
+  end type
+  type, abstract, public :: t2(k)
+    integer, kind :: k
+  end type
+  abstract interface
+    subroutine s(a, *)
+    integer a
+    end subroutine
+  end interface
+  interface gen
+    procedure s1
+  end interface
+contains
+  integer(4) function s1(a, f, n)
+    use other, only: q => r, operator(.x.)
+    use, intrinsic :: iso_c_binding
+    intent(in) a
+    optional a
+    value :: n
+    integer :: a, n, sf, x
+    interface
+      function f(x)
+      end function
+    end interface
+    sf(x) = x + n
+    entry s2(a)
+  end function
+  module procedure mp
+  end procedure
+  module subroutine mq
+  end subroutine
+end module m
+===
+module m
+implicit none
+integer a, b, c, d, e, f, g, h
+parameter(a=1, b=2)
+allocatable c(:)
+pointer :: d(:), e
+target f
+bind(c, name='g') :: g
+bind(c) :: /blk/
+common/blk/h
+equivalence(h, f)
+namelist/nl/a, b
+save/blk/ , c
+save
+external sub1, sub2
+procedure(sub1), pointer, private :: p1 => null(), p2
+asynchronous c
+volatile :: c
+protected c
+enum, bind(c)
+enumerator :: red=4, blue
+end enum
+type, private :: t
+end type
+type, abstract, public :: t2(k)
+integer, kind :: k
+end type
+abstract interface
+subroutine s(a, *)
+integer a
+end subroutine
+end interface
+interface gen
+procedure s1
+end interface
+contains
+integer(4) function s1(a, f, n)
+use other, only:q => r, operator(.x.)
+use, intrinsic :: iso_c_binding
+intent(in) a
+optional a
+value :: n
+integer :: a, n, sf, x
+interface
+function f(x)
+end function
+end interface
+sf(x)=x+n
+entry s2(a)
+end function
+module procedure mp
+end procedure
+module subroutine mq
+end subroutine
+end module m
+--- what public names need stays, and all names if a submodule can follow
+module points
+  private
+  public t, make
+  type t
+    integer :: n = 0
+  contains
+    procedure :: show
+  end type t
+  type hidden_type
+    integer :: n
+  end type hidden_type
+  integer, parameter :: rooms = 7, spare = 8
+  interface make
+    module procedure make_one
+  end interface
+contains
+  function make_one(n) result(p)
+    parameter (twice = 2*rooms)
+    type(t) :: p(twice)
+    dimension :: other(3)
+    p%n = n
+  end function make_one
+  subroutine show(self)
+    class(t), intent(in) :: self
+    print *, helper(self%n)
+  end subroutine show
+  integer function helper(n)
+    helper = n
+  end function helper
+end module points
+module with_submodule
+  integer, private :: seen_by_the_submodule = 5
+  interface
+    module subroutine later()
+    end subroutine later
+  end interface
+contains
+  subroutine inner
+  end subroutine inner
+end module with_submodule
+===
+module points
+private
+public t, make
+type t
+integer :: n=0
+contains
+procedure :: show
+end type t
+integer, parameter :: rooms=7
+interface make
+module procedure make_one
+end interface
+interface
+module function make_one(n) result(p)
+parameter(twice=2*rooms)
+type(t) :: p(twice)
+end function
+module subroutine show(self)
+class(t), intent(in) :: self
+end subroutine
+end interface
+end module points
+module with_submodule
+integer, private :: seen_by_the_submodule
+interface
+module subroutine later()
+end subroutine later
+end interface
+interface
+module subroutine inner
+end subroutine
+end interface
+end module with_submodule
