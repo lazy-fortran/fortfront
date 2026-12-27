@@ -5,6 +5,7 @@
 The front end of the compiler [ffc](https://github.com/lazy-fortran/ffc). It reads Fortran and builds the tree of the program.
 The syntax is that of Fortran 2023, or of the language in the first line, such as `!$fo language(2008)`: 1956, 1958 (Fortran II), 1966, 1977, 1990, 1995, 2003, 2008, 2018, 2028, `lfortran` or `gnu` (Fortran 2023 with
 the [usual extensions](https://github.com/lazy-fortran/standard/blob/main/docs/gnu.md)).
+Another such line at the start of a later line begins a file in its own language and form.
 The languages before 1990 are read in fixed form, the others with `!$fo language(1995) form(fixed)`.
 Nothing is said about names from modules whose source is not there, or behind an `include` line that nobody has replaced.
 Names and types are determined for all of Fortran 2023.

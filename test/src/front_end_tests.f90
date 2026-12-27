@@ -233,8 +233,27 @@ contains
             [part('a.f90', 'i', 1, '1'), part('b.f90', 'i, k', 2, '1, 2')])
         call expect('a call of the other procedure with the same name', 'b.f90:5:12: argument missing', &
             [part('a.f90', 'i', 1, '1'), part('b.f90', 'i, k', 2, '1')])
+        call expect('files in several languages', '', [old_file('I = 1 +'), new_file('integer, intent(in) :: i')])
+        call expect('a mistake in the last of several files', 'b.f90:3:7: does not fit from here', &
+            [old_file('I = 1 +'), new_file('  a = %')])
+        call expect('a new feature in an old file', 'a.f:4', [old_file('X = [1'), new_file('integer, intent(in) :: i')])
         print '(a)', 'places in files as expected'
     end subroutine test_places
+
+    pure function old_file(statement) result(lines)
+        !! A program in fixed form whose `statement` goes on in the next line with a 2.
+        character(*), intent(in) :: statement
+        character(len=60) :: lines(7)
+        lines = [character(len=60) :: '!$fo language(1977) form(fixed)', '# 1 "a.f"', '      PROGRAM P', '      CALL S(1)', &
+            '      ' // statement, '     1 2', '      END']
+    end function old_file
+
+    pure function new_file(statement) result(lines)
+        character(*), intent(in) :: statement
+        character(len=60) :: lines(6)
+        lines = [character(len=60) :: '!$fo language(2023)', '# 1 "b.f90"', 'subroutine s(i)', '  implicit none', statement, &
+            'end subroutine s']
+    end function new_file
 
     pure function unit(name, line) result(lines)
         !! A program and an external procedure, with `line` between them.

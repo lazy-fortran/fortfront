@@ -4,8 +4,8 @@ module fortran_tokens
   use names, only: name_table, enter_name, enter_text
   implicit none
   private
-  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, read_more_tokens, symbol_code, &
-            ends_line, skip_continuation
+  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, read_more_tokens, &
+            symbol_code, ends_line, skip_continuation
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
@@ -250,17 +250,27 @@ contains
 
   subroutine read_tokens(source)                     ! the source ends with a line end
     type(buffer), intent(inout) :: source
-    integer :: i, n
+    call open_tokens(source)
+    call read_part(source, 1, source%length)
+  end subroutine read_tokens
+
+  subroutine open_tokens(source)
+    type(buffer), intent(in) :: source
     call enter_pairs()
     if (allocated(token)) deallocate (token, statement)        ! a program can read one source after the other
     allocate (token(source%length/4 + 100), statement(source%length/20 + 100))
     tokens = 0
     statements = 0
+  end subroutine open_tokens
+
+  subroutine read_part(source, first, last)          ! its tokens stand behind those of the parts in front of it
+    type(buffer), intent(inout) :: source
+    integer, intent(in) :: first, last               ! places. The last one is a line end
+    integer :: i, n
     at_start = .true.
     label = 0
-    i = 1
-    if (ichar(source%c(1)) == 239 .and. ichar(source%c(2)) == 187) i = 4       ! mark of UTF-8
-    call read_until(source, i, source%length)
+    i = first
+    call read_until(source, i, last)
     call end_statement(i)
     call add_token(k_end, 0, i, 0)                   ! an empty statement stands at the end
     if (gaps == 0) return
@@ -268,7 +278,7 @@ contains
       token(n)%kind = k_end
       token(n)%place = i
     end do
-  end subroutine read_tokens
+  end subroutine read_part
 
   subroutine read_more_tokens(source, first, last)   ! what stands in a comment, as statements behind those of the program
     type(buffer), intent(inout) :: source
@@ -318,7 +328,11 @@ contains
             call read_symbol(source, i)
           end if
         case default
-          call read_symbol(source, i)
+          if (at_start .and. ichar(c) == 239 .and. ichar(source%c(i + 1)) == 187) then
+            i = i + 3                                ! mark of UTF-8 at the start of a file
+          else
+            call read_symbol(source, i)
+          end if
         end select
       end if
     end do

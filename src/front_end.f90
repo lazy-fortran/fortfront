@@ -1,13 +1,15 @@
 ! From the bytes of the input to the tree of the program. Node 1 is the program.
 module front_end
-  use buffers, only: open_buffer, put_byte_to
+  use buffers, only: buffer, open_buffer, put_byte_to
   use names, only: open_names
-  use fortran_tokens, only: statement, statement_of, source_text, token, tokens, spelling, read_tokens, k_end
+  use fortran_tokens, only: statement, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
+                            read_part, k_end
   use messages, only: reject, reject_place, forget_places, is_extended
-  use tree, only: open_tree
+  use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
   use syntax_rules, only: add_all_rules
+  use rule_numbers, only: r_main_program
   use languages, only: fortran_2028, fortran_2023, fortran_2018, fortran_2008, fortran_2003, fortran_1995, fortran_1990, &
                        fortran_1977, fortran_1966, fortran_1958, fortran_1956, lfortran, gnu
   use fixed_form, only: make_free_form
@@ -15,16 +17,20 @@ module front_end
   private
   public :: open_front_end, read_program
 
+  integer, parameter :: part_limit = 20000
+  integer :: parts, part_language(part_limit), part_end(part_limit)            ! last place in source_text
+  type(buffer) :: part, whole
+
 contains
 
   subroutine open_front_end()
     call open_names(spelling)
   end subroutine open_front_end
 
+  ! A line such as !$fo language(1977) form(fixed) in front of a file says how to read it. Another file with its own line can follow
   subroutine read_program()
     external :: get_byte
-    integer :: byte, behind, language, place
-    logical :: fits
+    integer :: byte, k, first, language
     call open_buffer(source_text, 1000000)
     call forget_places()
     call get_byte(byte)
@@ -34,48 +40,137 @@ contains
     end do
     call put_byte_to(source_text, 10)
     call put_byte_to(source_text, 10)
-    call find_language(language)
-    if (is_fixed_form(language)) call make_free_form(source_text)
-    call open_expressions(language)
-    call open_syntax(language)
-    call add_all_rules()
-    call close_syntax()
-    call read_tokens(source_text)
-    call open_tree(2*tokens)
+    call divide_source()
+    call open_tokens(source_text)
+    call open_tree(source_text%length/4)
+    if (parts > 1) call new_node(program_rule, 1, k)
+    language = 0
+    first = 1
+    do k = 1, parts
+      if (part_language(k) /= language) then
+        language = part_language(k)
+        call open_expressions(language)
+        call open_syntax(language)
+        call add_all_rules()
+        call close_syntax()
+      end if
+      call read_units(first, part_end(k), parts > 1)
+      first = part_end(k) + 1
+    end do
+  end subroutine read_program
+
+  subroutine divide_source()                         ! the parts of source_text in free form, with their languages
+    integer :: first, last, language, i
+    logical :: is_fixed
+    parts = 0
+    first = 1
+    do while (first <= source_text%length)
+      last = first
+      do while (last < source_text%length)
+        if (source_text%c(last) == achar(10) .and. source_text%c(last + 1) == '!') then
+          if (names_language(last + 1)) exit
+        end if
+        last = last + 1
+      end do
+      call find_language(first, language)
+      is_fixed = is_fixed_form(first, language)
+      if (parts == part_limit) then
+        call read_tokens(source_text)
+        call reject(1, 'too many files')
+      end if
+      parts = parts + 1
+      part_language(parts) = language
+      if (parts == 1 .and. last == source_text%length) then
+        if (is_fixed) call make_free_form(source_text)
+        part_end(1) = source_text%length
+        return
+      end if
+      if (parts == 1) call open_buffer(whole, source_text%length + 1000)
+      call open_buffer(part, last - first + 100)
+      do i = first, last
+        call put_byte_to(part, ichar(source_text%c(i)))
+      end do
+      if (is_fixed) then
+        call put_byte_to(part, 10)
+        call make_free_form(part)
+      end if
+      do i = 1, part%length
+        call put_byte_to(whole, ichar(part%c(i)))
+      end do
+      part_end(parts) = whole%length
+      first = last + 1
+    end do
+    source_text%length = 0
+    do i = 1, whole%length
+      call put_byte_to(source_text, ichar(whole%c(i)))
+    end do
+  end subroutine divide_source
+
+  subroutine read_units(first, last, is_part)        ! a part, as units of node 1
+    integer, intent(in) :: first, last               ! places
+    logical, intent(in) :: is_part
+    integer :: behind, start, n, place
+    logical :: fits
+    start = tokens + 1
+    call read_part(source_text, first, last)
+    if (is_part .and. token(start)%kind == k_end) return         ! nothing but comments
     farthest = 0
-    call read_rule(program_rule, 1, behind)
+    n = nodes + 1
+    call read_rule(program_rule, start, behind)
     do while (behind > 0 .and. behind <= tokens)
       if (token(behind)%kind /= k_end) exit
       behind = behind + 1
     end do
-    if (behind > tokens) return
+    if (behind > tokens) then
+      if (is_part) call add_units(n)
+      return
+    end if
     behind = max(behind, farthest)
-    if (token(behind)%place >= source_text%length) call reject(behind, 'the program ends too early')
+    if (token(behind)%place >= last) call reject(behind, 'the program ends too early')
     place = statement(statement_of(behind))%first
     call fits_alone(place, fits)
     if (fits) call reject_place(place, 'this statement is not possible here')
     call reject(behind, 'does not fit from here')
-  end subroutine read_program
+  end subroutine read_units
+
+  subroutine add_units(n)
+    integer, intent(in) :: n
+    integer :: first, last
+    first = n                                        ! of a language that knows only one unit
+    last = n
+    if (node(n)%kind /= r_main_program) then
+      first = node(n)%child
+      last = node(n)%last
+    end if
+    if (node(1)%last == 0) then
+      node(1)%child = first
+    else
+      node(node(1)%last)%next = first
+    end if
+    node(1)%last = last
+    call set_end(1, tokens + 1)
+  end subroutine add_units
 
   ! Fortran 2023, or the language that the first line names: !$fo language(2008) or !$fo language(1990) form(fixed)
-  subroutine find_language(language)
+  subroutine find_language(first, language)
+    integer, intent(in) :: first
     integer, intent(out) :: language
     language = fortran_2023
-    if (.not. first_line_has('!$fo') .or. .not. first_line_has('language(')) return
+    if (.not. names_language(first)) return
     language = 0
-    if (first_line_has('language(2028)')) language = fortran_2028
-    if (first_line_has('language(2023)')) language = fortran_2023
-    if (first_line_has('language(2018)')) language = fortran_2018
-    if (first_line_has('language(2008)')) language = fortran_2008
-    if (first_line_has('language(2003)')) language = fortran_2003
-    if (first_line_has('language(1995)')) language = fortran_1995
-    if (first_line_has('language(1990)')) language = fortran_1990
-    if (first_line_has('language(1977)')) language = fortran_1977
-    if (first_line_has('language(1966)')) language = fortran_1966
-    if (first_line_has('language(1958)')) language = fortran_1958
-    if (first_line_has('language(1956)')) language = fortran_1956
-    if (first_line_has('language(lfortran)')) language = lfortran
-    if (first_line_has('language(gnu)')) then
+    if (line_has(first, 'language(2028)')) language = fortran_2028
+    if (line_has(first, 'language(2023)')) language = fortran_2023
+    if (line_has(first, 'language(2018)')) language = fortran_2018
+    if (line_has(first, 'language(2008)')) language = fortran_2008
+    if (line_has(first, 'language(2003)')) language = fortran_2003
+    if (line_has(first, 'language(1995)')) language = fortran_1995
+    if (line_has(first, 'language(1990)')) language = fortran_1990
+    if (line_has(first, 'language(1977)')) language = fortran_1977
+    if (line_has(first, 'language(1966)')) language = fortran_1966
+    if (line_has(first, 'language(1958)')) language = fortran_1958
+    if (line_has(first, 'language(1956)')) language = fortran_1956
+    if (line_has(first, 'language(lfortran)')) language = lfortran
+    if (line_has(first, 'language(gnu)')) then
       language = gnu
       is_extended = .true.
     end if
@@ -84,18 +179,26 @@ contains
     call reject(1, 'unknown language in the first line')
   end subroutine find_language
 
-  function is_fixed_form(language) result(r)         ! Fortran had nothing else before 1990
-    integer, intent(in) :: language
+  function names_language(first) result(r)           ! the line that begins there
+    integer, intent(in) :: first
     logical :: r
-    r = (language >= fortran_1977 .and. language <= fortran_1956) .or. (first_line_has('!$fo') .and. first_line_has('form(fixed)'))
+    r = line_has(first, '!$fo')
+    if (r) r = line_has(first, 'language(')
+  end function names_language
+
+  function is_fixed_form(first, language) result(r)  ! Fortran had nothing else before 1990
+    integer, intent(in) :: first, language
+    logical :: r
+    r = (language >= fortran_1977 .and. language <= fortran_1956) .or. (names_language(first) .and. line_has(first, 'form(fixed)'))
   end function is_fixed_form
 
-  function first_line_has(text) result(r)
+  function line_has(first, text) result(r)
+    integer, intent(in) :: first
     character(len=*), intent(in) :: text
     logical :: r
     integer :: i, n
     r = .false.
-    i = 1
+    i = first
     n = 0                                            ! characters of text that fit
     do while (source_text%c(i) /= achar(10))
       if (source_text%c(i) == text(n + 1:n + 1)) then
@@ -108,6 +211,6 @@ contains
       if (r) return
       i = i + 1
     end do
-  end function first_line_has
+  end function line_has
 
 end module front_end
