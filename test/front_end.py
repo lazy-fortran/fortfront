@@ -121,6 +121,15 @@ def test_places():
     accepted, text = read(two, 'check_fortran')
     if not accepted:
         raise SystemExit(f'two programs with a procedure of the same name: {text}')
+    part = b'# 1 "%s"\nsubroutine help(%s)\n  integer, intent(in) :: %s\nend subroutine help\n%ssubroutine use%d()\n  call help(%s)\nend subroutine use%d\n'
+    two = part % (b'a.f90', b'i', b'i', b'', 1, b'1', 1) + part % (b'b.f90', b'i, k', b'i, k', b'', 2, b'1, 2', 2)
+    accepted, text = read(two, 'check_fortran')
+    if not accepted:
+        raise SystemExit(f'two files with a procedure of the same name: {text}')
+    accepted, text = read(two.replace(b'call help(1, 2)', b'call help(1)'), 'check_fortran')
+    if not text.startswith('b.f90:5:12: argument missing'):
+        raise SystemExit(f'a call of the other procedure with the same name: {accepted} {text}')
+    two = unit % (b'a.f90', b'', b'i') + unit % (b'b.f90', b'', b'i')
     for wrong, start in ((unit % (b'a.f90', b'# 5 "a.f90"\n', b'i') + unit % (b'a.f90', b'', b'i'), 'a.f90:1:1: declared twice'),
                          (two + b'# 1 "c.f90"\nsubroutine s()\n  call help\nend subroutine s\nsubroutine s()\nend subroutine s\n',
                           'c.f90:4:12: declared twice')):
