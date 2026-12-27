@@ -5,7 +5,8 @@ module intrinsics
   use names, only: enter_name, enter_text
   use messages, only: is_limited
   use symbols, only: b_derived, b_any, get_type, enter, symbol, s_intrinsic, s_module, s_constant, s_type, t_integer, &
-                     t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, s_unknown, t_unknown
+                     t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, s_unknown, t_unknown, &
+                     s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
   implicit none
   private
   public :: t_team, intrinsic, enter_intrinsics, argument_record, argument
@@ -766,8 +767,43 @@ contains
     call add('ieee_support_halting', other, c_inquiry, x_logical, 'flag:e=')
   end subroutine enter_exceptions
 
+  ! operator(==) or operator(/=) for the types of the module, in an entry with the name that operator_name gives
+  subroutine add_comparison(name, generic)
+    character(len=*), intent(in) :: name
+    integer, intent(out) :: generic
+    integer :: n
+    call enter_text(spelling, name, n)
+    call enter(n, s_generic, 0, generic)
+  end subroutine add_comparison
+
+  subroutine add_compared(generic)                   ! two values of the last type
+    integer, intent(in) :: generic
+    integer :: procedure, a, n, i
+    call enter_at(current_scope, 0, s_function, 0, procedure)
+    symbol(procedure)%type = t_logical
+    symbol(procedure)%arguments = 2
+    symbol(procedure)%is_elemental = .true.
+    symbol(procedure)%is_pure = .true.
+    call open_scope(procedure)
+    do i = 1, 2
+      if (i == 1) call enter_text(spelling, 'x', n)
+      if (i == 2) call enter_text(spelling, 'y', n)
+      call enter(n, s_variable, 0, a)
+      symbol(a)%type = module_type
+      symbol(a)%argument = i
+      symbol(a)%intent = intent_in
+    end do
+    call leave_scope()
+    call add_specific(generic, symbol(generic)%name, current_scope, procedure)
+  end subroutine add_compared
+
   subroutine enter_arithmetic()
+    integer :: equal, different
+    call add_comparison('.==.', equal)
+    call add_comparison('./=.', different)
     call add_type('ieee_round_type')
+    call add_compared(equal)
+    call add_compared(different)
     call add_value('ieee_nearest')
     call add_value('ieee_to_zero')
     call add_value('ieee_up')
@@ -780,6 +816,8 @@ contains
     call add('ieee_set_underflow_mode', other, c_subroutine, x_nothing, 'gradual:l=')
     call add('ieee_support_rounding', other, c_inquiry, x_logical, 'round_value:e= x?r')
     call add_type('ieee_class_type')
+    call add_compared(equal)
+    call add_compared(different)
     call add_value('ieee_signaling_nan')
     call add_value('ieee_quiet_nan')
     call add_value('ieee_negative_inf')
