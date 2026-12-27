@@ -69,22 +69,23 @@ def gfortran(path, modules, standard):
 
 
 def test_programs(name, program):
-    """Blocks behind --- valid: TITLE, --- open: TITLE, --- invalid: TITLE or --- invalid LINE: TITLE.
-    An open program is valid, but uses files that are not there, so that gfortran cannot judge it"""
-    counts = {'valid': 0, 'open': 0, 'invalid': 0}
+    """Blocks behind --- valid: TITLE, --- open: TITLE, --- invalid: TITLE, --- invalid LINE: TITLE or --- broken LINE: TITLE.
+    An open program is valid, but uses files that are not there, so that gfortran cannot judge it.
+    The mistake of a broken one stands in a comment, which gfortran does not read"""
+    counts = {'valid': 0, 'open': 0, 'invalid': 0, 'broken': 0}
     with tempfile.TemporaryDirectory() as work:
         for block in open(f'{HERE}/{name}').read().split('--- ')[1:]:
             title, source = block.split('\n', 1)
             kind, *line = title.split(':')[0].split()
             path = work + '/program.f90'
             open(path, 'w').write(source)
-            if kind != 'open' and gfortran(path, work, 'gnu') != (kind == 'valid'):
+            if kind != 'open' and gfortran(path, work, 'gnu') != (kind != 'invalid'):
                 raise SystemExit(f'gfortran disagrees: {title}')
             accepted, text = read(source.encode(), program)
-            if accepted != (kind != 'invalid') or line and not text.startswith(f'line {line[0]}:'):
+            if accepted != (kind in ('valid', 'open')) or line and not text.startswith(f'line {line[0]}:'):
                 raise SystemExit(f'{title}: {"accepted" if accepted else text}')
             counts[kind] += 1
-    print(f"{name}: {counts['valid'] + counts['open']} valid programs accepted, {counts['invalid']} invalid ones rejected")
+    print(f"{name}: {counts['valid'] + counts['open']} valid programs accepted, {counts['invalid'] + counts['broken']} invalid ones rejected")
 
 
 def test_languages():
@@ -202,6 +203,7 @@ test_trees()
 test_programs('programs.txt', 'fortran_to_tree')
 test_programs('meaning.txt', 'check_fortran')
 test_programs('types.txt', 'check_fortran')
+test_programs('contracts.txt', 'check_fortran')
 test_languages()
 test_places()
 test_many_names()

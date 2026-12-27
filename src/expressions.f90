@@ -12,7 +12,7 @@ module expressions
                   e_empty, e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses
   implicit none
   private
-  public :: open_expressions, read_expression, read_primary, operator_at, w_not, w_true
+  public :: open_expressions, read_expression, read_primary, is_symbol, operator_at, w_not, w_true
   public :: op_power, op_multiply, op_divide, op_add, op_subtract, op_join, op_equal, op_not_equal, op_less, op_less_equal, &
             op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different, op_defined
 
