@@ -308,6 +308,32 @@ contains
     call select_real(value, range)
   end subroutine find_real_kind
 
+  function property_of_kind(number, base, kind) result(value)
+    integer, intent(in) :: number, base, kind
+    integer(int64) :: value
+    integer :: column
+    integer, parameter :: ranges(5) = [4, 37, 307, 4931, 4931], precisions(5) = [3, 6, 15, 18, 33]
+    integer, parameter :: digits(5) = [11, 24, 53, 64, 113], integer_ranges(5) = [2, 4, 9, 18, 38]
+    if (base == b_integer) then
+      column = 1
+      if (kind == 2) column = 2
+      if (kind == 4) column = 3
+      if (kind == 8) column = 4
+      if (kind == 16) column = 5
+      value = 8*kind - 1
+      if (number == i_range) value = integer_ranges(column)
+      return
+    end if
+    column = 1
+    if (kind == 4) column = 2
+    if (kind == 8) column = 3
+    if (kind == 10) column = 4
+    if (kind == 16) column = 5
+    value = digits(column)
+    if (number == i_range) value = ranges(column)
+    if (number == i_precision) value = precisions(column)
+  end function property_of_kind
+
   recursive subroutine find_property(number, a, value, is_known)           ! of the argument, not of its value
     integer, intent(in) :: number, a
     integer(int64), intent(inout) :: value
@@ -385,32 +411,6 @@ contains
     end do
     if (i < len(word)) answer = .false.
   end function is_word
-
-  function property_of_kind(number, base, kind) result(value)
-    integer, intent(in) :: number, base, kind
-    integer(int64) :: value
-    integer :: column
-    integer, parameter :: ranges(5) = [4, 37, 307, 4931, 4931], precisions(5) = [3, 6, 15, 18, 33]
-    integer, parameter :: digits(5) = [11, 24, 53, 64, 113], integer_ranges(5) = [2, 4, 9, 18, 38]
-    if (base == b_integer) then
-      column = 1
-      if (kind == 2) column = 2
-      if (kind == 4) column = 3
-      if (kind == 8) column = 4
-      if (kind == 16) column = 5
-      value = 8*kind - 1
-      if (number == i_range) value = integer_ranges(column)
-      return
-    end if
-    column = 1
-    if (kind == 4) column = 2
-    if (kind == 8) column = 3
-    if (kind == 10) column = 4
-    if (kind == 16) column = 5
-    value = digits(column)
-    if (number == i_range) value = ranges(column)
-    if (number == i_precision) value = precisions(column)
-  end function property_of_kind
 
   subroutine select_integer(value)
     integer(int64), intent(inout) :: value
