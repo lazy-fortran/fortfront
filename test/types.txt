@@ -591,3 +591,21 @@ module m
     integer, allocatable :: a(:) = [1, 2]
   end type t
 end module m
+--- valid: comparisons of the types of ieee_arithmetic
+program p
+  use, intrinsic :: ieee_arithmetic, only: ieee_get_rounding_mode, ieee_round_type, ieee_nearest, operator(==), ieee_class, &
+                                           ieee_positive_normal, operator(/=)
+  implicit none
+  type(ieee_round_type) :: mode
+  call ieee_get_rounding_mode(mode)
+  if (.not. mode == ieee_nearest) stop 1
+  if (ieee_class(1.0) /= ieee_positive_normal) stop 2
+  if (any(ieee_class([1.0, 2.0]) /= ieee_positive_normal)) stop 3
+end program p
+--- invalid 5: a comparison of types that the module does not have
+program p
+  use, intrinsic :: ieee_arithmetic
+  implicit none
+  if (ieee_class(1.0) == ieee_class(2.0)) stop 1
+  if (ieee_class(1.0) == ieee_nearest) stop 2
+end program p
