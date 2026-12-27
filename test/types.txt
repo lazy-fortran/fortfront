@@ -144,6 +144,41 @@ program p
   end type t
   type(t) :: x = t(b = 1)
 end program p
+--- invalid 7: an allocatable component of a whole array
+program p
+  implicit none
+  type :: name
+    character(len=:), allocatable :: text
+  end type name
+  type(name) :: a(2)
+  print *, a%text
+end program p
+--- invalid 8: a pointer of a part of an array
+program p
+  implicit none
+  type :: link
+    integer, pointer :: next
+  end type link
+  type(link) :: a(2)
+  integer :: x(2)
+  x = a(1:2)%next
+end program p
+--- valid: components of a whole array
+program p
+  implicit none
+  type :: link
+    integer, allocatable :: value
+    integer :: size = 1
+  end type link
+  type(link) :: a(2)
+  integer :: i
+  allocate (a(1)%value)
+  a(1)%value = 1
+  a%size = 2
+  do i = 1, 2
+    if (a(i)%size /= 2) stop 1
+  end do
+end program p
 --- invalid 5: component missing
 program p
   type t

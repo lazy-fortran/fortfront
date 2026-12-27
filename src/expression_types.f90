@@ -878,6 +878,8 @@ contains
     end if
     if (node(a)%rank /= 0) call limit(node(n)%token, 'component of a whole array not supported')
     if (node(a)%rank /= 0 .and. symbol(s)%rank /= 0 .and. .not. has_index) call reject(node(n)%token, 'an array of arrays')
+    if (node(a)%rank /= 0 .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer)) &
+      call reject(node(node(a)%next)%token, 'an allocatable component or pointer of a whole array')
     call set_type(n, symbol(s)%type, symbol(s)%rank)
     if (symbol(s)%rank == 0) node(n)%rank = node(a)%rank
   end subroutine find_member
