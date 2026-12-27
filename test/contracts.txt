@@ -1,0 +1,131 @@
+! Programs with contracts, which are comments for gfortran. The number is the line of the mistake.
+--- valid: names of the procedure, its host and a used module, functions, components, elements
+module limits
+  implicit none
+  integer, parameter :: most = 10
+  type :: range
+    integer :: first, last
+  end type range
+end module limits
+module m
+  use limits, only: most, range
+  implicit none
+  logical :: is_open = .false.
+contains
+  !! Text in front of the procedure
+  subroutine s(n, x, r, stat)
+    !$fo require(n > 0 .and. n <= most)
+    !$fo require(size(x) >= n) the reason
+    !$FO Ensure(r%first <= r%last .or. .not. is_open)
+    !$fo ensure(all(x(1:n) > 0.0) .and. is_even(n))
+    !$fo must_use(stat)
+    integer, intent(in) :: n
+    real, intent(inout) :: x(:)
+    type(range), intent(out) :: r
+    integer, intent(out) :: stat
+    integer :: i
+    r = range(1, n)
+    stat = 0
+    do i = 1, n
+      !$fo invariant(i <= n)
+      x(i) = 1.0
+    end do
+    !$fo assume(x(1) == 1.0)
+  end subroutine s
+  function is_even(n) result(is_open)
+    !$fo ensure(is_open .eqv. modulo(n, 2) == 0)
+    integer, intent(in) :: n
+    logical :: is_open
+    is_open = modulo(n, 2) == 0
+  end function is_even
+end module m
+--- valid: other directives, texts, a contract behind a statement
+!$fo language(2023)
+program p
+  !$fo unsafe
+  !$fo something(else
+  integer :: i   !$fo assume(i = )
+  i = 1
+  !$fo assume(i == 1)
+  print *, '!$fo assume(1)', i
+end program p
+--- valid: the innermost procedure counts
+subroutine outer(a)
+  !$fo require(a > 0)
+  integer, intent(in) :: a
+  call inner(.true.)
+contains
+  subroutine inner(a)
+    !$fo require(a)
+    logical, intent(in) :: a
+    if (a) return
+  end subroutine inner
+end subroutine outer
+--- valid: two arguments to look at
+subroutine s(a, b)
+  !$fo must_use(a, b)
+  integer, intent(out) :: a, b
+  a = 1
+  b = 2
+end subroutine s
+--- broken 2: the condition is no logical
+subroutine s(n)
+  !$fo require(n)
+  integer, intent(in) :: n
+end subroutine s
+--- broken 3: the condition is an array
+subroutine s(x)
+  integer, intent(in) :: x(:)
+  !$fo require(x > 0)
+end subroutine s
+--- broken 2: a name of the inner procedure in the outer one
+subroutine s()
+  !$fo ensure(k > 0)
+  implicit none
+  call t()
+contains
+  subroutine t()
+    integer :: k
+    k = 1
+  end subroutine t
+end subroutine s
+--- broken 4: a name of the module before
+module a
+  integer :: hidden = 1
+end module a
+!$fo require(hidden > 0)
+subroutine s()
+end subroutine s
+--- broken 4: no condition
+subroutine s(n)
+  integer, intent(in) :: n
+  if (n > 1) return
+  !$fo assume()
+end subroutine s
+--- broken 2: no bracket
+subroutine s(n)
+  !$fo require n > 0
+  integer, intent(in) :: n
+end subroutine s
+--- broken 2: half a condition
+subroutine s(n)
+  !$fo require(n >)
+  integer, intent(in) :: n
+end subroutine s
+--- broken 2: two conditions
+subroutine s(n)
+  !$fo require(n > 0, n < 3)
+  integer, intent(in) :: n
+end subroutine s
+--- broken 2: the status is no argument
+subroutine s()
+  !$fo must_use(k)
+  integer :: k
+  k = 1
+end subroutine s
+--- broken 2: the status is an expression
+subroutine s(k)
+  !$fo must_use(k + 1)
+  integer, intent(out) :: k
+  k = 1
+end subroutine s
