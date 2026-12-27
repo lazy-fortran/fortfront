@@ -28,7 +28,7 @@ module statements_meaning
   use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, n_assignment, need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
-                              find_items, find_pending, can_convert, set_index, check_counts
+                              find_items, find_pending, can_convert, set_index, check_counts, found_length
   use array_sizes, only: count_elements
   use labels, only: use_label
   use transfers, only: find_transfer
@@ -530,7 +530,7 @@ contains
 
   subroutine find_localities(control)                ! local (a) reduce (+: b)
     integer, intent(in) :: control
-    integer :: locality, child, s, outside
+    integer :: locality, child, s, outside, place
     if (child_of_kind(control, r_concurrent_locality) == 0) return
     locality = node(child_of_kind(control, r_concurrent_locality))%child
     do while (locality > 0)
@@ -546,7 +546,10 @@ contains
               symbol(outside)%is_optional .or. symbol(outside)%intent == intent_in)) &
             call reject(node(child)%token, 'cannot be local')
           call enter(token(node(child)%token)%value, s_variable, node(child)%token, s)
+          node(child)%symbol = s
+          place = symbol(s)%scope
           symbol(s) = symbol(outside)                ! for the check that a name is given once
+          symbol(s)%scope = place
         end if
         child = node(child)%next
       end do
@@ -660,6 +663,7 @@ contains
       if (node(association)%kind == r_association) then
         selector = node(node(node(association)%child)%next)%child
         call enter_associate(node(node(association)%child)%token, selector, s)
+        node(association)%symbol = s
       end if
       association = node(association)%next
     end do
@@ -713,6 +717,7 @@ contains
       if (node(guard)%kind == r_type_guard_stmt .or. node(guard)%kind == r_select_rank_case_stmt) then
         call open_block()
         call enter_associate(name, selector, s)
+        node(guard)%symbol = s
         symbol(s)%is_allocatable = has_attribute(selector, .false.) .and. node(guard)%kind == r_select_rank_case_stmt
         symbol(s)%is_pointer = has_attribute(selector, .true.) .and. node(guard)%kind == r_select_rank_case_stmt
         if (node(guard)%kind == r_type_guard_stmt) call set_guarded_type(guard, (node(selector)%type), s)
@@ -788,6 +793,8 @@ contains
           if (token(node(child)%token)%value == w_source) source = node(child)%child
         else if (child == node(n)%child) then
           call find_type(child, type)
+          node(child)%type = type
+          node(child)%symbol = found_length
         end if
       end if
       child = node(child)%next
@@ -964,6 +971,7 @@ contains
     a = node(a)%symbol
     if (symbol(a)%start > 0) call reject(node(n)%token, 'has a value already')
     if (symbol(a)%argument > 0) call reject(node(n)%token, 'an argument cannot have a value here')
+    symbol(a)%is_saved = .true.
   end subroutine check_data_object
 
   subroutine find_statement_function(n)

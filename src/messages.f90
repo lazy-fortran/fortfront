@@ -94,9 +94,13 @@ contains
     integer, intent(in) :: t
     character(len=*), intent(in) :: reason
     character(len=1), intent(in) :: kind
-    external :: put_error_byte
     integer :: i
     call open_buffer(message, 200)
+    if (t == 0) then                                 ! about something of an intrinsic module
+      call put_text(message, reason)
+      call end_message()
+      return
+    end if
     if (is_repeated) call put_places(t, kind)
     call put_line(token(t)%place)
     call put_text(message, ': ')
@@ -109,11 +113,17 @@ contains
         i = i + 1
       end do
     end if
+    call end_message()
+  end subroutine write_message
+
+  subroutine end_message()
+    external :: put_error_byte
+    integer :: i
     call put_byte_to(message, 10)
     do i = 1, message%length
       call put_error_byte(ichar(message%c(i)))
     end do
-  end subroutine write_message
+  end subroutine end_message
 
   subroutine put_places(t, kind)
     integer, intent(in) :: t

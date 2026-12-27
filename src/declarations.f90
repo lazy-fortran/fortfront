@@ -33,7 +33,7 @@ module declarations
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              can_convert, set_usual_type, is_declaring
+                              can_convert, set_usual_type, is_declaring, found_length
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
                      change_length, current_scope, enter, enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
@@ -600,10 +600,11 @@ contains
   subroutine declare_variables(n)
     integer, intent(in) :: n
     type(attribute_record) :: attributes
-    integer :: child, type
+    integer :: child, type, length_node
     call clear_attributes(attributes)
     child = node(n)%child
     call find_type(child, type)
+    length_node = found_length
     child = node(child)%next
     do while (child > 0)
       select case (node(child)%kind)
@@ -617,6 +618,7 @@ contains
         call limit(node(child)%token, 'not supported in a declaration')
         attributes%shape = child
       case (r_entity_decl, r_component_decl)
+        found_length = length_node
         call declare_variable(child, type, attributes)
       case default
         call reject(node(child)%token, 'not supported in a declaration')
@@ -657,6 +659,7 @@ contains
       child = node(child)%next
     end do
     symbol(s)%type = type
+    symbol(s)%length = found_length
     call add_attributes(s, attributes)
     if (start > 0 .and. .not. attributes%is_parameter .and. symbol(s)%kind == s_variable) symbol(s)%is_saved = .true.
     if (symbol(s)%kind == s_variable .and. is_saved_unit()) symbol(s)%is_saved = .true.
@@ -724,6 +727,7 @@ contains
     integer(int64) :: value
     if (s == 0) return
     if (symbol(s)%rank /= 0) call reject(node(n)%token, 'has a size already')
+    symbol(s)%bounds = n
     dimension = node(n)%child
     if (node(n)%kind == r_assumed_implied_spec .or. node(n)%kind == r_assumed_rank_spec) then            ! a(*), a(..)
       symbol(s)%rank = 1
@@ -1427,6 +1431,7 @@ contains
     if (symbol(result)%type /= 0 .or. symbol(result)%is_procedure) call reject(symbol(result)%token, 'its type is declared twice')
     call find_type(n, type)
     symbol(result)%type = type
+    symbol(result)%length = found_length
   end subroutine set_result_type
 
   subroutine read_prefix(n, s, type_node, is_interface)
