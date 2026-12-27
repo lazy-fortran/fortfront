@@ -14,7 +14,7 @@ module references
   implicit none
   private
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
-  public :: fits_procedure
+  public :: fits_procedure, dummy_number
   public :: is_unknown
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
             choose_specific, check_arguments, types_fit, same_types, is_variable, intrinsic_named, is_procedure_value, &

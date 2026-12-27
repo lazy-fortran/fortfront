@@ -13,7 +13,7 @@ module transfers
   use labels, only: use_label
   implicit none
   private
-  public :: open_transfers, find_transfer
+  public :: open_transfers, find_transfer, is_given
 
   integer, parameter :: specifiers = 60
   integer :: word(specifiers), base(specifiers), defined
@@ -136,14 +136,21 @@ contains
       do i = 1, defined
         if (word(i) == name) then
           call need(child, base(i))
-          if (is_result(i) .or. (statement_kind == r_inquire_stmt .and. i > 13) .or. &
-              (name == w_id .and. (statement_kind == r_read_stmt .or. statement_kind == r_write_stmt))) then
-            if (.not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
-          end if
+          if (is_given(name, statement_kind) .and. .not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
         end if
       end do
     end if
   end subroutine find_specifier
+
+  function is_given(name, statement_kind) result(answer)         ! whether a specifier gives its variable a value
+    integer, intent(in) :: name, statement_kind
+    logical :: answer
+    integer :: i
+    answer = name == w_id .and. (statement_kind == r_read_stmt .or. statement_kind == r_write_stmt)
+    do i = 1, defined
+      if (word(i) == name) answer = answer .or. is_result(i) .or. (statement_kind == r_inquire_stmt .and. i > 13)
+    end do
+  end function is_given
 
   subroutine find_unit(n, is_internal)               ! a number, or a text as an internal file
     integer, intent(in) :: n

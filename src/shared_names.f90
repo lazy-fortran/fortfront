@@ -70,14 +70,16 @@ contains
   subroutine use_module(n, first_use)                ! first_use: the first part of the specification, for all renames of the module
     integer, intent(in) :: n, first_use
     integer :: child, module, first, name
-    logical :: is_intrinsic
+    logical :: is_intrinsic, is_own
     child = node(n)%child
     is_intrinsic = .false.
+    is_own = .false.
     if (node(child)%kind == r_module_nature) then
       is_intrinsic = word_of(child) == w_intrinsic
+      is_own = .not. is_intrinsic
       child = node(child)%next
     end if
-    call find_module(word_of(child), is_intrinsic, module)
+    call find_module(word_of(child), is_intrinsic, is_own, module)
     if (module == 0) then
       call limit(node(child)%token, 'module unknown here, it must stand before its use')
       call enter_unknown_module(word_of(child), node(child)%token, module)
@@ -107,14 +109,14 @@ contains
     current_scope = place
   end subroutine enter_unknown_module
 
-  subroutine find_module(name, is_intrinsic, s)      ! 0: unknown
+  subroutine find_module(name, is_intrinsic, is_own, s)          ! 0: unknown
     integer, intent(in) :: name
-    logical, intent(in) :: is_intrinsic
+    logical, intent(in) :: is_intrinsic, is_own      ! intrinsic or non_intrinsic stands in front of it
     integer, intent(out) :: s
     integer :: e
     e = 0
     if (.not. is_intrinsic) e = find_in(global_scope, name)
-    if (e == 0) e = find_in(1, name)
+    if (e == 0 .and. .not. is_own) e = find_in(1, name)
     s = 0
     if (e > 0) s = entry(e)%symbol
     if (s > 0) then

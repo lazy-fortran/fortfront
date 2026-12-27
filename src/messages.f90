@@ -5,7 +5,7 @@ module messages
   use fortran_tokens, only: source_text, token, tokens, statement, statement_of, is_gap, gap_name, gap_checked
   implicit none
   private
-  public :: find_file, is_same_file
+  public :: find_file, is_same_file, note
   public :: reject, reject_name, reject_place, reject_end, complain, limit, is_limited, is_extended, is_repeated, first_action, &
     last_action
 
@@ -17,7 +17,7 @@ module messages
   ! For a program that starts the front end again after a mistake: a line in front of the message has what add_gap needs, the place of the
   ! statement, the place of the token and one letter. s: no statement of the language, m: a statement that is not possible here, n: a name
   ! without a declaration, c: all else can still be checked, e: the same for the end of
-  ! a construct, a: a statement of an execution part, d: another one
+  ! a construct, a: a statement of an execution part, d: another one, v: found by a program that uses this front end
   logical :: is_repeated = .false.
   integer :: first_action = 0                        ! tokens of the execution part. It begins after the syntax was read
   integer :: last_action = -1
@@ -66,6 +66,20 @@ contains
     integer, intent(in) :: t
     character(len=*), intent(in) :: reason
     character(len=1), intent(in) :: kind
+    call write_message(t, reason, kind)
+    stop 1
+  end subroutine stop_with
+
+  subroutine note(t, reason)                         ! a mistake that a program which reads the tree has found. Goes on
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    call write_message(t, reason, 'v')
+  end subroutine note
+
+  subroutine write_message(t, reason, kind)
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    character(len=1), intent(in) :: kind
     external :: put_error_byte
     integer :: i
     call open_buffer(message, 200)
@@ -85,8 +99,7 @@ contains
     do i = 1, message%length
       call put_error_byte(ichar(message%c(i)))
     end do
-    stop 1
-  end subroutine stop_with
+  end subroutine write_message
 
   subroutine put_places(t, kind)
     integer, intent(in) :: t
