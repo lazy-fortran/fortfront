@@ -1,0 +1,910 @@
+! The meaning of the statements: the types of all their expressions, and the names that are only known in a construct.
+module statements_meaning
+  use, intrinsic :: iso_fortran_env, only: int64
+  use fortran_tokens, only: spelling, token, symbol_code
+  use names, only: enter_text
+  use messages, only: reject, limit, is_limited
+  use tree, only: node, nodes, new_node, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, e_alternate, &
+                  e_element, e_part, e_substring, e_implied_do
+  use expressions, only: read_expression
+  use rule_numbers, only: r_select_type_stmt, r_select_rank_stmt, r_label_do_stmt, r_block, r_execution_part, &
+                          r_specification_part, r_block_specification_part, r_goto_stmt, r_computed_goto_stmt, &
+                          r_forall_construct, r_where_construct, r_forall_stmt, r_if_construct, r_case_construct, &
+                          r_do_construct, r_if_stmt, r_if_then_stmt, r_else_if_stmt, r_assignment_stmt, r_call_stmt, &
+                          r_nonlabel_do_stmt, r_loop_control, r_select_case_stmt, r_allocate_stmt, r_deallocate_stmt, &
+                          r_allocate_object, r_stop_stmt, r_return_stmt, r_case_stmt, r_else_stmt, r_end_if_stmt, r_end_do_stmt, &
+                          r_end_select_stmt, r_cycle_stmt, r_exit_stmt, r_continue_stmt, r_pointer_assignment_stmt, &
+                          r_nullify_stmt, r_where_stmt, r_where_construct_stmt, r_masked_elsewhere_stmt, r_associate_construct, &
+                          r_block_construct, r_select_type_construct, r_select_rank_construct, r_critical_construct, &
+                          r_change_team_construct, r_change_team_stmt, r_team_value, r_data_stmt, r_equivalence_stmt, &
+                          r_namelist_stmt, r_format_stmt, r_entry_stmt, r_elsewhere_stmt, r_end_where_stmt, r_end_forall_stmt, &
+                          r_end_critical_stmt, r_end_change_team_stmt, r_read_stmt, r_write_stmt, r_print_stmt, r_open_stmt, &
+                          r_close_stmt, r_inquire_stmt, r_backspace_stmt, r_endfile_stmt, r_rewind_stmt, r_flush_stmt, &
+                          r_wait_stmt, r_error_stop_stmt, r_stop_code, r_concurrent_header, r_concurrent_control, &
+                          r_integer_type_spec, r_concurrent_locality, r_case_value, r_association, r_selector, &
+                          r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, r_input_item, r_output_item, &
+                          r_io_unit, r_format, r_implicit_part, r_namelist_group_object, r_stmt_function_stmt, r_data_stmt_object
+  use constant_values, only: find_value, is_constant_expression
+  use references, only: is_variable, has_attribute, is_procedure_value, types_fit, is_extension, n_assignment
+  use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
+                              find_items, find_pending, can_convert, set_index, count_elements
+  use declarations, only: declare_all, complete_names
+  use symbols, only: a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, b_procedure, &
+                     enter, find, leave_scope, make_class, open_block, resume_scope, s_group, s_variable, symbol, types, b_any
+  implicit none
+  private
+  public :: open_statements, find_statements, find_late, child_of_kind, check_names
+
+  integer :: w_concurrent, w_class, w_default, w_rank
+
+contains
+
+  subroutine open_statements()                       ! before the tokens are read
+    call enter_text(spelling, 'concurrent', w_concurrent)
+    call enter_text(spelling, 'class', w_class)
+    call enter_text(spelling, 'default', w_default)
+    call enter_text(spelling, 'rank', w_rank)
+  end subroutine open_statements
+
+  function child_of_kind(n, kind) result(child)      ! 0: none
+    integer, intent(in) :: n, kind
+    integer :: child
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == kind) return
+      child = node(child)%next
+    end do
+  end function child_of_kind
+
+  ! The name in front of a construct or in the first statement of a unit is the only one that its other statements can have
+  subroutine check_names(n, is_construct)
+    integer, intent(in) :: n
+    logical, intent(in) :: is_construct              ! the last statement repeats the name
+    integer :: name, other, child
+    other = 0
+    child = node(n)%child
+    name = child_of_kind(child, 0)
+    if (node(child)%kind == r_select_type_stmt .or. node(child)%kind == r_select_rank_stmt) call find_construct_name(child, name)
+    if (node(child)%kind == r_label_do_stmt) return
+    do while (node(child)%next > 0)
+      child = node(child)%next
+      other = 0
+      if (is_construct_part(child)) other = child_of_kind(child, 0)
+      if (other > 0) then
+        if (name == 0) call reject(node(other)%token, 'a name without one at the beginning')
+        if (token(node(other)%token)%value /= token(node(name)%token)%value) &
+          call reject(node(other)%token, 'another name than at the beginning')
+      end if
+    end do
+    if (is_construct .and. name > 0 .and. other == 0) call reject(node(child)%token, 'needs the name of the construct')
+  end subroutine check_names
+
+  function is_construct_part(n) result(answer)       ! and no statement in it, which can have other names
+    integer, intent(in) :: n
+    logical :: answer
+    select case (node(n)%kind)
+    case (r_block, r_execution_part, r_specification_part, r_block_specification_part, r_goto_stmt, r_computed_goto_stmt, &
+          r_forall_construct, r_where_construct, r_forall_stmt)
+      answer = .false.
+    case default
+      answer = .true.
+    end select
+  end function is_construct_part
+
+  subroutine find_construct_name(n, name)            ! nn: select type (x => a): nn stands at the beginning, x behind (
+    integer, intent(in) :: n
+    integer, intent(inout) :: name
+    if (name == 0) return
+    if (node(name)%token /= node(n)%token) name = 0
+  end subroutine find_construct_name
+
+  ! ------ Statements
+
+  recursive subroutine find_statements(n)            ! n and everything in it
+    integer, intent(in) :: n
+    integer :: child
+    if (n == 0) return
+    child = node(n)%child
+    select case (node(n)%kind)
+    case (r_execution_part, r_block, r_if_construct, r_case_construct)
+      if (node(n)%kind /= r_execution_part .and. node(n)%kind /= r_block) call check_names(n, .true.)
+      call find_children(n)
+    case (r_do_construct)
+      call check_names(n, .true.)
+      call find_do_construct(n)
+    case (r_if_stmt)
+      call find_condition(child)
+      call find_statements(node(child)%next)
+    case (r_if_then_stmt, r_else_if_stmt)
+      if (node(child)%kind == 0) child = node(child)%next        ! the name of the construct
+      call find_condition(child)
+    case (r_assignment_stmt)
+      call find_assignment(n)
+    case (r_call_stmt)
+      call find_call_statement(n)
+    case (r_nonlabel_do_stmt, r_label_do_stmt)
+      do while (child > 0)
+        if (node(child)%kind == r_loop_control) call find_loop(child)
+        child = node(child)%next
+      end do
+    case (r_select_case_stmt)
+      call find_selection(n)
+    case (r_allocate_stmt)
+      call find_allocate(n)
+    case (r_deallocate_stmt)
+      do while (child > 0)
+        if (node(child)%kind == r_allocate_object) then
+          call find_allocated(node(child)%child)
+        else
+          call limit(node(child)%token, 'not supported')
+          call find_parts(child)
+        end if
+        child = node(child)%next
+      end do
+    case (r_stop_stmt)
+      if (child > 0) call find_stop(child)
+    case (r_return_stmt)
+      if (child > 0) call limit(node(n)%token, 'not supported')
+      call find_parts(n)
+    case (r_case_stmt)                               ! read with select case
+    case (r_else_stmt, r_end_if_stmt, r_end_do_stmt, r_end_select_stmt, r_cycle_stmt, r_exit_stmt, r_continue_stmt)
+    case default
+      if (is_limited) call reject(node(n)%token, 'statement not supported')
+      call find_other(n)
+    end select
+  end subroutine find_statements
+
+  recursive subroutine find_children(n)
+    integer, intent(in) :: n
+    integer :: child
+    child = node(n)%child
+    do while (child > 0)
+      call find_statements(child)
+      child = node(child)%next
+    end do
+  end subroutine find_children
+
+  recursive subroutine find_other(n)                 ! what Core does not have
+    integer, intent(in) :: n
+    integer :: child
+    child = node(n)%child
+    select case (node(n)%kind)
+    case (r_pointer_assignment_stmt)
+      call find_pointer_assignment(n)
+    case (r_nullify_stmt)
+      do while (child > 0)
+        call find_nullified(child)
+        child = node(child)%next
+      end do
+    case (r_where_construct)
+      call check_names(n, .false.)
+      call find_children(n)
+    case (r_where_stmt)
+      call find_mask(child)
+      call find_statements(node(child)%next)
+    case (r_where_construct_stmt, r_masked_elsewhere_stmt)
+      if (node(child)%kind == 0) child = node(child)%next
+      call find_mask(child)
+    case (r_forall_construct)
+      call check_names(n, .false.)
+      call find_forall(node(child)%child, node(child)%next)
+    case (r_forall_stmt)
+      call find_forall(child, node(child)%next)
+    case (r_associate_construct)
+      call check_names(n, .true.)
+      call find_associate(n)
+    case (r_block_construct)
+      call check_names(n, .true.)
+      call find_block(n)
+    case (r_select_type_construct, r_select_rank_construct)
+      call check_names(n, .false.)
+      call find_select_type(n)
+    case (r_critical_construct, r_change_team_construct)
+      call find_children(n)
+    case (r_change_team_stmt)
+      call find_parts(child_of_kind(n, r_team_value))
+    case (r_data_stmt, r_equivalence_stmt, r_namelist_stmt)
+      call find_late_statement(n)
+    case (r_format_stmt, r_entry_stmt, r_elsewhere_stmt, r_end_where_stmt, r_end_forall_stmt, r_goto_stmt, r_end_critical_stmt, &
+          r_end_change_team_stmt)
+    case (r_read_stmt, r_write_stmt, r_print_stmt, r_open_stmt, r_close_stmt, r_inquire_stmt, r_backspace_stmt, r_endfile_stmt, &
+          r_rewind_stmt, r_flush_stmt, r_wait_stmt)
+      call find_transfer(n)
+    case (r_error_stop_stmt)
+      if (child > 0) call find_stop(child)
+    case default
+      call find_parts(n)
+    end select
+  end subroutine find_other
+
+  recursive subroutine find_parts(n)                 ! the expressions in a node, whatever they are for
+    integer, intent(in) :: n
+    integer :: child
+    if (n == 0) return
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == e_implied_do) then
+        call find_items(child)
+        return
+      else if (node(child)%kind == e_alternate .or. node(child)%kind == e_empty) then
+      else if (node(child)%kind >= e_name) then
+        call find_types(child)
+      else if (node(child)%kind > 0) then
+        call find_parts(child)
+      end if
+      child = node(child)%next
+    end do
+  end subroutine find_parts
+
+  subroutine find_condition(n)
+    integer, intent(in) :: n
+    call find_types(n)
+    call need_type(n, b_logical)
+  end subroutine find_condition
+
+  subroutine find_mask(n)
+    integer, intent(in) :: n
+    call find_types(n)
+    if (types(node(n)%type)%base /= b_logical .or. node(n)%rank == 0) call reject(node(n)%token, 'needs an array of logical values')
+  end subroutine find_mask
+
+  subroutine find_stop(n)
+    integer, intent(in) :: n
+    if (node(n)%next > 0) call limit(node(n)%token, 'not supported')
+    if (node(n)%kind == r_stop_code) then
+      call find_types(node(n)%child)
+      if (is_limited .or. types(node(node(n)%child)%type)%base /= b_character) call need_type(node(n)%child, b_integer)
+    end if
+    if (node(n)%kind /= r_stop_code) call find_condition(n)
+    if (node(n)%next > 0) call find_condition(node(n)%next)
+  end subroutine find_stop
+
+  ! ------ Assignments
+
+  subroutine find_assignment(n)
+    integer, intent(in) :: n
+    integer :: a, b, s, call_node
+    a = node(n)%child
+    b = node(a)%next
+    call find_types(a)
+    call find_types(b)
+    if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
+    if (is_limited) then
+      if (types(node(a)%type)%base /= types(node(b)%type)%base .or. types(node(a)%type)%symbol /= types(node(b)%type)%symbol) &
+        call reject(node(n)%token, 'the types do not fit together')
+      if (node(a)%rank > 0 .or. node(b)%rank > 0) call reject(node(n)%token, 'assignment of arrays not supported')
+      return
+    end if
+    if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type)) then
+      call find_operator(n_assignment, a, node(n)%token, s, call_node)
+      node(a)%next = b
+      node(n)%symbol = s
+      if (s > 0) return
+    end if
+    if (.not. can_convert(node(b)%type, node(a)%type)) call reject(node(n)%token, 'the types do not fit together')
+    if (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) call reject(node(n)%token, 'the arrays do not fit together')
+  end subroutine find_assignment
+
+  subroutine find_pointer_assignment(n)
+    integer, intent(in) :: n
+    integer :: a, b, rank, s
+    logical :: has_bounds
+    a = node(n)%child
+    b = node(a)%next
+    has_bounds = .false.
+    if (node(a)%kind == e_arguments) has_bounds = node(node(node(a)%child)%next)%kind == e_section
+    if (has_bounds) then
+      call find_pointer_bounds(a, rank)
+      a = node(a)%child
+    else
+      call find_actual(a)
+      rank = node(a)%rank
+    end if
+    call find_actual(b)
+    if (is_procedure_value(a)) then
+      if (.not. symbol(node(a)%symbol)%is_pointer) call reject(node(a)%token, 'no pointer')
+      if (types(node(b)%type)%base /= b_procedure .and. types(node(b)%type)%base /= b_nothing) &
+        call reject(node(b)%token, 'needs a procedure')
+      return
+    end if
+    if (.not. has_attribute(a, .true.) .or. .not. is_changeable_pointer(a)) call reject(node(a)%token, 'no pointer')
+    if (types(node(b)%type)%base == b_nothing) return
+    if (.not. types_fit(node(b)%type, node(a)%type)) then
+      s = 0
+      if (types(node(b)%type)%base == b_any .and. types(node(a)%type)%base == b_derived) s = types(node(a)%type)%symbol
+      if (s > 0) then
+        if (.not. symbol(s)%is_sequence) s = 0
+      end if
+      if (s == 0) call reject(node(n)%token, 'the types do not fit together')
+    end if
+    if (.not. is_target(b)) call reject(node(b)%token, 'no target')
+    if (node(b)%rank /= rank .and. .not. has_bounds) call reject(node(n)%token, 'the arrays do not fit together')
+  end subroutine find_pointer_assignment
+
+  subroutine find_pointer_bounds(n, rank)            ! p(1:) => q
+    integer, intent(in) :: n
+    integer, intent(out) :: rank
+    integer :: dimension, bound
+    call find_types(node(n)%child)
+    rank = 0
+    dimension = node(node(n)%child)%next
+    do while (dimension > 0)
+      if (node(dimension)%kind /= e_section) call reject(node(dimension)%token, 'needs a range')
+      bound = node(dimension)%child
+      do while (bound > 0)
+        if (node(bound)%kind /= e_empty) then
+          call find_types(bound)
+          call need_type(bound, b_integer)
+        end if
+        bound = node(bound)%next
+      end do
+      rank = rank + 1
+      dimension = node(dimension)%next
+    end do
+    if (rank /= node(node(n)%child)%rank) call reject(node(n)%token, 'wrong number of indices')
+  end subroutine find_pointer_bounds
+
+  function is_changeable_pointer(n) result(answer)   ! intent(in) of a pointer means the pointer
+    integer, intent(in) :: n
+    logical :: answer
+    answer = node(n)%kind /= e_call
+  end function is_changeable_pointer
+
+  recursive function is_target(n) result(answer)     ! something that a pointer can point to
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    answer = .false.
+    s = node(n)%symbol
+    select case (node(n)%kind)
+    case (e_name)
+      answer = symbol(s)%is_target .or. symbol(s)%is_pointer
+    case (e_member)
+      if (s > 0) answer = symbol(s)%is_pointer
+      if (.not. answer) answer = is_target(node(n)%child)
+    case (e_element, e_part, e_substring, e_images)
+      answer = is_target(node(n)%child)
+    case (e_call)
+      answer = has_attribute(n, .true.)
+    end select
+  end function is_target
+
+  subroutine find_nullified(n)
+    integer, intent(in) :: n
+    integer :: expression, behind
+    expression = nodes + 1
+    call read_expression(node(n)%token, behind)
+    call find_actual(expression)
+    if (has_attribute(expression, .true.)) return
+    call reject(node(n)%token, 'no pointer')
+  end subroutine find_nullified
+
+  subroutine find_call_statement(n)
+    integer, intent(in) :: n
+    integer :: child, name
+    child = node(n)%child
+    if (node(child)%kind == e_name .or. (node(child)%kind == e_member .and. .not. is_limited)) then      ! without parentheses
+      call new_node(node(child)%kind, node(child)%token, name)
+      node(name)%child = node(child)%child
+      node(name)%last = node(child)%last
+      node(child)%kind = e_arguments
+      node(child)%child = name
+      node(child)%last = name
+    end if
+    if (node(child)%kind /= e_arguments) call reject(node(n)%token, 'not supported')
+    if (is_limited .and. node(node(child)%child)%kind /= e_name) call reject(node(n)%token, 'not supported')
+    call find_call(child, .true.)
+    if (node(child)%type /= 0) call reject(node(n)%token, 'no subroutine')
+  end subroutine find_call_statement
+
+  ! ------ Loops
+
+  recursive subroutine find_do_construct(n)
+    integer, intent(in) :: n
+    integer :: control, header
+    control = child_of_kind(node(n)%child, r_loop_control)
+    header = 0
+    if (control > 0) header = child_of_kind(control, r_concurrent_header)
+    if (header == 0) then
+      call find_children(n)
+      return
+    end if
+    call limit(node(control)%token, 'not supported')
+    call find_header(header)
+    call find_localities(control)
+    call find_statement_list(node(node(n)%child)%next)
+    call leave_scope()
+  end subroutine find_do_construct
+
+  recursive subroutine find_statement_list(first)
+    integer, intent(in) :: first
+    integer :: n
+    n = first
+    do while (n > 0)
+      call find_statements(n)
+      n = node(n)%next
+    end do
+  end subroutine find_statement_list
+
+  recursive subroutine find_forall(header, first)
+    integer, intent(in) :: header, first
+    call find_header(header)
+    call find_statement_list(first)
+    call leave_scope()
+  end subroutine find_forall
+
+  subroutine find_header(n)                          ! (integer :: i = 1:3, j = 1:2, mask). Leaves a scope open
+    integer, intent(in) :: n
+    integer :: child, limit_node, type
+    type = 0
+    child = node(n)%child
+    do while (child > 0)                             ! the limits do not know the indices
+      if (node(child)%kind == r_concurrent_control) then
+        limit_node = node(node(child)%child)%next
+        do while (limit_node > 0)
+          call find_types(node(limit_node)%child)
+          call need_scalar(node(limit_node)%child, b_integer)
+          limit_node = node(limit_node)%next
+        end do
+      else if (node(child)%kind == r_integer_type_spec) then
+        call find_type(child, type)
+      end if
+      child = node(child)%next
+    end do
+    call open_block()
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_concurrent_control) then
+        call set_index(node(child)%child, type)
+      else if (node(child)%kind >= e_name) then
+        call find_condition(child)
+      end if
+      child = node(child)%next
+    end do
+  end subroutine find_header
+
+  subroutine find_localities(control)                ! local (a) reduce (+: b)
+    integer, intent(in) :: control
+    integer :: locality, child, s, outside
+    if (child_of_kind(control, r_concurrent_locality) == 0) return
+    locality = node(child_of_kind(control, r_concurrent_locality))%child
+    do while (locality > 0)
+      child = node(locality)%child
+      do while (child > 0)
+        if (node(child)%kind == 0) then
+          outside = find(token(node(child)%token)%value)
+          if (outside == 0) call find_named(child)
+          outside = find(token(node(child)%token)%value)
+          call enter(token(node(child)%token)%value, s_variable, node(child)%token, s)
+          symbol(s) = symbol(outside)                ! for the check that a name is given once
+        end if
+        child = node(child)%next
+      end do
+      locality = node(locality)%next
+    end do
+  end subroutine find_localities
+
+  subroutine find_loop(n)                            ! while (a), i = first, last, step
+    integer, intent(in) :: n
+    integer :: child
+    child = node(n)%child
+    if (node(n)%kind /= r_loop_control .or. child == 0) call reject(node(n)%token, 'not supported')
+    if (node(child)%next == 0) then
+      call find_condition(child)
+      return
+    end if
+    call find_types(child)
+    if (node(child)%kind /= e_name) call reject(node(child)%token, 'no variable')
+    if (.not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
+    call need_type(child, b_integer)
+    child = node(child)%next
+    do while (child > 0)
+      call find_types(child)
+      call need_type(child, b_integer)
+      child = node(child)%next
+    end do
+  end subroutine find_loop
+
+  ! ------ Selections
+
+  subroutine find_selection(n)                       ! select case and all its case statements
+    integer, intent(in) :: n
+    integer :: value, choice, range, bound, defaults
+    value = node(n)%child
+    if (node(value)%kind == 0) value = node(value)%next
+    call find_types(value)
+    if (node(value)%rank > 0) call reject(node(value)%token, 'needs one value')
+    if (types(node(value)%type)%base /= b_integer .and. types(node(value)%type)%base /= b_character .and. &
+        types(node(value)%type)%base /= b_logical) then
+      if (.not. is_enumeration(node(value)%type)) call reject(node(value)%token, 'type not possible here')
+    end if
+    defaults = 0
+    choice = node(n)%next
+    do while (choice > 0)
+      if (node(choice)%kind == r_case_stmt) then
+        range = node(node(choice)%child)%child
+        if (range == 0) defaults = defaults + 1
+        if (defaults > 1) call reject(node(choice)%token, 'a second default')
+        do while (range > 0)
+          bound = node(range)%child
+          if (node(range)%kind == r_case_value) then
+            call find_case_value(bound, node(value)%type)
+            bound = 0
+          end if
+          do while (bound > 0)                       ! of a range
+            call find_case_value(node(bound)%child, node(value)%type)
+            bound = node(bound)%next
+          end do
+          range = node(range)%next
+        end do
+      end if
+      choice = node(choice)%next
+    end do
+  end subroutine find_selection
+
+  function is_enumeration(type) result(answer)
+    integer, intent(in) :: type
+    logical :: answer
+    answer = .false.
+    if (types(type)%base == b_derived) answer = symbol(types(type)%symbol)%is_fixed
+  end function is_enumeration
+
+  subroutine find_case_value(n, type)
+    integer, intent(in) :: n, type
+    integer(int64) :: value
+    logical :: is_known
+    call find_types(n)
+    if (types(node(n)%type)%base /= types(type)%base) call reject(node(n)%token, 'other type than the value behind select case')
+    if (types(type)%base == b_character .and. is_limited) return
+    call find_value(n, value, is_known)
+    if (is_known) return
+    if (is_limited .or. .not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
+  end subroutine find_case_value
+
+  ! A name for an expression, in the current scope. s: its symbol
+  subroutine enter_associate(name, selector, s)      ! name: token
+    integer, intent(in) :: name, selector
+    integer, intent(out) :: s
+    call enter(token(name)%value, s_variable, name, s)
+    symbol(s)%type = node(selector)%type
+    symbol(s)%rank = node(selector)%rank
+    symbol(s)%shape = a_deferred
+    if (symbol(s)%rank > 0) call count_elements(selector, symbol(s)%elements)
+    symbol(s)%is_fixed = .not. is_variable(selector)
+    symbol(s)%is_target = is_target(selector)
+  end subroutine enter_associate
+
+  recursive subroutine find_associate(n)
+    integer, intent(in) :: n
+    integer :: association, selector, s
+    association = node(node(n)%child)%child
+    do while (association > 0)                       ! the expressions do not know the names
+      if (node(association)%kind == r_association) call find_types(node(node(node(association)%child)%next)%child)
+      association = node(association)%next
+    end do
+    call open_block()
+    association = node(node(n)%child)%child
+    do while (association > 0)
+      if (node(association)%kind == r_association) then
+        selector = node(node(node(association)%child)%next)%child
+        call enter_associate(node(node(association)%child)%token, selector, s)
+      end if
+      association = node(association)%next
+    end do
+    call find_statement_list(node(node(n)%child)%next)
+    call leave_scope()
+  end subroutine find_associate
+
+  recursive subroutine find_block(n)
+    integer, intent(in) :: n
+    integer :: specification
+    call open_block()
+    specification = child_of_kind(n, r_block_specification_part)
+    if (specification > 0) then
+      call declare_all(specification)
+      call complete_names()
+      call find_pending()
+      call find_late(specification)
+    end if
+    call find_statements(child_of_kind(n, r_execution_part)) ! made from what looks like a statement function
+    call find_statements(child_of_kind(n, r_block))
+    call leave_scope()
+  end subroutine find_block
+
+  recursive subroutine find_select_type(n)           ! and select rank
+    integer, intent(in) :: n
+    integer :: stmt, selector, name, guard, s
+    stmt = node(n)%child
+    selector = child_of_kind(stmt, r_selector)
+    selector = node(selector)%child
+    call find_types(selector)
+    name = 0
+    guard = node(stmt)%child
+    do while (guard > 0)                             ! the name in front of =>, not that of the construct
+      if (node(guard)%kind == 0 .and. node(guard)%token /= node(stmt)%token) name = node(guard)%token
+      guard = node(guard)%next
+    end do
+    if (name == 0) then
+      if (node(selector)%kind /= e_name) call reject(node(selector)%token, 'needs a name')
+      name = node(selector)%token
+    end if
+    if (node(n)%kind == r_select_type_construct .and. .not. types(node(selector)%type)%is_class) &
+      call reject(node(selector)%token, 'needs class')
+    if (node(n)%kind == r_select_rank_construct .and. node(selector)%rank /= any_rank) &
+      call reject(node(selector)%token, 'the rank is known')
+    guard = node(stmt)%next
+    do while (guard > 0)
+      if (node(guard)%kind == r_type_guard_stmt .or. node(guard)%kind == r_select_rank_case_stmt) then
+        call open_block()
+        call enter_associate(name, selector, s)
+        symbol(s)%is_allocatable = has_attribute(selector, .false.) .and. node(guard)%kind == r_select_rank_case_stmt
+        symbol(s)%is_pointer = has_attribute(selector, .true.) .and. node(guard)%kind == r_select_rank_case_stmt
+        if (node(guard)%kind == r_type_guard_stmt) call set_guarded_type(guard, node(selector)%type, s)
+        if (node(guard)%kind == r_select_rank_case_stmt) call set_guarded_rank(guard, s)
+        guard = node(guard)%next
+        if (guard > 0) then
+          if (node(guard)%kind == r_block) then
+            call find_statements(guard)
+            guard = node(guard)%next
+          end if
+        end if
+        call leave_scope()
+      else
+        guard = node(guard)%next
+      end if
+    end do
+  end subroutine find_select_type
+
+  subroutine set_guarded_type(n, declared, s)        ! type is (t), class is (t), class default
+
+    integer, intent(in) :: n, declared, s
+    integer :: child, type
+    child = node(n)%child
+    if (child == 0) return
+    if (node(child)%kind == 0 .and. token(node(n)%token + 1)%value == w_default) return
+    call find_type(child, type)
+    if (types(declared)%base == b_derived) then
+      if (types(type)%base /= b_derived) call reject(node(child)%token, 'no extension of the type')
+      if (.not. is_extension(types(type)%symbol, types(declared)%symbol)) call reject(node(child)%token, 'no extension of the type')
+    end if
+    if (token(node(n)%token)%value == w_class) call make_class(type)
+    symbol(s)%type = type
+  end subroutine set_guarded_type
+
+  subroutine set_guarded_rank(n, s)                  ! rank (1), rank (*), rank default
+    integer, intent(in) :: n, s
+    integer :: child
+    integer(int64) :: value
+    logical :: is_known
+    child = node(n)%child
+    if (child > 0) then
+      if (node(child)%kind >= e_name) then
+        call find_types(child)
+        call need_scalar(child, b_integer)
+        call find_value(child, value, is_known)
+        if (.not. is_known) call reject(node(child)%token, 'has to be constant')
+        symbol(s)%rank = int(value)
+        return
+      end if
+    end if
+    if (token(node(n)%token + 1)%value /= symbol_code('(', ' ')) return
+    symbol(s)%rank = 1
+    symbol(s)%shape = a_assumed_size
+  end subroutine set_guarded_rank
+
+  ! ------ Memory
+
+  subroutine find_allocate(n)
+    integer, intent(in) :: n
+    integer :: child, type
+    logical :: has_shape                             ! from source= or mold=
+    has_shape = child_of_kind(n, r_alloc_opt) > 0
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_allocation) then
+        call find_allocation(child, has_shape)
+      else
+        call limit(node(child)%token, 'not supported')
+        if (node(child)%kind == r_alloc_opt) then
+          call find_parts(child)
+        else if (child == node(n)%child) then
+          call find_type(child, type)
+        end if
+      end if
+      child = node(child)%next
+    end do
+  end subroutine find_allocate
+
+  subroutine find_allocated(n)                       ! an allocatable variable or pointer
+    integer, intent(in) :: n
+    if (is_limited) then
+      call find_object(n)
+      return
+    end if
+    call find_types(n)
+    if (node(n)%kind == e_call) call reject(node(n)%token, 'not allocatable')
+    if (.not. has_attribute(n, .true.) .and. .not. has_attribute(n, .false.)) call reject(node(n)%token, 'not allocatable')
+  end subroutine find_allocated
+
+  subroutine find_allocation(n, has_shape)           ! allocate (a%b(n)): the node of a%b(n) stays as it is
+    integer, intent(in) :: n
+    logical, intent(in) :: has_shape
+    integer :: object, size, count
+    object = node(n)%child
+    if (node(object)%kind == e_images) then
+      call limit(node(object)%token, 'images not supported')
+      call find_images_of(node(object)%child)
+      object = node(object)%child
+    end if
+    if (node(object)%kind /= e_arguments) then
+      call limit(node(n)%token, 'needs a size')
+      call find_allocated(object)
+      if (node(object)%rank /= 0 .and. .not. has_shape) call reject(node(n)%token, 'needs a size')
+      return
+    end if
+    size = node(node(object)%child)%next
+    call find_allocated(node(object)%child)
+    if (size == 0) call reject(node(n)%token, 'needs a size')
+    count = 0
+    do while (size > 0)
+      count = count + 1
+      if (count > 1) call limit(node(size)%token, 'only one dimension is supported')
+      if (node(size)%kind == e_section) then
+        call limit(node(size)%token, 'needs an integer')
+        call find_size(node(size)%child)
+        call find_size(node(node(size)%child)%next)
+      else
+        call find_size(size)
+      end if
+      size = node(size)%next
+    end do
+    if (.not. is_limited .and. count /= node(node(object)%child)%rank .and. node(node(object)%child)%rank >= 0) &
+      call reject(node(object)%token, 'wrong number of dimensions')
+  end subroutine find_allocation
+
+  subroutine find_size(n)
+    integer, intent(in) :: n
+    if (node(n)%kind == e_empty) call reject(node(n)%token, 'needs a size')
+    call find_types(n)
+    call need_type(n, b_integer)
+  end subroutine find_size
+
+  subroutine find_images_of(first)                   ! [2:*]
+    integer, intent(in) :: first
+    integer :: n
+    n = node(first)%next
+    do while (n > 0)
+      if (node(n)%kind == e_section) then
+        call find_parts(n)
+      else if (node(n)%kind /= e_alternate) then
+        call find_size(n)
+      end if
+      n = node(n)%next
+    end do
+  end subroutine find_images_of
+
+  ! ------ Input and output
+
+  subroutine find_transfer(n)
+    integer, intent(in) :: n
+    integer :: child, item
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_input_item .or. node(child)%kind == r_output_item) then
+        item = node(child)%child
+        if (node(item)%kind == e_implied_do) then
+          call find_items(item)
+        else
+          call find_types(item)
+          if (node(child)%kind == r_input_item .and. .not. is_variable(item)) call reject(node(item)%token, 'cannot be changed')
+          if (types(node(item)%type)%base == b_procedure .or. types(node(item)%type)%base == b_nothing) &
+            call reject(node(item)%token, 'no value')
+        end if
+      else if (node(child)%kind >= e_name) then
+        call find_types(child)
+      else if (.not. is_group(child)) then
+        call find_parts(child)
+      end if
+      child = node(child)%next
+    end do
+  end subroutine find_transfer
+
+  function is_group(n) result(answer)                ! read (5, group)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: child, s
+    answer = .false.
+    child = node(n)%child
+    if (child > 0) then
+      if (node(child)%kind == r_io_unit .or. node(child)%kind == r_format) child = node(child)%child
+    end if
+    if (child == 0 .and. node(n)%kind == r_format) child = node(n)%child
+    if (child == 0) return
+    if (node(child)%kind /= e_name) return
+    s = find(token(node(child)%token)%value)
+    if (s > 0) answer = symbol(s)%kind == s_group
+  end function is_group
+
+  ! ------ Declarations that need the types of all names
+
+  recursive subroutine find_late(specification)      ! 0: none
+    integer, intent(in) :: specification
+    integer :: n
+    if (specification == 0 .or. is_limited) return
+    n = node(specification)%child
+    do while (n > 0)
+      if (node(n)%kind == r_implicit_part) call find_late(n)
+      call find_late_statement(n)
+      n = node(n)%next
+    end do
+  end subroutine find_late
+
+  subroutine find_late_statement(n)
+    integer, intent(in) :: n
+    integer :: child
+    child = node(n)%child
+    select case (node(n)%kind)
+    case (r_data_stmt)
+      do while (child > 0)
+        call find_data(child)
+        child = node(child)%next
+      end do
+    case (r_equivalence_stmt)
+      do while (child > 0)
+        call find_parts(child)
+        child = node(child)%next
+      end do
+    case (r_namelist_stmt)
+      do while (child > 0)
+        if (node(child)%kind == r_namelist_group_object) call find_named(node(child)%child)
+        child = node(child)%next
+      end do
+    case (r_stmt_function_stmt)
+      call find_statement_function(n)
+    end select
+  end subroutine find_late_statement
+
+  subroutine find_named(n)                           ! a name that has to be a variable
+    integer, intent(in) :: n
+    integer :: name
+    call new_node(e_name, node(n)%token, name)
+    call find_types(name)
+    node(n)%symbol = node(name)%symbol
+  end subroutine find_named
+
+  subroutine find_data(set)                          ! a, b / 1, 2*3 /
+    integer, intent(in) :: set
+    integer :: n, item
+    n = node(set)%child
+    do while (n > 0)
+      item = node(n)%child
+      if (node(n)%kind == r_data_stmt_object) then
+        if (node(item)%kind == e_implied_do) then
+          call find_items(item)
+        else
+          call find_types(item)
+          if (.not. is_variable(item)) call reject(node(item)%token, 'cannot have a value here')
+        end if
+      else
+        call find_parts(n)
+      end if
+      n = node(n)%next
+    end do
+  end subroutine find_data
+
+  subroutine find_statement_function(n)
+    integer, intent(in) :: n
+    integer :: s, value
+    s = node(n)%symbol
+    value = node(n)%child
+    do while (node(value)%next > 0)
+      value = node(value)%next
+    end do
+    call resume_scope(symbol(s)%inner)
+    call find_types(value)
+    call leave_scope()
+    if (.not. can_convert(node(value)%type, symbol(s)%type) .or. node(value)%rank > 0) &
+      call reject(node(value)%token, 'other type than the function')
+  end subroutine find_statement_function
+
+end module statements_meaning

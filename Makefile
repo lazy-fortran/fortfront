@@ -9,7 +9,8 @@ vpath %.f90 src app
 
 PARSER := buffers.f90 names.f90 languages.f90 fixed_form.f90 fortran_tokens.f90 tree.f90 expressions.f90 syntax.f90
 TREE := $(PARSER) syntax_rules.f90 messages.f90 front_end.f90
-MEANING := symbols.f90 intrinsics.f90 expression_types.f90 declarations.f90 program_units.f90
+MEANING := symbols.f90 intrinsics.f90 constant_values.f90 references.f90 expression_types.f90 shared_names.f90 declarations.f90 \
+  statements.f90 program_units.f90
 PROGRAMS := fortran_to_tree check_fortran
 
 all: $(PROGRAMS:%=$(B)/%) $(PROGRAMS:%=$(B)/host-%)

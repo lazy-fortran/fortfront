@@ -378,6 +378,17 @@ contains
         node(n)%kind = e_implied_do
         exit
       end if
+      if (count > 0 .and. has(with_bracket)) then    ! integer :: i = 1, 3
+        call find_type_end(here, next)
+        if (next > 0) then
+          call new_node(e_typed, here, child)
+          node(child)%behind = next
+          call add_child(n, child)
+          here = next + 1
+          if (token(here)%kind /= k_name .or. .not. is_symbol(here + 1, '=', ' ')) return
+          cycle
+        end if
+      end if
       child = nodes + 1
       call read_expression(here, next)
       if (next == 0) return

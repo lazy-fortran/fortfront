@@ -33,7 +33,7 @@ pins them. A copy of everything before the rewrite is in [fortfront-archive](htt
 
 ## Steps
 
-1. Core and the features of the FortOS kernel, together with step 1 of ffc. Done: tree for all of Fortran 2023, names, types and checks for Core.
+1. Core and the features of the FortOS kernel, together with step 1 of ffc. Done: tree, names and types for all of Fortran 2023, all checks for Core.
 2. Done: the syntax of all Fortran from 1956 to the draft of 2028, with one table for all, and fixed form.
 3. Fortran 2023 by area, in the order of ffc.
 4. Lazy Fortran and the printer.

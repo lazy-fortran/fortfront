@@ -5,7 +5,7 @@
 The front end of the compiler [ffc](https://github.com/lazy-fortran/ffc). It reads Fortran and builds the tree of the program.
 The syntax is that of Fortran 2023, or of the language in the first line, such as `!$fo language(2008)`: 1956, 1958 (Fortran II), 1966, 1977, 1990, 1995, 2003, 2008, 2018, 2028, `core` or `lfortran`.
 The languages before 1990 are read in fixed form, the others with `!$fo language(1995) form(fixed)`.
-Names, types and checks cover [Core](https://github.com/lazy-fortran/standard/blob/main/docs/core.md) so far, everything else is rejected.
+Names and types are determined for all of Fortran 2023. A compiler that knows only [Core](https://github.com/lazy-fortran/standard/blob/main/docs/core.md) has the rest rejected.
 It is written in Core itself, so F1 of [FortOS](https://github.com/lazy-fortran/fortos) translates it as well as gfortran, Flang and LFortran.
 
 [ROADMAP.md](ROADMAP.md) gives the next steps. The first front end with its analysis, tools interface and Lazy Fortran is the tag
@@ -25,9 +25,13 @@ It is written in Core itself, so F1 of [FortOS](https://github.com/lazy-fortran/
 | `messages.f90` | line, reason and text of a mistake |
 | `symbols.f90` | types, names and scopes |
 | `intrinsics.f90` | table of the intrinsic procedures |
-| `expression_types.f90` | names, types and constant values in expressions |
+| `constant_values.f90` | values of constant expressions |
+| `references.f90` | which procedure a name means, and whether the arguments fit |
+| `expression_types.f90` | names and types in expressions |
+| `shared_names.f90` | use, public and private, generic names |
 | `declarations.f90` | specification parts and interfaces |
-| `program_units.f90` | modules, programs, procedures and the checks of statements |
+| `statements.f90` | statements and the names that constructs add |
+| `program_units.f90` | modules, programs and procedures |
 | `comments.f90` | the comments between the tokens, for formatters and other tools. The compiler does not use it |
 | `app/fortran_to_tree.f90`, `app/check_fortran.f90` | programs for the tests: the tree, the first mistake |
 

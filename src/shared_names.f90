@@ -1,0 +1,352 @@
+! Names that several units or procedures share: use, public and private, and generic names, which stand for several procedures.
+module shared_names
+  use fortran_tokens, only: spelling, token, symbol_code, k_name, k_dotted, k_symbol
+  use names, only: enter_text
+  use messages, only: reject, limit, is_limited
+  use tree, only: node
+  use rule_numbers, only: r_module_nature, r_rename, r_use_stmt, r_access_stmt
+  use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
+                     is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
+                     access_private
+  use references, only: procedure_named, operator_name, n_assignment
+  implicit none
+  private
+  public :: open_shared_names, use_module, set_access, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
+
+  integer :: w_private, w_only, w_operator, w_assignment, w_read, w_formatted, w_intrinsic
+  integer :: n_read_formatted, n_read_unformatted, n_write_formatted, n_write_unformatted
+
+contains
+
+  subroutine open_shared_names()                     ! before the tokens are read
+    call enter_text(spelling, 'private', w_private)
+    call enter_text(spelling, 'only', w_only)
+    call enter_text(spelling, 'operator', w_operator)
+    call enter_text(spelling, 'assignment', w_assignment)
+    call enter_text(spelling, 'read', w_read)
+    call enter_text(spelling, 'formatted', w_formatted)
+    call enter_text(spelling, 'intrinsic', w_intrinsic)
+    call enter_text(spelling, 'read(formatted)', n_read_formatted)
+    call enter_text(spelling, 'read(unformatted)', n_read_unformatted)
+    call enter_text(spelling, 'write(formatted)', n_write_formatted)
+    call enter_text(spelling, 'write(unformatted)', n_write_unformatted)
+  end subroutine open_shared_names
+
+  function word_of(n) result(name)                   ! its first token
+    integer, intent(in) :: n
+    integer :: name
+    name = token(node(n)%token)%value
+  end function word_of
+
+  subroutine generic_name(n, name)                   ! of a node for g, operator(+), assignment(=) or read(formatted), or of a name
+    integer, intent(in) :: n
+    integer, intent(out) :: name
+    integer :: t
+    t = node(n)%token
+    name = token(t)%value
+    if (token(t + 1)%kind /= k_symbol .or. token(t + 1)%value /= symbol_code('(', ' ')) then
+      if (token(t)%kind == k_dotted) call operator_name(t, name)
+      if (token(t)%kind == k_symbol .and. token(t)%value == symbol_code('=', ' ')) name = n_assignment
+      if (token(t)%kind == k_symbol .and. token(t)%value /= symbol_code('=', ' ')) call operator_name(t, name)
+      return
+    end if
+    call limit(t, 'operators not supported')
+    if (name == w_operator) then
+      call operator_name(t + 2, name)
+    else if (name == w_assignment) then
+      name = n_assignment
+    else if (name == w_read) then
+      name = n_read_unformatted
+      if (token(t + 2)%value == w_formatted) name = n_read_formatted
+    else
+      name = n_write_unformatted
+      if (token(t + 2)%value == w_formatted) name = n_write_formatted
+    end if
+  end subroutine generic_name
+
+  ! ------ Modules
+
+  subroutine use_module(n, first_use)                ! first_use: the first part of the specification, for all renames of the module
+    integer, intent(in) :: n, first_use
+    integer :: child, module, first, name
+    logical :: is_intrinsic
+    child = node(n)%child
+    is_intrinsic = .false.
+    if (node(child)%kind == r_module_nature) then
+      is_intrinsic = word_of(child) == w_intrinsic
+      child = node(child)%next
+    end if
+    call find_module(word_of(child), is_intrinsic, module)
+    if (module == 0) call reject(node(child)%token, 'module unknown here, it must stand before its use')
+    name = word_of(child)
+    module = symbol(module)%inner
+    first = node(child)%next
+    if (token(node(child)%behind)%value == symbol_code(',', ' ') .and. token(node(child)%behind + 1)%value == w_only .and. &
+        token(node(child)%behind + 2)%value == symbol_code(':', ' ')) then
+      call use_names(module, first)
+    else
+      if (first > 0) call limit(node(first)%token, 'not supported')
+      call use_everything(module, name, first_use, node(n)%token)
+      call use_names(module, first)
+    end if
+  end subroutine use_module
+
+  subroutine find_module(name, is_intrinsic, s)      ! 0: unknown
+    integer, intent(in) :: name
+    logical, intent(in) :: is_intrinsic
+    integer, intent(out) :: s
+    integer :: e
+    e = 0
+    if (.not. is_intrinsic) e = find_in(global_scope, name)
+    if (e == 0) e = find_in(1, name)
+    s = 0
+    if (e > 0) s = entry(e)%symbol
+    if (s > 0) then
+      if (symbol(s)%kind /= s_module) s = 0
+    end if
+  end subroutine find_module
+
+  subroutine use_names(module, first)                ! a, b => c
+    integer, intent(in) :: module, first
+    integer :: n, local, original, name, e
+    n = first
+    do while (n > 0)
+      local = n
+      original = n
+      if (node(n)%kind == r_rename) then
+        local = node(n)%child
+        original = node(local)%next
+      end if
+      call generic_name(original, name)
+      e = find_in(module, name)
+      if (e == 0) call reject(node(n)%token, 'not in this module')
+      if (entry(e)%access == access_private) call reject(node(n)%token, 'private in this module')
+      call generic_name(local, name)
+      call enter_used(name, entry(e)%symbol, node(local)%token)
+      n = node(n)%next
+    end do
+  end subroutine use_names
+
+  subroutine use_everything(module, module_name, first_use, t)
+    integer, intent(in) :: module, module_name, first_use, t
+    integer :: e
+    e = scope(module)%first
+    do while (e /= 0)
+      if (entry(e)%access /= access_private) then
+        if (.not. is_renamed_somewhere(entry(e)%name, module_name, first_use)) call enter_used(entry(e)%name, entry(e)%symbol, t)
+      end if
+      e = entry(e)%next
+    end do
+  end subroutine use_everything
+
+  function is_renamed_somewhere(name, module_name, first_use) result(answer)
+    integer, intent(in) :: name, module_name, first_use
+    logical :: answer
+    integer :: n, child
+    answer = .false.
+    n = first_use
+    do while (n > 0 .and. .not. answer)
+      if (node(n)%kind /= r_use_stmt) return
+      child = node(n)%child
+      if (node(child)%kind == r_module_nature) child = node(child)%next
+      if (word_of(child) == module_name) answer = is_renamed(name, node(child)%next)
+      n = node(n)%next
+    end do
+  end function is_renamed_somewhere
+
+  function is_renamed(name, renames) result(answer)
+    integer, intent(in) :: name, renames
+    logical :: answer
+    integer :: n, original
+    answer = .false.
+    n = renames
+    do while (n > 0 .and. .not. answer)
+      if (node(n)%kind == r_rename) then
+        original = node(node(n)%child)%next
+        answer = word_of(original) == name .and. token(node(original)%token)%kind == k_name
+      end if
+      n = node(n)%next
+    end do
+  end function is_renamed
+
+  ! The same thing can come through several modules, and generic names are joined
+  subroutine enter_used(name, s, t)
+    integer, intent(in) :: name, s, t
+    integer :: e, old, generic
+    e = find_in(current_scope, name)
+    if (e == 0) then
+      call enter_alias(name, s, t)
+      e = find_in(current_scope, name)
+      entry(e)%is_used = .true.
+      return
+    end if
+    old = entry(e)%symbol
+    if (old == s) return
+    if (is_limited) call reject(t, 'declared twice')
+    if (symbol(old)%kind == s_generic .and. symbol(s)%kind == s_generic) then
+      call own_generic(e, t, generic)
+      call add_specific(generic, name, current_scope, s)
+      if (symbol(generic)%result == 0) symbol(generic)%result = symbol(s)%result
+    else if (symbol(old)%kind == s_type .and. symbol(s)%kind == s_generic) then
+      if (symbol(old)%generic == 0) symbol(old)%generic = s
+    else if (symbol(old)%kind == s_generic .and. symbol(s)%kind == s_type) then
+      if (symbol(s)%generic == 0) then
+        symbol(s)%generic = old
+      else
+        call add_specific(symbol(s)%generic, name, current_scope, old)
+      end if
+      entry(e)%symbol = s
+    else if (symbol(old)%kind == s_generic .and. procedure_named(symbol(old)%scope, name) == s) then
+      return                                         ! the procedure that the generic name has itself
+    else if (symbol(s)%kind == s_generic .and. procedure_named(symbol(s)%scope, name) == old) then
+      entry(e)%symbol = s
+    else
+      entry(e)%is_ambiguous = .true.
+    end if
+  end subroutine enter_used
+
+  subroutine set_access(specification)               ! of all names of a module, when they are known
+    integer, intent(in) :: specification
+    integer :: n, id, usual, access, e, name
+    usual = access_public
+    n = 0
+    if (specification > 0) n = node(specification)%child
+    do while (n > 0)
+      if (node(n)%kind == r_access_stmt) then
+        access = access_public
+        if (word_of(n) == w_private) access = access_private
+        id = node(node(n)%child)%next
+        if (id == 0) usual = access
+        do while (id > 0)
+          call generic_name(id, name)
+          e = find_in(current_scope, name)
+          if (e == 0) then
+            if (name == word_of(id) .and. (is_limited .or. .not. is_module(name))) call enter_undeclared(id)
+            e = find_in(current_scope, name)
+            if (e > 0) entry(e)%access = access
+          else
+            entry(e)%access = access
+          end if
+          id = node(id)%next
+        end do
+      end if
+      n = node(n)%next
+    end do
+    e = scope(current_scope)%first
+    do while (e /= 0)
+      if (entry(e)%access == access_usual) entry(e)%access = usual
+      e = entry(e)%next
+    end do
+  end subroutine set_access
+
+  subroutine enter_undeclared(n)                     ! public :: x, for a variable that nothing else declares
+    integer, intent(in) :: n
+    integer :: s, type
+    type = usual_type(current_scope, word_of(n))
+    if (type == 0) call reject(node(n)%token, 'not declared')
+    call enter(word_of(n), s_variable, node(n)%token, s)
+    symbol(s)%type = type
+  end subroutine enter_undeclared
+
+  function is_module(name) result(answer)            ! private :: m, for all that comes from it
+    integer, intent(in) :: name
+    logical :: answer
+    integer :: e
+    e = find_in(global_scope, name)
+    if (e == 0) e = find_in(1, name)
+    answer = .false.
+    if (e > 0) answer = symbol(entry(e)%symbol)%kind == s_module
+  end function is_module
+
+  subroutine set_entry_access(name, n)               ! n: node for public, private or protected
+    integer, intent(in) :: name, n
+    integer :: e
+    e = find_in(current_scope, name)
+    entry(e)%access = access_public
+    if (word_of(n) == w_private) entry(e)%access = access_private
+  end subroutine set_entry_access
+
+  ! ------ Generic names
+
+  ! A generic name in the current scope, new or with what is known already under this name: other procedures, a procedure or a type
+  subroutine enter_generic(name, t, s)
+    integer, intent(in) :: name, t
+    integer, intent(out) :: s
+    integer :: e, old, outside
+    e = find_in(current_scope, name)
+    if (e == 0) then
+      outside = find(name)
+      call enter(name, s_generic, t, s)
+      if (outside == 0) return
+      if (symbol(outside)%kind == s_generic) then
+        call add_specific(s, name, current_scope, outside)
+        symbol(s)%result = symbol(outside)%result
+      end if
+      return
+    end if
+    old = entry(e)%symbol
+    if (symbol(old)%kind == s_generic) then
+      call own_generic(e, t, s)
+    else if (symbol(old)%kind == s_type) then
+      s = symbol(old)%generic
+      if (s > 0) return
+      call enter_at(current_scope, 0, s_generic, t, s)
+      symbol(s)%name = name
+      symbol(old)%generic = s
+    else if (is_procedure_kind(old)) then
+      call enter_at(current_scope, 0, s_generic, t, s)
+      symbol(s)%name = name
+      symbol(s)%result = old
+      entry(e)%symbol = s
+    else
+      call reject(t, 'declared twice')
+    end if
+  end subroutine enter_generic
+
+  subroutine own_generic(e, t, s)                    ! that of another scope stays as it is
+    integer, intent(in) :: e, t
+    integer, intent(out) :: s
+    integer :: old
+    old = entry(e)%symbol
+    s = old
+    if (symbol(old)%scope == current_scope) return
+    call enter_at(current_scope, 0, s_generic, t, s)
+    symbol(s)%name = entry(e)%name
+    symbol(s)%result = symbol(old)%result
+    call add_specific(s, entry(e)%name, current_scope, old)
+    entry(e)%symbol = s
+  end subroutine own_generic
+
+  ! A procedure in the current scope. Its name can be known as a dummy argument, a generic name or module procedure of an interface
+  subroutine enter_procedure(name, kind, t, s)
+    integer, intent(in) :: name, kind, t
+    integer, intent(out) :: s
+    integer :: e, old
+    e = find_in(current_scope, name)
+    if (e == 0) then
+      call enter(name, kind, t, s)
+      return
+    end if
+    old = entry(e)%symbol
+    if (is_limited .or. entry(e)%is_used .and. symbol(old)%kind /= s_generic) call reject(t, 'declared twice')
+    if (symbol(old)%kind == s_generic) then
+      if (symbol(old)%result > 0) then
+        if (symbol(symbol(old)%result)%scope == current_scope .and. .not. symbol(symbol(old)%result)%is_module_procedure) &
+          call reject(t, 'declared twice')
+      end if
+      call own_generic(e, t, old)
+      call enter_at(current_scope, 0, kind, t, s)
+      symbol(s)%name = name
+      symbol(old)%result = s
+    else if (symbol(old)%is_module_procedure .or. (symbol(old)%kind == s_variable .and. symbol(old)%type == 0 .and. &
+             .not. symbol(old)%is_procedure)) then
+      s = old
+      symbol(s)%kind = kind
+      symbol(s)%token = t
+      symbol(s)%is_module_procedure = .false.
+    else
+      call reject(t, 'declared twice')
+    end if
+  end subroutine enter_procedure
+
+end module shared_names

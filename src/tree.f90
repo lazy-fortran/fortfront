@@ -6,7 +6,7 @@ module tree
   public :: syntax_node, node, nodes, open_tree, new_node, set_end
   public :: e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, e_named, e_constructor, e_typed, &
             e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses
-  public :: e_element, e_part, e_substring, e_call, e_intrinsic
+  public :: e_element, e_part, e_substring, e_call, e_intrinsic, e_structure
 
   ! Kinds beyond the rules
   integer, parameter :: e_name = 3001                ! also any other single token
@@ -30,6 +30,7 @@ module tree
   integer, parameter :: e_substring = 3020
   integer, parameter :: e_call = 3021                ! symbol = the procedure
   integer, parameter :: e_intrinsic = 3022           ! symbol = its number
+  integer, parameter :: e_structure = 3023           ! a value of a derived type: its name, then the components
 
   type :: syntax_node
     integer :: kind

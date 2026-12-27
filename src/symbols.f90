@@ -2,56 +2,105 @@
 module symbols
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, tokens
-  use messages, only: reject
+  use messages, only: reject, is_limited
   implicit none
   private
-  public :: type_record, get_type, types, t_integer, t_int64, t_logical, t_character
-  public :: b_integer, b_real, b_complex, b_logical, b_character, b_derived, l_assumed, l_unknown
-  public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, leave_scope, resume_scope, current_scope
-  public :: enter, enter_alias, find, find_in, scope_record, scope, entry_record, entry
-  public :: s_variable, s_constant, s_type, s_component, s_subroutine, s_function, s_module, s_intrinsic, s_program
+  public :: type_record, get_type, get_class, change_length, make_real, make_class, types, t_integer, t_int64, t_logical, &
+    t_character, t_real, t_double, t_complex
+  public :: t_typeless, t_nothing, t_procedure
+  public :: b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure
+  public :: l_assumed, l_unknown, l_deferred
+  public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
+  public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_outward, scope_record, scope, unit_scope, global_scope, &
+    entry_record, entry
+  public :: s_variable, s_constant, s_type, s_component, s_subroutine, s_function, s_module, s_intrinsic, s_program, s_generic, &
+            s_binding, s_group, s_parameter
   public :: access_usual, access_public, access_private, intent_none, intent_in, intent_out, intent_inout
+  public :: a_explicit, a_assumed, a_deferred, a_assumed_size, a_implied, any_rank
+  public :: specific_record, specific, add_specific
+  public :: is_procedure_kind, set_usual_types, usual_type
 
   ! ------ Types
   integer, parameter :: b_integer = 1, b_real = 2, b_complex = 3, b_logical = 4, b_character = 5, b_derived = 6
+  integer, parameter :: b_any = 7                    ! class(*) and type(*)
+  integer, parameter :: b_typeless = 8               ! z'ff'
+  integer, parameter :: b_nothing = 9                ! null()
+  integer, parameter :: b_procedure = 10             ! the name of a procedure as an argument or target
   integer, parameter :: l_assumed = -1               ! character(len=*)
   integer, parameter :: l_unknown = -2               ! only known when the program runs
+  integer, parameter :: l_deferred = -3              ! character(len=:)
   type :: type_record
     integer :: base
-    integer :: kind                                  ! the kind type parameter
+    integer :: kind                                  ! the kind type parameter. 0: depends on a parameter of a derived type
     integer :: length                                ! of texts
     integer :: symbol                                ! of a derived type
+    logical :: is_class                              ! class(...), of this type or an extension of it
+    integer :: next                                  ! with the same hash
   end type type_record
-  integer, parameter :: type_limit = 4000
+  integer, parameter :: type_limit = 20000
   type(type_record) :: types(type_limit)
   integer :: type_count
+  integer, parameter :: hash_size = 4099
+  integer :: type_hash(hash_size)
   integer, parameter :: t_integer = 1, t_int64 = 2, t_logical = 3
   integer, parameter :: t_character = 4              ! one character
+  integer, parameter :: t_real = 5, t_double = 6, t_complex = 7, t_typeless = 8, t_nothing = 9, t_procedure = 10
 
   ! ------ Names
   integer, parameter :: s_variable = 1, s_constant = 2, s_type = 3, s_component = 4, s_subroutine = 5, s_function = 6, &
                         s_module = 7, s_intrinsic = 8, s_program = 9
-  integer, parameter :: access_usual = 0, access_public = 1, access_private = 2     ! access_usual: as the module says
+  integer, parameter :: s_generic = 10               ! has a list of specific procedures
+  integer, parameter :: s_binding = 11               ! a procedure of a type
+  integer, parameter :: s_group = 12                 ! of namelist
+  integer, parameter :: s_parameter = 13             ! of a derived type
+  integer, parameter :: access_usual = 0, access_public = 1, access_private = 2
   integer, parameter :: intent_none = 0, intent_in = 1, intent_out = 2, intent_inout = 3
+  integer, parameter :: a_explicit = 0, a_assumed = 1, a_deferred = 2, a_assumed_size = 3, a_implied = 4
+  integer, parameter :: any_rank = -1                ! a(..)
   type :: symbol_record
-    integer :: name
-    integer :: kind
-    integer :: token                                 ! of its declaration, 0: part of the language
+    integer :: name, kind
+    integer :: token                                 ! where it was declared, 0: known to the compiler
     integer :: type, rank                            ! for functions: of the result
     integer :: scope                                 ! where it was declared
     integer :: inner                                 ! scope of a module, procedure or derived type, 0: none
     integer :: argument                              ! number of a dummy argument, 0: none
     integer :: arguments                             ! of a procedure, -1: not known
-    integer :: result                                ! variable of a function
+    integer :: result                                ! variable of a function. Of a generic name: the procedure with the same name
     integer :: intent
     integer :: start                                 ! node of the initial value, 0: none
     integer(int64) :: value                          ! of a scalar constant that is no text, or the number of an intrinsic procedure
     integer(int64) :: lower, elements                ! of an array with constant bounds
     integer(int64) :: place                          ! for the use of the compiler
     logical :: is_allocatable, is_recursive, is_external, is_saved
+    logical :: is_pointer, is_target, is_optional, is_value, is_elemental, is_pure, is_protected, is_contiguous
+    logical :: is_sequence                           ! a type that is the same as another one with the same name and parts
+    logical :: is_abstract                           ! type or interface
+    logical :: is_module_procedure                   ! module subroutine s in an interface: its text can follow in a submodule
+    logical :: is_procedure                          ! a component or variable that points to a procedure
+    logical :: is_deferred, has_no_pass              ! of a binding, the second one also of a component
+    logical :: is_undeclared                         ! a dummy argument without a type of its own, perhaps a procedure
+    logical :: is_known                              ! value has the constant
+    logical :: is_fixed                              ! a variable that cannot be changed: index of a loop, name for an expression
+    integer :: shape                                 ! how the bounds of an array are given
+    integer :: corank
+    integer :: pass                                  ! name of the argument that gets the object, 0: the first
+    integer :: target                                ! name of the interface or of the procedure of a binding, 0: none
+    integer :: parent                                ! symbol of the type that is extended, 0: none
+    integer :: generic                               ! symbol of a generic name that is also the name of this type, 0: none
+    integer :: first_specific, last_specific         ! of a generic name
   end type symbol_record
   type(symbol_record), allocatable :: symbol(:)
   integer :: symbols_used
+
+  ! The procedures of a generic name. They can stand behind it in the text and are looked for when the name is used
+  type :: specific_record
+    integer :: name
+    integer :: scope                                 ! where the name is looked for
+    integer :: symbol                                ! 0: not looked for yet
+    integer :: next
+  end type specific_record
+  type(specific_record), allocatable :: specific(:)
+  integer :: specifics
 
   ! An entry makes a symbol known in a scope under a name. The entries of a name that can be seen stand behind each other, the
   ! innermost first. So a name is found at once, and nothing is searched when a scope is left.
@@ -60,6 +109,8 @@ module symbols
     integer :: next                                  ! in the same scope
     integer :: hidden                                ! by it
     integer :: access
+    logical :: is_used                               ! from a module
+    logical :: is_ambiguous                          ! different things with this name from two modules
   end type entry_record
   type(entry_record), allocatable :: entry(:)
   integer :: entries
@@ -69,19 +120,28 @@ module symbols
     integer :: first, last
     integer :: outer
     integer :: owner                                 ! symbol
+    logical :: is_block                              ! within the statements of the owner
+    integer :: usual_type(26)                        ! of names that are not declared, by the first letter. 0: none
+    logical :: needs_external                        ! procedures have to be declared
   end type scope_record
   type(scope_record), allocatable :: scope(:)
   integer :: scopes, current_scope
+  integer :: global_scope                            ! of modules and external procedures
 
 contains
 
-  subroutine open_symbols()                          ! after the tokens have been read, which limit all numbers here
+  subroutine open_symbols()                          ! after the tokens have been read
     integer :: i, t
-    allocate (symbol(tokens/2 + 1000), entry(tokens + 1000), scope(tokens/4 + 1000), seen(spelling%count + 1000))
+    allocate (symbol(tokens/4 + 1000), entry(tokens/2 + 1000), scope(tokens/50 + 100), seen(2*spelling%count + 1000))
+    allocate (specific(200))
     do i = 1, size(seen)
       seen(i) = 0
     end do
+    do i = 1, hash_size
+      type_hash(i) = 0
+    end do
     symbols_used = 0
+    specifics = 0
     entries = 0
     scopes = 0
     current_scope = 0
@@ -90,17 +150,59 @@ contains
     call get_type(b_integer, 8, 0, 0, t)
     call get_type(b_logical, 4, 0, 0, t)
     call get_type(b_character, 1, 1, 0, t)
+    call get_type(b_real, 4, 0, 0, t)
+    call get_type(b_real, 8, 0, 0, t)
+    call get_type(b_complex, 4, 0, 0, t)
+    call get_type(b_typeless, 0, 0, 0, t)
+    call get_type(b_nothing, 0, 0, 0, t)
+    call get_type(b_procedure, 0, 0, 0, t)
   end subroutine open_symbols
 
   subroutine get_type(base, kind, length, derived, t)            ! a type is stored once
     integer, intent(in) :: base, kind, length, derived
     integer, intent(out) :: t
-    integer :: i
-    do i = 1, type_count
-      if (types(i)%base == base .and. types(i)%kind == kind .and. types(i)%length == length .and. types(i)%symbol == derived) then
-        t = i
-        return
-      end if
+    call find_record(base, kind, length, derived, .false., t)
+  end subroutine get_type
+
+  subroutine get_class(base, derived, t)
+    integer, intent(in) :: base, derived
+    integer, intent(out) :: t
+    call find_record(base, 0, 0, derived, .true., t)
+  end subroutine get_class
+
+  subroutine change_length(t, length)                ! from a text to one of another length
+    integer, intent(inout) :: t
+    integer, intent(in) :: length
+    integer :: kind
+    kind = types(t)%kind
+    call find_record(b_character, kind, length, 0, .false., t)
+  end subroutine change_length
+
+  subroutine make_real(t)                            ! from a complex number to its parts
+    integer, intent(inout) :: t
+    integer :: kind
+    kind = types(t)%kind
+    call find_record(b_real, kind, 0, 0, .false., t)
+  end subroutine make_real
+
+  subroutine make_class(t)                           ! from type(a) to class(a)
+    integer, intent(inout) :: t
+    integer :: derived
+    derived = types(t)%symbol
+    call find_record(b_derived, 0, 0, derived, .true., t)
+  end subroutine make_class
+
+  subroutine find_record(base, kind, length, derived, is_class, t)
+    integer, intent(in) :: base, kind, length, derived
+    logical, intent(in) :: is_class
+    integer, intent(out) :: t
+    integer :: place
+    place = mod(base + 11*kind + 211*abs(length) + 17*derived, hash_size) + 1
+    t = type_hash(place)
+    do while (t > 0)
+      if (types(t)%base == base .and. types(t)%kind == kind .and. types(t)%length == length .and. types(t)%symbol == derived &
+          .and. (types(t)%is_class .eqv. is_class)) return
+      t = types(t)%next
     end do
     if (type_count == type_limit) call reject(tokens, 'too many types')
     type_count = type_count + 1
@@ -109,20 +211,78 @@ contains
     types(t)%kind = kind
     types(t)%length = length
     types(t)%symbol = derived
-  end subroutine get_type
+    types(t)%is_class = is_class
+    types(t)%next = type_hash(place)
+    type_hash(place) = t
+  end subroutine find_record
 
   ! ------ Scopes
 
   subroutine open_scope(owner)
     integer, intent(in) :: owner
+    call add_scope(owner)
+    if (owner > 0) symbol(owner)%inner = scopes
+  end subroutine open_scope
+
+  subroutine open_block()                            ! names that are only known in some statements
+    integer :: owner
+    owner = scope(current_scope)%owner
+    call add_scope(owner)
+    scope(scopes)%is_block = .true.
+  end subroutine open_block
+
+  subroutine add_scope(owner)
+    integer, intent(in) :: owner
+    type(scope_record), allocatable :: larger(:)
+    integer :: i
+    if (scopes == size(scope)) then
+      allocate (larger(2*scopes))
+      do i = 1, scopes
+        larger(i) = scope(i)
+      end do
+      call move_alloc(larger, scope)
+    end if
     scopes = scopes + 1
+    if (current_scope > 0) then
+      scope(scopes) = scope(current_scope)           ! with the types of names that are not declared
+    else
+      call set_usual_types(scopes)
+    end if
     scope(scopes)%first = 0
     scope(scopes)%last = 0
     scope(scopes)%outer = current_scope
     scope(scopes)%owner = owner
+    scope(scopes)%is_block = .false.
     current_scope = scopes
-    if (owner > 0) symbol(owner)%inner = scopes
-  end subroutine open_scope
+  end subroutine add_scope
+
+  subroutine set_usual_types(s)                      ! integer for i to n, real for the others
+    integer, intent(in) :: s
+    integer :: i
+    do i = 1, 26
+      scope(s)%usual_type(i) = t_real
+      if (i >= 9 .and. i <= 14) scope(s)%usual_type(i) = t_integer
+      if (is_limited) scope(s)%usual_type(i) = 0
+    end do
+    scope(s)%needs_external = is_limited
+  end subroutine set_usual_types
+
+  function usual_type(place, name) result(type)      ! of a name without a declaration, 0: none
+    integer, intent(in) :: place, name
+    integer :: type, letter
+    type = 0
+    letter = ichar(spelling%text%c(spelling%first(name))) - ichar('a') + 1
+    if (letter >= 1 .and. letter <= 26) type = scope(place)%usual_type(letter)
+  end function usual_type
+
+  function unit_scope(s) result(r)                   ! of the program, module or procedure around it
+    integer, intent(in) :: s
+    integer :: r
+    r = s
+    do while (scope(r)%is_block)
+      r = scope(r)%outer
+    end do
+  end function unit_scope
 
   subroutine leave_scope()
     integer :: e
@@ -149,6 +309,13 @@ contains
   subroutine enter(name, kind, t, s)                 ! a new symbol in the current scope, declared at token t
     integer, intent(in) :: name, kind, t
     integer, intent(out) :: s
+    call enter_at(current_scope, name, kind, t, s)
+  end subroutine enter
+
+  subroutine enter_at(place, name, kind, t, s)       ! name = 0: a symbol without a name
+    integer, intent(in) :: place, name, kind, t
+    integer, intent(out) :: s
+    if (symbols_used == size(symbol)) call add_room()
     symbols_used = symbols_used + 1
     s = symbols_used
     symbol(s)%name = name
@@ -156,7 +323,7 @@ contains
     symbol(s)%token = t
     symbol(s)%type = 0
     symbol(s)%rank = 0
-    symbol(s)%scope = current_scope
+    symbol(s)%scope = place
     symbol(s)%inner = 0
     symbol(s)%argument = 0
     symbol(s)%arguments = -1
@@ -171,40 +338,136 @@ contains
     symbol(s)%is_recursive = .false.
     symbol(s)%is_external = .false.
     symbol(s)%is_saved = .false.
-    call enter_alias(name, s, t)
-  end subroutine enter
+    symbol(s)%is_pointer = .false.
+    symbol(s)%is_target = .false.
+    symbol(s)%is_optional = .false.
+    symbol(s)%is_value = .false.
+    symbol(s)%is_elemental = .false.
+    symbol(s)%is_pure = .false.
+    symbol(s)%is_protected = .false.
+    symbol(s)%is_contiguous = .false.
+    symbol(s)%is_abstract = .false.
+    symbol(s)%is_sequence = .false.
+    symbol(s)%is_module_procedure = .false.
+    symbol(s)%is_procedure = .false.
+    symbol(s)%is_deferred = .false.
+    symbol(s)%has_no_pass = .false.
+    symbol(s)%is_undeclared = .false.
+    symbol(s)%is_known = .false.
+    symbol(s)%is_fixed = .false.
+    symbol(s)%shape = a_explicit
+    symbol(s)%corank = 0
+    symbol(s)%pass = 0
+    symbol(s)%target = 0
+    symbol(s)%parent = 0
+    symbol(s)%generic = 0
+    symbol(s)%first_specific = 0
+    symbol(s)%last_specific = 0
+    if (name > 0) call enter_name_at(place, name, s, t)
+  end subroutine enter_at
+
+  subroutine add_room()
+    type(symbol_record), allocatable :: larger(:)
+    integer :: i
+    allocate (larger(2*symbols_used))
+    do i = 1, symbols_used
+      larger(i) = symbol(i)
+    end do
+    call move_alloc(larger, symbol)
+  end subroutine add_room
 
   subroutine enter_alias(name, s, t)
     integer, intent(in) :: name, s, t
-    if (find_in(current_scope, name) > 0) call reject(t, 'declared twice')
+    call enter_name_at(current_scope, name, s, t)
+  end subroutine enter_alias
+
+  subroutine enter_name_at(place, name, s, t)        ! place: the current scope, or one around it if the name is not known yet
+    integer, intent(in) :: place, name, s, t
+    type(entry_record), allocatable :: larger(:)
+    integer, allocatable :: more(:)
+    integer :: i
+    if (name > size(seen)) then
+      allocate (more(2*name))
+      do i = 1, size(more)
+        more(i) = 0
+        if (i <= size(seen)) more(i) = seen(i)
+      end do
+      call move_alloc(more, seen)
+    end if
+    if (find_in(place, name) > 0) call reject(t, 'declared twice')
+    if (entries == size(entry)) then
+      allocate (larger(2*entries))
+      do i = 1, entries
+        larger(i) = entry(i)
+      end do
+      call move_alloc(larger, entry)
+    end if
     entries = entries + 1
     entry(entries)%name = name
     entry(entries)%symbol = s
-    entry(entries)%scope = current_scope
+    entry(entries)%scope = place
     entry(entries)%next = 0
     entry(entries)%hidden = seen(name)
     entry(entries)%access = access_usual
+    entry(entries)%is_used = .false.
+    entry(entries)%is_ambiguous = .false.
     seen(name) = entries
-    if (scope(current_scope)%first == 0) then
-      scope(current_scope)%first = entries
+    if (scope(place)%first == 0) then
+      scope(place)%first = entries
     else
-      entry(scope(current_scope)%last)%next = entries
+      entry(scope(place)%last)%next = entries
     end if
-    scope(current_scope)%last = entries
-  end subroutine enter_alias
+    scope(place)%last = entries
+  end subroutine enter_name_at
 
   function find(name) result(s)                      ! 0: unknown
     integer, intent(in) :: name
-    integer :: s
+    integer :: s, e
     s = 0
-    if (seen(name) > 0) s = entry(seen(name))%symbol
+    if (name > size(seen)) return
+    e = seen(name)
+    do while (e > 0)
+      s = entry(e)%symbol
+      if (.not. is_part_of_type(s)) return           ! these are only found behind %
+      e = entry(e)%hidden
+      s = 0
+    end do
   end function find
+
+  function find_behind(name, before) result(s)       ! what the name means around the scope of the symbol before. 0: nothing
+    integer, intent(in) :: name, before
+    integer :: s, e
+    logical :: is_behind
+    s = 0
+    is_behind = .false.
+    e = 0
+    if (name <= size(seen)) e = seen(name)
+    do while (e > 0)
+      if (is_behind .and. .not. is_part_of_type(entry(e)%symbol)) then
+        s = entry(e)%symbol
+        return
+      end if
+      if (entry(e)%symbol == before) is_behind = .true.
+      e = entry(e)%hidden
+    end do
+  end function find_behind
+
+  function is_part_of_type(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: owner
+    answer = symbol(s)%kind == s_component .or. symbol(s)%kind == s_binding
+    if (symbol(s)%kind /= s_generic) return
+    owner = scope(symbol(s)%scope)%owner
+    if (owner > 0) answer = symbol(owner)%kind == s_type
+  end function is_part_of_type
 
   function find_in(place, name) result(e)            ! the entry in one scope, 0: none
     integer, intent(in) :: place, name
     integer :: e
     e = 0
     if (place == current_scope) then
+      if (name > size(seen)) return
       if (seen(name) > 0) e = seen(name)
       if (e == 0) return
       if (entry(e)%scope /= place) e = 0
@@ -216,5 +479,52 @@ contains
       e = entry(e)%next
     end do
   end function find_in
+
+  function find_outward(place, name) result(s)       ! the symbol that a scope or one around it has under a name, 0: none
+    integer, intent(in) :: place, name
+    integer :: s, p, e
+    s = 0
+    p = place
+    do while (p > 0)
+      e = find_in(p, name)
+      if (e > 0) then
+        s = entry(e)%symbol
+        return
+      end if
+      p = scope(p)%outer
+    end do
+  end function find_outward
+
+  ! ------ Generic names
+
+  subroutine add_specific(generic, name, place, s)   ! s = 0: look for the name in the scope when it is needed
+    integer, intent(in) :: generic, name, place, s
+    type(specific_record), allocatable :: larger(:)
+    integer :: i
+    if (specifics == size(specific)) then
+      allocate (larger(2*specifics))
+      do i = 1, specifics
+        larger(i) = specific(i)
+      end do
+      call move_alloc(larger, specific)
+    end if
+    specifics = specifics + 1
+    specific(specifics)%name = name
+    specific(specifics)%scope = place
+    specific(specifics)%symbol = s
+    specific(specifics)%next = 0
+    if (symbol(generic)%first_specific == 0) then
+      symbol(generic)%first_specific = specifics
+    else
+      specific(symbol(generic)%last_specific)%next = specifics
+    end if
+    symbol(generic)%last_specific = specifics
+  end subroutine add_specific
+
+  function is_procedure_kind(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    answer = symbol(s)%kind == s_function .or. symbol(s)%kind == s_subroutine
+  end function is_procedure_kind
 
 end module symbols
