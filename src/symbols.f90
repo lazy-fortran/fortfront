@@ -493,7 +493,7 @@ contains
       s = 0
     end do
     if (has_lost_names .and. s > 0) then             ! the declaration hid an intrinsic procedure
-      if (symbol(s)%kind == s_intrinsic .and. is_lost(name)) s = 0
+      if (symbol(s)%kind == s_intrinsic .and. entry(e)%scope == 1 .and. is_lost(name)) s = 0
     end if
   end function find
 
