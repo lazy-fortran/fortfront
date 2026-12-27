@@ -1,6 +1,8 @@
-# Builds the front end with F1 of FortOS and with gfortran, and tests it. FortOS stands beside FortFront or is given.
-FORTOS := ../fortos
-CHAIN := $(FORTOS)/build/x86_64
+# Builds the front end with F1 and with gfortran, and tests it. ffc, which has F1, stands beside FortFront or is given.
+FFC := ../ffc
+F1 := $(FFC)/build/compiler/f1
+FORTSEED := $(FFC)/build/fortseed-$(shell sed -n 's/^FORTSEED_COMMIT := //p' $(FFC)/Makefile)
+CHAIN := $(FORTSEED)/build/x86_64
 RUN := $(CHAIN)/starter
 B := build/front_end
 PROGRAM_FOLDERS :=
@@ -31,22 +33,28 @@ syntax-rules:
 	$(B)/bin/write_syntax_rules languages > $(B)/languages.new
 	mv $(B)/languages.new src/languages.f90
 
-# By the chain
-$(PROGRAMS:%=$(B)/%): $(B)/%: $(B)/%.f90
-	$(RUN) $(CHAIN)/f1 < $< > $@.a2
-	cat $@.a2 $(FORTOS)/chain/runtime.a2 | $(RUN) $(CHAIN)/a2 > $@
+# By F1, which ffc builds from the seed
+$(F1) $(FORTSEED)/tests/bytes.f90 &: $(FFC)/Makefile $(FFC)/chain/f1.f90
+	+$(MAKE) -C $(FFC) build/compiler/f1
+$(PROGRAMS:%=$(B)/%): $(B)/%: $(B)/%.f90 $(F1)
+	$(RUN) $(F1) < $< > $@.a2
+	cat $@.a2 $(FFC)/chain/f1_runtime.a2 $(FORTSEED)/runtime.a2 | $(RUN) $(CHAIN)/a2 > $@
 
 # By gfortran, with all checks
-$(PROGRAMS:%=$(B)/host-%): $(B)/host-%: $(B)/%.f90 $(FORTOS)/tests/host/bytes.f90
+$(PROGRAMS:%=$(B)/host-%): $(B)/host-%: $(B)/%.f90 $(FORTSEED)/tests/bytes.f90
 	@mkdir -p $@-files
 	gfortran -std=f2018 -Wall -Werror -O1 -g -fcheck=all -fsanitize=undefined -fno-sanitize-recover -J $@-files -o $@ $^
 
-test: test-compilers test-front-end test-module-interfaces
-test-compilers: all
-	sh test/compilers.sh $(B)
-test-front-end: all
-	python3 test/front_end.py $(B) $(CHAIN) $(PROGRAM_FOLDERS)
-test-module-interfaces: all
-	python3 test/module_interfaces.py $(B) $(CHAIN)
+# In Fortran, with fpm and fortstd
+test-programs:
+	cd test && fpm install --prefix ../$(B)
 
-.PHONY: all syntax-rules test test-compilers test-front-end test-module-interfaces
+test: test-compilers test-front-end test-module-interfaces
+test-compilers: all test-programs
+	$(B)/bin/test_compilers $(B)
+test-front-end: all test-programs
+	$(B)/bin/test_front_end test $(B) $(CHAIN) $(PROGRAM_FOLDERS)
+test-module-interfaces: all test-programs
+	$(B)/bin/test_module_interfaces test $(B) $(CHAIN)
+
+.PHONY: all syntax-rules test-programs test test-compilers test-front-end test-module-interfaces

@@ -1,0 +1,7 @@
+name = "compiler-tests"
+version = "0.1.0"
+license = "MIT"
+description = "Tests of FortFront, and what the tests of ffc share with them"
+
+[dependencies]
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "62f74258da64b7c17fbda6e20c462134e2a74361" }
