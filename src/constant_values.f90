@@ -8,7 +8,7 @@ module constant_values
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different
-  use symbols, only: symbol, types, b_integer, b_complex, b_logical, s_constant, s_variable, s_parameter, s_function, &
+  use symbols, only: symbol, types, b_integer, b_complex, b_logical, b_typeless, s_constant, s_variable, s_parameter, s_function, &
                      s_subroutine, a_explicit, b_unknown, s_unknown
   use intrinsics, only: intrinsic, c_inquiry, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, i_int, i_ichar, i_len, &
                         i_size, i_kind, i_selected_int, i_selected_real, i_bit_size, i_huge, i_not, i_shiftl, i_shiftr, &
@@ -104,6 +104,11 @@ contains
     value = 0
     is_known = .false.
     base = types(node(n)%type)%base
+    if (base == b_typeless .and. node(n)%kind == e_literal) then
+      call get_bits(node(n)%token, value)
+      is_known = .true.
+      return
+    end if
     if (base /= b_integer .and. base /= b_logical) return
     select case (node(n)%kind)
     case (e_literal)
@@ -125,8 +130,49 @@ contains
       call find_element_value(n, value, is_known)
     case (e_intrinsic)
       call find_intrinsic_value(intrinsic(node(n)%symbol)%rule, node(node(n)%child)%next, value, is_known)
+      if (is_known) call shorten(n, value)
     end select
   end subroutine find_value
+
+  subroutine shorten(n, value)                       ! int(z'ff', int8) = -1
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: value
+    integer :: a, unused
+    a = node(node(n)%child)%next
+    if (a == 0) return
+    if (types(node(a)%type)%base /= b_typeless) return
+    unused = 64 - 8*types(node(n)%type)%kind
+    if (unused <= 0) return
+    value = ishft(value, unused)
+    if (value < 0) then
+      value = -1 - ishft(-1 - value, -unused)
+    else
+      value = ishft(value, -unused)
+    end if
+  end subroutine shorten
+
+  subroutine get_bits(t, value)                      ! z'ff', b'101', '17'o
+    integer, intent(in) :: t
+    integer(int64), intent(out) :: value
+    integer :: i, first, last, digit, bits
+    character(len=1) :: letter
+    first = token(t)%place
+    last = first + token(t)%length - 1
+    letter = achar(token(t)%value)
+    bits = 4
+    if (letter == 'b' .or. letter == 'B') bits = 1
+    if (letter == 'o' .or. letter == 'O') bits = 3
+    value = 0
+    digit = 0
+    do i = first, last
+      letter = source_text%c(i)
+      if (letter == '''' .or. letter == '"') then
+        digit = digit + 1
+      else if (digit == 1) then
+        value = ior(ishft(value, bits), int(mod(index('0123456789abcdef0123456789ABCDEF', letter) - 1, 16), int64))
+      end if
+    end do
+  end subroutine get_bits
 
   recursive subroutine find_result(n, value, is_known)           ! of an operator
     integer, intent(in) :: n
@@ -314,12 +360,31 @@ contains
     case (i_selected_char)
       is_known = node(a)%kind == e_literal
       if (.not. is_known) return
-      value = 1
-      at = 0
-      call get_character(node(a)%token, at, byte)
-      if (byte == ichar('i') .or. byte == ichar('I')) value = 4                ! iso_10646
+      value = -1
+      if (is_word(node(a)%token, 'ascii') .or. is_word(node(a)%token, 'default')) value = 1
+      if (is_word(node(a)%token, 'iso_10646')) value = 4
     end select
   end subroutine find_property
+
+  function is_word(t, word) result(answer)           ! a text in any case, with spaces behind
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: word
+    logical :: answer
+    integer :: at, byte, i, expected
+    answer = .true.
+    at = 0
+    i = 0
+    do
+      call get_character(t, at, byte)
+      if (at == 0) exit
+      i = i + 1
+      if (byte >= ichar('A') .and. byte <= ichar('Z')) byte = byte + 32
+      expected = 32
+      if (i <= len(word)) expected = ichar(word(i:i))
+      if (byte /= expected) answer = .false.
+    end do
+    if (i < len(word)) answer = .false.
+  end function is_word
 
   function property_of_kind(number, base, kind) result(value)
     integer, intent(in) :: number, base, kind
@@ -364,7 +429,9 @@ contains
     integer(int64), intent(in) :: range
     integer(int64) :: digits
     digits = value
-    value = -1
+    value = -1                                       ! too many digits
+    if (digits <= 33) value = -2                     ! too large a range
+    if (digits > 33 .and. range > 4931) value = -3
     if (digits <= 33 .and. range <= 4931) value = 16
     if (digits <= 18 .and. range <= 4931) value = 10
     if (digits <= 15 .and. range <= 307) value = 8

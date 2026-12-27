@@ -38,9 +38,9 @@ module expression_types
   implicit none
   private
   public :: open_expression_types, find_types, find_actual, find_call, find_object, get_constant, need_type, need_scalar, &
-            check_counts, find_type, find_length, find_operator, find_items, names_are_known, pend, find_pending, can_convert, &
-    set_index, &
-            set_usual_type, is_declaring
+            check_counts, find_type, find_length, find_operator, find_items, list_components, &
+            is_component_of, names_are_known, pend, find_pending, can_convert, set_index, &
+            set_usual_type, is_declaring, found_length
 
   integer :: n_dim, n_scalar, n_array
   integer :: w_logical, w_character, w_real, w_complex, w_double, w_integer, w_class, w_type, w_typeof, w_classof
@@ -48,6 +48,7 @@ module expression_types
   integer, allocatable :: pending(:), pending_scope(:)           ! expressions in declarations whose names were not known yet
   integer :: pendings
   logical :: is_declaring = .false.                  ! names can follow that are not known yet
+  integer :: found_length = 0                        ! node of the length of the last type, if it is not constant
 
 contains
 
@@ -557,6 +558,7 @@ contains
     if (behind == 0) call reject(node(n)%token, 'type not known')
     call find_type(spec, type)
     node(n)%type = type
+    node(n)%symbol = found_length
   end subroutine find_typed
 
   recursive subroutine find_values(first, type, has_type)        ! type = 0: that of the first value
@@ -1763,6 +1765,7 @@ contains
     child = node(n)%child
     word = token(node(n)%token)%value
     kind = 4
+    found_length = 0
     select case (node(n)%kind)
     case (r_integer_type_spec)
       if (child > 0) then
@@ -1909,6 +1912,7 @@ contains
       call find_length((node(n)%child), length)
     case (r_type_param_value)
       length = l_assumed
+      found_length = 0
       if (node(n)%child > 0) then
         call find_length((node(n)%child), length)
       else if (token(node(n)%token)%value /= symbol_code('*', ' ')) then
@@ -1922,10 +1926,13 @@ contains
         return
       end if
       length = l_unknown
+      found_length = n
       call find_or_pend(n)
       if (node(n)%type == 0) return
       call find_value(n, value, is_known)
-      if (is_known) length = int(max(value, 0_int64))
+      if (.not. is_known) return
+      length = int(max(value, 0_int64))
+      found_length = 0
     end select
   end subroutine find_length
 

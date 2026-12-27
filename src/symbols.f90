@@ -88,6 +88,8 @@ module symbols
     logical :: is_known                              ! value has the constant
     logical :: is_fixed                              ! a variable that cannot be changed: index of a loop, name for an expression
     integer :: shape                                 ! how the bounds of an array are given
+    integer :: bounds                                ! node with a dimension per child, 0: none
+    integer :: length                                ! node of the length of a text, if it is not constant. 0: none
     integer :: corank
     integer :: pass                                  ! name of the argument that gets the object, 0: the first
     integer :: target                                ! name of the interface or of the procedure of a binding, 0: none
@@ -416,6 +418,8 @@ contains
     symbol(s)%is_known = .false.
     symbol(s)%is_fixed = .false.
     symbol(s)%shape = a_explicit
+    symbol(s)%bounds = 0
+    symbol(s)%length = 0
     symbol(s)%corank = 0
     symbol(s)%pass = 0
     symbol(s)%target = 0
