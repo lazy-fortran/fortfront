@@ -121,7 +121,7 @@ contains
       call find_do_construct(n)
     case (r_if_stmt)
       call find_condition(child)
-      call find_statements(node(child)%next)
+      call find_statements((node(child)%next))
     case (r_if_then_stmt, r_else_if_stmt)
       if (node(child)%kind == 0) child = node(child)%next        ! the name of the construct
       call find_condition(child)
@@ -141,7 +141,7 @@ contains
     case (r_deallocate_stmt)
       do while (child > 0)
         if (node(child)%kind == r_allocate_object) then
-          call find_allocated(node(child)%child)
+          call find_allocated((node(child)%child))
         else
           call limit(node(child)%token, 'not supported')
           call find_parts(child)
@@ -188,15 +188,15 @@ contains
       call find_children(n)
     case (r_where_stmt)
       call find_mask(child)
-      call find_statements(node(child)%next)
+      call find_statements((node(child)%next))
     case (r_where_construct_stmt, r_masked_elsewhere_stmt)
       if (node(child)%kind == 0) child = node(child)%next
       call find_mask(child)
     case (r_forall_construct)
       call check_names(n, .false.)
-      call find_forall(node(child)%child, node(child)%next)
+      call find_forall((node(child)%child), (node(child)%next))
     case (r_forall_stmt)
-      call find_forall(child, node(child)%next)
+      call find_forall(child, (node(child)%next))
     case (r_associate_construct)
       call check_names(n, .true.)
       call find_associate(n)
@@ -282,11 +282,11 @@ contains
     integer, intent(in) :: n
     if (node(n)%next > 0) call limit(node(n)%token, 'not supported')
     if (node(n)%kind == r_stop_code) then
-      call find_types(node(n)%child)
+      call find_types((node(n)%child))
       if (is_limited .or. types(node(node(n)%child)%type)%base /= b_character) call need_type(node(n)%child, b_integer)
     end if
     if (node(n)%kind /= r_stop_code) call find_condition(n)
-    if (node(n)%next > 0) call find_condition(node(n)%next)
+    if (node(n)%next > 0) call find_condition((node(n)%next))
   end subroutine find_stop
 
   ! ------ Assignments
@@ -307,7 +307,7 @@ contains
       return
     end if
     if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type)) then
-      call find_operator(n_assignment, a, node(n)%token, s, call_node)
+      call find_operator(n_assignment, a, (node(n)%token), s, call_node)
       node(a)%next = b
       node(n)%symbol = s
       if (s > 0) then
@@ -368,7 +368,7 @@ contains
     integer, intent(in) :: n
     integer, intent(out) :: rank
     integer :: dimension, bound
-    call find_types(node(n)%child)
+    call find_types((node(n)%child))
     rank = 0
     dimension = node(node(n)%child)%next
     do while (dimension > 0)
@@ -420,7 +420,7 @@ contains
     integer, intent(in) :: n
     integer :: expression, behind
     expression = nodes + 1
-    call read_expression(node(n)%token, behind)
+    call read_expression((node(n)%token), behind)
     call find_actual(expression)
     if (.not. has_attribute(expression, .true.) .or. .not. is_changeable_pointer(expression)) &
       call reject(node(n)%token, 'no pointer')
@@ -433,7 +433,7 @@ contains
     integer :: child, name
     child = node(n)%child
     if (node(child)%kind == e_name .or. (node(child)%kind == e_member .and. .not. is_limited)) then      ! without parentheses
-      call new_node(node(child)%kind, node(child)%token, name)
+      call new_node((node(child)%kind), (node(child)%token), name)
       node(name)%child = node(child)%child
       node(name)%last = node(child)%last
       node(child)%kind = e_arguments
@@ -470,7 +470,7 @@ contains
   recursive subroutine find_counted(n)               ! the variable of the loop cannot be changed in it
     integer, intent(in) :: n
     integer :: s, control
-    call find_statements(node(n)%child)
+    call find_statements((node(n)%child))
     s = 0
     control = child_of_kind(node(n)%child, r_loop_control)
     if (control > 0 .and. .not. is_limited) then
@@ -507,7 +507,7 @@ contains
       if (node(child)%kind == r_concurrent_control) then
         limit_node = node(node(child)%child)%next
         do while (limit_node > 0)
-          call find_types(node(limit_node)%child)
+          call find_types((node(limit_node)%child))
           call need_scalar(node(limit_node)%child, b_integer)
           limit_node = node(limit_node)%next
         end do
@@ -598,11 +598,11 @@ contains
         do while (range > 0)
           bound = node(range)%child
           if (node(range)%kind == r_case_value) then
-            call find_case_value(bound, node(value)%type)
+            call find_case_value(bound, (node(value)%type))
             bound = 0
           end if
           do while (bound > 0)                       ! of a range
-            call find_case_value(node(bound)%child, node(value)%type)
+            call find_case_value((node(bound)%child), (node(value)%type))
             bound = node(bound)%next
           end do
           range = node(range)%next
@@ -651,7 +651,7 @@ contains
     integer :: association, selector, s
     association = node(node(n)%child)%child
     do while (association > 0)                       ! the expressions do not know the names
-      if (node(association)%kind == r_association) call find_types(node(node(node(association)%child)%next)%child)
+      if (node(association)%kind == r_association) call find_types((node(node(node(association)%child)%next)%child))
       association = node(association)%next
     end do
     call open_block()
@@ -715,7 +715,7 @@ contains
         call enter_associate(name, selector, s)
         symbol(s)%is_allocatable = has_attribute(selector, .false.) .and. node(guard)%kind == r_select_rank_case_stmt
         symbol(s)%is_pointer = has_attribute(selector, .true.) .and. node(guard)%kind == r_select_rank_case_stmt
-        if (node(guard)%kind == r_type_guard_stmt) call set_guarded_type(guard, node(selector)%type, s)
+        if (node(guard)%kind == r_type_guard_stmt) call set_guarded_type(guard, (node(selector)%type), s)
         if (node(guard)%kind == r_select_rank_case_stmt) call set_guarded_rank(guard, s)
         guard = node(guard)%next
         if (guard > 0) then
@@ -840,7 +840,7 @@ contains
       return
     end if
     size = node(node(object)%child)%next
-    call find_allocated(node(object)%child)
+    call find_allocated((node(object)%child))
     if (size == 0) call reject(node(n)%token, 'needs a size')
     count = 0
     do while (size > 0)
@@ -848,8 +848,8 @@ contains
       if (count > 1) call limit(node(size)%token, 'only one dimension is supported')
       if (node(size)%kind == e_section) then
         call limit(node(size)%token, 'needs an integer')
-        call find_size(node(size)%child)
-        call find_size(node(node(size)%child)%next)
+        call find_size((node(size)%child))
+        call find_size((node(node(size)%child)%next))
       else
         call find_size(size)
       end if
@@ -912,7 +912,7 @@ contains
       end do
     case (r_namelist_stmt)
       do while (child > 0)
-        if (node(child)%kind == r_namelist_group_object) call find_named(node(child)%child)
+        if (node(child)%kind == r_namelist_group_object) call find_named((node(child)%child))
         child = node(child)%next
       end do
     case (r_stmt_function_stmt)
@@ -923,7 +923,7 @@ contains
   subroutine find_named(n)                           ! a name that has to be a variable
     integer, intent(in) :: n
     integer :: name
-    call new_node(e_name, node(n)%token, name)
+    call new_node(e_name, (node(n)%token), name)
     call find_types(name)
     node(n)%symbol = node(name)%symbol
   end subroutine find_named

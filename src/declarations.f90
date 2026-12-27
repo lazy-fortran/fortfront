@@ -199,7 +199,7 @@ contains
       if (node(part)%kind /= r_execution_part) part = 0
     end if
     if (part == 0) then
-      call new_node(r_execution_part, node(first)%token, part)
+      call new_node(r_execution_part, (node(first)%token), part)
       node(part)%next = node(specification)%next
       node(specification)%next = part
     end if
@@ -217,7 +217,7 @@ contains
       if (symbol(s)%kind /= s_variable .or. symbol(s)%rank == 0) s = 0
     end if
     if (s == 0) call limit(node(n)%token, 'no array, and statement functions are not supported')
-    call new_node(e_arguments, node(n)%token, element)
+    call new_node(e_arguments, (node(n)%token), element)
     node(element)%child = node(n)%child
     argument = node(n)%child
     do while (node(node(argument)%next)%next > 0)
@@ -292,7 +292,7 @@ contains
       else
         range = node(spec)%child
         if (node(range)%kind == r_letter_spec) then  ! integer (a-h): no node for a type without a kind
-          call new_node(r_intrinsic_type_spec, node(spec)%token, range)
+          call new_node(r_intrinsic_type_spec, (node(spec)%token), range)
           node(range)%next = node(spec)%child
         end if
         call find_type(range, type)
@@ -534,7 +534,7 @@ contains
       end if
       symbol(s)%kind = s_constant
       node(name)%symbol = s
-      call find_start(s, node(name)%next, .false.)
+      call find_start(s, (node(name)%next), .false.)
       child = node(child)%next
     end do
   end subroutine set_parameters
@@ -549,7 +549,7 @@ contains
         call get_name(name, s)
         if (symbol(s)%argument > 0) call reject(node(name)%token, 'a dummy argument')
         symbol(s)%is_saved = .true.
-        if (node(name)%next > 0) call find_shape(node(name)%next, s)
+        if (node(name)%next > 0) call find_shape((node(name)%next), s)
       end if
       child = node(child)%next
     end do
@@ -671,7 +671,7 @@ contains
     end if
     if (attributes%is_parameter) symbol(s)%kind = s_constant
     if (shape > 0) call find_shape(shape, s)
-    if (start > 0) call find_start(s, node(start)%child, token(node(start)%token)%value == symbol_code('=', '>'))
+    if (start > 0) call find_start(s, (node(start)%child), token(node(start)%token)%value == symbol_code('=', '>'))
     if (attributes%is_parameter .and. start == 0) call reject(node(n)%token, 'needs a value')
   end subroutine declare_variable
 
@@ -762,10 +762,10 @@ contains
     case (r_explicit_shape_spec)
       if (symbol(s)%is_allocatable) call reject(node(all)%token, 'the size of an allocatable array comes with allocate')
       if (node(bound)%next > 0) then
-        call find_bound(node(bound)%child, lower, is_known)
+        call find_bound((node(bound)%child), lower, is_known)
         bound = node(bound)%next
       end if
-      call find_bound(node(bound)%child, upper, both)
+      call find_bound((node(bound)%child), upper, both)
       if (is_known) symbol(s)%lower = lower
       if (is_known .and. both .and. symbol(s)%elements >= 0) then
         symbol(s)%elements = symbol(s)%elements*max(upper - lower + 1, 0_int64)
@@ -775,14 +775,14 @@ contains
     case (r_assumed_shape_spec, r_deferred_shape_spec)
       if (bound > 0) then
         call limit(node(n)%token, 'lower bound not supported')
-        call find_bound(node(bound)%child, lower, is_known)
+        call find_bound((node(bound)%child), lower, is_known)
       end if
       symbol(s)%elements = -1
       symbol(s)%shape = a_assumed                    ! or deferred
     case (r_assumed_implied_spec, r_assumed_size_spec, r_implied_shape_spec, r_implied_shape_or_assumed_size_spec)
       call limit(node(n)%token, 'size not supported')
       if (bound > 0) then
-        if (node(bound)%kind == r_lower_bound) call find_bound(node(bound)%child, lower, is_known)
+        if (node(bound)%kind == r_lower_bound) call find_bound((node(bound)%child), lower, is_known)
       end if
       symbol(s)%elements = -1
       symbol(s)%lower = lower
@@ -1033,7 +1033,7 @@ contains
   subroutine declare_type_parameters(n)              ! integer, kind :: k = 4
     integer, intent(in) :: n
     integer :: child, type, s, name
-    call find_type(node(n)%child, type)
+    call find_type((node(n)%child), type)
     child = node(node(n)%child)%next
     do while (child > 0)
       if (node(child)%kind == r_type_param_decl) then
@@ -1041,7 +1041,7 @@ contains
         call enter(word_of(name), s_parameter, node(name)%token, s)
         symbol(s)%type = type
         if (node(name)%next > 0) then
-          call find_types(node(name)%next)
+          call find_types((node(name)%next))
           call need_scalar(node(name)%next, b_integer)
           symbol(s)%start = node(name)%next
         end if
@@ -1133,7 +1133,7 @@ contains
         do while (child > 0)
           name = child
           if (node(child)%child > 0) name = node(child)%child
-          if (name /= child .and. node(name)%next > 0) call get_constant(node(name)%next, next)
+          if (name /= child .and. node(name)%next > 0) call get_constant((node(name)%next), next)
           call enter(word_of(name), s_constant, node(name)%token, s)
           symbol(s)%type = t_integer
           symbol(s)%value = next
@@ -1209,11 +1209,11 @@ contains
         attributes%access = child
       case (r_proc_interface)
         if (is_type_word(child)) then
-          call new_node(r_intrinsic_type_spec, node(child)%token, name)
+          call new_node(r_intrinsic_type_spec, (node(child)%token), name)
           call find_type(name, type)
         else if (node(child)%child > 0) then
           if (node(node(child)%child)%kind == 0) interface_name = word_of(child)
-          if (node(node(child)%child)%kind /= 0) call find_type(node(child)%child, type)
+          if (node(node(child)%child)%kind /= 0) call find_type((node(child)%child), type)
         else
           interface_name = word_of(child)
         end if
@@ -1231,11 +1231,11 @@ contains
         symbol(s)%is_procedure = .true.
         call add_attributes(s, attributes)
         if (attributes%access > 0) call set_entry_access(symbol(s)%name, attributes%access)
-        if (name /= child .and. node(name)%next > 0) call find_start(s, node(node(name)%next)%child, .true.)
+        if (name /= child .and. node(name)%next > 0) call find_start(s, (node(node(name)%next)%child), .true.)
       case (r_language_binding_spec)
       case (0)
         if (is_type_word(child)) then
-          call new_node(r_intrinsic_type_spec, node(child)%token, name)
+          call new_node(r_intrinsic_type_spec, (node(child)%token), name)
           call find_type(name, type)
         else
           interface_name = word_of(child)
@@ -1332,7 +1332,7 @@ contains
   recursive subroutine declare_procedure(n, is_interface)
     integer, intent(in) :: n
     logical, intent(in) :: is_interface
-    integer :: child, prefix, s, type_node, last, result, kind
+    integer :: child, prefix, s, type_node, last, result, variable, kind
     is_declaring = .true.
     child = node(node(n)%child)%child
     prefix = 0
@@ -1351,7 +1351,8 @@ contains
     call declare_dummies(node(child)%next, s, last)
     if (kind == s_function) then
       call find_result_name(last, child, result)
-      call enter(word_of(result), s_variable, node(result)%token, symbol(s)%result)
+      call enter(word_of(result), s_variable, node(result)%token, variable)
+      symbol(s)%result = variable
     else if (last > 0) then
       call limit(node(last)%token, 'not supported')
     end if
@@ -1360,7 +1361,7 @@ contains
       if (node(child)%kind == r_specification_part) call declare_all(child)
     end if
     if (.not. is_limited) call declare_late_entries(n)
-    if (type_node > 0) call set_result_type(type_node, symbol(s)%result)
+    if (type_node > 0) call set_result_type(type_node, (symbol(s)%result))
     call complete_names()
     call check_interface(s)
     call leave_scope()
@@ -1422,8 +1423,10 @@ contains
 
   subroutine set_result_type(n, result)
     integer, intent(in) :: n, result
+    integer :: type
     if (symbol(result)%type /= 0 .or. symbol(result)%is_procedure) call reject(symbol(result)%token, 'declared twice')
-    call find_type(n, symbol(result)%type)
+    call find_type(n, type)
+    symbol(result)%type = type
   end subroutine set_result_type
 
   subroutine read_prefix(n, s, type_node, is_interface)
@@ -1528,7 +1531,7 @@ contains
     integer :: s, child, count, e, result, dummy
     child = node(n)%child
     result = node(n)%symbol
-    call enter_procedure(word_of(child), symbol(procedure)%kind, node(child)%token, s)
+    call enter_procedure(word_of(child), (symbol(procedure)%kind), node(child)%token, s)
     symbol(s)%is_pure = symbol(procedure)%is_pure
     symbol(s)%is_elemental = symbol(procedure)%is_elemental
     symbol(s)%is_recursive = symbol(procedure)%is_recursive
@@ -1542,7 +1545,7 @@ contains
         call enter_star(count, node(child)%token, dummy)
       else
         e = find_in(symbol(procedure)%inner, word_of(child))
-        call enter_alias(word_of(child), entry(e)%symbol, node(child)%token)
+        call enter_alias(word_of(child), (entry(e)%symbol), node(child)%token)
       end if
       child = node(child)%next
     end do
@@ -1560,7 +1563,7 @@ contains
     call open_scope(s)
     e = scope(symbol(from)%inner)%first
     do while (e /= 0)
-      call enter_alias(entry(e)%name, entry(e)%symbol, symbol(s)%token)
+      call enter_alias((entry(e)%name), (entry(e)%symbol), symbol(s)%token)
       e = entry(e)%next
     end do
     call leave_scope()

@@ -261,7 +261,7 @@ contains
       s = from
       symbol(s)%is_module_procedure = .false.
     else
-      call enter_procedure(token(name)%value, symbol(from)%kind, name, s)
+      call enter_procedure(token(name)%value, (symbol(from)%kind), name, s)
       call copy_interface(from, s)
     end if
     node(n)%symbol = s

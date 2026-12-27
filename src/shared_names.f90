@@ -140,7 +140,7 @@ contains
       if (e > 0) then
         if (entry(e)%access == access_private) call reject(node(n)%token, 'private in this module')
         call generic_name(local, name)
-        call enter_used(name, entry(e)%symbol, node(local)%token)
+        call enter_used(name, (entry(e)%symbol), node(local)%token)
       else
         if (.not. scope(module)%has_unknown) call reject(node(n)%token, 'not in this module')
         call generic_name(local, name)
@@ -160,7 +160,8 @@ contains
     e = scope(module)%first
     do while (e /= 0)
       if (entry(e)%access /= access_private) then
-        if (.not. is_renamed_somewhere(entry(e)%name, module_name, first_use)) call enter_used(entry(e)%name, entry(e)%symbol, t)
+        if (.not. is_renamed_somewhere(entry(e)%name, module_name, first_use)) &
+          call enter_used((entry(e)%name), (entry(e)%symbol), t)
       end if
       e = entry(e)%next
     end do

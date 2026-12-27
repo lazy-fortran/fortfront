@@ -90,7 +90,7 @@ contains
     child = node(n)%child
     do while (child > 0)
       if (node(child)%kind == r_input_item .or. node(child)%kind == r_output_item) then
-        call find_item(node(child)%child, node(child)%kind == r_input_item)
+        call find_item((node(child)%child), node(child)%kind == r_input_item)
       else if (node(child)%kind == r_format) then    ! print
         call find_format(child)
       else if (node(child)%kind == r_io_unit .or. node(child)%kind == r_file_unit_number) then
@@ -99,7 +99,7 @@ contains
         call find_types(child)
         call need(child, b_integer)
       else
-        call find_specifier(child, node(n)%kind, is_internal)
+        call find_specifier(child, (node(n)%kind), is_internal)
       end if
       child = node(child)%next
     end do
