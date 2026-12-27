@@ -3,7 +3,7 @@ module front_end
   use buffers, only: open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: statement, statement_of, source_text, token, tokens, spelling, read_tokens, k_end
-  use messages, only: reject, reject_place, is_limited, is_extended
+  use messages, only: reject, reject_place, forget_places, is_limited, is_extended
   use tree, only: open_tree
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -26,6 +26,7 @@ contains
     integer :: byte, behind, language, place
     logical :: fits
     call open_buffer(source_text, 1000000)
+    call forget_places()
     call get_byte(byte)
     do while (byte >= 0)
       call put_byte_to(source_text, byte)
