@@ -1,7 +1,8 @@
 ! What the standard forbids although every single name and type is right: attributes that exclude each other, types whose procedures do not
 ! fit, generic names that mean two procedures at once.
 module constraints
-  use messages, only: reject
+  use fortran_tokens, only: is_lost
+  use messages, only: complain
   use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, any_rank, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
                      s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown
@@ -54,21 +55,21 @@ contains
     call check_storage(s)
     if (symbol(s)%kind == s_constant) then
       if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%is_target .or. is_dummy) &
-        call reject(t, 'a constant cannot have this attribute')
-      if (symbol(s)%rank /= 0 .and. symbol(s)%shape == a_assumed) call reject(t, 'a constant needs a size')
+        call complain(t, 'a constant cannot have this attribute')
+      if (symbol(s)%rank /= 0 .and. symbol(s)%shape == a_assumed) call complain(t, 'a constant needs a size')
       return
     end if
     if (symbol(s)%is_protected .and. owner > 0) then
-      if (symbol(owner)%kind /= s_module) call reject(t, 'protected is only possible in a module')
+      if (symbol(owner)%kind /= s_module) call complain(t, 'protected is only possible in a module')
     end if
     if (symbol(s)%is_value .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%intent > intent_in .or. &
-                                  symbol(s)%shape == a_assumed_size)) call reject(t, 'value excludes another attribute')
-    if (is_dummy .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call reject(t, 'a dummy argument cannot be saved')
-    if (is_result .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call reject(t, 'the result cannot be saved')
+                                  symbol(s)%shape == a_assumed_size)) call complain(t, 'value excludes another attribute')
+    if (is_dummy .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'a dummy argument cannot be saved')
+    if (is_result .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'the result cannot be saved')
     if (is_dummy .or. symbol(s)%is_allocatable .or. symbol(s)%is_pointer) return
     if (symbol(s)%type == 0) return
     if (types(symbol(s)%type)%is_class .or. types(symbol(s)%type)%base == b_any) &
-      call reject(t, 'class needs a dummy argument, allocatable or pointer')
+      call complain(t, 'class needs a dummy argument, allocatable or pointer')
   end subroutine check_variable
 
   subroutine check_pointer(s)                        ! to a procedure
@@ -77,23 +78,24 @@ contains
     procedure = interface_of(s)
     if (procedure == 0 .or. .not. symbol(s)%is_pointer) return
     if (symbol(procedure)%is_elemental .and. symbol(procedure)%kind /= s_intrinsic) &
-      call reject(symbol(s)%token, 'an elemental procedure is not possible here')
+      call complain(symbol(s)%token, 'an elemental procedure is not possible here')
   end subroutine check_pointer
 
   subroutine check_storage(s)                        ! also of components
     integer, intent(in) :: s
     integer :: t
     t = symbol(s)%token
-    if (symbol(s)%is_allocatable .and. symbol(s)%is_pointer) call reject(t, 'allocatable or pointer, not both')
-    if (symbol(s)%is_target .and. symbol(s)%is_pointer) call reject(t, 'target or pointer, not both')
+    if (symbol(s)%is_allocatable .and. symbol(s)%is_pointer) call complain(t, 'allocatable or pointer, not both')
+    if (symbol(s)%is_allocatable .and. symbol(s)%start > 0) call complain(t, 'an allocatable variable cannot start with a value')
+    if (symbol(s)%is_target .and. symbol(s)%is_pointer) call complain(t, 'target or pointer, not both')
     if (symbol(s)%is_contiguous) then
       if (symbol(s)%rank == 0 .or. .not. (symbol(s)%is_pointer .or. symbol(s)%shape == a_assumed .or. &
-                                          symbol(s)%rank == any_rank)) call reject(t, &
+                                          symbol(s)%rank == any_rank)) call complain(t, &
         'contiguous needs an array pointer or argument')
     end if
     if (symbol(s)%type == 0) return
     if (types(symbol(s)%type)%base == b_derived .and. .not. types(symbol(s)%type)%is_class) then
-      if (symbol(types(symbol(s)%type)%symbol)%is_abstract) call reject(t, 'an abstract type needs class')
+      if (symbol(types(symbol(s)%type)%symbol)%is_abstract) call complain(t, 'an abstract type needs class')
     end if
   end subroutine check_storage
 
@@ -104,7 +106,7 @@ contains
     result = symbol(s)%result
     if (symbol(s)%is_elemental .and. result > 0) then
       if (symbol(result)%rank /= 0 .or. symbol(result)%is_pointer .or. symbol(result)%is_allocatable) &
-        call reject(symbol(result)%token, 'the result of an elemental function is one value')
+        call complain(symbol(result)%token, 'the result of an elemental function is one value')
     end if
     if (symbol(s)%is_elemental .and. symbol(s)%is_recursive) return
     e = scope(symbol(s)%inner)%first
@@ -113,14 +115,14 @@ contains
       if (symbol(s)%is_elemental) then
         if (symbol(dummy)%rank /= 0 .or. symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable .or. &
             symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) &
-          call reject(symbol(dummy)%token, 'an elemental procedure needs arguments with one value')
+          call complain(symbol(dummy)%token, 'an elemental procedure needs arguments with one value')
       end if
       if (symbol(s)%is_pure .and. .not. symbol(s)%is_external .and. symbol(dummy)%kind == s_variable .and. &
-          .not. symbol(dummy)%is_procedure) then
+          .not. symbol(dummy)%is_procedure .and. .not. is_lost(symbol(dummy)%name)) then
         if (symbol(dummy)%intent == intent_none .and. .not. symbol(dummy)%is_value .and. .not. symbol(dummy)%is_pointer) &
-          call reject(symbol(dummy)%token, 'an argument of a pure procedure needs an intent')
+          call complain(symbol(dummy)%token, 'an argument of a pure procedure needs an intent')
         if (result > 0 .and. symbol(dummy)%intent > intent_in) &
-          call reject(symbol(dummy)%token, 'a pure function cannot change its arguments')
+          call complain(symbol(dummy)%token, 'a pure function cannot change its arguments')
       end if
       e = entry(e)%next
     end do
@@ -150,40 +152,40 @@ contains
     integer :: t
     t = symbol(c)%token
     if (symbol(type)%parent > 0) then
-      if (find_component(symbol(type)%parent, symbol(c)%name) > 0) call reject(t, 'the extended type has this name already')
+      if (find_component(symbol(type)%parent, symbol(c)%name) > 0) call complain(t, 'the extended type has this name already')
     end if
     if (symbol(c)%is_procedure) then
-      if (.not. symbol(c)%is_pointer) call reject(t, 'needs pointer')
+      if (.not. symbol(c)%is_pointer) call complain(t, 'needs pointer')
       return
     end if
     call check_storage(c)
     if (symbol(c)%rank /= 0 .and. symbol(c)%shape == a_assumed .and. .not. symbol(c)%is_allocatable .and. &
-        .not. symbol(c)%is_pointer) call reject(t, 'needs a size')
+        .not. symbol(c)%is_pointer) call complain(t, 'needs a size')
     if (symbol(c)%rank /= 0 .and. symbol(c)%shape == a_explicit .and. (symbol(c)%is_allocatable .or. symbol(c)%is_pointer)) &
-      call reject(t, 'the size of an allocatable array comes with allocate')
+      call complain(t, 'the size of an allocatable array comes with allocate')
     if (symbol(c)%is_allocatable .or. symbol(c)%is_pointer) return
-    if (types(symbol(c)%type)%is_class .or. types(symbol(c)%type)%base == b_any) call reject(t, &
+    if (types(symbol(c)%type)%is_class .or. types(symbol(c)%type)%base == b_any) call complain(t, &
       'class needs allocatable or pointer')
-    if (types(symbol(c)%type)%symbol == type) call reject(t, 'a type in itself needs allocatable or pointer')
+    if (types(symbol(c)%type)%symbol == type) call complain(t, 'a type in itself needs allocatable or pointer')
   end subroutine check_component
 
   subroutine check_binding(b, type)
     integer, intent(in) :: b, type
     integer :: t, procedure, inherited
     t = symbol(b)%token
-    if (symbol(b)%is_deferred .and. .not. symbol(type)%is_abstract) call reject(t, 'deferred needs an abstract type')
+    if (symbol(b)%is_deferred .and. .not. symbol(type)%is_abstract) call complain(t, 'deferred needs an abstract type')
     procedure = interface_of(b)
     if (procedure == 0) then
-      if (.not. sees_unknown()) call reject(t, 'the procedure is not known')
+      if (.not. sees_unknown()) call complain(t, 'the procedure is not known')
       return
     end if
-    if (.not. is_procedure_kind(procedure)) call reject(t, 'no procedure')
-    if (symbol(procedure)%arguments < 0) call reject(t, 'the interface is not known')
+    if (.not. is_procedure_kind(procedure)) call complain(t, 'no procedure')
+    if (symbol(procedure)%arguments < 0) call complain(t, 'the interface is not known')
     if (.not. symbol(b)%has_no_pass) call check_object(b, procedure, type)
     if (symbol(type)%parent == 0) return
     inherited = find_component(symbol(type)%parent, symbol(b)%name)
     if (inherited == 0) return
-    if (symbol(inherited)%kind /= s_binding) call reject(t, 'the extended type has this name already')
+    if (symbol(inherited)%kind /= s_binding) call complain(t, 'the extended type has this name already')
     call check_override(b, procedure, inherited)
   end subroutine check_binding
 
@@ -192,14 +194,14 @@ contains
     integer :: place, dummy
     place = 1
     if (symbol(b)%pass > 0) place = number_of_dummy(procedure, symbol(b)%pass)
-    if (place == 0 .or. symbol(procedure)%arguments == 0) call reject(symbol(b)%token, 'no argument for the object')
+    if (place == 0 .or. symbol(procedure)%arguments == 0) call complain(symbol(b)%token, 'no argument for the object')
     dummy = dummy_at(procedure, place)
-    if (symbol(dummy)%type == 0 .or. symbol(dummy)%is_procedure) call reject(symbol(b)%token, 'no argument for the object')
-    if (types(symbol(dummy)%type)%symbol /= type) call reject(symbol(b)%token, 'the argument for the object has another type')
+    if (symbol(dummy)%type == 0 .or. symbol(dummy)%is_procedure) call complain(symbol(b)%token, 'no argument for the object')
+    if (types(symbol(dummy)%type)%symbol /= type) call complain(symbol(b)%token, 'the argument for the object has another type')
     if (.not. types(symbol(dummy)%type)%is_class .and. .not. symbol(type)%is_sequence) &
-      call reject(symbol(b)%token, 'the argument for the object needs class')
+      call complain(symbol(b)%token, 'the argument for the object needs class')
     if (symbol(dummy)%rank /= 0 .or. symbol(dummy)%is_allocatable .or. symbol(dummy)%is_pointer) &
-      call reject(symbol(b)%token, 'the argument for the object has to be one value without pointer and allocatable')
+      call complain(symbol(b)%token, 'the argument for the object has to be one value without pointer and allocatable')
   end subroutine check_object
 
   subroutine check_override(b, procedure, inherited)
@@ -209,21 +211,21 @@ contains
     old = interface_of(inherited)
     if (old == 0) return
     if (symbol(old)%arguments < 0) return
-    if (symbol(b)%has_no_pass .neqv. symbol(inherited)%has_no_pass) call reject(t, 'nopass is different from the extended type')
-    if (symbol(b)%is_deferred .and. .not. symbol(inherited)%is_deferred) call reject(t, 'replaces a procedure by a deferred one')
+    if (symbol(b)%has_no_pass .neqv. symbol(inherited)%has_no_pass) call complain(t, 'nopass is different from the extended type')
+    if (symbol(b)%is_deferred .and. .not. symbol(inherited)%is_deferred) call complain(t, 'replaces a procedure by a deferred one')
     if (symbol(procedure)%kind /= symbol(old)%kind .or. symbol(procedure)%arguments /= symbol(old)%arguments .or. &
-        symbol(procedure)%rank /= symbol(old)%rank) call reject(t, 'does not fit to the procedure of the extended type')
-    if (symbol(old)%is_pure .and. .not. symbol(procedure)%is_pure) call reject(t, 'has to be pure as in the extended type')
+        symbol(procedure)%rank /= symbol(old)%rank) call complain(t, 'does not fit to the procedure of the extended type')
+    if (symbol(old)%is_pure .and. .not. symbol(procedure)%is_pure) call complain(t, 'has to be pure as in the extended type')
     if (symbol(old)%type > 0 .and. symbol(procedure)%type > 0) then
-      if (.not. same_types(symbol(old)%type, symbol(procedure)%type)) call reject(t, 'other result than in the extended type')
+      if (.not. same_types(symbol(old)%type, symbol(procedure)%type)) call complain(t, 'other result than in the extended type')
     end if
     do i = 1, symbol(old)%arguments
       a = dummy_at(old, i)
       c = dummy_at(procedure, i)
-      if (symbol(a)%name /= symbol(c)%name) call reject(t, 'other names of arguments than in the extended type')
+      if (symbol(a)%name /= symbol(c)%name) call complain(t, 'other names of arguments than in the extended type')
       if (.not. is_object(b, procedure, i) .and. symbol(a)%type > 0 .and. symbol(c)%type > 0) then
         if (.not. same_types(symbol(a)%type, symbol(c)%type) .or. symbol(a)%rank /= symbol(c)%rank) &
-          call reject(t, 'other arguments than in the extended type')
+          call complain(t, 'other arguments than in the extended type')
       end if
     end do
   end subroutine check_override
@@ -252,7 +254,7 @@ contains
           if (symbol(b)%is_deferred) then
             b = find_component(s, symbol(b)%name)
             if (b == 0) return                       ! replaced in an unknown type
-            if (symbol(b)%is_deferred) call reject(symbol(s)%token, 'a deferred procedure is missing')
+            if (symbol(b)%is_deferred) call complain(symbol(s)%token, 'a deferred procedure is missing')
           end if
         end if
         e = entry(e)%next
@@ -294,7 +296,7 @@ contains
     i = symbol(g)%first_specific
     do while (i > 0)
       a = specific_symbol(i, type)
-      if (a == 0 .and. .not. sees_unknown()) call reject(symbol(g)%token, 'a procedure of this name is not known')
+      if (a == 0 .and. .not. sees_unknown()) call complain(symbol(g)%token, 'a procedure of this name is not known')
       if (is_specific(a)) then
         a = interface_of(a)
         if (a > 0) then
@@ -310,7 +312,7 @@ contains
             end if
             if (b > 0) then
               if (is_specific(b)) then
-                if (is_same_for_calls(a, b)) call reject(symbol(g)%token, 'two procedures fit the same arguments')
+                if (is_same_for_calls(a, b)) call complain(symbol(g)%token, 'two procedures fit the same arguments')
               end if
             end if
             k = specific(k)%next
@@ -320,7 +322,7 @@ contains
       i = specific(i)%next
     end do
     if (has_function .and. has_subroutine .and. .not. has_type_name(g)) &
-      call reject(symbol(g)%token, 'functions and subroutines under one name')
+      call complain(symbol(g)%token, 'functions and subroutines under one name')
   end subroutine check_generic
 
   function has_type_name(g) result(answer)           ! a type and its constructors

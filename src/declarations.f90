@@ -4,9 +4,9 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: spelling, token, symbol_code
+  use fortran_tokens, only: spelling, token, symbol_code, is_lost
   use names, only: enter_text, enter_name
-  use messages, only: reject, limit, is_limited
+  use messages, only: reject, limit, is_limited, reject_name
   use tree, only: node, new_node, e_constructor, e_name, e_arguments
   use rule_numbers, only: r_use_stmt, r_implicit_part, r_implicit_stmt, r_import_stmt, r_access_stmt, r_type_declaration_stmt, &
                           r_derived_type_def, r_interface_block, r_external_stmt, r_stmt_function_stmt, &
@@ -1580,7 +1580,7 @@ contains
     do while (e /= 0)
       s = entry(e)%symbol
       if (.not. entry(e)%is_used .and. symbol(s)%scope == current_scope) then
-        if (symbol(s)%kind == s_type .and. symbol(s)%is_known) call reject(symbol(s)%token, 'type not declared')
+        if (symbol(s)%kind == s_type .and. symbol(s)%is_known) call reject_name(symbol(s)%token, 'type not declared')
         if (symbol(s)%kind == s_variable .or. symbol(s)%kind == s_constant) call complete_variable(s, s == result)
       end if
       e = entry(e)%next
@@ -1598,7 +1598,8 @@ contains
     end if
     if (symbol(s)%type == 0) then
       symbol(s)%is_undeclared = symbol(s)%argument > 0 .and. symbol(s)%rank == 0
-      if (symbol(s)%is_undeclared .and. usual_type(current_scope, symbol(s)%name) == 0) return    ! perhaps it is called
+      if (symbol(s)%is_undeclared .and. usual_type(current_scope, symbol(s)%name) == 0 .and. .not. is_lost(symbol(s)%name)) &
+        return                                       ! perhaps it is called
       call set_usual_type(s, symbol(s)%token)
     end if
     if (symbol(s)%kind == s_constant) return

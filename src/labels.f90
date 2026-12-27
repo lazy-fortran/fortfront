@@ -1,9 +1,8 @@
 ! The labels of a procedure: each is given once, and those that are used exist.
 module labels
-  use fortran_tokens, only: statement, token
+  use fortran_tokens, only: statement, statement_of, token, gaps
   use messages, only: reject
   use tree, only: node
-  use syntax, only: statement_of
   implicit none
   private
   public :: open_labels, use_label, check_labels
@@ -60,7 +59,7 @@ contains
     do i = 1, uses
       label = token(used(i))%value
       if (label < 1 .or. label > 99999) call reject(used(i), 'no label')
-      if (unit_with(label) /= units) call reject(used(i), 'no statement has this label')
+      if (unit_with(label) /= units .and. gaps == 0) call reject(used(i), 'no statement has this label')
     end do
     uses = 0
   end subroutine check_labels

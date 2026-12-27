@@ -1,9 +1,9 @@
 ! Modules, programs and procedures. After find_meaning every name in the tree has its symbol, every expression its type, and node%symbol of
 ! a module, program or procedure is its symbol.
 module program_units
-  use fortran_tokens, only: spelling, token
+  use fortran_tokens, only: spelling, token, tokens
   use names, only: enter_text
-  use messages, only: reject, limit, is_limited, is_extended
+  use messages, only: reject, limit, is_limited, is_extended, first_action, last_action
   use tree, only: node
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
@@ -42,6 +42,8 @@ contains
     integer, intent(in) :: program
     integer :: n
     call open_symbols()
+    first_action = 1
+    last_action = 0
     call open_scope(0)
     call enter_intrinsics()
     if (is_extended) call enter_extensions()
@@ -170,7 +172,9 @@ contains
     call find_pending()
     call check_symbols()
     call find_late(specification)
-    call find_statements(child_of_kind(n, r_execution_part))
+    first_action = node(n)%token
+    last_action = 0
+    call find_actions(child_of_kind(n, r_execution_part))
     call check_labels(n, procedures)
     call find_bodies(procedures)
     call leave_scope()
@@ -249,6 +253,16 @@ contains
     end do
   end subroutine find_bodies
 
+  subroutine find_actions(n)
+    integer, intent(in) :: n
+    if (n == 0) return
+    first_action = node(n)%token
+    last_action = tokens
+    if (node(n)%next > 0) last_action = node(node(n)%next)%token - 1
+    call find_statements(n)
+    last_action = 0
+  end subroutine find_actions
+
   recursive subroutine find_body(n)
     integer, intent(in) :: n
     integer :: procedures
@@ -261,7 +275,9 @@ contains
     call find_pending()
     call check_symbols()
     call find_late(child_of_kind(n, r_specification_part))
-    call find_statements(child_of_kind(n, r_execution_part))
+    first_action = node(n)%token
+    last_action = 0
+    call find_actions(child_of_kind(n, r_execution_part))
     call check_labels(n, procedures)
     call find_bodies(procedures)
     call leave_scope()
