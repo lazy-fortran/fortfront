@@ -14,7 +14,7 @@ module constant_values
                         i_size, i_kind, i_selected_int, i_selected_real, i_bit_size, i_huge, i_not, i_shiftl, i_shiftr, &
                         i_shifta, i_modulo, i_range, i_precision, i_digits, i_rank, i_storage, i_selected_char, i_popcnt, &
                         i_leadz, i_trailz, i_sign, i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_iachar, i_dim, i_c_sizeof, &
-                        i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound
+                        i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix
   implicit none
   private
   public :: get_integer, get_character, text_length, find_value, is_constant, is_constant_expression
@@ -313,8 +313,11 @@ contains
     integer(int64) :: value
     integer :: column
     integer, parameter :: ranges(5) = [4, 37, 307, 4931, 4931], precisions(5) = [3, 6, 15, 18, 33]
+    integer, parameter :: exponents(5) = [16, 128, 1024, 16384, 16384]
     integer, parameter :: digits(5) = [11, 24, 53, 64, 113], integer_ranges(5) = [2, 4, 9, 18, 38]
     if (base == b_integer) then
+      value = 2
+      if (number == i_radix) return
       column = 1
       if (kind == 2) column = 2
       if (kind == 4) column = 3
@@ -324,6 +327,8 @@ contains
       if (number == i_range) value = integer_ranges(column)
       return
     end if
+    value = 2
+    if (number == i_radix) return
     column = 1
     if (kind == 4) column = 2
     if (kind == 8) column = 3
@@ -332,6 +337,8 @@ contains
     value = digits(column)
     if (number == i_range) value = ranges(column)
     if (number == i_precision) value = precisions(column)
+    if (number == i_maxexponent) value = exponents(column)
+    if (number == i_minexponent) value = 3 - exponents(column)
   end function property_of_kind
 
   recursive subroutine find_property(number, a, value, is_known)           ! of the argument, not of its value
@@ -380,7 +387,7 @@ contains
       if (.not. is_known) return
       value = 9223372036854775807_int64
       if (kind < 8) value = ishft(1_int64, 8*kind - 1) - 1
-    case (i_range, i_precision, i_digits)
+    case (i_range, i_precision, i_digits, i_minexponent, i_maxexponent, i_radix)
       is_known = kind > 0
       value = property_of_kind(number, base, kind)
     case (i_selected_char)
