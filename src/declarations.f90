@@ -14,7 +14,7 @@ module declarations
                           r_target_stmt, r_optional_stmt, r_value_stmt, r_protected_stmt, r_contiguous_stmt, r_codimension_stmt, &
                           r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt, r_intrinsic_stmt, &
                           r_common_stmt, r_enum_def, r_enumeration_type_def, r_namelist_stmt, r_generic_stmt, r_entry_stmt, &
-                          r_data_stmt, r_equivalence_stmt, r_format_stmt, r_execution_part, r_assignment_stmt, &
+                          r_include_stmt, r_data_stmt, r_equivalence_stmt, r_format_stmt, r_execution_part, r_assignment_stmt, &
                           r_implicit_none_spec, r_letter_spec, r_intrinsic_type_spec, r_coarray_spec, r_array_spec, &
                           r_assumed_size_spec, r_implied_shape_spec, r_assumed_implied_spec, r_assumed_rank_spec, &
                           r_deferred_shape_spec, r_common_block_object, r_namelist_group_object, r_attr_spec, &
@@ -29,7 +29,7 @@ module declarations
                           r_proc_decl, r_end_interface_stmt, r_procedure_stmt, r_interface_body, r_prefix, r_function_stmt, &
                           r_specification_part, r_dummy_arg, r_suffix, r_integer_type_spec, r_declaration_type_spec
   use constant_values, only: find_value, is_constant_expression
-  use references, only: find_component, intrinsic_named, types_fit, is_protected
+  use references, only: find_component, intrinsic_named, types_fit, is_protected, is_unknown
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
@@ -40,7 +40,7 @@ module declarations
                      intent_inout, intent_none, intent_out, is_procedure_kind, l_assumed, l_deferred, leave_scope, open_scope, &
                      s_binding, s_component, s_constant, s_function, s_generic, s_group, s_intrinsic, s_module, s_parameter, &
                      s_program, s_subroutine, s_type, s_variable, scope, set_usual_types, symbol, t_integer, t_procedure, types, &
-                     unit_scope
+                     unit_scope, s_unknown, sees_unknown
   implicit none
   private
   public :: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, copy_interface
@@ -170,6 +170,8 @@ contains
       call declare_generic(n)
     case (r_entry_stmt)
       call declare_entry_names(n)
+    case (r_include_stmt)                            ! nobody has replaced it by the file
+      scope(current_scope)%has_unknown = .true.
     case (r_data_stmt, r_equivalence_stmt, r_format_stmt)        ! when all types are known
     case default
       call reject(node(n)%token, 'declaration not supported')
@@ -759,8 +761,8 @@ contains
         bound = node(bound)%next
       end if
       call find_bound(node(bound)%child, upper, both)
+      if (is_known) symbol(s)%lower = lower
       if (is_known .and. both .and. symbol(s)%elements >= 0) then
-        symbol(s)%lower = lower
         symbol(s)%elements = symbol(s)%elements*max(upper - lower + 1, 0_int64)
       else
         symbol(s)%elements = -1
@@ -875,7 +877,7 @@ contains
     if (.not. symbol(s)%is_pointer) call reject(node(n)%token, 'no pointer')
     if (.not. names_are_known(n)) return
     call find_actual(n)
-    if (types(node(n)%type)%base == b_nothing) return
+    if (types(node(n)%type)%base == b_nothing .or. is_unknown(n)) return
     if (symbol(s)%is_procedure .neqv. types(node(n)%type)%base == b_procedure) call reject(node(n)%token, 'the target does not fit')
     if (symbol(s)%is_procedure) return
     if (.not. types_fit(node(n)%type, symbol(s)%type)) call reject(node(n)%token, 'the value has another type')
@@ -972,6 +974,11 @@ contains
         if (word_of(n) == w_bind) symbol(s)%is_sequence = .true.
         if (word_of(n) == w_extends) then
           parent = find(word_of(node(n)%child))
+          if (is_unknown_name(parent)) then
+            symbol(s)%is_incomplete = .true.
+            n = node(n)%next
+            cycle
+          end if
           if (parent > 0) then
             if (symbol(parent)%kind /= s_type .or. symbol(parent)%is_known .or. parent == s) parent = 0
           end if
@@ -985,6 +992,13 @@ contains
       n = node(n)%next
     end do
   end subroutine read_type_attributes
+
+  function is_unknown_name(s) result(answer)         ! s: what find gives
+    integer, intent(in) :: s
+    logical :: answer
+    answer = s == 0 .and. sees_unknown()
+    if (s > 0) answer = symbol(s)%kind == s_unknown
+  end function is_unknown_name
 
   subroutine set_type_access(place, name, n)
     integer, intent(in) :: place, name, n

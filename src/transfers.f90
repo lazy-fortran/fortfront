@@ -7,8 +7,8 @@ module transfers
   use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
                           r_write_stmt
   use symbols, only: symbol, types, entry, scope, find, s_group, s_component, b_integer, b_character, b_logical, b_derived, &
-                     b_any, b_nothing, b_procedure, b_typeless
-  use references, only: is_variable, is_in_pure, find_component, is_hidden
+                     b_any, b_nothing, b_procedure, b_typeless, sees_unknown
+  use references, only: is_variable, is_in_pure, find_component, is_hidden, is_unknown
   use expression_types, only: find_types, find_items
   use labels, only: use_label
   implicit none
@@ -108,6 +108,7 @@ contains
 
   subroutine need(n, wanted)                         ! one value of a type
     integer, intent(in) :: n, wanted
+    if (is_unknown(n)) return
     if (types(node(n)%type)%base /= wanted) then
       if (wanted == b_integer) call reject(node(n)%token, 'needs an integer')
       if (wanted == b_logical) call reject(node(n)%token, 'needs a logical value')
@@ -172,6 +173,7 @@ contains
       end if
     end if
     call find_types(child)
+    if (is_unknown(child)) return
     if (types(node(child)%type)%base /= b_character) call reject(node(child)%token, 'needs a text')
     if (types(node(child)%type)%kind > 1) call reject(node(child)%token, 'needs a text of the usual kind')
   end subroutine find_format
@@ -213,7 +215,7 @@ contains
     integer, intent(in) :: type
     logical :: answer
     integer :: i
-    answer = .false.
+    answer = sees_unknown()
     do i = 1, size(defined_transfer)
       if (find_component(type, defined_transfer(i)) > 0 .or. find(defined_transfer(i)) > 0) answer = .true.
     end do

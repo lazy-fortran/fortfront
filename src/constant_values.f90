@@ -9,7 +9,7 @@ module constant_values
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different
   use symbols, only: symbol, types, b_integer, b_complex, b_logical, s_constant, s_variable, s_parameter, s_function, &
-                     s_subroutine, a_explicit
+                     s_subroutine, a_explicit, b_unknown, s_unknown
   use intrinsics, only: intrinsic, c_inquiry, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, i_int, i_ichar, i_len, &
                         i_size, i_kind, i_selected_int, i_selected_real, i_bit_size, i_huge, i_not, i_shiftl, i_shiftr, &
                         i_shifta, i_modulo, i_range, i_precision, i_digits, i_rank, i_storage, i_selected_char, i_popcnt, &
@@ -540,14 +540,20 @@ contains
     logical :: answer
     answer = .true.
     if (a > 0 .and. b > 0) answer = a <= 9223372036854775807_int64 - b
-    if (a < 0 .and. b < 0) answer = a >= -9223372036854775807_int64 - b
+    if (a < 0 .and. b < 0) answer = a + 1 >= -9223372036854775807_int64 - b       ! -huge - 1 exists
   end function fits_sum
 
   function fits_product(a, b) result(answer)
     integer(int64), intent(in) :: a, b
     logical :: answer
     answer = .true.
-    if (a /= 0) answer = abs(b) <= 9223372036854775807_int64/abs(a)
+    if (a < -9223372036854775807_int64) then
+      answer = b == 0 .or. b == 1
+    else if (b < -9223372036854775807_int64) then
+      answer = a == 0 .or. a == 1
+    else if (a /= 0) then
+      answer = abs(b) <= 9223372036854775807_int64/abs(a)
+    end if
   end function fits_product
 
   ! ------ What is constant, also where the value is not needed here
@@ -561,7 +567,8 @@ contains
       answer = .true.
     case (e_name)
       number = symbol(node(n)%symbol)%kind
-      answer = number == s_constant .or. number == s_parameter .or. number == s_function .or. number == s_subroutine .or. &
+      answer = number == s_unknown .or. number == s_constant .or. number == s_parameter .or. number == s_function .or. &
+        number == s_subroutine .or. &
         (number == s_variable .and. symbol(node(n)%symbol)%is_fixed)
     case (e_unary, e_binary, e_parentheses, e_complex, e_constructor, e_choice, e_section, e_named, e_implied_do, e_element, &
           e_part, e_substring)
@@ -580,7 +587,7 @@ contains
         answer = are_constant(node(node(n)%child)%next)
       end if
     case default
-      answer = .false.
+      answer = types(node(n)%type)%base == b_unknown
     end select
   end function is_constant_expression
 

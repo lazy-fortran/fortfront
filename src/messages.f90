@@ -5,10 +5,12 @@ module messages
   use fortran_tokens, only: source_text, token
   implicit none
   private
-  public :: reject, limit, is_limited
+  public :: reject, limit, is_limited, is_extended
 
   type(buffer) :: message
   logical :: is_limited = .true.                     ! to Core, for a compiler that knows no more. Set before the input is read
+
+  logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 
 contains
 

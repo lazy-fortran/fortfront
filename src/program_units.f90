@@ -3,20 +3,20 @@
 module program_units
   use fortran_tokens, only: spelling, token
   use names, only: enter_text
-  use messages, only: reject, limit, is_limited
+  use messages, only: reject, limit, is_limited, is_extended
   use tree, only: node
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
-                          r_specification_part, r_module_subprogram_part, r_program_stmt, r_internal_subprogram_part, &
-                          r_execution_part, r_separate_module_subprogram
+                          r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
+                          r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
-                     open_symbols, current_scope, global_scope, scope, s_module, s_program
-  use intrinsics, only: enter_intrinsics
+                     open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
+  use intrinsics, only: enter_intrinsics, enter_extensions
   use references, only: open_references
   use expression_types, only: open_expression_types, find_pending
   use constraints, only: check_symbols
   use labels, only: check_labels, open_labels
   use transfers, only: open_transfers
-  use shared_names, only: open_shared_names, set_access, enter_procedure
+  use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module
   use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, copy_interface
   use statements_meaning, only: open_statements, find_statements, find_late, child_of_kind, check_names
   implicit none
@@ -44,6 +44,7 @@ contains
     call open_symbols()
     call open_scope(0)
     call enter_intrinsics()
+    if (is_extended) call enter_extensions()
     call open_scope(0)                               ! names of the program can be those of intrinsic procedures
     global_scope = current_scope
     n = node(program)%child
@@ -64,6 +65,9 @@ contains
       case (r_block_data)
         call limit(node(n)%token, 'not supported')
         call find_block_data(n)
+      case (r_include_stmt)                          ! nobody has replaced it by the file
+        call limit(node(n)%token, 'not supported')
+        scope(global_scope)%has_unknown = .true.
       case default
         call reject(node(n)%token, 'not supported')
       end select
@@ -108,11 +112,15 @@ contains
     if (module > 0) then
       if (symbol(module)%kind /= s_module) module = 0
     end if
-    if (module == 0) call reject(node(parent)%token, 'module unknown here, it must stand before its use')
+    if (module == 0) then
+      call limit(node(parent)%token, 'module unknown here, it must stand before its use')
+      call enter_unknown_module(token(node(parent)%token)%value, node(parent)%token, module)
+    end if
     s = module
     if (node(parent)%next > 0) then
       call find_submodule_named(token(node(node(parent)%next)%token)%value, module, s)
-      if (s == 0) call reject(node(node(parent)%next)%token, 'no submodule')
+      if (s == 0 .and. .not. scope(symbol(module)%inner)%has_unknown) call reject(node(node(parent)%next)%token, 'no submodule')
+      if (s == 0) s = module
     end if
     call resume_all(symbol(s)%inner)
     name = node(node(node(node(n)%child)%child)%next)%token
@@ -211,7 +219,10 @@ contains
       if (symbol(from)%result > 0 .and. symbol(from)%arguments < 0) from = symbol(from)%result     ! of a generic name
       if (.not. symbol(from)%is_module_procedure) from = 0
     end if
-    if (from == 0) call reject(name, 'needs an interface with module')
+    if (from == 0) then
+      if (sees_unknown()) return
+      call reject(name, 'needs an interface with module')
+    end if
     if (symbol(from)%scope == current_scope) then
       s = from
       symbol(s)%is_module_procedure = .false.
@@ -241,6 +252,7 @@ contains
   recursive subroutine find_body(n)
     integer, intent(in) :: n
     integer :: procedures
+    if (node(n)%symbol == 0) return                  ! its interface is in an unknown module
     call check_names(n, .false.)
     procedures = child_of_kind(n, r_internal_subprogram_part)
     if (procedures > 0) call limit(node(procedures)%token, 'procedures in a procedure not supported')
