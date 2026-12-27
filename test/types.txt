@@ -15,6 +15,12 @@ program p
   x = q(1) + c(2)
   if (x /= 4) stop 1
 end program p
+--- valid: a long text
+program p
+  character(len=50000000), save :: t
+  t = 'a'
+  if (len_trim(t) /= 1) stop 1
+end program p
 --- valid: arrays of any size from dimension statements
 subroutine s(a, b, c)
   dimension a(*), c(0:*)

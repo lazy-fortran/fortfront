@@ -205,7 +205,7 @@ contains
     logical, intent(in) :: is_class
     integer, intent(out) :: t
     integer :: place
-    place = mod(base + 11*kind + 211*abs(length) + 17*derived, hash_size) + 1
+    place = mod(base + 11*kind + 211*mod(abs(length), hash_size) + 17*derived, hash_size) + 1
     t = type_hash(place)
     do while (t > 0)
       if (types(t)%base == base .and. types(t)%kind == kind .and. types(t)%length == length .and. types(t)%symbol == derived &
