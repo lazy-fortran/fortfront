@@ -462,7 +462,7 @@ contains
     call find_header(header)
     call find_localities(control)
     concurrent_loops = concurrent_loops + 1
-    call find_statement_list(node(node(n)%child)%next)
+    call find_statement_list((node(node(n)%child)%next))
     concurrent_loops = concurrent_loops - 1
     call leave_scope()
   end subroutine find_do_construct
@@ -477,7 +477,7 @@ contains
       if (node(node(control)%child)%next > 0) s = node(node(control)%child)%symbol
     end if
     if (s > 0) symbol(s)%is_fixed = .true.
-    call find_statement_list(node(node(n)%child)%next)
+    call find_statement_list((node(node(n)%child)%next))
     if (s > 0) symbol(s)%is_fixed = .false.
   end subroutine find_counted
 
@@ -663,7 +663,7 @@ contains
       end if
       association = node(association)%next
     end do
-    call find_statement_list(node(node(n)%child)%next)
+    call find_statement_list((node(node(n)%child)%next))
     call leave_scope()
   end subroutine find_associate
 
@@ -830,7 +830,7 @@ contains
     object = node(n)%child
     if (node(object)%kind == e_images) then
       call limit(node(object)%token, 'images not supported')
-      call find_images_of(node(object)%child)
+      call find_images_of((node(object)%child))
       object = node(object)%child
     end if
     if (node(object)%kind /= e_arguments) then

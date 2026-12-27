@@ -298,9 +298,9 @@ contains
         call find_type(range, type)
         range = node(range)%next
         do while (range > 0)
-          first = letter_of(node(range)%child)
+          call find_letter(node(range)%child, first)
           last = first
-          if (node(node(range)%child)%next > 0) last = letter_of(node(node(range)%child)%next)
+          if (node(node(range)%child)%next > 0) call find_letter(node(node(range)%child)%next, last)
           if (last < first) call reject(node(range)%token, 'letters in the wrong order')
           do letter = first, last
             scope(current_scope)%usual_type(letter) = type
@@ -316,12 +316,12 @@ contains
     end do
   end subroutine set_implicit
 
-  function letter_of(n) result(letter)
+  subroutine find_letter(n, letter)                  ! 1 for a
     integer, intent(in) :: n
-    integer :: letter
+    integer, intent(out) :: letter
     letter = ichar(spelling%text%c(spelling%first(word_of(n)))) - ichar('a') + 1
     if (letter < 1 .or. letter > 26) call reject(node(n)%token, 'no letter')
-  end function letter_of
+  end subroutine find_letter
 
   ! ------ Names and their attributes
 
