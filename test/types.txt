@@ -15,6 +15,14 @@ program p
   x = q(1) + c(2)
   if (x /= 4) stop 1
 end program p
+--- valid: arrays of any size from dimension statements
+subroutine s(a, b, c)
+  dimension a(*), c(0:*)
+  real b
+  dimension b(2, *)
+  a(1) = b(1, 2)
+  c(0) = a(2)
+end subroutine s
 --- valid: generic names, operators and assignment for a type
 module m
   implicit none

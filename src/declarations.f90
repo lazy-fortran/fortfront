@@ -483,7 +483,7 @@ contains
     end if
     before = 0
     do while (child > 0)
-      if (node(child)%kind == r_array_spec) then     ! behind the name in a dimension statement
+      if (is_shape(node(child)%kind)) then           ! behind the name in a dimension statement
         call find_shape(child, before)
       else
         name = child
@@ -499,9 +499,7 @@ contains
           shape = 0
           if (name /= child) shape = node(name)%next
           if (shape > 0) then
-            if (node(shape)%kind == r_array_spec .or. node(shape)%kind == r_assumed_size_spec .or. &
-                node(shape)%kind == r_implied_shape_spec .or. node(shape)%kind == r_assumed_implied_spec .or. &
-              node(shape)%kind == r_assumed_rank_spec) then
+            if (is_shape(node(shape)%kind)) then
               call find_shape(shape, s)
             else if (node(shape)%kind == r_deferred_shape_spec) then
               call find_shape(child, s)
@@ -514,6 +512,13 @@ contains
       child = node(child)%next
     end do
   end subroutine set_attributes
+
+  function is_shape(kind) result(answer)             ! in parentheses behind a name, with all dimensions in one node
+    integer, intent(in) :: kind
+    logical :: answer
+    answer = kind == r_array_spec .or. kind == r_assumed_size_spec .or. kind == r_implied_shape_spec .or. &
+             kind == r_assumed_implied_spec .or. kind == r_assumed_rank_spec
+  end function is_shape
 
   subroutine set_parameters(n)                       ! parameter (a = 1)
     integer, intent(in) :: n

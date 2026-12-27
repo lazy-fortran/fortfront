@@ -35,7 +35,7 @@ module statements_meaning
   use declarations, only: declare_all, complete_names
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
                      b_procedure, enter, find, leave_scope, make_class, open_block, resume_scope, s_variable, symbol, types, &
-                     b_any, b_unknown, s_unknown, sees_unknown, b_real
+                     b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope
   implicit none
   private
   public :: open_statements, find_statements, find_late, child_of_kind, check_names
@@ -422,8 +422,10 @@ contains
     expression = nodes + 1
     call read_expression(node(n)%token, behind)
     call find_actual(expression)
-    if (has_attribute(expression, .true.) .and. is_changeable_pointer(expression)) return
-    call reject(node(n)%token, 'no pointer')
+    if (.not. has_attribute(expression, .true.) .or. .not. is_changeable_pointer(expression)) &
+      call reject(node(n)%token, 'no pointer')
+    node(n)%child = expression                       ! instead of its name alone
+    node(n)%last = expression
   end subroutine find_nullified
 
   subroutine find_call_statement(n)
@@ -669,6 +671,7 @@ contains
     integer, intent(in) :: n
     integer :: specification, last
     call open_block()
+    node(n)%symbol = current_scope
     specification = child_of_kind(n, r_block_specification_part)
     if (specification > 0) then
       last = last_action
