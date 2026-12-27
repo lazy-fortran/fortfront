@@ -350,6 +350,10 @@ contains
     call random_number(a)
   end subroutine s
 end module m
+--- invalid 1: a pure procedure outside a module with an argument without an intent
+pure subroutine s(a)
+  real :: a
+end subroutine s
 --- invalid 5: a pure procedure changes a variable of the module
 module m
   integer :: n

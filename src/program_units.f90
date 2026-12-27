@@ -75,6 +75,7 @@ contains
       end select
       n = node(n)%next
     end do
+    call check_symbols()                             ! the procedures outside a module
   end subroutine find_meaning
 
   subroutine find_module(n)

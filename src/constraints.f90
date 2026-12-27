@@ -117,7 +117,7 @@ contains
             symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) &
           call complain(symbol(dummy)%token, 'an elemental procedure needs arguments with one value')
       end if
-      if (symbol(s)%is_pure .and. .not. symbol(s)%is_external .and. symbol(dummy)%kind == s_variable .and. &
+      if (symbol(s)%is_pure .and. symbol(dummy)%kind == s_variable .and. &
           .not. symbol(dummy)%is_procedure .and. .not. is_lost(symbol(dummy)%name)) then
         if (symbol(dummy)%intent == intent_none .and. .not. symbol(dummy)%is_value .and. .not. symbol(dummy)%is_pointer) &
           call complain(symbol(dummy)%token, 'an argument of a pure procedure needs an intent')
