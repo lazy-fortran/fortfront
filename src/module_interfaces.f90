@@ -155,7 +155,13 @@ contains
     last_token = 0
     is_writing = .true.
     if (has_entry(n)) then                           ! an entry has no interface body
-      call put_range(b, node(n)%token, node(n)%behind)
+      i = node(n)%child
+      do while (node(i)%next > 0)                    ! to the end, which does not always name the module
+        i = node(i)%next
+      end do
+      call put_range(b, node(n)%token, node(i)%token)
+      call put_word(b, 'end')
+      call put_statement(b, node(n)%child)
       return
     end if
     specification = part_of_kind(n, r_specification_part)
