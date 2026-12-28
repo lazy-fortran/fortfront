@@ -1487,6 +1487,35 @@ contains
     if (target > 0) answer = symbol(target)%kind == s_unknown
   end function has_unknown_target
 
+  subroutine order_arguments(n, number)              ! by the names in the intrinsic function that is the interface
+    integer, intent(in) :: n, number
+    integer :: slot(12), a, next, last, count, place, i
+    do i = 1, size(slot)
+      slot(i) = 0
+    end do
+    count = 0
+    a = node(node(n)%child)%next
+    do while (a > 0)
+      next = node(a)%next
+      count = count + 1
+      place = count
+      if (node(a)%kind == e_named) place = place_of_name(number, token(node(a)%token)%value)
+      if (place == 0) call reject(node(a)%token, 'no argument with this name')
+      if (place > size(slot)) call reject(node(a)%token, 'too many arguments')
+      if (slot(place) > 0) call reject(node(a)%token, 'argument given twice')
+      slot(place) = a
+      if (node(a)%kind == e_named) slot(place) = node(a)%child
+      a = next
+    end do
+    last = node(n)%child
+    do i = 1, size(slot)
+      if (slot(i) == 0) cycle
+      node(last)%next = slot(i)
+      last = slot(i)
+      node(last)%next = 0
+    end do
+  end subroutine order_arguments
+
   subroutine check_call(n, s, object)
     integer, intent(in) :: n, s, object
     integer :: procedure, actual
@@ -1496,7 +1525,10 @@ contains
       if (.not. has_unknown_target(s)) call reject(node(n)%token, 'the interface is not known')
       return
     end if
-    if (symbol(procedure)%kind == s_intrinsic) return
+    if (symbol(procedure)%kind == s_intrinsic) then
+      call order_arguments(n, int(symbol(procedure)%value))
+      return
+    end if
     call check_arguments(n, s, object, .false., fits)
     if (symbol(procedure)%arguments >= 0) return
     actual = node(node(n)%child)%next

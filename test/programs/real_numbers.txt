@@ -1237,3 +1237,10 @@ program main
   call system_clock(count_rate=rate8)
   print *, rate4, rate8
 end program main
+--- program: power with a wide exponent
+program main
+  real(16) :: x, y
+  x = 10
+  y = -30.5_16
+  print *, abs(x**y/3.1622776601683793319988935444327185951e-31_16 - 1) < 1.0e-33_16
+end program

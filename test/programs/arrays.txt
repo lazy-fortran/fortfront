@@ -5260,3 +5260,29 @@ program main
   where (k) q%a = f(q%a, q)
   print *, q%a
 end program main
+--- program: bounds of a result from the size of an argument
+program b2
+  real(4) :: x(3) = [1, 2, 3]
+  print *, f(x, 3_8)
+  print *, f4(x, 3)
+  call h(x, 3_8)
+contains
+  subroutine h(a, n)
+    integer(8), intent(in) :: n
+    real, intent(in) :: a(n)
+    real :: r(size(a))
+    print *, size(a), size(r), ubound(a), ubound(r)
+  end subroutine
+  function f(a, n) result(r)
+    integer(8), intent(in) :: n
+    real, intent(in) :: a(n)
+    real :: r(size(a))
+    r = a + 1
+  end function
+  function f4(a, n) result(r)
+    integer, intent(in) :: n
+    real, intent(in) :: a(n)
+    real :: r(size(a, kind=8))
+    r = a + 1
+  end function
+end program

@@ -2803,3 +2803,15 @@ program main
   print *, len(r), r
   call shifted(i)
 end program main
+--- program: intent out of any rank
+program main
+  integer, allocatable :: a(:, :)
+  allocate (a(2, 3))
+  call clear(a)
+  print *, allocated(a)
+contains
+  subroutine clear(x)
+    integer, allocatable, intent(out) :: x(..)
+    print *, allocated(x)
+  end subroutine
+end program

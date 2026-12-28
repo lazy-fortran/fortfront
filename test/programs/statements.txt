@@ -2560,3 +2560,51 @@ program all_bits
   print *, ibits(a, n, n + 8), ibits(b, n, n + 32), ibits(c, n, n + 64), ibits(c, n, n), ibits(-1, n + 1, 31)
   print *, [(ibits(c, 3, i), i = 0, 61, 20)]
 end program all_bits
+--- program: rounds of a loop over more than half of the integers
+program main
+  use iso_fortran_env
+  integer(8) :: m, i, c, r, x
+  integer :: n
+
+  m = huge(m)
+  n = 0
+  do i = -m, m - 3, m - 1
+    n = n + 1
+  end do
+  print *, n, i
+  n = 0
+  do i = m, -m + 3, -(m - 1)
+    n = n + 1
+  end do
+  print *, n, i
+  call system_clock(c, r, x)
+  print *, x
+end program
+--- program: save in a block
+recursive subroutine count2(k, n)
+  integer, intent(in) :: k
+  integer, intent(out) :: n
+  block
+    save
+    integer :: c
+    real :: w(3), a(k)
+    character(4) :: s
+    a = 1
+    if (k == 1) then
+      c = 0
+      w = 0
+      s = ""
+    end if
+    c = c + 1
+    w = w + 1
+    s = trim(s) // "x"
+    print *, c, w, s
+    n = c + nint(sum(w)) + len_trim(s)
+  end block
+end subroutine
+integer :: i, n
+do i = 1, 3
+  call count2(i, n)
+  print *, n
+end do
+end

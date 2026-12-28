@@ -40,6 +40,7 @@ module statements_meaning
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
                      b_procedure, enter, find, leave_scope, make_class, open_block, resume_scope, s_variable, symbol, types, &
                      b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
+  use constraints, only: check_symbols
   implicit none
   private
   public :: open_statements, find_statements, find_late, check_names
@@ -706,6 +707,7 @@ contains
       call complete_names()
       call find_pending()
       call find_late(specification)
+      call check_symbols()
       last_action = last
     end if
     call find_statements(child_of_kind(n, r_execution_part)) ! made from what looks like a statement function
