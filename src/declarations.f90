@@ -4,10 +4,10 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: k_name, spelling, token, symbol_code, is_lost
+  use fortran_tokens, only: k_name, add_name, spelling, token, symbol_code, is_lost
   use names, only: enter_text, enter_name
   use messages, only: reject, reject_name
-  use tree, only: node, new_node, e_constructor, e_name, e_arguments
+  use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
   use rule_numbers, only: r_use_stmt, r_implicit_part, r_implicit_stmt, r_import_stmt, r_access_stmt, r_type_declaration_stmt, &
                           r_derived_type_def, r_interface_block, r_external_stmt, r_stmt_function_stmt, &
                           r_procedure_declaration_stmt, r_parameter_stmt, r_dimension_stmt, r_allocatable_stmt, r_pointer_stmt, &
@@ -33,13 +33,27 @@ module declarations
                           r_type_bound_procedure_stmt, r_type_bound_generic_stmt, r_binding_attr, r_enumerator_def_stmt, &
                           r_enumeration_enumerator_stmt, r_proc_attr_spec, r_proc_component_attr_spec, r_proc_interface, &
                           r_proc_decl, r_end_interface_stmt, r_procedure_stmt, r_interface_body, r_prefix, r_function_stmt, &
-                          r_specification_part, r_dummy_arg, r_suffix, r_integer_type_spec, r_declaration_type_spec
+                          r_specification_part, r_dummy_arg, r_suffix, r_integer_type_spec, r_declaration_type_spec, &
+                          r_template_construct, r_requirement_construct, r_template_instantiate_stmt, &
+                          r_templated_subp_instantiate_stmt, r_instantiation_arg_spec, r_template_specification_part, &
+                          r_template_subprogram_part, r_module_subprogram_part, r_internal_subprogram_part, &
+                              r_templated_func_subprogram, &
+                          r_templated_subp_specification_part, r_function_subprogram, r_subroutine_subprogram, &
+                          r_subroutine_stmt, r_separate_module_subprogram, r_deferred_type_declaration_stmt, &
+                          r_deferred_const_decl_stmt, r_deferred_proc_decl_stmt, r_deferred_const_attr_spec, &
+                          r_deferred_const_entity_decl, r_require_stmt, r_call_stmt
   use constant_values, only: find_value, is_constant_expression
   use references, only: find_component, intrinsic_named, types_fit, is_protected, is_unknown
   use array_sizes, only: count_elements
-  use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
+  use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
+                          use_instance, set_access
+  use templates, only: is_argument_name, operator_argument, find_body_of, find_requirement_of, enter_template, &
+               enter_templates, is_templated, read_actuals, find_same_instance, add_instance, &
+                       enter_actuals, name_of_template, instance, closing
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              pend_target, can_convert, fit_text, set_usual_type, is_declaring, found_length, keep_pattern, &
+                              pend_target, can_convert, fit_text, set_usual_type, is_declaring, found_length, found_argument, &
+                                  keep_pattern, &
+                                  copy_tree, find_pending, &
                                   is_pattern
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
@@ -47,11 +61,13 @@ module declarations
                      intent_inout, intent_none, intent_out, is_procedure_kind, l_assumed, l_deferred, leave_scope, open_scope, &
                      s_binding, s_component, s_constant, s_function, s_generic, s_group, s_intrinsic, s_module, s_parameter, &
                      s_program, s_subroutine, s_type, s_variable, scope, set_usual_types, symbol, t_integer, t_procedure, types, &
-                     unit_scope, s_unknown, sees_unknown
+                     unit_scope, s_unknown, sees_unknown, s_template, change_scope, open_block, resume_scope
   implicit none
   private
-  public :: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, copy_interface
+  public :: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, declare_contained, &
+            move_declarations, make_instance_of
 
+  integer :: w_only
   integer :: w_integer, w_real, w_complex, w_logical, w_character, w_double, w_private, w_public, w_protected, w_parameter, &
     w_allocatable, w_intent, w_dimension, w_save, w_external, w_in, w_out, &
              w_inout, w_pointer, w_target, w_optional, w_value, w_contiguous, w_codimension, w_intrinsic, w_recursive, w_pure, &
@@ -70,6 +86,7 @@ module declarations
 contains
 
   subroutine open_declarations()
+    call enter_text(spelling, 'only', w_only)
     call enter_text(spelling, 'integer', w_integer)
     call enter_text(spelling, 'real', w_real)
     call enter_text(spelling, 'complex', w_complex)
@@ -208,6 +225,13 @@ contains
       scope(current_scope)%has_unknown = .true.
     case (r_equivalence_stmt)
       call declare_parts(n)
+    case (r_template_construct, r_requirement_construct)
+      call enter_template(n)
+    case (r_template_instantiate_stmt, r_templated_subp_instantiate_stmt)
+      call declare_instance(n)
+    case (r_deferred_const_decl_stmt)
+      call declare_deferred_constant(n)
+    case (r_deferred_type_declaration_stmt, r_deferred_proc_decl_stmt, r_require_stmt)     ! read with the instantiation
     case (r_data_stmt, r_format_stmt)                ! when all types are known
     case default
       call reject(node(n)%token, 'declaration not supported')
@@ -677,12 +701,14 @@ contains
   subroutine declare_variables(n)
     integer, intent(in) :: n
     type(attribute_record) :: attributes
-    integer :: child, type, length_node
+    integer :: child, type, length_node, s
+    logical :: is_of_argument
     this_statement = n
     call clear_attributes(attributes)
     child = node(n)%child
     call find_type(child, type)
     length_node = found_length
+    is_of_argument = found_argument
     child = node(child)%next
     do while (child > 0)
       select case (node(child)%kind)
@@ -696,6 +722,10 @@ contains
       case (r_entity_decl, r_component_decl)
         found_length = length_node
         call declare_variable(child, type, attributes)
+        if (is_of_argument) then
+          s = entry(find_in(current_scope, word_of(node(child)%child)))%symbol
+          symbol(s)%is_of_argument = .true.
+        end if
       case default
         call reject(node(child)%token, 'not supported in a declaration')
       end select
@@ -1389,6 +1419,7 @@ contains
     integer :: child, spec, generic, s, name, procedure
     logical :: is_abstract
     child = node(n)%child
+    if (word_of(child) == w_deferred) return         ! these procedures are arguments of a template
     is_abstract = word_of(child) == w_abstract
     generic = 0
     spec = node(child)%child
@@ -1405,6 +1436,8 @@ contains
           call add_specific(generic, word_of(procedure), current_scope, 0)
           procedure = node(procedure)%next
         end do
+      else if (node(child)%kind == r_interface_body .and. is_argument_name(child)) then
+        if (generic > 0) call add_specific(generic, word_of(name_of_template(child)), current_scope, 0)
       else if (node(child)%kind == r_interface_body) then
         call declare_procedure(child, .true.)
         s = node(child)%symbol
@@ -1466,10 +1499,9 @@ contains
       call enter(word_of(result), s_variable, node(result)%token, variable)
       symbol(s)%result = variable
     end if
-    child = node(node(n)%child)%next
-    if (child > 0) then
-      if (node(child)%kind == r_specification_part) call declare_all(child)
-    end if
+    call enter_templates(child_of_kind(n, r_internal_subprogram_part))
+    call move_declarations(n)
+    call declare_all(child_of_kind(n, r_specification_part))
     call declare_late_entries(n)
     if (type_node > 0) call set_result_type(type_node, (symbol(s)%result))
     call complete_names()
@@ -1533,6 +1565,7 @@ contains
     call find_type(n, type)
     symbol(result)%type = type
     symbol(result)%length = found_length
+    symbol(result)%is_of_argument = found_argument
   end subroutine set_result_type
 
   subroutine read_prefix(n, s, type_node, is_interface)
@@ -1679,6 +1712,335 @@ contains
     symbol(s)%is_elemental = symbol(from)%is_elemental
     symbol(s)%is_recursive = symbol(from)%is_recursive
   end subroutine copy_interface
+
+  recursive subroutine declare_contained(part)       ! the procedures behind contains, 0: none
+    integer, intent(in) :: part
+    integer :: n
+    if (part == 0) return
+    n = node(node(part)%child)%next
+    do while (n > 0)
+      if (node(n)%kind == r_separate_module_subprogram) then
+        call declare_separate_procedure(n)
+      else if (node(n)%kind == r_function_subprogram .or. node(n)%kind == r_subroutine_subprogram) then
+        call declare_procedure(n, .false.)
+        call declare_entries(n, node(n)%symbol)
+      else if (.not. is_templated(node(n)%kind)) then
+        call reject(node(n)%token, 'not supported')
+      end if
+      n = node(n)%next
+    end do
+  end subroutine declare_contained
+
+  recursive subroutine declare_separate_procedure(n)           ! module procedure s, whose arguments are in an interface
+    integer, intent(in) :: n
+    integer :: name, from, s, specification
+    name = node(node(node(n)%child)%child)%token
+    from = find(token(name)%value)
+    if (from > 0) then
+      if (symbol(from)%result > 0 .and. symbol(from)%arguments < 0) from = symbol(from)%result     ! of a generic name
+      if (.not. symbol(from)%is_module_procedure) from = 0
+    end if
+    if (from == 0) then
+      if (sees_unknown()) return
+      call reject(name, 'needs an interface with module')
+    end if
+    if (symbol(from)%scope == current_scope) then
+      s = from
+      symbol(s)%is_module_procedure = .false.
+    else
+      call enter_procedure(token(name)%value, (symbol(from)%kind), name, s)
+      call copy_interface(from, s)
+    end if
+    node(n)%symbol = s
+    specification = child_of_kind(n, r_specification_part)
+    call resume_scope(symbol(s)%inner)
+    call declare_all(specification)
+    call complete_names()
+    call leave_scope()
+  end subroutine declare_separate_procedure
+
+  ! ------ Templates
+
+  ! instantiate t{integer}, only: a => b and instantiate :: a => b{integer}
+  recursive subroutine declare_instance(n)
+    integer, intent(in) :: n
+    integer :: child, place, name, last
+    logical :: is_only
+    child = node(n)%child
+    if (node(n)%kind == r_templated_subp_instantiate_stmt) then
+      call make_instance_of(node(node(child)%next)%token, place, name)
+      last = find_in(place, name)
+      call enter_alias(word_of(child), (entry(last)%symbol), node(child)%token)
+      return
+    end if
+    call make_instance_of(node(child)%token, place, name)
+    last = closing(node(child)%token + 1)
+    is_only = token(last + 1)%value == symbol_code(',', ' ') .and. token(last + 2)%value == w_only .and. &
+              token(last + 3)%value == symbol_code(':', ' ')
+    child = node(child)%next
+    do while (child > 0)
+      if (node(child)%kind /= r_instantiation_arg_spec) exit
+      child = node(child)%next
+    end do
+    call use_instance(place, child, is_only, node(n)%token)
+  end subroutine declare_instance
+
+  ! The scope of an instance: token t is the name of the template, and its arguments follow
+  recursive subroutine make_instance_of(t, place, name)
+    integer, intent(in) :: t
+    integer, intent(out) :: place, name              ! name: of the template, and of the procedure if it is one
+    integer :: template, first, count, i, home, tree
+    logical :: was_declaring
+    name = token(t)%value
+    template = find(name)
+    if (template == 0) call reject(t, 'no such template')
+    if (symbol(template)%kind /= s_template) call reject(t, 'no template')
+    name = symbol(template)%name
+    call read_actuals(template, t + 1, first, count)
+    call find_same_instance(template, first, count, i)
+    if (i > 0) then
+      place = instance(i)%scope
+      return
+    end if
+    home = current_scope
+    was_declaring = is_declaring
+    call copy_tree((symbol(template)%start), tree)
+    call change_scope((symbol(template)%scope))
+    call open_block()
+    place = current_scope
+    call add_instance(template, first, count, tree)
+    call enter_actuals(first, count)
+    call make_wrappers(tree, first, count)
+    if (is_templated(node(tree)%kind)) then
+      call make_procedure(tree)
+      call declare_procedure(tree, .false.)
+      call declare_entries(tree, (node(tree)%symbol))
+    else
+      call declare_template(tree)
+    end if
+    call change_scope(home)
+    is_declaring = was_declaring
+    if (.not. was_declaring) call find_pending()
+  end subroutine make_instance_of
+
+  ! ------ Operators as procedures
+  !
+  ! f(x, y) becomes x + y if the template got operator(+) for f. Where f stands for something else than such a call, it has to be a
+  ! procedure. This one is made from the interface of f, with the single statement z = f(x, y)
+
+  recursive subroutine make_wrappers(tree, first, count)
+    integer, intent(in) :: tree, first, count
+    integer :: i, e, s, name
+    do i = first, first + count - 1
+      call operator_argument(i, name)
+      if (name == 0) cycle
+      if (.not. needs_procedure(tree, name)) cycle
+      e = find_in(current_scope, name)
+      call make_wrapper(name, tree, (entry(e)%symbol), s)
+      if (s > 0) entry(e)%symbol = s
+    end do
+  end subroutine make_wrappers
+
+  recursive function needs_procedure(n, name) result(answer)
+    integer, intent(in) :: n, name
+    logical :: answer
+    integer :: child
+    answer = .false.
+    if (node(n)%kind == r_require_stmt .or. node(n)%kind == r_requirement_construct) return
+    child = node(n)%child
+    if (is_templated(node(n)%kind) .or. node(n)%kind == r_template_construct) child = node(child)%next
+    if (node(n)%kind == r_interface_body) child = node(child)%next
+    do while (child > 0 .and. .not. answer)
+      if (node(child)%child == 0 .and. .not. (node(n)%kind == e_arguments .and. child == node(n)%child)) then
+        answer = (node(child)%kind == 0 .or. node(child)%kind == e_name) .and. token(node(child)%token)%kind == k_name .and. &
+                 token(node(child)%token)%value == name
+      else if (node(child)%child > 0) then
+        answer = needs_procedure(child, name)
+      end if
+      child = node(child)%next
+    end do
+  end function needs_procedure
+
+  ! With the interface of the name in n, a template or requirement whose arguments stand in the current scope
+  recursive subroutine make_wrapper(name, n, operation, s)       ! s = 0: no interface
+    integer, intent(in) :: name, n, operation
+    integer, intent(out) :: s
+    integer :: body, tree, requirement, t, first, count, home, other
+    s = 0
+    call find_body_of(name, n, body)
+    if (body > 0) then
+      call copy_tree(body, tree)
+      call add_operation(tree, operation)
+      home = current_scope
+      call open_block()                              ! the name belongs to the operator in the scope around it
+      call declare_procedure(tree, .false.)
+      s = node(tree)%symbol
+      call add_instance(0, 0, 0, tree)
+      call change_scope(home)
+      return
+    end if
+    call find_requirement_of(name, n, requirement, t, other)
+    if (requirement == 0) return
+    home = current_scope
+    call read_actuals(requirement, t, first, count)
+    call open_block()
+    call enter_actuals(first, count)
+    call make_wrapper(other, (symbol(requirement)%start), operation, s)
+    call change_scope(home)
+  end subroutine make_wrapper
+
+  subroutine add_operation(tree, operation)          ! the interface becomes a procedure with this statement
+    integer, intent(in) :: tree, operation
+    character(len=1) :: digit(12)
+    integer :: name, own, e, number, i, call_node, head, part, n, argument, last, result, statement
+    number = operation
+    do i = size(digit), 2, -1
+      digit(i) = achar(ichar('0') + mod(number, 10))
+      number = number/10
+    end do
+    digit(1) = '{'
+    call enter_name(spelling, digit, own)
+    e = find_in(current_scope, own)
+    if (e == 0) call enter_alias(own, operation, (symbol(operation)%token))
+    call add_name(own, (node(tree)%token), i)
+    call new_node(e_arguments, i, call_node)
+    call new_node(e_name, i, head)
+    node(call_node)%child = head
+    name = name_of_template(tree)
+    argument = node(name)%next
+    last = head
+    do while (argument > 0)
+      if (node(argument)%kind /= 0 .and. node(argument)%kind /= r_dummy_arg) exit
+      call new_node(e_name, (node(argument)%token), n)
+      node(last)%next = n
+      last = n
+      argument = node(argument)%next
+    end do
+    node(call_node)%last = last
+    if (node(node(tree)%child)%kind == r_function_stmt) then
+      node(tree)%kind = r_function_subprogram
+      call find_result_name(argument, name, result)
+      call new_node(r_assignment_stmt, (node(tree)%token), statement)
+      call new_node(e_name, (node(result)%token), n)
+      node(statement)%child = n
+      node(n)%next = call_node
+    else
+      node(tree)%kind = r_subroutine_subprogram
+      call new_node(r_call_stmt, (node(tree)%token), statement)
+      node(statement)%child = call_node
+    end if
+    node(statement)%last = call_node
+    call new_node(r_execution_part, (node(tree)%token), part)
+    node(part)%child = statement
+    node(part)%last = statement
+    n = node(tree)%child
+    do while (node(node(n)%next)%next > 0)
+      n = node(n)%next
+    end do
+    node(part)%next = node(n)%next
+    node(n)%next = part
+  end subroutine add_operation
+
+  recursive subroutine declare_template(tree)        ! what stands in it
+    integer, intent(in) :: tree
+    integer :: specification, part
+    if (node(tree)%kind /= r_template_construct) call reject(node(tree)%token, 'only templates have instances')
+    specification = child_of_kind(tree, r_template_specification_part)
+    part = child_of_kind(tree, r_template_subprogram_part)
+    if (specification > 0) node(specification)%kind = r_specification_part
+    if (part > 0) node(part)%kind = r_module_subprogram_part
+    call enter_templates(part)
+    call declare_all(specification)
+    call complete_names()
+    call declare_contained(part)
+    call set_access(specification)
+  end subroutine declare_template
+
+  subroutine make_procedure(tree)                    ! from one with deferred arguments, which no longer stand behind its name
+    integer, intent(in) :: tree
+    integer :: name, n, last, specification
+    name = name_of_template(tree)
+    last = closing(node(name)%token + 1)
+    n = node(name)%next
+    do while (n > 0)
+      if (node(n)%token > last) exit
+      n = node(n)%next
+    end do
+    node(name)%next = n
+    if (n == 0) node(node(tree)%child)%last = name
+    if (node(tree)%kind == r_templated_func_subprogram) then
+      node(tree)%kind = r_function_subprogram
+      node(node(tree)%child)%kind = r_function_stmt
+    else
+      node(tree)%kind = r_subroutine_subprogram
+      node(node(tree)%child)%kind = r_subroutine_stmt
+    end if
+    specification = child_of_kind(tree, r_templated_subp_specification_part)
+    if (specification > 0) node(specification)%kind = r_specification_part
+  end subroutine make_procedure
+
+  subroutine declare_deferred_constant(n)            ! deferred integer, parameter :: a(3). Type and value are those of the argument
+    integer, intent(in) :: n
+    integer :: child, usual_shape, shape, e, s
+    usual_shape = 0
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_deferred_const_attr_spec .and. node(child)%child > 0) usual_shape = node(child)%child
+      if (node(child)%kind == r_deferred_const_entity_decl) then
+        e = find_in(current_scope, word_of(node(child)%child))
+        shape = node(node(child)%child)%next
+        if (shape == 0) shape = usual_shape
+        if (e > 0 .and. shape > 0) then
+          s = entry(e)%symbol
+          symbol(s)%rank = 0
+          call find_shape(shape, s)
+          call find_start(s, (symbol(s)%start), .false.)
+        end if
+      end if
+      child = node(child)%next
+    end do
+  end subroutine declare_deferred_constant
+
+  ! Declarations and instantiations between statements belong to the whole unit, as if they stood in front of the statements
+  subroutine move_declarations(unit)
+    integer, intent(in) :: unit
+    integer :: part, specification, n, next, before
+    part = child_of_kind(unit, r_execution_part)
+    if (part == 0) return
+    n = node(part)%child
+    before = 0
+    do while (n > 0)
+      next = node(n)%next
+      select case (node(n)%kind)
+      case (r_type_declaration_stmt, r_template_instantiate_stmt, r_templated_subp_instantiate_stmt)
+        specification = child_of_kind(unit, r_specification_part)
+        if (specification == 0) then
+          call new_node(r_specification_part, (node(n)%token), specification)
+          if (node(unit)%child == part) then
+            node(unit)%child = specification
+          else
+            node(node(unit)%child)%next = specification
+          end if
+          node(specification)%next = part
+        end if
+        node(n)%next = 0
+        if (node(specification)%child == 0) then
+          node(specification)%child = n
+        else
+          node(node(specification)%last)%next = n
+        end if
+        node(specification)%last = n
+        if (before == 0) then
+          node(part)%child = next
+        else
+          node(before)%next = next
+        end if
+      case default
+        before = n
+      end select
+      n = next
+    end do
+  end subroutine move_declarations
 
   ! ------ The end of a specification part
 

@@ -17,7 +17,7 @@ program write_syntax_rules
         'fortran_2008', 'fortran_2003', 'fortran_1995', 'fortran_1990', 'lfortran', 'fortran_1977', 'fortran_1966', &
         'fortran_1958', 'fortran_1956', 'gnu']
     !> What only some languages have in expressions: a name for expressions.f90 and the rule, word or sign that stands for it.
-    character(len=*), parameter :: FEATURES(2, 24) = reshape([character(len=26) :: &
+    character(len=*), parameter :: FEATURES(2, 25) = reshape([character(len=26) :: &
         'alternate', 'alt-return-spec', &
         'array_section', 'subscript-triplet', &
         'boz', 'boz-literal-constant', &
@@ -29,6 +29,7 @@ program write_syntax_rules
         'equivalence', '.EQV.', &
         'hollerith', 'hollerith-constant', &
         'image', 'image-selector', &
+        'instance', 'inline-instantiation', &
         'join', 'concat-op', &
         'keyword', 'keyword', &
         'kind', 'kind-param', &
@@ -41,7 +42,7 @@ program write_syntax_rules
         'real', 'real-literal-constant', &
         'relation', '==', &
         'substring', 'substring', &
-        'text', 'char-literal-constant'], [2, 24])
+        'text', 'char-literal-constant'], [2, 25])
     !> Rules that are not in Fortran 2023 have numbers from here on.
     integer, parameter :: FIRST_OTHER_RULE = 1650
 

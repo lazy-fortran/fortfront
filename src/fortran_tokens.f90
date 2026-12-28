@@ -4,7 +4,8 @@ module fortran_tokens
   use names, only: name_table, enter_name, enter_text
   implicit none
   private
-  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, read_more_tokens, &
+  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, &
+               read_more_tokens, add_name, &
             symbol_code, ends_line, skip_continuation
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
@@ -140,6 +141,14 @@ contains
     token(tokens)%suffix = 0
     if (at_start) call add_statement()
   end subroutine add_token
+
+  subroutine add_name(name, t, new)                  ! a token with another name than t, at the same place
+    integer, intent(in) :: name, t
+    integer, intent(out) :: new
+    at_start = .false.
+    call add_token(k_name, name, token(t)%place, token(t)%length)
+    new = tokens
+  end subroutine add_name
 
   subroutine add_statement()
     type(source_statement), allocatable :: larger(:)

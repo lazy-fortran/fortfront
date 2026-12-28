@@ -12,11 +12,12 @@ module symbols
     t_unknown, s_unknown, sees_unknown, can_be_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
   public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
+  public :: change_scope
   public :: forget_names, forget_procedure, last_entry
   public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_outward, scope_record, scope, unit_scope, global_scope, &
     entry_record, entry
   public :: s_variable, s_constant, s_type, s_component, s_subroutine, s_function, s_module, s_intrinsic, s_program, s_generic, &
-            s_binding, s_group, s_parameter
+            s_binding, s_group, s_parameter, s_template, s_deferred, s_operator, s_type_name
   public :: access_usual, access_public, access_private, intent_none, intent_in, intent_out, intent_inout
   public :: a_explicit, a_assumed, a_deferred, a_assumed_size, a_implied, any_rank
   public :: specific_record, specific, add_specific
@@ -58,6 +59,10 @@ module symbols
   integer, parameter :: s_group = 12                 ! of namelist
   integer, parameter :: s_unknown = 14               ! from a module whose source is not there
   integer, parameter :: s_parameter = 13             ! of a derived type
+  integer, parameter :: s_template = 15              ! or requirement: start is its node
+  integer, parameter :: s_deferred = 16              ! a procedure given to a template, whose name is looked for later
+  integer, parameter :: s_operator = 17              ! an operator given to a template: start is its token, target the scope
+  integer, parameter :: s_type_name = 18             ! another name of a type of the language
   integer, parameter :: access_usual = 0, access_public = 1, access_private = 2
   integer, parameter :: intent_none = 0, intent_in = 1, intent_out = 2, intent_inout = 3
   integer, parameter :: a_explicit = 0, a_assumed = 1, a_deferred = 2, a_assumed_size = 3, a_implied = 4
@@ -94,6 +99,7 @@ module symbols
     integer :: cobounds                              ! node explicit-coshape-spec, 0: none or deferred
     integer :: address                               ! symbol of the number with the address in the dialect gnu, 0: none
     logical :: is_address                            ! such a number
+    logical :: is_of_argument                        ! its type is a deferred argument of a template
     logical :: is_automatic                          ! not saved by a save statement without names
     integer :: pass                                  ! name of the argument that gets the object, 0: the first
     integer :: target                                ! name of the interface or of the procedure of a binding, 0: none
@@ -335,7 +341,8 @@ contains
     integer, intent(in) :: name, t
     integer, intent(out) :: s
     integer :: e, first, last
-    first = seen(name)
+    first = 0
+    if (name <= size(seen)) first = seen(name)       ! a name can be new since the table was made
     call enter_at(global_scope, name, s_module, t, s)
     e = seen(name)
     if (first == 0) return
@@ -371,6 +378,22 @@ contains
       e = entry(e)%next
     end do
   end subroutine resume_scope
+
+  recursive subroutine change_scope(s)               ! to any other one that is open or was open
+    integer, intent(in) :: s
+    integer :: p
+    p = s
+    do while (p > 0 .and. p /= current_scope)
+      p = scope(p)%outer
+    end do
+    if (p == 0 .and. current_scope > 0) then         ! it is not in the current one
+      call leave_scope()
+      call change_scope(s)
+    else if (s /= current_scope) then
+      call change_scope((scope(s)%outer))
+      call resume_scope(s)
+    end if
+  end subroutine change_scope
 
   subroutine enter(name, kind, t, s)                 ! a new symbol in the current scope, declared at token t
     integer, intent(in) :: name, kind, t
@@ -421,6 +444,7 @@ contains
     symbol(s)%address = 0
     symbol(s)%is_address = .false.
     symbol(s)%is_automatic = .false.
+    symbol(s)%is_of_argument = .false.
     symbol(s)%has_no_pass = .false.
     symbol(s)%is_undeclared = .false.
     symbol(s)%is_known = .false.

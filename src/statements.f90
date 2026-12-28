@@ -4,7 +4,8 @@ module statements_meaning
   use fortran_tokens, only: spelling, token, symbol_code
   use names, only: enter_text
   use messages, only: reject, reject_end, is_extended, last_action
-  use tree, only: node, nodes, new_node, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, e_alternate, &
+  use tree, only: node, nodes, new_node, child_of_kind, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, &
+               e_alternate, &
                e_unary, &
                   e_element, e_part, e_substring, e_implied_do
   use expressions, only: read_expression, is_symbol
@@ -37,10 +38,10 @@ module statements_meaning
   use declarations, only: declare_all, complete_names
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
                      b_procedure, enter, find, leave_scope, make_class, open_block, resume_scope, s_variable, symbol, types, &
-                     b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope
+                     b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
   implicit none
   private
-  public :: open_statements, find_statements, find_late, child_of_kind, check_names
+  public :: open_statements, find_statements, find_late, check_names
 
   integer :: w_concurrent, w_source, w_class, w_local, w_default, w_rank
 
@@ -54,16 +55,6 @@ contains
     call enter_text(spelling, 'default', w_default)
     call enter_text(spelling, 'rank', w_rank)
   end subroutine open_statements
-
-  function child_of_kind(n, kind) result(child)      ! 0: none
-    integer, intent(in) :: n, kind
-    integer :: child
-    child = node(n)%child
-    do while (child > 0)
-      if (node(child)%kind == kind) return
-      child = node(child)%next
-    end do
-  end function child_of_kind
 
   ! The name in front of a construct or in the first statement of a unit is the only one that its other statements can have
   subroutine check_names(n, is_construct)
@@ -305,7 +296,12 @@ contains
 
   subroutine find_assignment(n)
     integer, intent(in) :: n
-    integer :: a, b, s, call_node
+    call find_assignment_in(n, current_scope)
+  end subroutine find_assignment
+
+  subroutine find_assignment_in(n, place)            ! place: where a defined assignment is looked for
+    integer, intent(in) :: n, place
+    integer :: a, b, s, call_node, here
     a = node(n)%child
     b = node(a)%next
     call find_types(a)
@@ -314,7 +310,10 @@ contains
     if (is_unknown(a) .or. is_unknown(b)) return
     call fit_text(b, (node(a)%type))
     if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type)) then
+      here = current_scope
+      call change_scope(place)
       call find_operator(n_assignment, a, (node(n)%token), s, call_node)
+      call change_scope(here)
       node(a)%next = b
       node(n)%symbol = s
       if (s > 0) then
@@ -328,7 +327,7 @@ contains
     if (types(node(a)%type)%is_class .and. .not. has_attribute(a, .false.)) &
       call reject(node(a)%token, 'class needs allocatable for an assignment')
     if (.not. has_attribute(a, .false.)) call check_counts(a, b, node(n)%token)
-  end subroutine find_assignment
+  end subroutine find_assignment_in
 
   subroutine find_pointer_assignment(n)
     integer, intent(in) :: n
@@ -437,7 +436,7 @@ contains
 
   subroutine find_call_statement(n)
     integer, intent(in) :: n
-    integer :: child, name
+    integer :: child, name, s
     child = node(n)%child
     if (node(child)%kind == e_name .or. node(child)%kind == e_member) then      ! without parentheses
       call new_node((node(child)%kind), (node(child)%token), name)
@@ -448,6 +447,16 @@ contains
       node(child)%last = name
     end if
     if (node(child)%kind /= e_arguments) call reject(node(n)%token, 'not supported')
+    s = 0
+    if (node(node(child)%child)%kind == e_name) s = find(token(node(node(child)%child)%token)%value)
+    if (s > 0) then
+      if (symbol(s)%kind == s_operator) then         ! assignment(=), given to a template
+        node(n)%kind = r_assignment_stmt
+        node(n)%child = node(node(child)%child)%next
+        call find_assignment_in(n, (symbol(s)%target))
+        return
+      end if
+    end if
     call find_call(child, .true.)
     if (node(child)%type /= 0) call reject(node(n)%token, 'no subroutine')
   end subroutine find_call_statement

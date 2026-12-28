@@ -3,15 +3,15 @@
 module expressions
   use languages, only: all_languages, with_alternate, with_array_section, with_boz, with_bracket, &
                        with_choice, with_complex, with_defined_operator, with_dotted_relation, with_equivalence, &
-                       with_hollerith, with_image, with_join, with_keyword, with_kind, with_logic, with_member, &
+                       with_hollerith, with_image, with_instance, with_join, with_keyword, with_kind, with_logic, with_member, &
                        with_old_bracket, with_passing, with_power, with_quote, with_real, with_relation, with_substring, with_text
   use fortran_tokens, only: source_text, token, spelling, symbol_code, k_name, k_integer, k_real, k_text, k_boz, k_symbol, &
-                            k_dotted, k_hollerith
+                            k_dotted, k_hollerith, k_end
   use names, only: enter_text
   use tree, only: syntax_node, node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, &
                   e_empty, e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
                       e_parentheses, &
-                  e_passed_value
+                  e_passed_value, e_instance
   implicit none
   private
   public :: open_expressions, read_expression, read_primary, is_symbol, operator_at, w_not, w_true
@@ -205,6 +205,11 @@ contains
     case (k_name)
       call new_node(e_name, at, n)
       behind = at + 1
+      if (is_symbol(behind, '{', '{') .and. has(with_instance)) then
+        node(n)%kind = e_instance
+        behind = closing_brace(behind) + 1
+        node(n)%behind = behind
+      end if
       call read_parts(n, behind)
     case (k_integer, k_real, k_boz, k_text, k_hollerith)
       if (.not. has_literal(at)) return
@@ -227,6 +232,18 @@ contains
       end if
     end select
   end subroutine read_primary
+
+  function closing_brace(first) result(t)            ! name{...}: what stands in the braces is read with the meaning
+    integer, intent(in) :: first
+    integer :: t, depth
+    depth = 1
+    t = first
+    do while (depth > 0 .and. token(t)%kind /= k_end)
+      t = t + 1
+      if (is_symbol(t, '{', '{')) depth = depth + 1
+      if (is_symbol(t, '}', '}')) depth = depth - 1
+    end do
+  end function closing_brace
 
   recursive subroutine read_passing(at, behind)      ! %val(a), %ref(a), %loc(a)
     integer, intent(in) :: at

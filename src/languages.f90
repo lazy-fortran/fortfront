@@ -31,6 +31,7 @@ module languages
   integer, parameter :: with_equivalence = 4607
   integer, parameter :: with_hollerith = 5632
   integer, parameter :: with_image = 4239
+  integer, parameter :: with_instance = 130
   integer, parameter :: with_join = 4607
   integer, parameter :: with_keyword = 4351
   integer, parameter :: with_kind = 4351

@@ -29,7 +29,8 @@ module expression_types
                          t_procedure, &
                      b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, &
                      l_unknown, l_assumed, l_deferred, s_variable, s_constant, s_component, s_subroutine, s_function, &
-                     s_intrinsic, s_type, s_generic, s_binding, s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
+                     s_intrinsic, s_type, s_generic, s_operator, s_type_name, s_deferred, change_scope, s_binding, &
+                         s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
                      sees_unknown, can_be_unknown, t_unknown, open_scope, find_in, specific, add_specific, a_explicit
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
@@ -50,10 +51,11 @@ module expression_types
                need_type, &
                need_scalar, &
             check_counts, find_type, find_length, find_operator, find_items, list_components, &
-            is_component_of, names_are_known, pend, find_pending, can_convert, set_index, &
-            set_usual_type, is_declaring, found_length, keep_pattern, is_pattern, has_lengths, list_parameters
+            is_component_of, names_are_known, pend, find_pending, pend_procedure, copy_tree, find_operation_of, &
+            can_convert, set_index, &
+            set_usual_type, is_declaring, found_length, found_argument, keep_pattern, is_pattern, has_lengths, list_parameters
 
-  integer, parameter :: parameter_limit = 100, scope_limit = 100
+  integer, parameter :: parameter_limit = 100
   integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
 
   integer :: n_dim, n_scalar, n_array
@@ -61,8 +63,11 @@ module expression_types
 
   integer, allocatable :: pending(:), pending_scope(:)           ! expressions in declarations whose names were not known yet
   integer :: pendings
+  integer :: late_entry(1000), late_token(1000), late_scope(1000)          ! procedures given to templates
+  integer :: procedures
   logical :: is_after_names = .false.                ! a name that is still not known belongs to the host
   logical :: is_declaring = .false.                  ! names can follow that are not known yet
+  logical :: found_argument = .false.                ! the last type is a deferred argument of a template
   integer :: found_length = 0                        ! node of the length of the last type, if it is not constant
 
 contains
@@ -70,6 +75,7 @@ contains
   subroutine open_expression_types()                 ! before the tokens are read
     call enter_words()
     pendings = 0
+    procedures = 0
     allocate (pending(100), pending_scope(100))
   end subroutine open_expression_types
 
@@ -275,32 +281,66 @@ contains
     integer :: i, n, place
     is_declaring = .false.
     is_after_names = .true.
+    place = current_scope
+    call find_procedures()
     i = 1
     do while (i <= pendings)                         ! more can come meanwhile
       n = pending(i)
-      place = current_scope
-      call visit_scope(pending_scope(i), place)
+      call change_scope(pending_scope(i))
       if (n < 0) then
         call find_actual(-n)
       else
         call find_types(n)
         call need_scalar(n, b_integer)
       end if
-      do while (current_scope /= place)
-        call leave_scope()
-      end do
       i = i + 1
     end do
+    call change_scope(place)
     pendings = 0
     is_after_names = .false.
   end subroutine find_pending
 
-  recursive subroutine visit_scope(s, from)
-    integer, intent(in) :: s, from
-    if (s == from .or. s == 0) return
-    call visit_scope(scope(s)%outer, from)
-    call resume_scope(s)
-  end subroutine visit_scope
+  subroutine pend_procedure(e, t, place)             ! given to a template: the entry e gets what token t means in a scope
+    integer, intent(in) :: e, t, place
+    if (procedures == size(late_entry)) call reject(t, 'too many procedures for templates')
+    procedures = procedures + 1
+    late_entry(procedures) = e
+    late_token(procedures) = t
+    late_scope(procedures) = place
+  end subroutine pend_procedure
+
+  function has_later_names(s, place) result(answer)  ! its internal procedures, which come with its statements
+    integer, intent(in) :: s, place
+    logical :: answer
+    answer = .false.
+    if (s == place .or. scope(s)%is_block .or. scope(s)%owner == 0) return
+    answer = is_procedure_kind(scope(s)%owner)
+  end function has_later_names
+
+  subroutine find_procedures()
+    integer :: i, kept, s, place
+    kept = 0
+    place = current_scope
+    do i = 1, procedures
+      s = 0
+      if (.not. has_later_names(late_scope(i), place)) then
+        call change_scope(late_scope(i))
+        s = find(token(late_token(i))%value)
+      end if
+      if (s > 0) then
+        if (symbol(s)%kind == s_deferred) s = 0
+      end if
+      if (s > 0) then
+        entry(late_entry(i))%symbol = s
+      else                                           ! of a unit that is not complete
+        kept = kept + 1
+        late_entry(kept) = late_entry(i)
+        late_token(kept) = late_token(i)
+        late_scope(kept) = late_scope(i)
+      end if
+    end do
+    procedures = kept
+  end subroutine find_procedures
 
   ! ------ Literals
 
@@ -415,6 +455,10 @@ contains
       if (fits) node(n)%symbol = op_different        ! from .true.
     else
       node(n)%symbol = operator_at(node(n)%token)
+      if (is_of_argument(a)) then
+        call find_defined(n, a, s)
+        if (s > 0) return
+      end if
       fits = (node(n)%symbol == op_add .or. node(n)%symbol == op_subtract) .and. base >= b_integer .and. base <= b_complex
     end if
     if (fits) then
@@ -434,6 +478,10 @@ contains
       call set_type(n, t_unknown, 0)
       return
     end if
+    if (is_of_argument(a) .or. is_of_argument(b)) then
+      call find_defined(n, a, s)
+      if (s > 0) return
+    end if
     if (op /= op_join) then
       call fit_text(a, (node(b)%type))
       call fit_text(b, (node(a)%type))
@@ -452,6 +500,34 @@ contains
     if (type > 0) call reject(node(n)%token, 'the arrays do not fit together')
     call reject(node(n)%token, 'the types do not fit together')
   end subroutine find_binary
+
+  ! Within a template an operator for a deferred type comes before that of the language, also if the type is one of the language
+  recursive function is_of_argument(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a, s
+    a = node(n)%child
+    s = node(n)%symbol
+    answer = .false.
+    select case (node(n)%kind)
+    case (e_name, e_member)
+      if (s > 0) answer = symbol(s)%is_of_argument
+    case (e_call)
+      if (s > 0) then
+        if (symbol(s)%result > 0) answer = symbol(symbol(s)%result)%is_of_argument
+      end if
+      a = node(a)%next                               ! the first argument, for a procedure given to the template
+      if (.not. answer .and. a > 0) then
+        if (node(a)%type == node(n)%type) answer = is_of_argument(a)
+      end if
+    case (e_element, e_part, e_parentheses, e_unary)
+      answer = is_of_argument(a)
+    case (e_binary)
+      answer = is_of_argument(a)
+      if (.not. answer) answer = is_of_argument((node(a)%next))
+      if (s >= op_equal) answer = .false.
+    end select
+  end function is_of_argument
 
   subroutine check_operands(n, a, b)
     integer, intent(in) :: n, a, b
@@ -1026,6 +1102,10 @@ contains
         call find_structure(n, s)
         return
       end if
+      if (symbol(s)%kind == s_operator) then
+        call find_operation_of(n, s)
+        return
+      end if
       if (symbol(s)%kind == s_variable) call make_function(n, s)
       node(a)%symbol = s
       if (symbol(s)%kind == s_unknown) then
@@ -1055,6 +1135,29 @@ contains
       call reject(node(a)%token, 'no array or function')
     end if
   end subroutine find_arguments
+
+  recursive subroutine find_operation_of(n, s)       ! f(x, y), where f is an operator that was given to a template
+    integer, intent(in) :: n, s
+    integer :: a, b, place
+    a = node(node(n)%child)%next
+    if (a == 0) call reject(node(n)%token, 'needs an operand')
+    b = node(a)%next
+    if (node(a)%kind == e_named .or. node(max(b, 1))%kind == e_named) call reject(node(a)%token, 'an operator has no such names')
+    call find_types(a)
+    if (b > 0) call find_types(b)
+    node(n)%child = a
+    node(n)%token = symbol(s)%start
+    place = current_scope
+    call change_scope((symbol(s)%target))
+    if (b == 0) then
+      node(n)%kind = e_unary
+      call find_unary(n, a)
+    else
+      node(n)%kind = e_binary
+      call find_binary(n, a, b)
+    end if
+    call change_scope(place)
+  end subroutine find_operation_of
 
   function is_text_of_array(a) result(answer)        ! array%text(1:2)
     integer, intent(in) :: a
@@ -1884,6 +1987,7 @@ contains
     word = token(node(n)%token)%value
     kind = 4
     found_length = 0
+    found_argument = .false.
     select case (node(n)%kind)
     case (r_integer_type_spec)
       if (child > 0) then
@@ -1959,6 +2063,11 @@ contains
       call enter_at(place, token(node(n)%token)%value, s_type, node(n)%token, s)
       call get_type(b_derived, 0, 0, s, symbol(s)%type)
       symbol(s)%is_known = .true.                    ! used before its declaration
+    end if
+    if (symbol(s)%kind == s_type_name) then          ! an argument of a template
+      type = symbol(s)%type
+      found_argument = .true.
+      return
     end if
     if (symbol(s)%kind == s_generic) s = symbol(s)%generic
     if (s == 0) call reject(node(n)%token, 'no type')
@@ -2165,7 +2274,7 @@ contains
     integer, intent(in) :: pattern, list(:), count
     integer(int64), intent(in) :: value(:)
     integer, intent(out) :: type
-    integer :: parent, chain(scope_limit), home(scope_limit), depth, homes, i, kept
+    integer :: parent, place, kept
     logical :: was_declaring
     parent = symbol(pattern)%parent
     if (parent > 0) then
@@ -2187,35 +2296,14 @@ contains
     symbol(pattern)%target = type
     call get_type(b_derived, 0, 0, type, symbol(type)%type)
     ! the names in it are those that were known where the pattern stands
-    depth = 0
-    do while (current_scope > 0)
-      depth = depth + 1
-      if (depth > scope_limit) call reject(symbol(pattern)%token, 'too many scopes')
-      chain(depth) = current_scope
-      call leave_scope()
-    end do
-    homes = 0
-    i = symbol(pattern)%scope
-    do while (i > 0)
-      homes = homes + 1
-      if (homes > scope_limit) call reject(symbol(pattern)%token, 'too many scopes')
-      home(homes) = i
-      i = scope(i)%outer
-    end do
-    do i = homes, 1, -1
-      call resume_scope(home(i))
-    end do
+    place = current_scope
+    call change_scope((symbol(pattern)%scope))
     kept = found_length
     was_declaring = is_declaring
     is_declaring = .false.
     call open_scope(type)
     call fill_instance(pattern, type, list, value, count)
-    do while (current_scope > 0)
-      call leave_scope()
-    end do
-    do i = depth, 1, -1
-      call resume_scope(chain(i))
-    end do
+    call change_scope(place)
     found_length = kept
     is_declaring = was_declaring
   end subroutine make_instance
