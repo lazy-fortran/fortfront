@@ -1068,3 +1068,131 @@ contains
     print *, len(a), a//'|'
   end subroutine both
 end program main
+--- program: lengths of sections with bounds far apart, shifts by any kind
+program p1
+  character(6) :: str
+  integer :: i, j, a2, a5
+  character(10) :: a = "ccccefghij"
+  integer(8) :: a4, a6
+  integer, target :: t(10)
+  integer, pointer :: p(:)
+  integer(1) :: c
+  complex(4) :: z, w
+  str = 'abcdef'
+  i = 5
+  j = -huge(1)
+  print *, len(a(i:j)), len(a(i:j)//'x')
+  a2 = 8; a4 = 28; a5 = -2; a6 = 27
+  print *, ibset(a2, a4), ibclr(a5, a6), btest(a2, 3_8), ishft(a2, a4 - 20)
+  print *, maskl(63, 8), maskl(63_1, 8), maskr(63_8, 8)
+  c = 31
+  print *, maskl(c), maskl(c, 4), maskr(c)
+  j = -5
+  p(1:j) => t
+  print *, size(p), ubound(p), lbound(p)
+  z = cmplx(-2, 1)*tiny(1.0)
+  w = cmplx(-1, 2)*tiny(1.0)
+  print *, z/w
+end program
+--- program: overlapping sections of texts
+program s3
+  character(200) :: a, b
+  integer :: i, k, bad
+  bad = 0
+  do i = 1, 200
+    a(i:i) = achar(33 + mod(i*7, 90))
+  end do
+  do k = 1, 200, 3
+    do i = 1, 200, 7
+      call one(a, i, k)
+    end do
+  end do
+  print *, bad
+contains
+  subroutine one(x, i, n)
+    character(200), intent(in) :: x
+    integer, intent(in) :: i, n
+    character(200) :: y, z
+    integer :: j, m
+    do j = 1, 200, 5
+      m = min(n, 201 - max(i, j))
+      if (m < 1) cycle
+      y = x
+      z = x
+      y(j:) = y(i:i + m - 1)
+      call slow(z, j, x(i:i + m - 1))
+      if (y /= z) bad = bad + 1
+      do m = 1, 200
+        if (y(m:m) /= z(m:m)) bad = bad + 1
+      end do
+    end do
+  end subroutine
+  subroutine slow(z, j, s)
+    character(200), intent(inout) :: z
+    character(*), intent(in) :: s
+    integer, intent(in) :: j
+    integer :: m
+    do m = j, 200
+      z(m:m) = ' '
+      if (m - j < len(s)) z(m:m) = s(m - j + 1:m - j + 1)
+    end do
+  end subroutine
+end program
+--- program: comments within a continued text
+program u1
+  character(20) :: t
+  t = "apple&
+!apple
+"
+  print *, t
+  t = "abc&
+
+    ! comment "with quote
+    & def"
+  print *, t
+  t = 'a''b&
+  &''c'
+  print *, t
+end program
+--- program: arrays of texts from their own elements
+program u3
+  character(:), allocatable :: v(:)
+  character(4), allocatable :: f(:)
+  integer :: i
+  v = ["one", "two"]
+  do i = 1, 3
+    v = v // "x"
+  end do
+  print *, v
+  f = ["abcd", "efgh"]
+  f = [f(2), f(1), f(1)]
+  print *, f
+  f = f(3:1:-1)(2:3)//'!'
+  print *, f
+  v = [character(5) :: v, 'z']
+  print *, v, len(v)
+  v = v(3:1:-1)
+  print *, v
+end program
+--- program: reallocated texts from their own sections
+module u4m
+contains
+  subroutine check(x, e)
+    character(*), intent(in) :: x(:), e(:)
+    print *, len(x), len(e), size(x), size(e), x, e, any(x /= e)
+  end subroutine
+end module
+program u4
+  use u4m
+  character(4), allocatable :: f(:)
+  character(:), allocatable :: v(:), w(:)
+  f = ["abcd", "efgh"]
+  f = ["xy"] // f(2)(3:4)
+  call check(f, ["xygh"])
+  v = ["one", "two"]
+  v = "<" // v // ">"
+  call check(v, ["<one>", "<two>"])
+  v = ["one", "two"]
+  v = v // v
+  call check(v, ["oneone", "twotwo"])
+end program

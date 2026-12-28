@@ -220,6 +220,7 @@ contains
     call enter_at(place, name, kind, t, s)
     if (kind /= s_subroutine) symbol(s)%type = usual_type(place, name)
     if (kind /= s_variable) symbol(s)%is_external = .true.
+    if (kind == s_variable) symbol(s)%is_saved = scope(place)%saves_all
   end subroutine use_undeclared
 
   ! real a(n) in an internal procedure and f(x) = x + n: n is a variable of the host that is not declared either
