@@ -990,3 +990,79 @@ program test
     end type
     type(recursive_type) :: node
 end program test
+--- program: comparison of procedure pointers
+module m
+  implicit none
+  abstract interface
+    function fi() result(r)
+      logical :: r
+    end function
+  end interface
+  procedure(fi), pointer :: kept => null()
+contains
+  recursive subroutine test(depth)
+    integer, intent(in) :: depth
+    procedure(fi), pointer :: p, q, n
+    integer :: count
+    count = depth
+    p => taut
+    q => p
+    print *, associated(p, q), associated(p, taut), associated(p)
+    if (depth == 2) print *, associated(kept, p), kept(), count
+    nullify(n, q)
+    print *, associated(n, q), associated(p, n), associated(n)
+    kept => taut
+    if (depth == 1) call test(2)
+    q => other
+    print *, associated(p, q)
+  contains
+    function taut() result(r)
+      logical :: r
+      count = count + 1
+      r = count > 0
+    end function
+  end subroutine
+  function other() result(r)
+    logical :: r
+    r = .true.
+  end function
+end module
+program x
+  use m
+  call test(1)
+end program
+--- program: procedure pointer without target as optional argument
+module callers
+  implicit none
+  abstract interface
+    subroutine action(x)
+      integer, intent(in) :: x
+    end subroutine action
+  end interface
+  type holder
+    procedure(action), pointer, nopass :: act => null()
+  end type holder
+contains
+  subroutine call_it(act)
+    procedure(action), optional :: act
+    print *, present(act)
+    if (present(act)) call act(3)
+  end subroutine call_it
+  subroutine show(x)
+    integer, intent(in) :: x
+    print *, x
+  end subroutine show
+end module callers
+program main
+  use callers
+  implicit none
+  procedure(action), pointer :: p => null()
+  type(holder) :: h
+  call call_it(p)
+  call call_it(h%act)
+  p => show
+  h%act => show
+  call call_it(p)
+  call call_it(h%act)
+  call call_it()
+end program main
