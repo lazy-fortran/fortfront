@@ -3,7 +3,7 @@
 module program_units
   use fortran_tokens, only: spelling, token, tokens, k_name, add_name
   use names, only: enter_text, enter_name
-  use messages, only: find_file, is_same_file, reject, is_extended, first_action, last_action
+  use messages, only: find_file, is_same_file, reject, complain, is_extended, first_action, last_action
   use tree, only: node, nodes, new_node, child_of_kind, e_name, e_instance
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
@@ -266,10 +266,14 @@ contains
 
   recursive subroutine find_bodies(part)
     integer, intent(in) :: part
-    integer :: n
+    integer :: n, nested
     if (part == 0) return
     n = node(node(part)%child)%next
     do while (n > 0)
+      if (node(part)%kind == r_internal_subprogram_part) then
+        nested = child_of_kind(n, r_internal_subprogram_part)
+        if (nested > 0) call complain(node(nested)%token, 'internal procedure in an internal procedure')
+      end if
       if (.not. is_templated(node(n)%kind)) call find_body(n)
       n = node(n)%next
     end do
