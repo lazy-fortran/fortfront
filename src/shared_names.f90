@@ -4,21 +4,25 @@ module shared_names
   use names, only: enter_text
   use messages, only: reject
   use tree, only: node, child_of_kind
-  use rule_numbers, only: r_module_nature, r_module_options, r_rename, r_use_stmt, r_access_stmt
+  use rule_numbers, only: r_directive_declaration_stmt, r_module_nature, r_module_options, r_rename, r_use_stmt, r_access_stmt
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
                      find_module_in, &
                      is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
                      access_private, open_scope, s_unknown, sees_unknown, t_unknown, enter_module
   use references, only: procedure_named, operator_name, n_assignment
+  use buffers, only: put_text
+  use fortran_tokens, only: source_text, read_more_tokens, tokens, k_text
+  use syntax, only: read_rule
+  use tree, only: new_node
   implicit none
   private
   public :: open_shared_names, use_module, use_instance, set_access, set_entry_access, generic_name, enter_procedure, &
                enter_generic, word_of, &
-            enter_unknown_module, is_library_module, is_library_part
+            enter_unknown_module, is_library_module, is_library_part, is_runtime_module, is_omp_include, read_text_statement
 
   integer :: w_private, w_only, w_operator, w_assignment, w_read, w_formatted, w_intrinsic
   integer :: n_read_formatted, n_read_unformatted, n_write_formatted, n_write_unformatted
-  integer :: n_omp_lib, n_library_omp_lib, n_openacc, n_library_openacc
+  integer :: n_omp_lib, n_omp_lib_kinds, n_library_omp_lib, n_library_threads, n_openacc, n_library_openacc
 
 contains
 
@@ -35,7 +39,9 @@ contains
     call enter_text(spelling, 'write(formatted)', n_write_formatted)
     call enter_text(spelling, 'write(unformatted)', n_write_unformatted)
     call enter_text(spelling, 'omp_lib', n_omp_lib)
+    call enter_text(spelling, 'omp_lib_kinds', n_omp_lib_kinds)
     call enter_text(spelling, 'fortrt_omp_lib', n_library_omp_lib)
+    call enter_text(spelling, 'fortrt_threads', n_library_threads)
     call enter_text(spelling, 'openacc', n_openacc)
     call enter_text(spelling, 'fortrt_openacc', n_library_openacc)
   end subroutine open_shared_names
@@ -131,7 +137,7 @@ contains
     if (.not. is_intrinsic) e = find_module_in(global_scope, name)
     if (e == 0 .and. .not. is_own) e = find_in(1, name)
     if (e == 0) then                                 ! a runtime library behind the program can have these
-      if (name == n_omp_lib) e = find_in(global_scope, n_library_omp_lib)
+      if (name == n_omp_lib .or. name == n_omp_lib_kinds) e = find_in(global_scope, n_library_omp_lib)
       if (name == n_openacc) e = find_in(global_scope, n_library_openacc)
     end if
     s = 0
@@ -141,16 +147,62 @@ contains
     end if
   end subroutine find_module
 
+  subroutine read_text_statement(text, rule, statement)          ! a statement that is not in the source
+    character(len=*), intent(in) :: text
+    integer, intent(in) :: rule
+    integer, intent(out) :: statement
+    integer :: first, behind, start
+    start = source_text%length + 1
+    call put_text(source_text, text)
+    call put_text(source_text, achar(10))
+    call put_text(source_text, achar(10))
+    source_text%length = source_text%length - 1
+    first = tokens + 1
+    call read_more_tokens(source_text, start, source_text%length)
+    call new_node(0, first, statement)
+    call read_rule(rule, first, behind)
+    statement = statement + 1
+  end subroutine read_text_statement
+
+  function is_omp_include(n) result(answer)          ! include 'omp_lib.h', which is the module here
+    integer, intent(in) :: n
+    logical :: answer
+    character(len=9), parameter :: name = 'omp_lib.h'
+    integer :: t, i, place
+    answer = .false.
+    t = node(n)%token + 1
+    if (token(t)%kind /= k_text .or. token(t)%length /= 11) return
+    place = token(t)%place
+    do i = 1, 9
+      if (source_text%c(place + i) /= name(i:i)) return
+    end do
+    answer = .true.
+  end function is_omp_include
+
   function is_library_module(name) result(answer)    ! a program can use it without having it
     integer, intent(in) :: name
     logical :: answer
-    answer = name == n_omp_lib .or. name == n_openacc
+    answer = name == n_omp_lib .or. name == n_omp_lib_kinds .or. name == n_openacc
   end function is_library_module
 
-  function is_library_part(name) result(answer)      ! the same module as the runtime library names it
+  function is_runtime_module(name) result(answer)    ! fortrt_...: it never means a procedure of the program
     integer, intent(in) :: name
     logical :: answer
-    answer = name == n_library_omp_lib .or. name == n_library_openacc
+    character(len=7), parameter :: start = 'fortrt_'
+    integer :: i, first
+    answer = .false.
+    first = spelling%first(name)
+    if (spelling%first(name + 1) - first <= 7) return
+    do i = 1, 7
+      if (spelling%text%c(first + i - 1) /= start(i:i)) return
+    end do
+    answer = .true.
+  end function is_runtime_module
+
+  function is_library_part(name) result(answer)      ! the same module as the runtime library names it, or one that it uses
+    integer, intent(in) :: name
+    logical :: answer
+    answer = name == n_library_threads .or. name == n_library_omp_lib .or. name == n_library_openacc
   end function is_library_part
 
   subroutine use_names(module, first, takes_all)                ! a, b => c
@@ -221,9 +273,12 @@ contains
     answer = .false.
     n = first_use
     do while (n > 0 .and. .not. answer)
-      if (node(n)%kind /= r_use_stmt) return
-      call find_module_name(n, child, nature)
-      if (word_of(child) == module_name) answer = is_renamed(name, node(child)%next)
+      if (node(n)%kind == r_use_stmt) then
+        call find_module_name(n, child, nature)
+        if (word_of(child) == module_name) answer = is_renamed(name, node(child)%next)
+      else if (node(n)%kind /= r_directive_declaration_stmt) then
+        return
+      end if
       n = node(n)%next
     end do
   end function is_renamed_somewhere

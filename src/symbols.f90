@@ -15,7 +15,8 @@ module symbols
     t_unknown, s_unknown, sees_unknown, can_be_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
   public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
-  public :: change_scope
+  public :: scopes
+  public :: change_scope, hides_procedures
   public :: forget_names, forget_procedure, last_entry
   public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_module_in, find_outward, scope_record, scope, &
                unit_scope, global_scope, &
@@ -105,6 +106,8 @@ module symbols
     integer :: address                               ! symbol of the number with the address in the dialect gnu, 0: none
     logical :: is_address                            ! such a number
     logical :: is_of_argument                        ! its type is a deferred argument of a template
+    logical :: is_threadprivate                      ! each thread has its own one
+    integer :: common                                ! name of its common block, -1: without a name, 0: none
     logical :: is_automatic                          ! not saved by a save statement without names
     integer :: pass                                  ! name of the argument that gets the object, 0: the first
     integer :: target                                ! name of the interface or of the procedure of a binding, 0: none
@@ -144,6 +147,7 @@ module symbols
     integer :: outer
     integer :: owner                                 ! symbol
     logical :: is_block                              ! within the statements of the owner
+    integer :: region                                ! the construct of OpenMP whose scope it is, 0: none
     integer :: usual_type(26)                        ! of names that are not declared, by the first letter. 0: none
     logical :: has_unknown                           ! uses all names of a module whose source is not there
     logical :: needs_external                        ! procedures have to be declared
@@ -152,6 +156,7 @@ module symbols
   type(scope_record), allocatable :: scope(:)
   integer :: scopes, current_scope
   integer :: global_scope                            ! of modules and external procedures
+  logical :: hides_procedures = .false.              ! a module of the runtime library does not mean procedures of the program
 
 contains
 
@@ -282,6 +287,7 @@ contains
     scope(scopes)%outer = current_scope
     scope(scopes)%owner = owner
     scope(scopes)%is_block = .false.
+    scope(scopes)%region = 0
     scope(scopes)%saves_all = .false.                ! holds for the variables of one scope (8.6.14)
     current_scope = scopes
   end subroutine add_scope
@@ -453,6 +459,8 @@ contains
     symbol(s)%address = 0
     symbol(s)%is_address = .false.
     symbol(s)%is_automatic = .false.
+    symbol(s)%is_threadprivate = .false.
+    symbol(s)%common = 0
     symbol(s)%is_of_argument = .false.
     symbol(s)%has_no_pass = .false.
     symbol(s)%is_undeclared = .false.
@@ -537,6 +545,11 @@ contains
     do while (e > 0)
       e = beside_module(e)
       s = entry(e)%symbol
+      if (hides_procedures .and. entry(e)%scope == global_scope .and. symbol(s)%is_external) then
+        e = entry(e)%hidden
+        s = 0
+        cycle
+      end if
       if (.not. is_part_of_type(s)) exit             ! these are only found behind %
       e = entry(e)%hidden
       s = 0

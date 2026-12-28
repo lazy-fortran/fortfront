@@ -7,7 +7,7 @@
 module module_interfaces
   use buffers, only: buffer, put_byte_to, put_text
   use fortran_tokens, only: source_text, spelling, token, tokens, read_more_tokens, symbol_code, &
-                            ends_line, skip_continuation, k_name, k_text, k_boz, k_symbol, k_end, k_hollerith
+                            ends_line, skip_continuation, reads_openmp, k_name, k_text, k_boz, k_symbol, k_end, k_hollerith
   use directive_lines, only: find_line
   use omp_directives, only: directive, directive_count
   use names, only: enter_text, put_name
@@ -77,6 +77,7 @@ contains
     call find_notes('!$acc', note_openacc, own_tokens)
     do d = 1, directive_count
       word = token(directive(d)%first)%value
+      if (reads_openmp) exit                         ! they are declarations like others
       if (word == w_declare .or. word == w_threadprivate) call add_note(note_openmp, directive(d)%first, directive(d)%behind)
     end do
   end subroutine open_module_interfaces

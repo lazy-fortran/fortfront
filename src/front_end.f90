@@ -3,7 +3,7 @@ module front_end
   use buffers, only: buffer, open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
-                            read_part, k_end
+                            read_part, k_end, reads_openmp, reads_openacc
   use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
                       is_linked, add_detail, detail, &
     default_integer, default_real, default_double
@@ -12,15 +12,17 @@ module front_end
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
   use syntax_rules, only: add_all_rules
   use rule_numbers, only: r_main_program
+  use directive_constructs, only: open_directives, group_directives, has_directives
   use languages, only: fortran_2028, fortran_2023, fortran_2018, fortran_2008, fortran_2003, fortran_1995, fortran_1990, &
                        fortran_1977, fortran_1966, fortran_1958, fortran_1956, lfortran, gnu
-  use fixed_form, only: make_free_form
+  use fixed_form, only: make_free_form, keeps_openmp, keeps_openacc
   implicit none
   private
   public :: open_front_end, read_program
 
   integer, parameter :: part_limit = 20000
   integer :: parts, part_language(part_limit), part_end(part_limit)            ! last place in source_text
+  logical :: part_openmp(part_limit), part_openacc(part_limit)
   type(buffer) :: part, whole
 
 contains
@@ -28,6 +30,7 @@ contains
   subroutine open_front_end()
     call open_names(spelling)
     call open_buffer(detail, 100)
+    call open_directives()
   end subroutine open_front_end
 
   ! A line such as !$fo language(1977) form(fixed) in front of a file says how to read it. Another file with its own line can follow
@@ -63,9 +66,12 @@ contains
         wanted = gnu
       end if
       call use_language(wanted, language)
+      reads_openmp = part_openmp(k)
+      reads_openacc = part_openacc(k)
       call read_units(first, part_end(k), parts > 1)
       first = part_end(k) + 1
     end do
+    if (has_directives(1, nodes)) call group_directives(1)
   end subroutine read_program
 
   subroutine use_language(wanted, language)          ! language: the one of the rules until now
@@ -100,6 +106,15 @@ contains
       end if
       parts = parts + 1
       part_language(parts) = language
+      part_openmp(parts) = .false.
+      part_openacc(parts) = .false.
+      if (names_language(first)) then
+        part_openmp(parts) = line_has(first, 'directives(openmp)')
+        part_openacc(parts) = line_has(first, 'openacc)')
+        if (.not. part_openmp(parts)) part_openmp(parts) = line_has(first, 'directives(openmp,openacc)')
+      end if
+      keeps_openmp = part_openmp(parts)
+      keeps_openacc = part_openacc(parts)
       if (parts == 1 .and. last == source_text%length) then
         if (is_fixed) call make_free_form(source_text)
         part_end(1) = source_text%length
@@ -185,6 +200,7 @@ contains
 
   ! Fortran 2023, or the language that the first line names: !$fo language(2008) or !$fo language(1990) form(fixed).
   ! With escapes(backslash) texts can have \n, \x41, \u20ac and the like as in C.
+  ! With directives(openmp), directives(openacc) or directives(openmp,openacc) lines such as !$omp parallel are statements.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
   subroutine find_language(first, language)

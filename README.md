@@ -42,9 +42,11 @@ It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md),
 | `declarations.f90` | specification parts and interfaces |
 | `statements.f90` | statements and the names that constructs add |
 | `program_units.f90` | modules, programs and procedures |
+| `directive_constructs.f90` | the constructs and clauses of OpenMP, if the first line has `directives(openmp)`: `!$omp parallel do` becomes two constructs in each other |
+| `directive_meaning.f90` | the variables that a construct has for itself, with the statements for their first and last values |
 | `comments.f90` | the comments between the tokens, for formatters and other tools. The compiler does not use it |
 | `contracts.f90` | conditions in comments, such as `!$fo require(n > 0)`, with names and types, for checking tools. The compiler does not use it |
-| `omp_directives.f90` | the directives of OpenMP as lists of tokens, for the same tools and later for the compiler |
+| `omp_directives.f90` | the directives of OpenMP as lists of tokens, for the same tools. The compiler does not use it |
 | `module_interfaces.f90` | the text of a module without what its users cannot see. It is Fortran too, and if it stays the same, nobody who uses the module has to be translated again |
 | `included_files.f90` | files in the places of their `include` lines, for programs that read whole files |
 | `directive_lines.f90` | lines that begin with `!$fo` or `!$omp`, for the ones that read directives |
