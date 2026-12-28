@@ -924,3 +924,15 @@ contains
     print *, s
   end subroutine show
 end program main
+--- program: min and max of texts with different lengths
+program longest_text
+  implicit none
+  character(len=1) :: a(2) = ['A', 'Z'], s
+  character(len=2) :: b(2) = ['BB', 'Y '], t
+  character(len=:), allocatable :: u
+  print '(9a)', '[', max(a, b), '][', min(a, b), ']'
+  s = 'Z'
+  t = 'BB'
+  u = 'cc    '
+  print *, len(max(s, t)), '['//max(s, t)//']', len(min(t, s, u)), '['//min(t, s, u)//']', len(max('a', 'bbbb'))
+end program longest_text

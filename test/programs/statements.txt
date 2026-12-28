@@ -2551,3 +2551,12 @@ program variable_usage_shadowed_block
     end block
     print *, value
 end program variable_usage_shadowed_block
+--- program: ibits with all bits and with none
+program all_bits
+  implicit none
+  integer(1) :: a = -7_1
+  integer :: b = -123456789, n = 0, i
+  integer(8) :: c = -5000000000_8
+  print *, ibits(a, n, n + 8), ibits(b, n, n + 32), ibits(c, n, n + 64), ibits(c, n, n), ibits(-1, n + 1, 31)
+  print *, [(ibits(c, 3, i), i = 0, 61, 20)]
+end program all_bits

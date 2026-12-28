@@ -5083,3 +5083,11 @@ program main
   print *, b8
   print *, l, .not. l
 end program main
+--- program: number of elements of a constant pack
+program packed_constant
+  implicit none
+  integer, parameter :: m(2, 2) = reshape([10, 20, 30, 40], [2, 2])
+  integer, parameter :: a(*) = pack(m(:, 1), .true.), b(*) = pack([1, 2, 3, 4, 5], [.true., .false., .true., .false., .true.])
+  integer, parameter :: c(*) = pack([1, 2], .false.), d(*) = pack([1, 2, 3], [.false., .true., .false.], [7, 8, 9])
+  print *, size(a), a, size(b), b, size(c), size(d), d
+end program packed_constant

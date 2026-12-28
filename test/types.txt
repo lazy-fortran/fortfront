@@ -602,6 +602,24 @@ contains
     print *, i, j, x, y, z, a, k, b
   end subroutine s
 end program p
+--- valid: pointer to an argument of any type in select type, which has not the attribute target
+!$fo language(gnu)
+program pointer_to_any
+  implicit none
+  integer, target :: a(3) = [1, 2, 3]
+  call change(a)
+  print *, a
+contains
+  subroutine change(x)                               ! gfortran does not ask for the attribute target
+    class(*) :: x(:)
+    integer, pointer :: p(:)
+    select type (x)
+    type is (integer)
+      p => x
+      p = 2*p
+    end select
+  end subroutine change
+end program pointer_to_any
 --- valid: usual names of kinds and functions
 !$fo language(gnu)
 subroutine s(x, z, n)
