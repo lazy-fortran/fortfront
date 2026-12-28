@@ -8,7 +8,8 @@ module constant_values
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different
-  use symbols, only: symbol, types, scope, entry, is_unsigned, b_integer, b_complex, b_logical, b_typeless, s_constant, &
+  use symbols, only: b_derived, &
+                     symbol, types, scope, entry, is_unsigned, b_integer, b_complex, b_logical, b_typeless, s_constant, &
                s_variable, s_component, &
                s_parameter, s_function, &
                      s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
@@ -270,7 +271,12 @@ contains
       do while (a > 0)
         i = i + 1
         if (node(a)%kind == e_named) then
-          if (token(node(a)%token)%value == symbol(s)%name) value = node(a)%child
+          if (token(node(a)%token)%value == symbol(s)%name) then
+            value = node(a)%child
+          else if (symbol(node(structure)%symbol)%parent > 0 .and. types(node(node(a)%child)%type)%base == b_derived) then
+            value = 0                                ! it can be the whole parent
+            return
+          end if
         else if (i == 1 .and. symbol(node(structure)%symbol)%parent > 0) then
           return                                     ! it can be the whole parent
         else if (i == number) then

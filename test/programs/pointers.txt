@@ -1109,3 +1109,45 @@ contains
     print *, x
   end subroutine show
 end program main
+--- program: lower bounds behind a pointer assignment
+module m
+contains
+  subroutine b(p)
+    integer, target :: p(-1:)
+    integer, pointer :: q(:)
+    integer, allocatable :: c(:)
+    q => p
+    print *, lbound(q), ubound(q), q(-1)
+    q => p(:)
+    print *, lbound(q), ubound(q)
+    allocate (c, source=p)
+    print *, lbound(c), ubound(c)
+    call d(p)
+  end subroutine
+  subroutine d(q)
+    integer, pointer, intent(in) :: q(:)
+    print *, lbound(q), ubound(q)
+  end subroutine
+  subroutine e(p)
+    integer, target :: p(:)
+    integer, pointer :: q(:)
+    integer, allocatable :: c(:)
+    q => p
+    print *, lbound(q), ubound(q)
+    allocate (c, source=p)
+    print *, lbound(c), ubound(c)
+    call d(p)
+    associate (r => p)
+      print *, lbound(r), r(1)
+    end associate
+  end subroutine
+end module
+program main
+  use m
+  integer, target :: i(3) = [5,6,7]
+  integer, allocatable, target :: z(:)
+  allocate (z(4:6))
+  z = [1,2,3]
+  call b(i)
+  call e(z)
+end program main

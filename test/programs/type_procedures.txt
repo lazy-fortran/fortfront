@@ -893,3 +893,32 @@ program main
   procedure(x), pointer :: xx2
   print *, 1
 end program main
+--- program: operators of the type first
+module m
+  implicit none
+  type t
+    integer :: i = 1
+  contains
+    procedure :: f
+    generic :: operator(.op.) => f
+  end type
+  interface operator(.op.)
+    module procedure h
+  end interface
+contains
+  elemental integer function f(x, y) result(r)
+    class(t), intent(in) :: x
+    integer, intent(in) :: y
+    r = x%i + y
+  end function
+  integer function h(x, y) result(r)
+    type(t), intent(in) :: x
+    integer, intent(in) :: y(:)
+    r = 1000
+  end function
+end module
+program main
+  use m
+  type(t) :: a, b(3)
+  print *, a .op. 1, a .op. [1, 2], b .op. 1
+end program main

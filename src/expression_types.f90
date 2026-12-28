@@ -644,7 +644,7 @@ contains
   end subroutine find_defined
 
   ! The procedure for an operator or an assignment with the operands from a on, and a node of the call
-  subroutine find_operator(name, a, t, s, call_node)
+  subroutine find_operator(name, a, t, s, call_node)           ! those of the types come first, as with gfortran
     integer, intent(in) :: name, a, t
     integer, intent(out) :: s, call_node
     integer :: head, generic, operand
@@ -653,14 +653,6 @@ contains
     node(call_node)%child = head
     node(head)%next = a
     s = 0
-    generic = find(name)
-    if (generic > 0) then
-      if (symbol(generic)%kind == s_unknown) then
-        s = generic
-      else
-        call choose_visible(generic, call_node, 0, 0, s)
-      end if
-    end if
     operand = a
     do while (operand > 0 .and. s == 0)
       if (types(node(operand)%type)%base == b_derived) then
@@ -669,6 +661,14 @@ contains
       end if
       operand = node(operand)%next
     end do
+    generic = find(name)
+    if (generic > 0 .and. s == 0) then
+      if (symbol(generic)%kind == s_unknown) then
+        s = generic
+      else
+        call choose_visible(generic, call_node, 0, 0, s)
+      end if
+    end if
     node(head)%symbol = s
   end subroutine find_operator
 
