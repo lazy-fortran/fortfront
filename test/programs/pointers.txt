@@ -1066,3 +1066,46 @@ program main
   call call_it(h%act)
   call call_it()
 end program main
+--- program: results that point to numbers
+program main
+  implicit none
+  integer, target :: i = 42, v(3) = [1, 2, 3]
+  integer, pointer :: ip
+  complex, target :: z = (1.0, 2.0)
+  complex(8), target :: w = (3.0d0, 4.0d0)
+  complex, pointer :: zp
+  complex(8) :: c
+  zp => g()
+  zp = zp + (1.0, 1.0)
+  print *, z, g(), real(g()), g() + 1, abs(g()), [g(), g()]
+  c = g()
+  print *, c, abs(d()), aimag(d())
+  call show(g())
+  ip => f()
+  ip = ip + 1
+  print *, f(), i
+  associate (a => h())
+    print *, a(2), ubound(a)
+  end associate
+contains
+  function f() result(r)
+    integer, pointer :: r
+    r => i
+  end function f
+  function g() result(r)
+    complex, pointer :: r
+    r => z
+  end function g
+  function d() result(r)
+    complex(8), pointer :: r
+    r => w
+  end function d
+  function h() result(r)
+    integer, pointer :: r(:)
+    r => v
+  end function h
+  subroutine show(x)
+    complex, intent(in) :: x
+    print *, x
+  end subroutine show
+end program main

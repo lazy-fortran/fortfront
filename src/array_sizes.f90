@@ -3,9 +3,11 @@ module array_sizes
   use, intrinsic :: iso_fortran_env, only: int64
   use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_empty, e_constructor, e_typed, e_implied_do, &
                   e_parentheses, e_part, e_intrinsic, e_named, e_substring
-  use symbols, only: symbol, types, b_unknown, s_constant, a_explicit, a_implied
+  use symbols, only: symbol, types, b_unknown, b_integer, b_real, b_logical, b_complex, b_character, &
+                     s_constant, a_explicit, a_implied
   use rule_numbers, only: r_explicit_shape_spec, r_lower_bound
-  use intrinsics, only: intrinsic, c_elemental, i_shape, i_lbound, i_ubound, i_reshape, i_transpose, i_pack
+  use intrinsics, only: intrinsic, c_elemental, i_shape, i_lbound, i_ubound, i_reshape, i_transpose, i_pack, i_transfer, &
+                        i_maxloc, i_minloc, i_findloc
   use constant_values, only: find_value, find_element, find_range, is_control
   implicit none
   private
@@ -66,10 +68,12 @@ contains
         return
       end if
       if (rule == i_pack) call count_packed(n, count)
+      if (rule == i_transfer) call count_transferred(n, count)
+      if ((rule == i_maxloc .or. rule == i_minloc .or. rule == i_findloc) .and. node(argument_value(child))%rank == 1) count = 1
       if (intrinsic(node(n)%symbol)%class /= c_elemental) return
       do while (child > 0)
-        if (node(child)%rank > 0) then
-          call count_elements(child, count)
+        if (node(argument_value(child))%rank > 0) then
+          call count_elements(argument_value(child), count)
           return
         end if
         child = node(child)%next
@@ -175,7 +179,7 @@ contains
     is_known = .false.
     both = .false.
     array = node(n)%child
-    if (node(array)%kind == e_name .and. symbol(node(array)%symbol)%rank > 0) then
+    if (node(array)%symbol > 0 .and. (node(array)%kind == e_name .or. node(array)%kind == e_member)) then
       call find_bounds_of(node(array)%symbol, dim, first, extent)
       is_known = extent >= 0
       both = is_known
@@ -188,6 +192,41 @@ contains
     if (part(section, 3) > 0) call find_value(part(section, 3), step, is_known)
     if (is_known .and. step /= 0) count = max((last - first + step)/step, 0_int64)
   end subroutine count_section
+
+  function bytes_of_number(type) result(bytes)       ! 0: something else
+    integer, intent(in) :: type
+    integer(int64) :: bytes
+    bytes = 0
+    if (types(type)%base == b_character .and. types(type)%length >= 0) bytes = int(types(type)%kind, int64)*types(type)%length
+    if (types(type)%base /= b_integer .and. types(type)%base /= b_real .and. types(type)%base /= b_logical .and. &
+        types(type)%base /= b_complex) return
+    bytes = types(type)%kind
+    if (bytes == 10) bytes = 16
+    if (types(type)%base == b_complex) bytes = 2*bytes
+  end function bytes_of_number
+
+  recursive subroutine count_transferred(n, count)   ! transfer(source, mold, size) of numbers
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: count
+    integer :: source, mold
+    integer(int64) :: bytes, mold_bytes
+    logical :: is_known
+    source = argument_value(part(n, 2))
+    mold = argument_value(part(n, 3))
+    if (part(n, 4) > 0) then
+      call find_value(argument_value(part(n, 4)), count, is_known)
+      if (.not. is_known) count = -1
+      return
+    end if
+    call count_elements(source, count)
+    bytes = bytes_of_number(node(source)%type)
+    mold_bytes = bytes_of_number(node(mold)%type)
+    if (count < 0 .or. bytes == 0 .or. mold_bytes == 0) then
+      count = -1
+    else
+      count = (count*bytes + mold_bytes - 1)/mold_bytes
+    end if
+  end subroutine count_transferred
 
   recursive subroutine count_dimension(n, k, count)  ! of an array expression. -1: not known
     integer, intent(in) :: n, k

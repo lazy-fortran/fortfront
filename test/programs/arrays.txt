@@ -5151,3 +5151,47 @@ program main
   print *, squares, low
   print *, size(t), t
 end program main
+--- program: constants from reshape with order and pad
+program main
+  implicit none
+  integer, parameter :: s1(6) = [1, 2, 3, 4, 5, 6], z(2) = [0, -1]
+  integer, parameter :: p3(3,3) = reshape(s1, [3, 3], pad=z, order=[2, 1])
+  integer, parameter :: p4(3,3) = reshape(s1, [3, 3], z)
+  integer, parameter :: p5(2,2) = reshape(s1, [2, 2])
+  integer, parameter :: q(2,2,2) = reshape([1,2,3,4,5,6,7,8], [2,2,2], order=[3,1,2])
+  integer, parameter :: n = sum(p5), m = sum(p3), k = maxval(p4(:,3)), l(5) = [reshape(s1, [2,2]), 9]
+  print *, p3
+  print *, p4
+  print *, p5, n, m, k, l
+  print *, q, sum(q), q(2,1,2)
+end program main
+--- program: constants whose size follows from arguments
+program main
+  implicit none
+  integer, parameter :: src(2,2) = reshape([1, 2, 3, 4], [2, 2])
+  integer, parameter :: a(2,2) = reshape(src, [2, 2], order=[2, 1])
+  integer, parameter :: s1(6) = [1, 2, 3, 4, 5, 6]
+  integer, parameter :: p1(2,3) = reshape(s1, [2, 3], order=[2, 1])
+  integer, parameter :: z1(0) = 0
+  integer, parameter :: f(*) = findloc([(1.,0.),(2.,1.)], (2.,0.))
+  integer, parameter :: i2(*) = index('abab', 'ab', back=[.true.,.false.])
+  integer(8), parameter :: v(*) = transfer([1_4, 2_4, 3_4], [0_8])
+  print *, a
+  print *, p1
+  print *, iall(z1), iany(z1), iparity(z1)
+  print *, f, i2, size(v)
+end program main
+--- program: ranges with a negative step and no bounds
+program main
+  implicit none
+  integer :: a(5) = [1, 2, 3, 4, 5], n = -1
+  print *, size(a(::-1)), a(5::-1), a(:1:-1), size(a(::n)), a(5:1:n)
+  a(::-1) = 7
+  print *, a
+  call show(a, 5)
+contains
+  subroutine show(b, n)
+    integer, intent(in) :: n, b(n)
+    print *, size(b(::-1)), b(::2), b(5:n - 3:-1)
+  end subroutine show
+end program main
