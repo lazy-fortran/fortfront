@@ -7278,3 +7278,105 @@ real function diff(y, x)
   real, intent(in) :: y, x
   diff = y - x
 end function
+--- program: copies of values with allocatable components
+module p2m
+  type :: t
+    integer :: k = 0
+  end type
+  type :: item
+    integer :: v = 0
+    integer, allocatable :: a(:)
+  end type
+  interface assignment(=)
+    module procedure copy
+  end interface
+contains
+  elemental subroutine copy(to, from)
+    class(t), intent(inout) :: to
+    class(t), intent(in) :: from
+    to%k = from%k + 10
+  end subroutine
+  subroutine change(x)
+    type(item), value :: x
+    x%a(1) = 77
+    print *, x%v, x%a
+  end subroutine
+  subroutine add(x, suffix)
+    character(:), allocatable, intent(inout) :: x(:)
+    character(*), intent(in) :: suffix
+    x = x//suffix
+  end subroutine
+end module
+program p2
+  use p2m
+  type(item) :: it
+  character(:), allocatable :: v(:)
+  type(t) :: y(4)
+  y%k = [1, 2, 3, 4]
+  y = y(2)
+  print *, y%k
+  it%v = 8
+  it%a = [1, 2, 3]
+  call change(it)
+  call change(it)
+  print *, size(it%a)
+  v = ['ab', 'cd']
+  call add(v, 'xyz')
+  print *, v, len(v)
+end program
+--- program: procedure pointers with an implicit interface
+module r3m
+  implicit none
+  procedure(), pointer, public :: psub => my_sub
+  type :: holder
+    procedure(), pointer, nopass :: p => my_sub
+  end type
+contains
+  subroutine my_sub(a, n)
+    integer, intent(in) :: n
+    real(8), intent(inout) :: a(n)
+    a = a + 1
+  end subroutine
+  subroutine step(a, n)
+    integer, intent(in) :: n
+    real(8), intent(inout) :: a(n)
+    procedure(), pointer :: p => my_sub
+    call p(a, n)
+  end subroutine
+  subroutine cb(proc, a, n)
+    external :: proc
+    integer, intent(in) :: n
+    real(8), intent(inout) :: a(n)
+    call proc(a, n)
+  end subroutine
+end module
+program r3
+  use r3m
+  type(holder) :: h
+  real(8) :: x(3) = 0
+  call psub(x, 3)
+  print *, x
+  call step(x, 3)
+  print *, x
+  call h%p(x, 3)
+  print *, x
+  call cb(psub, x, 3)
+  print *, x
+end program
+--- program: saved variables with implicit types
+subroutine reenter(k)
+    implicit real(8) (a-h, o-z)
+    dimension y(5)
+    save
+    if (k > 1) go to 20
+    eps = 0.5d0
+20  if (abs(eps - 0.5d0) > 1d-15) print *, 'bad'
+end subroutine
+subroutine clob()
+  integer :: a(200)
+  a = 7
+end subroutine
+call reenter(1)
+call clob()
+call reenter(2)
+end

@@ -1,7 +1,7 @@
 ! Constants: digits and characters in the source, values of integer and logical expressions, and what counts as constant (10.1.12).
 module constant_values
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_symbol, k_text, k_boz, k_hollerith
+  use fortran_tokens, only: source_text, spelling, token, skip_continuation, symbol_code, k_symbol, k_text, k_boz, k_hollerith
   use names, only: enter_text
   use messages, only: reject, has_escapes, is_extended
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
@@ -128,13 +128,7 @@ contains
       do while (source_text%c(i) == ' ' .or. source_text%c(i) == achar(13))
         i = i + 1
       end do
-      if (source_text%c(i) == achar(10)) then
-        do while (source_text%c(i) == ' ' .or. source_text%c(i) == achar(10) .or. source_text%c(i) == achar(13))
-          i = i + 1
-        end do
-        at = i
-        if (source_text%c(i) == '&') at = i + 1
-      end if
+      if (source_text%c(i) == achar(10)) call skip_continuation(source_text, at)
     end if
     if (at >= last) then
       at = 0

@@ -1151,3 +1151,73 @@ program main
   call b(i)
   call e(z)
 end program main
+--- program: type of a null pointer and moulds with side effects
+program p3
+  type :: base
+    integer :: k = 3
+  end type
+  type, extends(base) :: ext
+  end type
+  class(base), pointer :: q, r
+  integer :: calls = 0
+  character(8) :: letters = 'abcdefgh'
+  character(:), allocatable :: s, u
+  q => null()
+  select type (q)
+  type is (base)
+    print *, 'base', associated(q)
+  class default
+    print *, 'default'
+  end select
+  allocate (ext :: r)
+  nullify (r)
+  select type (r)
+  type is (base)
+    print *, 'base'
+  type is (ext)
+    print *, 'ext'
+  end select
+  allocate (s, u, mold=letters(1:next()))
+  print *, len(s), len(u), calls
+  call reenter(1)
+  call reenter(2)
+contains
+  integer function next()
+    calls = calls + 1
+    next = calls + 1
+  end function
+  subroutine reenter(k)
+    implicit real(8) (a-h, o-z)
+    dimension y(5)
+    save
+    if (k == 1) eps = 0.5d0
+    if (k == 1) y = 3
+    print *, eps, y(2)
+  end subroutine
+end program
+--- program: a class pointer that changes while it is passed
+module r5m
+  type :: state
+    integer :: n = 0
+  contains
+    procedure :: step
+  end type
+  type :: machine
+    class(state), pointer :: st => null()
+  end type
+contains
+  subroutine step(this, m)
+    class(state), intent(in) :: this
+    type(machine), intent(inout) :: m
+    allocate (m%st)
+    m%st%n = this%n + 1
+  end subroutine
+end module
+program r5
+  use r5m
+  type(machine) :: mc
+  allocate (mc%st)
+  mc%st%n = 5
+  call mc%st%step(mc)
+  print *, mc%st%n
+end program
