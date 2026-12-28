@@ -1929,7 +1929,11 @@ contains
       b = node(slot(2))%type
       if ((types(a)%base == b_logical) .neqv. (types(b)%base == b_logical)) &
         call reject(node(slot(2))%token, 'the types do not fit together')
-      if (types(a)%base /= b_logical) call join_types(a, b, type)
+      if (types(a)%base /= b_logical) then
+        call join_types(a, b, type)
+      else if (types(b)%kind > types(a)%kind) then
+        type = b
+      end if
     case (i_transfer)
       type = node(slot(2))%type
       if (types(type)%length == l_assumed .or. types(type)%length == l_deferred) &

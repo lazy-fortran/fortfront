@@ -12,7 +12,7 @@ module constant_values
                s_variable, s_component, &
                s_parameter, s_function, &
                      s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
-  use intrinsics, only: intrinsic, c_elemental, c_inquiry, c_reduction, i_maxval, i_minval, i_sum, i_product, &
+  use intrinsics, only: intrinsic, argument, c_elemental, c_inquiry, c_reduction, i_maxval, i_minval, i_sum, i_product, &
                i_count, i_any, i_all, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
                i_int, i_ichar, i_len, &
                         i_size, i_kind, i_selected_int, i_selected_unsigned, i_selected_real, i_bit_size, i_huge, i_not, &
@@ -555,7 +555,7 @@ contains
     end if
     if (node(a)%kind == e_intrinsic) then
       if (intrinsic(node(a)%symbol)%rule == i_reshape) then
-        call find_in_array(node(node(a)%child)%next, behind, value, is_known)
+        call find_reshaped(a, behind, value, is_known)
         return
       end if
     end if
@@ -580,6 +580,64 @@ contains
       element = node(element)%next
     end do
   end subroutine find_in_array
+
+  recursive subroutine find_reshaped(a, behind, value, is_known)          ! as find_in_array, reshape(source, shape, pad, order)
+    integer, intent(in) :: a
+    integer(int64), intent(inout) :: behind, value
+    logical, intent(inout) :: is_known
+    integer(int64) :: extent(15), stride(15), dim(15), total, rest, place, before
+    integer :: slot(4), child, i, k
+    logical :: is_there
+    do i = 1, 4
+      slot(i) = 0
+    end do
+    i = 0
+    child = node(node(a)%child)%next
+    do while (child > 0)
+      i = i + 1
+      k = i
+      if (node(child)%kind == e_named) then
+        do k = 1, 3
+          if (argument(intrinsic(node(a)%symbol)%first + k - 1)%name == token(node(child)%token)%value) exit
+        end do
+        slot(k) = node(child)%child
+      else if (k <= 4) then
+        slot(k) = child
+      end if
+      child = node(child)%next
+    end do
+    place = behind
+    behind = -1                                      ! not found
+    total = 1
+    do i = 1, node(a)%rank
+      call find_element(slot(2), i - 1_int64, extent(i), is_there)
+      if (.not. is_there) return
+      total = total*max(extent(i), 0_int64)
+      dim(i) = i
+      if (slot(4) > 0) call find_element(slot(4), i - 1_int64, dim(i), is_there)
+      if (.not. is_there .or. dim(i) < 1 .or. dim(i) > node(a)%rank) return
+    end do
+    if (place >= total) then
+      behind = place - total
+      return
+    end if
+    rest = 1
+    do i = 1, node(a)%rank
+      stride(dim(i)) = rest
+      rest = rest*extent(dim(i))
+    end do
+    rest = 0
+    do i = 1, node(a)%rank
+      rest = rest + mod(place, extent(i))*stride(i)
+      place = place/extent(i)
+    end do
+    call find_in_array(slot(1), rest, value, is_known)
+    do while (.not. is_known .and. rest >= 0 .and. slot(3) > 0)
+      before = rest
+      call find_in_array(slot(3), rest, value, is_known)
+      if (rest == before) return
+    end do
+  end subroutine find_reshaped
 
   function is_calculated_by_element(n) result(answer)            ! a + b, mod(a, b) and the like, for arrays
     integer, intent(in) :: n
@@ -621,6 +679,8 @@ contains
     logical :: is_there
     is_known = .false.
     if (is_unsigned(node(a)%type)) return
+    if (number /= i_maxval .and. number /= i_minval .and. number /= i_sum .and. number /= i_product .and. number /= i_count .and. &
+        number /= i_any .and. number /= i_all) return
     value = 0
     if (number == i_product .or. number == i_all) value = 1
     do i = 0, limit
