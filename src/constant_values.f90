@@ -18,23 +18,26 @@ module constant_values
                         i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix
   implicit none
   private
-  public :: get_integer, get_character, text_length, find_value, is_constant, is_constant_expression
+  public :: get_long_bits, get_integer, get_character, text_length, find_value, is_constant, is_constant_expression
 
 contains
 
   ! ------ Literals
 
-  subroutine get_integer(n, value)
+  subroutine get_integer(n, value, is_known)         ! not known: more than 64 bits
     integer, intent(in) :: n
     integer(int64), intent(out) :: value
+    logical, intent(out) :: is_known
     integer(int64), parameter :: largest = 9223372036854775807_int64
     integer(int64) :: digit
     integer :: i, t
     t = node(n)%token
     value = 0
+    is_known = .true.
     do i = token(t)%place, token(t)%place + token(t)%length - 1
       digit = ichar(source_text%c(i)) - ichar('0')
       if (value > (largest - digit)/10) then
+        is_known = .false.
         if (types(node(n)%type)%kind == 16) return
         call reject(t, 'number too large')
       end if
@@ -114,7 +117,7 @@ contains
     select case (node(n)%kind)
     case (e_literal)
       is_known = .true.
-      if (base == b_integer) call get_integer(n, value)
+      if (base == b_integer) call get_integer(n, value, is_known)
       if (base == b_logical .and. token(node(n)%token)%value == w_true) value = 1
     case (e_name)
       is_known = is_constant(n) .and. symbol(node(n)%symbol)%is_known
@@ -131,18 +134,24 @@ contains
       call find_element_value(n, value, is_known)
     case (e_intrinsic)
       call find_intrinsic_value(intrinsic(node(n)%symbol)%rule, node(node(n)%child)%next, value, is_known)
-      if (is_known) call shorten(n, value)
+      if (is_known) call shorten(n, value, is_known)
     end select
   end subroutine find_value
 
-  subroutine shorten(n, value)                       ! int(z'ff', int8) = -1
+  subroutine shorten(n, value, is_known)             ! int(z'ff', int8) = -1
     integer, intent(in) :: n
     integer(int64), intent(inout) :: value
+    logical, intent(inout) :: is_known
+    integer(int64) :: high
     integer :: a, unused
     a = node(node(n)%child)%next
     if (a == 0) return
     if (types(node(a)%type)%base /= b_typeless) return
     unused = 64 - 8*types(node(n)%type)%kind
+    if (unused < 0 .and. node(a)%kind == e_literal) then
+      call get_long_bits(node(a)%token, high, value)
+      is_known = high == 0 .and. value >= 0
+    end if
     if (unused <= 0) return
     value = ishft(value, unused)
     if (value < 0) then
@@ -152,9 +161,16 @@ contains
     end if
   end subroutine shorten
 
-  subroutine get_bits(t, value)                      ! z'ff', b'101', '17'o
+  subroutine get_bits(t, value)                      ! the last 64
     integer, intent(in) :: t
     integer(int64), intent(out) :: value
+    integer(int64) :: high
+    call get_long_bits(t, high, value)
+  end subroutine get_bits
+
+  subroutine get_long_bits(t, high, value)           ! z'ff', b'101', '17'o
+    integer, intent(in) :: t
+    integer(int64), intent(out) :: high, value
     integer :: i, first, last, digit, bits
     character(len=1) :: letter
     first = token(t)%place
@@ -164,16 +180,18 @@ contains
     if (letter == 'b' .or. letter == 'B') bits = 1
     if (letter == 'o' .or. letter == 'O') bits = 3
     value = 0
+    high = 0
     digit = 0
     do i = first, last
       letter = source_text%c(i)
       if (letter == '''' .or. letter == '"') then
         digit = digit + 1
       else if (digit == 1) then
+        high = ior(ishft(high, bits), ishft(value, bits - 64))
         value = ior(ishft(value, bits), int(mod(index('0123456789abcdef0123456789ABCDEF', letter) - 1, 16), int64))
       end if
     end do
-  end subroutine get_bits
+  end subroutine get_long_bits
 
   recursive subroutine find_result(n, value, is_known)           ! of an operator
     integer, intent(in) :: n
@@ -195,34 +213,63 @@ contains
     integer, intent(in) :: n
     integer(int64), intent(inout) :: value
     logical, intent(out) :: is_known
-    integer(int64) :: index, i
-    integer :: a, s, element
+    integer(int64) :: index
+    integer :: a, s
     is_known = .false.
     a = node(n)%child
     if (.not. is_constant(a) .or. node(a)%rank /= 1) return
     s = node(a)%symbol
-    if (symbol(s)%start == 0 .and. symbol(s)%token > 0) return
     call find_value(node(a)%next, index, is_known)
     if (.not. is_known) return
-    if (symbol(s)%token == 0) then                   ! integer_kinds: two digits for each element
-      value = symbol(s)%value
-      do i = 2, index
-        value = value/100
-      end do
-      value = mod(value, 100_int64)
+    index = index - symbol(s)%lower
+    is_known = .false.
+    call find_in_array(a, index, value, is_known)
+  end subroutine find_element_value
+
+  ! The element behind so many others of a constant array, whose number of elements is subtracted if it has fewer
+  recursive subroutine find_in_array(a, behind, value, is_known)
+    integer, intent(in) :: a
+    integer(int64), intent(inout) :: behind, value
+    logical, intent(inout) :: is_known
+    integer(int64) :: i
+    integer :: element, s
+    element = 0
+    if (is_constant(a)) then
+      s = node(a)%symbol
+      if (symbol(s)%token == 0) then                 ! integer_kinds: two digits for each element
+        if (behind < symbol(s)%elements) then
+          value = symbol(s)%value
+          do i = 1, behind
+            value = value/100
+          end do
+          value = mod(value, 100_int64)
+          is_known = .true.
+        end if
+        behind = behind - symbol(s)%elements
+        return
+      end if
+      element = symbol(s)%start
+      if (element == 0) return
+      call find_in_array(element, behind, value, is_known)
       return
     end if
-    is_known = .false.
-    if (node(symbol(s)%start)%kind /= e_constructor) return
-    element = node(symbol(s)%start)%child
-    do i = symbol(s)%lower, index
-      is_known = .false.
-      if (element == 0) return
-      if (node(element)%rank > 0 .or. node(element)%kind == e_typed .or. node(element)%kind == e_implied_do) return
-      if (i == index) call find_value(element, value, is_known)
+    if (node(a)%kind /= e_constructor) then
+      behind = -1                                    ! not found
+      return
+    end if
+    element = node(a)%child
+    do while (element > 0 .and. .not. is_known .and. behind >= 0)
+      if (node(element)%rank > 0) then
+        call find_in_array(element, behind, value, is_known)
+      else if (node(element)%kind == e_implied_do) then
+        behind = -1
+      else if (node(element)%kind /= e_typed) then
+        if (behind == 0) call find_value(element, value, is_known)
+        behind = behind - 1
+      end if
       element = node(element)%next
     end do
-  end subroutine find_element_value
+  end subroutine find_in_array
 
   recursive subroutine find_intrinsic_value(number, a, value, is_known)    ! of the argument a and those behind it
     integer, intent(in) :: number, a
@@ -263,7 +310,8 @@ contains
     case (i_not)
       value = -value - 1
     case (i_popcnt, i_leadz, i_trailz)
-      call count_bits(number, types(node(a)%type)%kind, value)
+      is_known = types(node(a)%type)%kind <= 8
+      if (is_known) call count_bits(number, types(node(a)%type)%kind, value)
     case (i_selected_int)
       call select_integer(value)
     case (i_merge)
@@ -381,6 +429,7 @@ contains
     case (i_storage, i_c_sizeof)
       is_known = kind > 0 .and. base <= b_logical .and. node(a)%rank == 0
       value = kind
+      if (kind == 10) value = 16                     ! as in memory
       if (base == b_complex) value = 2*value
       if (number == i_storage) value = 8*value
     case (i_huge)
@@ -450,7 +499,7 @@ contains
     integer, intent(in) :: number, kind
     integer(int64), intent(inout) :: value
     integer :: i, bits, ones, first, last
-    bits = 8*min(kind, 8)
+    bits = 8*kind
     ones = 0
     first = bits
     last = -1
@@ -491,6 +540,10 @@ contains
     bits = 8*kind
     mask = -1
     if (kind < 8) mask = ishft(1_int64, bits) - 1
+    if (kind > 8 .and. is_shift(number)) then        ! perhaps more than 64 bits
+      is_known = .false.
+      return
+    end if
     select case (number)
     case (i_iand)
       value = iand(value, b)
@@ -527,6 +580,13 @@ contains
       is_known = .false.
     end select
   end subroutine combine
+
+  function is_shift(number) result(answer)
+    integer, intent(in) :: number
+    logical :: answer
+    answer = number == i_ishft .or. number == i_shiftl .or. number == i_shiftr .or. number == i_ibset .or. number == i_ibclr &
+             .or. number == i_btest .or. number == i_shifta
+  end function is_shift
 
   subroutine cut(value, bits)                        ! to a number with a sign of so many bits
     integer(int64), intent(inout) :: value

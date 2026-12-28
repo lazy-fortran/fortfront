@@ -215,7 +215,7 @@ contains
     logical, intent(in) :: is_input
     integer :: type
     if (node(n)%kind == e_implied_do) then
-      call find_items(n)
+      call find_items(n, .true.)
       return
     end if
     call find_types(n)
