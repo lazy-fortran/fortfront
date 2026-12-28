@@ -2,7 +2,7 @@
 module symbols
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, tokens, has_lost_names, is_lost
-  use messages, only: reject, is_extended, add_detail, detail
+  use messages, only: reject, is_extended, add_detail, detail, default_integer, default_real, default_double
   use buffers, only: put_decimal
   use names, only: put_name
   implicit none
@@ -50,9 +50,10 @@ module symbols
   integer :: type_count
   integer, parameter :: hash_size = 4099
   integer :: type_hash(hash_size)
+  integer :: t_double
   integer, parameter :: t_integer = 1, t_int64 = 2, t_logical = 3
   integer, parameter :: t_character = 4              ! one character
-  integer, parameter :: t_real = 5, t_double = 6, t_complex = 7, t_typeless = 8, t_nothing = 9, t_procedure = 10, &
+  integer, parameter :: t_real = 5, t_complex = 7, t_typeless = 8, t_nothing = 9, t_procedure = 10, &
                         t_unknown = 11
 
   ! ------ Names
@@ -170,17 +171,20 @@ contains
     scopes = 0
     current_scope = 0
     type_count = 0
-    call get_type(b_integer, 4, 0, 0, t)
-    call get_type(b_integer, 8, 0, 0, t)
-    call get_type(b_logical, 4, 0, 0, t)
+    call get_type(b_integer, default_integer, 0, 0, t)
+    call get_type(b_integer, 12 - default_integer, 0, 0, t)
+    call get_type(b_logical, default_integer, 0, 0, t)
     call get_type(b_character, 1, 1, 0, t)
-    call get_type(b_real, 4, 0, 0, t)
-    call get_type(b_real, 8, 0, 0, t)
-    call get_type(b_complex, 4, 0, 0, t)
+    call get_type(b_real, default_real, 0, 0, t)
+    i = default_double
+    if (i == default_real) i = 4                     ! keeps the numbers of the types behind it
+    call get_type(b_real, i, 0, 0, t)
+    call get_type(b_complex, default_real, 0, 0, t)
     call get_type(b_typeless, 0, 0, 0, t)
     call get_type(b_nothing, 0, 0, 0, t)
     call get_type(b_procedure, 0, 0, 0, t)
     call get_type(b_unknown, 0, 0, 0, t)
+    call get_type(b_real, default_double, 0, 0, t_double)
   end subroutine open_symbols
 
   subroutine get_type(base, kind, length, derived, t)            ! a type is stored once

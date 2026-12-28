@@ -8,7 +8,7 @@ module expression_types
   use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
                k_hollerith, gap_name, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
-  use messages, only: reject, is_extended, reject_name
+  use messages, only: reject, is_extended, reject_name, default_integer, default_real, default_double
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_passed_value, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
                       e_parentheses, &
@@ -367,7 +367,7 @@ contains
     type = t_typeless
     select case (token(t)%kind)
     case (k_integer)
-      call find_suffix(t, b_integer, 4, kind)
+      call find_suffix(t, b_integer, default_integer, kind)
       call get_type(b_integer, kind, 0, 0, type)
       if (has_letter(t, 'u')) then
         if (.not. is_extended) call reject(t, 'constant not supported')
@@ -377,11 +377,11 @@ contains
       call find_suffix(t, b_character, 1, kind)
       call get_type(b_character, kind, text_length(t, kind), 0, type)
     case (k_dotted)
-      call find_suffix(t, b_logical, 4, kind)
+      call find_suffix(t, b_logical, default_integer, kind)
       call get_type(b_logical, kind, 0, 0, type)
     case (k_real)
-      kind = 4
-      if (has_letter(t, 'd')) kind = 8
+      kind = default_real
+      if (has_letter(t, 'd')) kind = default_double
       if (has_letter(t, 'q')) kind = 16
       usual = kind
       call find_suffix(t, b_real, usual, kind)
@@ -452,7 +452,7 @@ contains
       if (types(node(part)%type)%base == b_real) kind = max(kind, types(node(part)%type)%kind)
       part = node(part)%next
     end do
-    if (kind == 0) kind = 4
+    if (kind == 0) kind = default_real
     call get_type(b_complex, kind, 0, 0, type)
     call set_type(n, type, 0)
   end subroutine find_complex
@@ -1781,30 +1781,30 @@ contains
         call get_type(b_integer, i, 0, 0, type)
       end if
     case (x_integer, x_kind)
-      call get_kind_of(b_integer, 4, kind, type)
+      call get_kind_of(b_integer, default_integer, kind, type)
       if (number == i_c_sizeof) call get_type(b_integer, 8, 0, 0, type)
     case (x_unsigned)
-      if (kind == 0) kind = 4
+      if (kind == 0) kind = default_integer
       call get_type(b_integer, max(kind, 0), 1, 0, type)
     case (x_long)
       call get_type(b_integer, 8, 0, 0, type)
     case (x_short)
       call get_type(b_integer, 2, 0, 0, type)
     case (x_real)
-      call get_kind_of(b_real, 4, kind, type)
+      call get_kind_of(b_real, default_real, kind, type)
     case (x_real_first)
-      i = 4
+      i = default_real
       if (types(type)%base == b_complex) i = types(type)%kind
       call get_kind_of(b_real, i, kind, type)
     case (x_round)
       i = types(type)%kind
       call get_kind_of(b_real, i, kind, type)
     case (x_double)
-      call get_type(b_real, 8, 0, 0, type)
+      call get_type(b_real, default_double, 0, 0, type)
     case (x_double_complex)
-      call get_type(b_complex, 8, 0, 0, type)
+      call get_type(b_complex, default_double, 0, 0, type)
     case (x_complex)
-      call get_kind_of(b_complex, 4, kind, type)
+      call get_kind_of(b_complex, default_real, kind, type)
     case (x_part)
       call make_real(type)
     case (x_absolute)
@@ -1815,7 +1815,7 @@ contains
       if (kind > 0) call get_type(b_character, kind, 1, 0, type)
       if (kind <= 1 .and. first > 0) call check_code(first)
     case (x_logical)
-      call get_kind_of(b_logical, 4, kind, type)
+      call get_kind_of(b_logical, default_integer, kind, type)
     case (x_text)
       kind = 1
       if (first > 0 .and. types(max(type, 1))%base == b_character) kind = types(type)%kind
@@ -2065,7 +2065,8 @@ contains
     integer :: child, kind, word, base, spec, behind
     child = node(n)%child
     word = token(node(n)%token)%value
-    kind = 4
+    kind = default_integer
+    if (word == w_real .or. word == w_complex) kind = default_real
     found_length = 0
     found_argument = .false.
     select case (node(n)%kind)
@@ -2091,7 +2092,7 @@ contains
       end if
       if (word == w_double) then
         base = b_real
-        kind = 8
+        kind = default_double
         if (token(node(n)%token + 1)%value == w_complex) base = b_complex
       end if
       if (child > 0) then
