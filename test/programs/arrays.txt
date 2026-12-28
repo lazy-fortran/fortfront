@@ -5091,3 +5091,34 @@ program packed_constant
   integer, parameter :: c(*) = pack([1, 2], .false.), d(*) = pack([1, 2, 3], [.false., .true., .false.], [7, 8, 9])
   print *, size(a), a, size(b), b, size(c), size(d), d
 end program packed_constant
+--- program: constants from pack with a calculated mask
+program main
+  implicit none
+  integer, parameter :: x(*) = [0, 1, 2, 4, 5, 700]
+  integer, parameter :: small(*) = pack(x, x < 3), all_of(*) = pack(x, x < huge(0))
+  integer, parameter :: even(*) = pack(x, mod(x, 2) == 0 .and. .not. x == 0)
+  integer, parameter :: m(2, 2) = reshape([10, 20, 30, 40], [2, 2])
+  integer, parameter :: twenties(*) = pack(m, mod(m, 20) == 0)
+  integer, parameter :: joined(*) = pack([x + 1, 9], [x > 1, .true.])
+  real, parameter :: r(*) = pack([1.5, 2.5, 3.5, 4.5, 5.5, 6.5], x /= 4)
+  print *, size(small), small
+  print *, size(all_of), all_of
+  print *, size(even), even
+  print *, size(twenties), twenties
+  print *, size(joined), joined
+  print *, size(r), r
+end program main
+--- program: loop in a statement that starts with its own variable
+program main
+  implicit none
+  integer :: i, a(6)
+  character(len=20) :: line
+  a = [1, 2, 3, 4, 5, 6]
+  i = 4
+  print *, (a(i), i = i - 1, i + 1)
+  print *, i
+  line = '7 8 9'
+  i = 1
+  read (line, *) (a(i), i = i + 1, i + 3)
+  print *, a, i
+end program main

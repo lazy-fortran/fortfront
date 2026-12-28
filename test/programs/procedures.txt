@@ -7165,3 +7165,35 @@ contains
     f = x
   end function f
 end program main
+--- program: arrays with value are copies
+program main
+  implicit none
+  integer :: a(4), i
+  character(len=3) :: t(2)
+  a = [1, 2, 3, 4]
+  call fixed(a)
+  print *, a
+  call shaped(a)
+  print *, a
+  call shaped(a(4:1:-2))
+  print *, a
+  t = ['abc', 'def']
+  call texts(t)
+  print *, t
+contains
+  subroutine fixed(x)
+    integer, value :: x(4)
+    x = x + 10
+    print *, x
+  end subroutine fixed
+  subroutine shaped(x)
+    integer, value :: x(:)
+    x(1) = 77
+    print *, x, size(x)
+  end subroutine shaped
+  subroutine texts(x)
+    character(len=3), value :: x(2)
+    x(2) = 'xyz'
+    print *, x
+  end subroutine texts
+end program main

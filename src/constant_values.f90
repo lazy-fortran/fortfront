@@ -12,8 +12,8 @@ module constant_values
                s_variable, s_component, &
                s_parameter, s_function, &
                      s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
-  use intrinsics, only: intrinsic, c_inquiry, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, i_int, &
-               i_ichar, i_len, &
+  use intrinsics, only: intrinsic, c_elemental, c_inquiry, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
+               i_int, i_ichar, i_len, &
                         i_size, i_kind, i_selected_int, i_selected_unsigned, i_selected_real, i_bit_size, i_huge, i_not, &
                             i_shiftl, i_shiftr, &
                         i_shifta, i_modulo, i_range, i_precision, i_digits, i_rank, i_storage, i_selected_char, i_popcnt, &
@@ -27,6 +27,7 @@ module constant_values
             find_value, is_constant, is_constant_expression
 
   logical :: was_escape                              ! the last character of a text
+  integer(int64) :: elements_before = -1             ! an array stands for its element behind so many others. -1: for itself
 
 contains
 
@@ -296,6 +297,10 @@ contains
       return
     end if
     if (base /= b_integer .and. base /= b_logical) return
+    if (elements_before >= 0 .and. node(n)%rank > 0 .and. .not. is_calculated_by_element(n)) then
+      call find_element(n, elements_before, value, is_known)
+      return
+    end if
     select case (node(n)%kind)
     case (e_literal)
       is_known = .true.
@@ -548,6 +553,10 @@ contains
         return
       end if
     end if
+    if (is_calculated_by_element(a)) then
+      call calculate_element(a, behind, value, is_known)
+      return
+    end if
     if (node(a)%kind /= e_constructor) then
       behind = -1                                    ! not found
       return
@@ -565,6 +574,36 @@ contains
       element = node(element)%next
     end do
   end subroutine find_in_array
+
+  function is_calculated_by_element(n) result(answer)            ! a + b, mod(a, b) and the like, for arrays
+    integer, intent(in) :: n
+    logical :: answer
+    answer = node(n)%kind == e_unary .or. node(n)%kind == e_binary
+    if (node(n)%kind == e_intrinsic) answer = intrinsic(node(n)%symbol)%class == c_elemental
+  end function is_calculated_by_element
+
+  recursive subroutine calculate_element(n, behind, value, is_known)      ! as find_in_array
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: behind, value
+    logical, intent(inout) :: is_known
+    integer(int64) :: around
+    integer :: a
+    logical :: is_there
+    around = elements_before
+    elements_before = behind
+    call find_value(n, value, is_known)
+    elements_before = around
+    if (is_known) return
+    a = node(n)%child                                ! an operand that is an array has as many elements
+    if (node(n)%kind == e_intrinsic) a = node(a)%next
+    do while (a > 0)
+      if (node(a)%rank > 0 .and. node(a)%kind /= e_named) exit
+      a = node(a)%next
+    end do
+    is_there = .false.
+    if (a > 0) call find_in_array(a, behind, value, is_there)
+    if (a == 0 .or. is_there) behind = -1
+  end subroutine calculate_element
 
   function is_control(n) result(answer)              ! the name in front of =
     integer, intent(in) :: n
@@ -702,11 +741,13 @@ contains
     logical, intent(out) :: is_known
     integer(int64) :: digits, range, given
     integer :: a, place, name, n_range, n_radix
+    logical :: is_binary
     call enter_text(spelling, 'r', n_range)
     call enter_text(spelling, 'radix', n_radix)
     digits = 0
     range = 0
     place = 0
+    is_binary = .true.
     is_known = .true.
     a = first
     do while (a > 0 .and. is_known)
@@ -722,10 +763,12 @@ contains
       end if
       if (place == 1) digits = given
       if (place == 2) range = given
+      if (place == 3) is_binary = given == 2
       a = node(a)%next
     end do
     value = digits
     call select_real(value, range)
+    if (.not. is_binary) value = -5
   end subroutine find_real_kind
 
   function property_of_kind(number, base, kind) result(value)
