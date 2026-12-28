@@ -783,3 +783,11 @@ program main
   call foo()
   print *, bar(41)
 end program main
+--- program: lower bounds in c_f_pointer
+program main
+  use iso_c_binding
+  integer, target :: x(6) = [1,2,3,4,5,6]
+  integer, pointer :: p(:,:)
+  call c_f_pointer(c_loc(x), p, [2,3], lower=[0,-1])
+  print *, lbound(p), ubound(p), p(0,1), p(1,-1)
+end program

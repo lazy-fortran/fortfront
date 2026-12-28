@@ -3033,3 +3033,44 @@ program main
   print *, i, calls
   print *, same_type_as(mk(1), v), calls
 end program main
+--- program: allocation by an unallocated object of a class
+program a4
+  type :: b
+    integer :: i = 2
+  end type
+  type, extends(b) :: e
+    integer :: c = 0
+    integer, allocatable :: v(:)
+  end type
+  class(*), allocatable :: u(:), w
+  class(e), allocatable :: blob
+  allocate (u(2), mold=blob)
+  select type (u)
+  type is (e)
+    print *, u%i, u%c
+  end select
+  allocate (w, mold=blob)
+  select type (w)
+  type is (e)
+    print *, w%i, w%c
+  end select
+end program
+--- program: source of a class for an object of its declared type
+program main
+  type :: base
+    integer :: i = 0
+  end type
+  type, extends(base) :: wide
+    integer :: c(3) = 9
+  end type
+  class(base), allocatable :: x(:), y(:)
+  type(base), allocatable :: z(:)
+  allocate (wide :: x(3))
+  x%i = [1, 2, 3]
+  allocate (z, y, source=x)
+  print *, z%i, y%i
+  select type (y)
+  type is (wide)
+    print *, y%c(2)
+  end select
+end program

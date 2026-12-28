@@ -7268,3 +7268,13 @@ program main
   x = c // 'abc'
   print *, x
 end program main
+--- program: names of arguments of an intrinsic function as interface
+program d8
+  implicit none
+  procedure(atan2) :: diff
+  print *, diff(x=1.0, y=5.0)
+end program
+real function diff(y, x)
+  real, intent(in) :: y, x
+  diff = y - x
+end function

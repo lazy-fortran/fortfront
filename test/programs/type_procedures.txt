@@ -922,3 +922,28 @@ program main
   type(t) :: a, b(3)
   print *, a .op. 1, a .op. [1, 2], b .op. 1
 end program main
+--- program: defined assignment of an object to itself
+module kinds
+  type :: t
+    integer :: i = 2
+  end type
+  interface assignment(=)
+    module procedure set
+  end interface
+contains
+  subroutine set(a, b)
+    type(t), intent(out) :: a
+    type(t), intent(in) :: b
+    a%i = b%i
+  end subroutine
+end module
+program main
+  use kinds
+  type(t) :: d, e(2)
+  d%i = 4
+  d = d
+  print *, d%i
+  e(1)%i = 7
+  e(1) = e(1)
+  print *, e%i
+end program

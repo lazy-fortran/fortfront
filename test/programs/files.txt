@@ -550,3 +550,53 @@ program main
   read (b, '(dc,f3.1)') y
   print *, y
 end program main
+--- program: endfile and rewind before the form is known
+program main
+  use iso_fortran_env, only: iostat_eor
+  integer :: x, u
+  endfile 18
+  rewind 18
+  read (18, iostat=u) x
+  print *, u < 0
+  close (18, status='delete')
+  endfile 8
+  rewind 8
+  write (8) 42
+  rewind 8
+  read (8) x
+  print *, x
+  close (8, status='delete')
+end program
+--- program: defined input to the end of a record
+module chunks
+  type :: chunk
+    integer :: n = 0, last = 0
+  contains
+    procedure :: get
+    generic :: read(formatted) => get
+  end type
+contains
+  subroutine get(dtv, unit, iotype, v_list, iostat, iomsg)
+    class(chunk), intent(inout) :: dtv
+    integer, intent(in) :: unit, v_list(:)
+    character(*), intent(in) :: iotype
+    integer, intent(out) :: iostat
+    character(*), intent(inout) :: iomsg
+    character(10) :: part
+    dtv%n = 0
+    do
+      part = ''
+      read (unit, '(a10)', iostat=iostat, iomsg=iomsg) part
+      dtv%n = dtv%n + len_trim(part)
+      if (iostat /= 0 .or. dtv%n > 100) exit
+    end do
+    iostat = 0
+  end subroutine
+end module
+program main
+  use chunks
+  type(chunk) :: c
+  character(30) :: s = '1234567890ABCDEFGHIJ12345'
+  read (s, '(dt)') c
+  print *, c%n
+end program
