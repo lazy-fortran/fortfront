@@ -150,6 +150,7 @@ contains
       if (child > 0) call find_stop(child)
     case (r_return_stmt)
       call find_parts(n)
+      if (child > 0) call need_scalar(child, b_integer)
     case (r_case_stmt)                               ! read with select case
     case (r_else_stmt, r_end_if_stmt, r_end_do_stmt, r_end_select_stmt, r_cycle_stmt, r_exit_stmt, r_continue_stmt)
     case default

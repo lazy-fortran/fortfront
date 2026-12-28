@@ -1284,7 +1284,7 @@ contains
     end if
     child = node(child)%next
     do while (child > 0)
-      call add_specific(s, word_of(child), 0, 0)
+      call add_specific(s, word_of(child), current_scope, 0)
       child = node(child)%next
     end do
   end subroutine declare_bound_generic
@@ -1572,6 +1572,7 @@ contains
     call enter_name(spelling, word(1:count), name)
     call enter(name, s_variable, t, dummy)
     symbol(dummy)%is_procedure = .true.              ! nothing that has a value
+    symbol(dummy)%is_star = .true.
   end subroutine enter_star
 
   subroutine find_result_name(suffix, name, n)

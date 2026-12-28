@@ -94,6 +94,7 @@ module symbols
     logical :: is_abstract                           ! type or interface
     logical :: is_module_procedure                   ! module subroutine s in an interface: its text can follow in a submodule
     logical :: is_procedure                          ! a component or variable that points to a procedure
+    logical :: is_star                               ! a dummy argument *
     logical :: is_deferred, has_no_pass              ! of a binding, the second one also of a component
     logical :: is_undeclared                         ! a dummy argument without a type of its own, perhaps a procedure
     logical :: is_known                              ! value has the constant
@@ -455,6 +456,7 @@ contains
     symbol(s)%is_sequence = .false.
     symbol(s)%is_module_procedure = .false.
     symbol(s)%is_procedure = .false.
+    symbol(s)%is_star = .false.
     symbol(s)%is_deferred = .false.
     symbol(s)%address = 0
     symbol(s)%is_address = .false.
