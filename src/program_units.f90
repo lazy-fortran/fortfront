@@ -1,7 +1,7 @@
 ! Modules, programs and procedures. After find_meaning every name in the tree has its symbol, every expression its type, and node%symbol of
 ! a module, program or procedure is its symbol.
 module program_units
-  use fortran_tokens, only: spelling, token, tokens
+  use fortran_tokens, only: spelling, token, tokens, k_name
   use names, only: enter_text
   use messages, only: find_file, is_same_file, reject, is_extended, first_action, last_action
   use tree, only: node
@@ -18,7 +18,8 @@ module program_units
   use constraints, only: check_symbols
   use labels, only: check_labels, open_labels
   use transfers, only: open_transfers
-  use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module
+  use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module, &
+                          is_library_module, is_library_part
   use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, copy_interface
   use statements_meaning, only: open_statements, find_statements, find_late, child_of_kind, check_names
   implicit none
@@ -59,13 +60,14 @@ contains
     if (is_extended) call enter_gnu_procedures()
     call open_scope(0)                               ! names of the program can be those of intrinsic procedures
     global_scope = current_scope
+    call find_library_modules(program)
     file_entries = last_entry()
     n = node(program)%child
     do while (n > 0)
       call leave_file(token(node(n)%token)%place)
       select case (node(n)%kind)
       case (r_module)
-        call find_module(n)
+        if (node(n)%symbol == 0) call find_module(n)
       case (r_main_program)
         file_has_program = .true.
         call find_main_program(n)
@@ -113,6 +115,26 @@ contains
     if (node(child)%kind == r_prefix) child = node(child)%next
     name = token(node(child)%token)%value
   end function name_of_procedure
+
+  ! The runtime library stands behind the program, but the program can use modules of it
+  subroutine find_library_modules(program)
+    integer, intent(in) :: program
+    integer :: n, name, i
+    logical :: is_used
+    is_used = .false.
+    do i = 1, tokens
+      if (is_library_module(token(i)%value) .and. token(i)%kind == k_name) is_used = .true.
+    end do
+    if (.not. is_used) return
+    n = node(program)%child
+    do while (n > 0)
+      if (node(n)%kind == r_module) then
+        name = token(node(node(node(n)%child)%child)%token)%value
+        if (is_library_part(name)) call find_module(n)
+      end if
+      n = node(n)%next
+    end do
+  end subroutine find_library_modules
 
   subroutine find_module(n)
     integer, intent(in) :: n

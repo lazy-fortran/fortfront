@@ -12,10 +12,11 @@ module shared_names
   implicit none
   private
   public :: open_shared_names, use_module, set_access, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
-            enter_unknown_module
+            enter_unknown_module, is_library_module, is_library_part
 
   integer :: w_private, w_only, w_operator, w_assignment, w_read, w_formatted, w_intrinsic
   integer :: n_read_formatted, n_read_unformatted, n_write_formatted, n_write_unformatted
+  integer :: n_omp_lib, n_library_omp_lib, n_openacc, n_library_openacc
 
 contains
 
@@ -31,6 +32,10 @@ contains
     call enter_text(spelling, 'read(unformatted)', n_read_unformatted)
     call enter_text(spelling, 'write(formatted)', n_write_formatted)
     call enter_text(spelling, 'write(unformatted)', n_write_unformatted)
+    call enter_text(spelling, 'omp_lib', n_omp_lib)
+    call enter_text(spelling, 'fortrt_omp_lib', n_library_omp_lib)
+    call enter_text(spelling, 'openacc', n_openacc)
+    call enter_text(spelling, 'fortrt_openacc', n_library_openacc)
   end subroutine open_shared_names
 
   function word_of(n) result(name)                   ! its first token
@@ -114,12 +119,28 @@ contains
     e = 0
     if (.not. is_intrinsic) e = find_in(global_scope, name)
     if (e == 0 .and. .not. is_own) e = find_in(1, name)
+    if (e == 0) then                                 ! a runtime library behind the program can have these
+      if (name == n_omp_lib) e = find_in(global_scope, n_library_omp_lib)
+      if (name == n_openacc) e = find_in(global_scope, n_library_openacc)
+    end if
     s = 0
     if (e > 0) s = entry(e)%symbol
     if (s > 0) then
       if (symbol(s)%kind /= s_module) s = 0
     end if
   end subroutine find_module
+
+  function is_library_module(name) result(answer)    ! a program can use it without having it
+    integer, intent(in) :: name
+    logical :: answer
+    answer = name == n_omp_lib .or. name == n_openacc
+  end function is_library_module
+
+  function is_library_part(name) result(answer)      ! the same module as the runtime library names it
+    integer, intent(in) :: name
+    logical :: answer
+    answer = name == n_library_omp_lib .or. name == n_library_openacc
+  end function is_library_part
 
   subroutine use_names(module, first)                ! a, b => c
     integer, intent(in) :: module, first
