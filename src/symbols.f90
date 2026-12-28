@@ -96,6 +96,7 @@ module symbols
     logical :: is_procedure                          ! a component or variable that points to a procedure
     logical :: is_star                               ! a dummy argument *
     logical :: is_deferred, has_no_pass              ! of a binding, the second one also of a component
+    logical :: has_any_type, has_any_kind, has_any_rank        ! a dummy argument whose check a comment takes away
     logical :: is_undeclared                         ! a dummy argument without a type of its own, perhaps a procedure
     logical :: is_known                              ! value has the constant
     logical :: is_fixed                              ! a variable that cannot be changed: index of a loop, name for an expression
@@ -466,6 +467,9 @@ contains
     symbol(s)%is_of_argument = .false.
     symbol(s)%has_no_pass = .false.
     symbol(s)%is_undeclared = .false.
+    symbol(s)%has_any_type = .false.
+    symbol(s)%has_any_kind = .false.
+    symbol(s)%has_any_rank = .false.
     symbol(s)%is_known = .false.
     symbol(s)%is_fixed = .false.
     symbol(s)%shape = a_explicit

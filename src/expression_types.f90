@@ -22,7 +22,7 @@ module expression_types
                           r_data_component_def_stmt, r_component_attr_spec, r_component_array_spec, r_component_initialization, &
                           r_explicit_shape_spec
   use syntax, only: read_rule
-  use symbols, only: tell_types
+  use symbols, only: tell_types, global_scope
   use symbols, only: find_outward, is_unsigned, usual_type, symbol, types, get_type, get_class, change_length, make_real, &
                make_class, &
                find_behind, find, &
@@ -66,6 +66,11 @@ module expression_types
   integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
 
   integer :: n_dim, n_scalar, n_array
+  ! Names of arguments in a second form of an intrinsic procedure, such as atan(x) and atan(y, x)
+  integer, parameter :: other_limit = 20
+  integer :: others
+  integer :: other_of(other_limit), other_name(other_limit)
+  integer :: other_place(other_limit), other_given(other_limit)            ! number of arguments, 0: any
   integer :: w_logical, w_character, w_real, w_complex, w_double, w_byte, w_unsigned, w_integer, w_class, w_type, w_typeof, &
                w_classof
 
@@ -89,6 +94,18 @@ contains
   end subroutine open_expression_types
 
   subroutine enter_words()
+    others = 0
+    call add_other_name('atan', 'x', 1, 1)
+    call add_other_name('atand', 'x', 1, 1)
+    call add_other_name('atanpi', 'x', 1, 1)
+    call add_other_name('bessel_jn', 'n1', 1, 3)
+    call add_other_name('bessel_jn', 'n2', 2, 3)
+    call add_other_name('bessel_jn', 'x', 3, 3)
+    call add_other_name('bessel_yn', 'n1', 1, 3)
+    call add_other_name('bessel_yn', 'n2', 2, 3)
+    call add_other_name('bessel_yn', 'x', 3, 3)
+    call add_other_name('tokenize', 'first', 3, 0)
+    call add_other_name('tokenize', 'last', 4, 0)
     call enter_text(spelling, 'dim', n_dim)
     call enter_text(spelling, 'scalar', n_scalar)
     call enter_text(spelling, 'array', n_array)
@@ -192,6 +209,9 @@ contains
     if (s > 0) then                                  ! min = 1 without a declaration
       if (symbol(s)%kind == s_intrinsic .and. (sees_unknown() .or. &
           usual_type(unit_scope(current_scope), name) > 0)) s = 0
+    end if
+    if (s > 0) then                                  ! a variable with the name of an external procedure, which nobody calls here
+      if (is_procedure_kind(s) .and. symbol(s)%scope == global_scope) s = 0
     end if
     if (s == 0) call use_undeclared(name, node(n)%token, s_variable, s)
     if (symbol(s)%kind == s_variable .and. symbol(s)%type == 0 .and. .not. symbol(s)%is_procedure) call set_usual_type(s, &
@@ -1400,7 +1420,7 @@ contains
       return
     end if
     if (symbol(s)%kind == s_variable .and. is_statement .and. .not. symbol(s)%is_procedure .and. symbol(s)%argument > 0 .and. &
-        symbol(s)%is_undeclared) call make_subroutine(s)
+        symbol(s)%is_undeclared) call make_subroutine(s, (node(a)%token))
     if (symbol(s)%kind == s_intrinsic) then
       if (is_statement .and. symbol(s)%result > 0) s = symbol(s)%result
       node(a)%symbol = s
@@ -1412,8 +1432,12 @@ contains
         return
       end if
       if (is_misused .and. .not. is_statement) call reject(node(n)%token, 'a subroutine has no value')
-      call find_intrinsic(n, s)
-      return
+      if (.not. is_misused .or. intrinsic(int(symbol(s)%value))%result == x_nothing) then
+        call find_intrinsic(n, s)
+        return
+      end if
+      call use_undeclared((symbol(s)%name), node(a)%token, s_subroutine, s)          ! call real(): a subroutine of the program
+      node(a)%symbol = s
     end if
     if (symbol(s)%kind == s_generic) then
       call find_actuals(n)
@@ -1468,8 +1492,9 @@ contains
     end do
   end subroutine choose_visible
 
-  subroutine make_subroutine(s)                      ! a dummy argument without a declaration that is called
-    integer, intent(in) :: s
+  subroutine make_subroutine(s, t)                   ! a dummy argument without a declaration that is called
+    integer, intent(in) :: s, t
+    if (scope(unit_scope(symbol(s)%scope))%needs_external) call reject_name(t, 'not declared')
     symbol(s)%kind = s_subroutine
     symbol(s)%type = 0
     symbol(s)%is_external = .true.
@@ -1667,7 +1692,7 @@ contains
 
   recursive subroutine find_intrinsic(n, s)
     integer, intent(in) :: n, s
-    integer :: number, a, first, count, place, i
+    integer :: number, a, first, count, given, place, i
     integer :: slot(12)
     number = int(symbol(s)%value)
     node(n)%kind = e_intrinsic
@@ -1682,6 +1707,12 @@ contains
     do i = 1, size(slot)
       slot(i) = 0
     end do
+    given = 0
+    a = first
+    do while (a > 0)
+      given = given + 1
+      a = node(a)%next
+    end do
     count = 0
     a = first
     do while (a > 0)
@@ -1689,6 +1720,7 @@ contains
       if (count > intrinsic(number)%most) call reject(node(n)%token, 'wrong number of arguments')
       place = count
       if (node(a)%kind == e_named) place = place_of_name(number, token(node(a)%token)%value)
+      if (node(a)%kind == e_named) call use_other_name(symbol(s)%name, token(node(a)%token)%value, given, place)
       if (place == 0) call reject(node(a)%token, 'no argument with this name')
       if (place < intrinsic(number)%count .and. (types(node(a)%type)%base == b_logical .or. node(a)%type == t_team)) then      ! sum(a, mask)
         if (argument(intrinsic(number)%first + place - 1)%name == n_dim) place = place + 1
@@ -1707,6 +1739,7 @@ contains
       if (slot(i) == 0 .and. .not. argument(intrinsic(number)%first + i - 1)%is_optional) &
         call reject(node(n)%token, 'wrong number of arguments')
     end do
+    if (count <= intrinsic(number)%count) call leave_out_names(n, count, slot)
     if (number == i_allocated .or. number == i_move_alloc) call find_object(slot(1))
     if (number == i_move_alloc) call find_object(slot(2))
     if (intrinsic(number)%class == c_impure) then
@@ -1717,6 +1750,43 @@ contains
     end if
     call set_intrinsic_result(n, s, number, slot)
   end subroutine find_intrinsic
+
+  ! f(x=a, y=b) becomes f(a, b), unless an argument between them is missing
+  subroutine leave_out_names(n, count, slot)
+    integer, intent(in) :: n, count
+    integer, intent(in) :: slot(:)
+    integer :: i, last
+    do i = 1, count
+      if (slot(i) == 0) return
+    end do
+    last = node(n)%child
+    do i = 1, count
+      node(last)%next = slot(i)
+      last = slot(i)
+    end do
+    node(last)%next = 0
+    node(n)%last = last
+  end subroutine leave_out_names
+
+  subroutine add_other_name(procedure, name, place, given)
+    character(len=*), intent(in) :: procedure, name
+    integer, intent(in) :: place, given
+    others = others + 1
+    call enter_text(spelling, procedure, other_of(others))
+    call enter_text(spelling, name, other_name(others))
+    other_place(others) = place
+    other_given(others) = given
+  end subroutine add_other_name
+
+  subroutine use_other_name(procedure, name, given, place)
+    integer, intent(in) :: procedure, name, given    ! given: the number of arguments
+    integer, intent(inout) :: place
+    integer :: i
+    do i = 1, others
+      if (name /= other_name(i) .or. procedure /= other_of(i)) cycle
+      if (given == other_given(i) .or. other_given(i) == 0) place = other_place(i)
+    end do
+  end subroutine use_other_name
 
   function place_of_name(number, name) result(place)
     integer, intent(in) :: number, name

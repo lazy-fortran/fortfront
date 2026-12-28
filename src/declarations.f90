@@ -4,7 +4,7 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: k_name, add_name, spelling, token, symbol_code, is_lost
+  use fortran_tokens, only: hints, k_name, add_name, spelling, token, symbol_code, is_lost
   use names, only: enter_text, enter_name
   use messages, only: reject, reject_name
   use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
@@ -60,6 +60,7 @@ module declarations
                                   copy_tree, find_pending, &
                                   is_pattern
   use symbols, only: tell_types
+  use argument_hints, only: follow_hints
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
                      change_length, current_scope, enter, enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
@@ -983,6 +984,11 @@ contains
       call find_start_target(s, n)
       return
     end if
+    if (types(symbol(s)%type)%base == b_derived .and. .not. names_are_known(n)) then           ! t(f) with a procedure f that follows
+      symbol(s)%start = n
+      call pend_target(n)
+      return
+    end if
     call find_types(n)
     call fit_text(n, (symbol(s)%type))
     symbol(s)%start = n
@@ -1535,6 +1541,7 @@ contains
     call declare_late_entries(n)
     if (type_node > 0) call set_result_type(type_node, (symbol(s)%result))
     call complete_names()
+    if (hints > 0) call follow_hints(s, (node(n)%token), (node(n)%behind))
     call check_interface(s)
     call leave_scope()
   end subroutine declare_procedure

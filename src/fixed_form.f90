@@ -4,7 +4,7 @@ module fixed_form
   use buffers, only: buffer, open_buffer, put_byte_to, put_text
   implicit none
   private
-  public :: make_free_form, keeps_openmp, keeps_openacc
+  public :: make_free_form, has_long_lines, keeps_openmp, keeps_openacc
 
   type(buffer) :: free                               ! the result
   integer :: free_line
@@ -19,6 +19,7 @@ module fixed_form
   integer, allocatable :: mark_line(:)               ! their lines in the source
   integer :: word_place                              ! in s, behind the words that were recognised
   logical :: keeps_openmp = .false., keeps_openacc = .false.     ! lines such as C$OMP PARALLEL become !$omp PARALLEL
+  logical :: has_long_lines = .false.                ! no end at column 72
   type(buffer) :: directive                          ! such a statement, with its next lines
   integer :: directive_line
 
@@ -93,8 +94,9 @@ contains
     character(len=1) :: c
     integer :: i, k, fits
     r = .false.
-    if (.not. keeps_openmp .and. .not. keeps_openacc) return
     if (index('Cc*!', source%c(first)) == 0) return
+    r = is_hint(source, first)
+    if (r .or. .not. keeps_openmp .and. .not. keeps_openacc) return
     if (source%c(first + 1) /= '$') return
     do k = 0, 1
       fits = 0
@@ -108,6 +110,27 @@ contains
     end do
   end function is_directive
 
+  function is_hint(source, first) result(r)          ! cGCC$ attributes and cDIR$ ignore_tkr, or a next line with & in column 6
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: first
+    logical :: r
+    integer :: i
+    r = .false.
+    do i = first, first + 6
+      if (source%c(i) == achar(10)) return
+    end do
+    if (source%c(first + 4) /= '$') return
+    if (source%c(first + 5) == '&') then
+      r = directive%length > 0
+      return
+    end if
+    i = first + 5
+    do while (is_blank(source%c(i)))
+      i = i + 1
+    end do
+    r = index('AaIi', source%c(i)) > 0 .and. index('TtGg', source%c(i + 1)) > 0
+  end function is_hint
+
   subroutine read_directive(source, first, behind, line)
     type(buffer), intent(in) :: source
     integer, intent(in) :: first, behind, line
@@ -118,7 +141,8 @@ contains
     if (is_blank(column) .or. column == '0') then
       call end_statement()
       directive_line = line
-      call put_text(directive, '!$')
+      call put_text(directive, '!')
+      call put_byte_to(directive, ichar(source%c(first + 1)))
       call put_byte_to(directive, ichar(source%c(first + 2)))
       call put_byte_to(directive, ichar(source%c(first + 3)))
       call put_byte_to(directive, ichar(source%c(first + 4)))
@@ -164,7 +188,8 @@ contains
     else if (i < behind) then
       is_continued = source%c(i) /= ' ' .and. source%c(i) /= '0'
       i = i + 1
-      last = min(first + 71, behind - 1)
+      last = behind - 1
+      if (.not. has_long_lines) last = min(first + 71, last)
       column = 7
     else
       last = behind - 1
@@ -172,12 +197,19 @@ contains
     if (.not. is_continued) then
       call end_statement()
       call begin_statement(line)
+    else if (directive%length > 0 .and. s%length == 0) then      ! a hint for arguments can go on so
+      call put_text(directive, ' ')
+      do while (i <= last)
+        call put_byte_to(directive, ichar(source%c(i)))
+        i = i + 1
+      end do
+      return
     else if (has_label(source, first)) then
       call put_text(label, '? ')
     end if
     if (.not. is_continued) call read_label(source, first, min(first + 4, behind - 1))
     call read_columns(source, i, last, line)
-    if (column + last - i + 1 <= 72) call fill_text(72 - (column + last - i))
+    if (column + last - i + 1 <= 72 .and. .not. has_long_lines) call fill_text(72 - (column + last - i))
   end subroutine read_line
 
   function has_label(source, first) result(r)        ! in front of a tab or in the first five columns

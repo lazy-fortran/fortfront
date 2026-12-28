@@ -474,12 +474,15 @@ contains
     end if
     if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none) return
     if (.not. types_fit(node(actual)%type, wanted)) then
-      call miss(f_type, t)
-      if (types(wanted)%base == base .and. base /= b_derived) call miss(f_kind, t)
-      return
+      if (types(wanted)%base == base .and. base /= b_derived) then
+        if (.not. symbol(dummy)%has_any_kind) call miss(f_kind, t)
+      else if (.not. symbol(dummy)%has_any_type) then
+        call miss(f_type, t)
+      end if
+      if (misfit > 0) return
     end if
-    call check_rank(actual, dummy, is_elemental)
-    if (misfit == 0) call check_size(actual, dummy)
+    if (.not. symbol(dummy)%has_any_rank) call check_rank(actual, dummy, is_elemental)
+    if (misfit == 0 .and. .not. symbol(dummy)%has_any_rank) call check_size(actual, dummy)
     if (misfit > 0) return
     if (symbol(dummy)%is_allocatable .and. .not. can_be_allocated(actual)) call miss(f_allocatable, t)
     if (symbol(dummy)%is_pointer .and. .not. fits_pointer(actual, dummy)) call miss(f_pointer, t)

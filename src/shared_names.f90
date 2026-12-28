@@ -8,7 +8,7 @@ module shared_names
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
                      find_module_in, &
                      is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
-                     access_private, open_scope, s_unknown, sees_unknown, t_unknown, enter_module
+                     access_private, s_intrinsic, open_scope, s_unknown, sees_unknown, t_unknown, enter_module
   use references, only: procedure_named, operator_name, n_assignment
   use buffers, only: put_text
   use fortran_tokens, only: source_text, read_more_tokens, tokens, k_text
@@ -354,7 +354,7 @@ contains
           call generic_name(id, name)
           e = find_in(current_scope, name)
           if (e == 0) then
-            if (name == word_of(id) .and. .not. is_module(name) .and. .not. sees_unknown()) &
+            if (name == word_of(id) .and. .not. is_module(name) .and. .not. sees_unknown() .and. .not. is_intrinsic(name)) &
               call enter_undeclared(id)
             e = find_in(current_scope, name)
             if (e > 0) entry(e)%access = access
@@ -381,6 +381,15 @@ contains
     call enter(word_of(n), s_variable, node(n)%token, s)
     symbol(s)%type = type
   end subroutine enter_undeclared
+
+  function is_intrinsic(name) result(answer)         ! private aint: nobody else gets it from here anyway
+    integer, intent(in) :: name
+    logical :: answer
+    integer :: s
+    s = find(name)
+    answer = .false.
+    if (s > 0) answer = symbol(s)%kind == s_intrinsic
+  end function is_intrinsic
 
   function is_module(name) result(answer)            ! private :: m, for all that comes from it
     integer, intent(in) :: name

@@ -6,7 +6,7 @@
 ! Names are compared, not their meanings. So a name that is needed in one place is kept everywhere, which can keep too much but never too little.
 module module_interfaces
   use buffers, only: buffer, put_byte_to, put_text
-  use fortran_tokens, only: source_text, spelling, token, tokens, read_more_tokens, symbol_code, &
+  use fortran_tokens, only: hint, hints, source_text, spelling, token, tokens, read_more_tokens, symbol_code, &
                             ends_line, skip_continuation, reads_openmp, k_name, k_text, k_boz, k_symbol, k_end, k_hollerith
   use directive_lines, only: find_line
   use omp_directives, only: directive, directive_count
@@ -29,8 +29,8 @@ module module_interfaces
   private
   public :: open_module_interfaces, write_module_interface
 
-  integer, parameter :: note_contract = 1, note_openmp = 2, note_use = 3, note_openacc = 4
-  ! A directive that users need: a contract, a declaration of OpenMP or OpenACC, or a use statement behind !$
+  integer, parameter :: note_contract = 1, note_openmp = 2, note_use = 3, note_openacc = 4, note_hint = 5
+  ! A directive that users need: a contract, a declaration of OpenMP or OpenACC, a use statement behind !$, or a hint for arguments
   type :: note
     integer :: kind
     integer :: first                                 ! its tokens go on to the end of a statement
@@ -75,6 +75,7 @@ contains
     call find_notes('!$fo', note_contract, own_tokens)
     call find_notes('!$', note_use, own_tokens)
     call find_notes('!$acc', note_openacc, own_tokens)
+    call find_hints(own_tokens)
     do d = 1, directive_count
       word = token(directive(d)%first)%value
       if (reads_openmp) exit                         ! they are declarations like others
@@ -104,6 +105,28 @@ contains
       call find_line(line_start, start, first, last)
     end do
   end subroutine find_notes
+
+  subroutine find_hints(own_tokens)                  ! those that go on in the next line are left out
+    integer, intent(in) :: own_tokens
+    integer :: i, t, d, last
+    logical :: goes_on
+    t = 1
+    do i = 1, hints
+      last = hint(i)
+      goes_on = .false.
+      do while (source_text%c(last) /= achar(10))
+        if (source_text%c(last) == '&') goes_on = .true.
+        last = last + 1
+      end do
+      if (goes_on) cycle
+      do while (t < own_tokens .and. token(t)%place < last)
+        t = t + 1
+      end do
+      d = tokens + 1
+      call read_more_tokens(source_text, hint(i), last)
+      if (tokens >= d) call add_note(note_hint, d, t)
+    end do
+  end subroutine find_hints
 
   subroutine add_note(kind, first, behind)
     integer, intent(in) :: kind
@@ -140,7 +163,7 @@ contains
   subroutine write_module_interface(n, b)            ! n: node of the module. The text is added to b
     integer, intent(in) :: n
     type(buffer), intent(inout) :: b
-    integer :: specification, procedures, before, i
+    integer :: specification, procedures, before, start, i
     if (allocated(needed)) deallocate (needed, local, hidden)
     allocate (needed(spelling%count), local(spelling%count), hidden(spelling%count))
     do i = 1, spelling%count
@@ -160,7 +183,15 @@ contains
       do while (node(i)%next > 0)                    ! to the end, which does not always name the module
         i = node(i)%next
       end do
-      call put_range(b, node(n)%token, node(i)%token)
+      start = node(n)%token
+      do before = 1, note_count                      ! hints stand in the order of the text
+        if (notes(before)%kind /= note_hint .or. notes(before)%behind <= start .or. notes(before)%behind > node(i)%token) cycle
+        call put_range(b, start, notes(before)%behind)
+        call end_line(b)
+        start = notes(before)%behind
+        call put_note(b, notes(before))
+      end do
+      call put_range(b, start, node(i)%token)
       call put_word(b, 'end')
       call put_statement(b, node(n)%child)
       return
@@ -637,25 +668,33 @@ contains
   subroutine put_notes(b, unit, start, last)
     type(buffer), intent(inout) :: b
     integer, intent(in) :: unit, start, last
-    integer :: i, t
+    integer :: i
     do i = 1, note_count
       if (notes(i)%unit /= unit .or. (notes(i)%kind == note_contract .and. node(unit)%kind == r_module)) cycle
       if (notes(i)%behind <= start .or. notes(i)%behind > last) cycle
-      if (is_writing) then
-        if (notes(i)%kind == note_contract) call put_text(b, '!$fo ')
-        if (notes(i)%kind == note_openmp) call put_text(b, '!$omp ')
-        if (notes(i)%kind == note_use) call put_text(b, '!$ ')
-        if (notes(i)%kind == note_openacc) call put_text(b, '!$acc ')
-        line_length = -100000                        ! no second line
-      end if
-      t = notes(i)%first
-      do while (token(t)%kind /= k_end)
-        t = t + 1
-      end do
-      call put_range(b, notes(i)%first, t)
-      call end_line(b)
+      call put_note(b, notes(i))
     end do
   end subroutine put_notes
+
+  subroutine put_note(b, one)
+    type(buffer), intent(inout) :: b
+    type(note), intent(in) :: one
+    integer :: t
+    if (is_writing) then
+      if (one%kind == note_contract) call put_text(b, '!$fo ')
+      if (one%kind == note_openmp) call put_text(b, '!$omp ')
+      if (one%kind == note_use) call put_text(b, '!$ ')
+      if (one%kind == note_openacc) call put_text(b, '!$acc ')
+      if (one%kind == note_hint) call put_text(b, '!dir$ ')
+      line_length = -100000                        ! no second line
+    end if
+    t = one%first
+    do while (token(t)%kind /= k_end)
+      t = t + 1
+    end do
+    call put_range(b, one%first, t)
+    call end_line(b)
+  end subroutine put_note
 
   ! Characters
 
