@@ -216,7 +216,8 @@ contains
 
     subroutine test_places()
         !! A line # NUMBER "FILE" says where the next line comes from.
-        call expect('the types do not fit together in an included file', 'c.f90:1:3: the types do not fit together: a = 1', &
+        call expect('the types do not fit together in an included file', &
+            'c.f90:1:3: the types do not fit together (integer(4) to logical(4)): a = 1', &
             [character(len=60) :: 'program p', '  implicit none', '# 7 "folder/b.f90"', '  logical :: a', '  real :: b', '# 1 "c.f90" 1', &
             '  a = 1', '  b = 2', 'end program p'])
         call expect('declared twice in a file', 'folder/b.f90:8:14: declared twice', &
@@ -235,11 +236,29 @@ contains
         call expect('a call of the other procedure with the same name', 'b.f90:5:12: argument missing', &
             [part('a.f90', 'i', 1, '1'), part('b.f90', 'i, k', 2, '1')])
         call expect('files in several languages', '', [old_file('I = 1 +'), new_file('integer, intent(in) :: i')])
-        call expect('a mistake in the last of several files', 'b.f90:3:7: does not fit from here', &
+        call expect('a mistake in the last of several files', 'b.f90:3:7: unexpected (''%''): %', &
             [old_file('I = 1 +'), new_file('  a = %')])
         call expect('a new feature in an old file', 'a.f:3:', [old_file('X = [1'), new_file('integer, intent(in) :: i')])
         print '(a)', 'places in files as expected'
+        call expect('the type of an argument', 'b.f90:3:8: argument has the wrong type (type(t) instead of real(8)): v, 1)', &
+            called('call s(v, 1)'))
+        call expect('the rank of an argument', 'b.f90:3:15: argument has the wrong rank (0 instead of 1): 1)', &
+            called('call s(1.0d0, 1)'))
+        call expect('a missing argument', 'b.f90:3:7: argument missing (k): (1.0d0)', called('call s(1.0d0)'))
+        call expect('a statement that ends too early', 'b.f90:3:4: the statement is not complete', called('n ='))
+        call expect('Fortran 95 has the types of today', '', [character(len=60) :: '!$fo language(1995)', 'module m', '  type t', &
+            '    real :: x', '  end type t', '  integer, dimension(3) :: a', '  character(3) :: c', '  type(t) :: v', 'end module m'])
+        print '(a)', 'messages with types and names as expected'
     end subroutine test_places
+
+    pure function called(statement) result(lines)
+        !! A program with this `statement` in line 3.
+        character(*), intent(in) :: statement
+        character(len=60) :: lines(15)
+        lines = [character(len=60) :: '# 1 "a.f90"', 'program p', '  type :: t', '    integer :: i', '  end type t', '  type(t) :: v', &
+            '# 3 "b.f90"', statement, 'contains', '  subroutine s(x, k)', '    real(8) :: x', '    integer :: k(:)', &
+            '  end subroutine s', 'end program p', '']
+    end function called
 
     pure function old_file(statement) result(lines)
         !! A program in fixed form whose `statement` goes on in the next line with a 2.

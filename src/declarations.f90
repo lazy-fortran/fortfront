@@ -56,6 +56,7 @@ module declarations
                                   keep_pattern, &
                                   copy_tree, find_pending, &
                                   is_pattern
+  use symbols, only: tell_types
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
                      change_length, current_scope, enter, enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
@@ -967,7 +968,10 @@ contains
     symbol(s)%start = n
     type = symbol(s)%type
     if (types(type)%length == l_assumed .and. symbol(s)%kind == s_constant) symbol(s)%type = node(n)%type
-    if (.not. can_convert(node(n)%type, symbol(s)%type)) call reject(node(n)%token, 'the value has another type')
+    if (.not. can_convert(node(n)%type, symbol(s)%type)) then
+      call tell_types((node(n)%type), ' instead of ', (symbol(s)%type))
+      call reject(node(n)%token, 'the value has another type')
+    end if
     if (node(n)%rank > 0) then
       call find_start_array(s, n)
       return
@@ -1007,7 +1011,10 @@ contains
     if (types(node(n)%type)%base == b_nothing .or. is_unknown(n)) return
     if (symbol(s)%is_procedure .neqv. types(node(n)%type)%base == b_procedure) call reject(node(n)%token, 'the target does not fit')
     if (symbol(s)%is_procedure) return
-    if (.not. types_fit(node(n)%type, symbol(s)%type)) call reject(node(n)%token, 'the value has another type')
+    if (.not. types_fit(node(n)%type, symbol(s)%type)) then
+      call tell_types((node(n)%type), ' instead of ', (symbol(s)%type))
+      call reject(node(n)%token, 'the value has another type')
+    end if
   end subroutine find_start_target
 
   ! ------ Types

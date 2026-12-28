@@ -2,9 +2,9 @@
 module front_end
   use buffers, only: buffer, open_buffer, put_byte_to
   use names, only: open_names
-  use fortran_tokens, only: statement, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
+  use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
                             read_part, k_end
-  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, is_linked
+  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, is_linked, add_detail, detail
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -25,12 +25,13 @@ contains
 
   subroutine open_front_end()
     call open_names(spelling)
+    call open_buffer(detail, 100)
   end subroutine open_front_end
 
   ! A line such as !$fo language(1977) form(fixed) in front of a file says how to read it. Another file with its own line can follow
   subroutine read_program()
     external :: get_byte
-    integer :: byte, k, first, language
+    integer :: byte, k, first, language, wanted, old_nodes, old_tokens, old_statements
     call open_buffer(source_text, 1000000)
     call forget_places()
     call get_byte(byte)
@@ -47,17 +48,34 @@ contains
     language = 0
     first = 1
     do k = 1, parts
-      if (part_language(k) /= language) then
-        language = part_language(k)
-        call open_expressions(language)
-        call open_syntax(language)
-        call add_all_rules()
-        call close_syntax()
+      wanted = part_language(k)
+      if (wanted == fortran_1990 .or. wanted == fortran_1995) then     ! their rules have other names. All later steps know those of gnu
+        call use_language(wanted, language)
+        old_nodes = nodes
+        old_tokens = tokens
+        old_statements = statements
+        call read_units(first, part_end(k), .false.)
+        nodes = old_nodes
+        tokens = old_tokens
+        statements = old_statements
+        wanted = gnu
       end if
+      call use_language(wanted, language)
       call read_units(first, part_end(k), parts > 1)
       first = part_end(k) + 1
     end do
   end subroutine read_program
+
+  subroutine use_language(wanted, language)          ! language: the one of the rules until now
+    integer, intent(in) :: wanted
+    integer, intent(inout) :: language
+    if (wanted == language) return
+    language = wanted
+    call open_expressions(language)
+    call open_syntax(language)
+    call add_all_rules()
+    call close_syntax()
+  end subroutine use_language
 
   subroutine divide_source()                         ! the parts of source_text in free form, with their languages
     integer :: first, last, language, i
@@ -130,8 +148,20 @@ contains
     place = statement(statement_of(behind))%first
     call fits_alone(place, fits)
     if (fits) call reject_place(place, 'this statement is not possible here')
-    call reject(behind, 'does not fit from here')
+    call reject_unread(behind)
   end subroutine read_units
+
+  subroutine reject_unread(t)
+    integer, intent(in) :: t
+    integer :: i
+    if (token(t)%kind == k_end) call reject(t, 'the statement is not complete')
+    call add_detail("'")
+    do i = token(t)%place, token(t)%place + min(token(t)%length, 40) - 1
+      call put_byte_to(detail, ichar(source_text%c(i)))
+    end do
+    call add_detail("'")
+    call reject(t, 'unexpected')
+  end subroutine reject_unread
 
   subroutine add_units(n)
     integer, intent(in) :: n

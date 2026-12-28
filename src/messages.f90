@@ -8,9 +8,10 @@ module messages
   public :: forget_places, find_file, is_same_file, note, advise
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, is_linked, is_repeated, &
                first_action, &
-               last_action
+               last_action, add_detail, detail
 
   type(buffer) :: message
+  type(buffer) :: detail                             ! of the next message, in brackets behind the reason
   logical :: has_escapes = .false.                   ! \n in a text is a line feed
   logical :: is_linked = .false.                     ! external procedures are those of libraries of C
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
@@ -97,6 +98,14 @@ contains
     call put_line(token(t)%place)
     call put_text(message, ': ')
     call put_text(message, reason)
+    if (detail%length > 0) then
+      call put_text(message, ' (')
+      do i = 1, detail%length
+        call put_byte_to(message, ichar(detail%c(i)))
+      end do
+      call put_text(message, ')')
+      detail%length = 0
+    end if
     if (token(t)%place <= source_text%length) then
       call put_text(message, ': ')
       i = token(t)%place
@@ -107,6 +116,12 @@ contains
     end if
     call end_message()
   end subroutine write_message
+
+  subroutine add_detail(text)
+    character(len=*), intent(in) :: text
+    if (detail%length == 0) call open_buffer(detail, 100)
+    call put_text(detail, text)
+  end subroutine add_detail
 
   subroutine end_message()
     external :: put_error_byte

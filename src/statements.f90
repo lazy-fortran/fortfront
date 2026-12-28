@@ -36,6 +36,7 @@ module statements_meaning
   use labels, only: use_label, assign_label, wait_for_labels
   use transfers, only: find_transfer
   use declarations, only: declare_all, complete_names
+  use symbols, only: tell_types
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
                      b_procedure, enter, find, leave_scope, make_class, open_block, resume_scope, s_variable, symbol, types, &
                      b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
@@ -323,7 +324,10 @@ contains
       end if
     end if
     if (sees_unknown() .and. (types(node(a)%type)%base == b_derived .or. types(node(b)%type)%base == b_derived)) return
-    if (.not. can_convert(node(b)%type, node(a)%type)) call reject(node(n)%token, 'the types do not fit together')
+    if (.not. can_convert(node(b)%type, node(a)%type)) then
+      call tell_types((node(b)%type), ' to ', (node(a)%type))
+      call reject(node(n)%token, 'the types do not fit together')
+    end if
     if (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) call reject(node(n)%token, 'the arrays do not fit together')
     if (types(node(a)%type)%is_class .and. .not. has_attribute(a, .false.)) &
       call reject(node(a)%token, 'class needs allocatable for an assignment')
@@ -831,7 +835,10 @@ contains
     if (node(object)%kind == e_images) object = node(object)%child
     if (node(object)%kind == e_arguments) object = node(object)%child
     if (is_unknown(source) .or. is_unknown(object)) return
-    if (.not. types_fit(node(source)%type, node(object)%type)) call reject(node(source)%token, 'other type than the variable')
+    if (.not. types_fit(node(source)%type, node(object)%type)) then
+      call tell_types((node(source)%type), ' instead of ', (node(object)%type))
+      call reject(node(source)%token, 'other type than the variable')
+    end if
     if (node(source)%rank > 0 .and. node(source)%rank /= node(object)%rank) &
       call reject(node(source)%token, 'the arrays do not fit together')
   end subroutine check_source
