@@ -33,9 +33,9 @@ module expression_types
                         i_ichar, i_size, i_allocated, i_move_alloc, i_lcobound, i_ucobound, i_coshape, i_this_image, &
                             i_no_images, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
                         i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
-                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long, i_min, i_max
-  use constant_values, only: get_integer, text_length, find_value, is_constant_expression
-  use array_sizes, only: count_elements, part, is_control
+                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long, x_short, i_min, i_max
+  use constant_values, only: is_control, get_integer, text_length, find_value, is_constant_expression
+  use array_sizes, only: count_elements, part
   use references, only: is_variable, operator_name, find_component, interface_of, choose_specific, check_arguments, &
                types_fit, same_types, &
                         intrinsic_named, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, is_extension, &
@@ -140,8 +140,12 @@ contains
         call find_types(a)
         if (type > 0) then
           if (.not. same_types(type, node(a)%type)) call reject(node(a)%token, 'other type than the first value')
+          if (types(type)%base == b_character .and. types(type)%length /= types(node(a)%type)%length) then
+            call change_length(type, l_unknown)
+          end if
+        else
+          type = node(a)%type
         end if
-        type = node(a)%type
         call set_type(n, type, node(a)%rank)
         a = node(a)%next
       end do
@@ -1385,7 +1389,7 @@ contains
       end if
       if (symbol(procedure)%arguments < 0) then
         symbol(procedure)%type = usual_type(unit_scope(symbol(procedure)%scope), symbol(procedure)%name)
-        symbol(procedure)%kind = s_function
+        if (symbol(procedure)%kind /= s_variable) symbol(procedure)%kind = s_function
       end if
       node(n)%type = symbol(procedure)%type
     end if
@@ -1548,6 +1552,8 @@ contains
       if (number == i_c_sizeof) call get_type(b_integer, 8, 0, 0, type)
     case (x_long)
       call get_type(b_integer, 8, 0, 0, type)
+    case (x_short)
+      call get_type(b_integer, 2, 0, 0, type)
     case (x_real)
       call get_kind_of(b_real, 4, kind, type)
     case (x_real_first)
@@ -1615,7 +1621,7 @@ contains
     integer, intent(in) :: number
     integer, intent(in) :: slot(:)
     integer, intent(inout) :: type
-    integer :: a, b
+    integer :: a, b, i
     select case (intrinsic(number)%rule)
     case (i_matmul, i_dot_product)
       a = node(slot(1))%type
@@ -1629,7 +1635,12 @@ contains
         call change_length(type, l_unknown)
     case (i_bessel)
       type = node(slot(2))%type
-      if (slot(3) > 0) type = node(slot(3))%type
+      if (slot(3) > 0) then
+        type = node(slot(3))%type
+        do i = 1, 3
+          if (node(slot(i))%rank > 0) call reject(node(slot(i))%token, 'one value is needed here')
+        end do
+      end if
     case (i_null)
       type = t_nothing
       if (number /= i_null) type = t_team           ! get_team

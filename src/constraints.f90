@@ -4,7 +4,7 @@ module constraints
   use fortran_tokens, only: is_lost
   use messages, only: complain
   use tree, only: node, e_name
-  use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, &
+  use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, b_character, &
                any_rank, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
                      s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown
@@ -25,6 +25,7 @@ contains
     do while (e > 0)
       s = entry(e)%symbol
       if (.not. entry(e)%is_used .and. symbol(s)%scope == current_scope) then
+        if (scope(current_scope)%saves_all .and. s /= result) call save_variable(s)
         select case (symbol(s)%kind)
         case (s_variable, s_constant)
           call check_variable(s, s == result)
@@ -39,6 +40,16 @@ contains
       e = entry(e)%next
     end do
   end subroutine check_symbols
+
+  subroutine save_variable(s)                        ! unless its size changes with each call
+    integer, intent(in) :: s
+    if (symbol(s)%kind /= s_variable .or. symbol(s)%argument > 0 .or. symbol(s)%type == 0) return
+    if (.not. symbol(s)%is_allocatable .and. .not. symbol(s)%is_pointer) then
+      if (symbol(s)%rank /= 0 .and. symbol(s)%elements < 0) return
+      if (types(symbol(s)%type)%base == b_character .and. types(symbol(s)%type)%length < 0) return
+    end if
+    symbol(s)%is_saved = .true.
+  end subroutine save_variable
 
   ! ------ Attributes
 

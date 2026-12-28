@@ -4,7 +4,7 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: spelling, token, symbol_code, is_lost
+  use fortran_tokens, only: k_name, spelling, token, symbol_code, is_lost
   use names, only: enter_text, enter_name
   use messages, only: reject, reject_name
   use tree, only: node, new_node, e_constructor, e_name, e_arguments
@@ -15,7 +15,8 @@ module declarations
                           r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt, r_intrinsic_stmt, &
                           r_common_stmt, r_enum_def, r_enumeration_type_def, r_namelist_stmt, r_generic_stmt, r_entry_stmt, &
                               r_final_procedure_stmt, &
-                          r_include_stmt, r_data_stmt, r_equivalence_stmt, r_format_stmt, r_execution_part, r_assignment_stmt, &
+                          r_include_stmt, r_data_stmt, r_equivalence_stmt, r_equivalence_set, r_equivalence_object, &
+                              r_format_stmt, r_execution_part, r_assignment_stmt, &
                           r_implicit_none_spec, r_letter_spec, r_intrinsic_type_spec, r_coarray_spec, r_upper_cobound, &
                               r_array_spec, &
                           r_assumed_size_spec, r_implied_shape_spec, r_assumed_implied_spec, r_assumed_rank_spec, &
@@ -149,6 +150,25 @@ contains
     end do
   end subroutine declare_all
 
+  recursive subroutine declare_parts(n)              ! names of an equivalence statement never mean variables of the host
+    integer, intent(in) :: n
+    integer :: child, name, s
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_equivalence_set .or. node(child)%kind == r_equivalence_object) then
+        call declare_parts(child)
+      else
+        name = child
+        do while (node(name)%child > 0)
+          name = node(name)%child
+        end do
+        if (token(node(name)%token)%kind == k_name .and. find_in(current_scope, word_of(name)) == 0) call get_name(name, s)
+        return
+      end if
+      child = node(child)%next
+    end do
+  end subroutine declare_parts
+
   recursive subroutine declare_other(n)
     integer, intent(in) :: n
     select case (node(n)%kind)
@@ -158,6 +178,7 @@ contains
       call set_parameters(n)
     case (r_dimension_stmt, r_allocatable_stmt, r_pointer_stmt, r_target_stmt, r_optional_stmt, r_value_stmt, r_protected_stmt, &
           r_contiguous_stmt, r_codimension_stmt, r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt)
+      if (node(n)%kind == r_save_stmt .and. node(n)%child == 0) scope(current_scope)%saves_all = .true.
       call set_attributes(n)
     case (r_intrinsic_stmt)
       call declare_intrinsic(n)
@@ -175,7 +196,9 @@ contains
       call declare_entry_names(n)
     case (r_include_stmt)                            ! nobody has replaced it by the file
       scope(current_scope)%has_unknown = .true.
-    case (r_data_stmt, r_equivalence_stmt, r_format_stmt)        ! when all types are known
+    case (r_equivalence_stmt)
+      call declare_parts(n)
+    case (r_data_stmt, r_format_stmt)                ! when all types are known
     case default
       call reject(node(n)%token, 'declaration not supported')
     end select
@@ -415,6 +438,15 @@ contains
     end if
   end subroutine read_more
 
+  subroutine find_procedure_pointer(s)               ! external and pointer: as with procedure()
+    integer, intent(in) :: s
+    if (.not. symbol(s)%is_external .or. .not. symbol(s)%is_pointer .or. symbol(s)%inner > 0) return
+    symbol(s)%kind = s_variable
+    symbol(s)%is_external = .false.
+    symbol(s)%is_procedure = .true.
+    symbol(s)%target = 0
+  end subroutine find_procedure_pointer
+
   subroutine add_attributes(s, attributes)           ! to those from other statements
     integer, intent(in) :: s
     type(attribute_record), intent(in) :: attributes
@@ -436,6 +468,7 @@ contains
         if (.not. can_become_dummy()) call reject(symbol(s)%token, 'no dummy argument')
       end if
     end if
+    call find_procedure_pointer(s)
   end subroutine add_attributes
 
   function can_become_dummy() result(answer)         ! of an entry statement that follows
@@ -676,6 +709,7 @@ contains
     if (attributes%is_external) then
       symbol(s)%kind = s_function
       symbol(s)%is_external = .true.
+      call find_procedure_pointer(s)
     end if
     if (attributes%is_intrinsic) then
       call set_intrinsic(node(n)%child)
@@ -1216,6 +1250,7 @@ contains
       symbol(s)%kind = s_subroutine
       if (symbol(s)%type > 0) symbol(s)%kind = s_function
       symbol(s)%is_external = .true.
+      call find_procedure_pointer(s)
       child = node(child)%next
     end do
   end subroutine declare_external
