@@ -650,3 +650,26 @@ program p
   if (ieee_class(1.0) == ieee_class(2.0)) stop 1
   if (ieee_class(1.0) == ieee_nearest) stop 2
 end program p
+--- valid: sizes from parameters of a type
+program p
+  type :: t(n, k)
+    integer, len :: n = 2
+    integer, kind :: k = 4
+    integer(k) :: a(n), b(k)
+    character(n) :: c
+  end type t
+  type(t(3)) :: x
+  type(t(n=1, k=8)) :: y
+  x%a = 1
+  y%a = 2
+  if (x%n /= 3 .or. size(x%b) /= 4 .or. kind(y%a) /= 8) stop 1
+end program p
+--- invalid 4: a first value for a component whose size a len parameter gives
+program p
+  type :: t(n)
+    integer, len :: n = 2
+    integer :: a(n) = 1
+  end type t
+  type(t(3)) :: x
+  x%a = 1
+end program p

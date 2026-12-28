@@ -1848,7 +1848,7 @@ contains
     integer, intent(in) :: n
     integer, intent(out) :: copy
     integer :: child, part, before
-    call new_node(node(n)%kind, node(n)%token, copy)
+    call new_node((node(n)%kind), (node(n)%token), copy)
     node(copy)%behind = node(n)%behind
     before = 0
     child = node(n)%child

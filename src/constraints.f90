@@ -3,7 +3,9 @@
 module constraints
   use fortran_tokens, only: is_lost
   use messages, only: complain
-  use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, any_rank, &
+  use tree, only: node, e_name
+  use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, &
+               any_rank, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
                      s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown
   use references, only: interface_of, find_component, same_types, is_extension, procedure_named, is_protected
@@ -164,10 +166,30 @@ contains
     if (symbol(c)%rank /= 0 .and. symbol(c)%shape == a_explicit .and. (symbol(c)%is_allocatable .or. symbol(c)%is_pointer)) &
       call complain(t, 'the size of an allocatable array comes with allocate')
     if (symbol(c)%is_allocatable .or. symbol(c)%is_pointer) return
+    if (symbol(c)%start > 0) then
+      if (symbol(c)%bounds > 0) call refuse_length_parameter(symbol(c)%bounds, t)
+      if (symbol(c)%length > 0) call refuse_length_parameter(symbol(c)%length, t)
+    end if
     if (types(symbol(c)%type)%is_class .or. types(symbol(c)%type)%base == b_any) call complain(t, &
       'class needs allocatable or pointer')
     if (types(symbol(c)%type)%symbol == type) call complain(t, 'a type in itself needs allocatable or pointer')
   end subroutine check_component
+
+  recursive subroutine refuse_length_parameter(n, t)             ! in the size of a component with a first value
+    integer, intent(in) :: n, t
+    integer :: child, s
+    if (node(n)%kind == e_name) then
+      s = node(n)%symbol
+      if (s > 0) then
+        if (symbol(s)%kind == s_parameter .and. symbol(s)%is_value) call complain(t, 'a first value needs a constant size')
+      end if
+    end if
+    child = node(n)%child
+    do while (child > 0)
+      call refuse_length_parameter(child, t)
+      child = node(child)%next
+    end do
+  end subroutine refuse_length_parameter
 
   subroutine check_binding(b, type)
     integer, intent(in) :: b, type
