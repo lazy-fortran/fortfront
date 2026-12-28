@@ -1,6 +1,6 @@
 ! Comments that say something to a program: !$fo and !$omp at the start of a line, in any case of the letters.
 module directive_lines
-  use fortran_tokens, only: source_text
+  use fortran_tokens, only: source_text, begins_with
   implicit none
   private
   public :: find_line, is_directive
@@ -35,17 +35,7 @@ contains
     character(len=*), intent(in) :: word
     integer, intent(in) :: start
     logical, intent(out) :: answer
-    integer :: i, byte
-    character(len=1) :: c
-    answer = .false.
-    if (start + len(word) > source_text%length) return
-    do i = 1, len(word)
-      byte = ichar(source_text%c(start + i - 1))
-      if (byte >= ichar('A') .and. byte <= ichar('Z')) byte = byte + ichar('a') - ichar('A')
-      if (byte /= ichar(word(i:i))) return
-    end do
-    c = source_text%c(start + len(word))
-    answer = c == ' ' .or. c == achar(9) .or. c == '&' .or. c == achar(10) .or. c == achar(13)
+    answer = begins_with(source_text, start, word)
   end subroutine is_directive
 
 end module directive_lines

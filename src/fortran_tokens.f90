@@ -5,8 +5,8 @@ module fortran_tokens
   implicit none
   private
   public :: source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, &
-               read_more_tokens, add_name, &
-            symbol_code, ends_line, skip_continuation
+               read_more_tokens, add_name, copy_token, &
+            symbol_code, ends_line, skip_continuation, begins_with, reads_openmp, reads_openacc
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
@@ -37,6 +37,11 @@ module fortran_tokens
   logical :: at_start                                ! of a statement
   integer :: label                                   ! in front of the next statement, 0: none
   integer :: w_common, w_format
+
+  ! Lines such as !$omp parallel are statements, if this is wished. They begin with a word of their own
+  logical :: reads_openmp = .false., reads_openacc = .false.
+  character(len=5) :: sentinel = ' '                 ! of the directive that is being read, blank: none
+  integer :: w_omp_directive, w_omp_declaration, w_acc_directive, w_acc_declaration
   integer, parameter :: pair_limit = 40
   integer :: pair(pair_limit), first_word(pair_limit), second_word(pair_limit), pairs        ! enddo is end do
   integer :: start_pairs                             ! the first ones are such only at the beginning of a statement
@@ -150,6 +155,13 @@ contains
     new = tokens
   end subroutine add_name
 
+  subroutine copy_token(t)                           ! behind all others
+    integer, intent(in) :: t
+    at_start = .false.
+    call add_token((token(t)%kind), (token(t)%value), (token(t)%place), (token(t)%length))
+    token(tokens)%suffix = token(t)%suffix
+  end subroutine copy_token
+
   subroutine add_statement()
     type(source_statement), allocatable :: larger(:)
     integer :: i
@@ -172,6 +184,7 @@ contains
     integer :: first
     if (.not. at_start) call add_token(k_end, 0, place, 0)
     at_start = .true.
+    sentinel = ' '
     if (gaps == 0 .or. statements == 0) return
     first = statement(statements)%first
     if (is_gap(gap_declaration, token(first)%place)) then
@@ -212,6 +225,10 @@ contains
     call enter_pair('select', 'case')
     call enter_pair('select', 'rank')
     call enter_pair('select', 'type')
+    call enter_text(spelling, 'omp$directive', w_omp_directive)
+    call enter_text(spelling, 'omp$declaration', w_omp_declaration)
+    call enter_text(spelling, 'acc$directive', w_acc_directive)
+    call enter_text(spelling, 'acc$declaration', w_acc_declaration)
     call enter_text(spelling, 'common', w_common)
     call enter_text(spelling, 'format', w_format)
   end subroutine enter_pairs
@@ -324,7 +341,8 @@ contains
       else
         select case (c)
         case ('!')
-          call skip_line(source, i)
+          if (at_start .and. (reads_openmp .or. reads_openacc)) call begin_directive(source, i)
+          if (source%c(i) == '!') call skip_line(source, i)
         case ('''', '"')
           call read_text(source, i)
         case ('&')
@@ -347,6 +365,77 @@ contains
     end do
   end subroutine read_until
 
+  subroutine begin_directive(source, i)              ! i: behind !$omp if one stands there
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    integer :: word
+    word = 0
+    if (reads_openmp) then
+      if (begins_with(source, i, '!$omp')) then
+        word = w_omp_directive
+        if (is_declaration(source, i + 5)) word = w_omp_declaration
+        sentinel = '!$omp'
+      end if
+    end if
+    if (reads_openacc) then
+      if (begins_with(source, i, '!$acc')) then
+        word = w_acc_directive
+        if (is_declaration(source, i + 5)) word = w_acc_declaration
+        sentinel = '!$acc'
+      end if
+    end if
+    if (word == 0) return
+    call add_token(k_name, word, i, 5)
+    i = i + 5
+    do while (source%c(i) == ' ' .or. source%c(i) == achar(9))
+      i = i + 1
+    end do
+  end subroutine begin_directive
+
+  function begins_with(source, start, word) result(answer)       ! in any case of the letters, and no letter follows
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: start
+    character(len=*), intent(in) :: word             ! small letters
+    logical :: answer
+    integer :: i, byte
+    character(len=1) :: c
+    answer = .false.
+    if (start + len(word) > source%length) return
+    do i = 1, len(word)
+      byte = ichar(source%c(start + i - 1))
+      if (byte >= ichar('A') .and. byte <= ichar('Z')) byte = byte + ichar('a') - ichar('A')
+      if (byte /= ichar(word(i:i))) return
+    end do
+    c = source%c(start + len(word))
+    answer = c == ' ' .or. c == achar(9) .or. c == '&' .or. c == achar(10) .or. c == achar(13) .or. c == '('
+  end function begins_with
+
+  ! Directives that can stand among declarations. The others are statements
+  function is_declaration(source, start) result(answer)
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: start
+    logical :: answer
+    integer :: i
+    i = start
+    do while (source%c(i) == ' ' .or. source%c(i) == achar(9))
+      i = i + 1
+    end do
+    answer = begins_with(source, i, 'declare') .or. begins_with(source, i, 'threadprivate') .or. &
+             begins_with(source, i, 'requires') .or. begins_with(source, i, 'routine') .or. &
+             begins_with(source, i, 'groupprivate') .or. begins_with(source, i, 'assumes') .or. &
+             begins_with(source, i, 'nothing')
+    if (answer) return
+    if (begins_with(source, i, 'begin') .or. begins_with(source, i, 'end')) then
+      do while (source%c(i) /= ' ' .and. source%c(i) /= achar(10))
+        i = i + 1
+      end do
+      do while (source%c(i) == ' ')
+        i = i + 1
+      end do
+      answer = begins_with(source, i, 'declare') .or. begins_with(source, i, 'assumes')
+    end if
+  end function is_declaration
+
   subroutine skip_line(source, i)                    ! i = place of the line end
     type(buffer), intent(in) :: source
     integer, intent(inout) :: i
@@ -360,6 +449,15 @@ contains
     integer, intent(inout) :: i
     call skip_line(source, i)
     do while (i <= source%length)
+      if (source%c(i) == '!' .and. sentinel /= ' ') then
+        if (begins_with(source, i, sentinel)) then   ! the next line of the directive
+          i = i + 5
+          do while (source%c(i) == ' ' .or. source%c(i) == achar(9))
+            i = i + 1
+          end do
+          exit
+        end if
+      end if
       if (source%c(i) == '!') call skip_line(source, i)
       if (source%c(i) == '#' .and. source%c(max(i - 1, 1)) == achar(10)) call skip_line(source, i)
       if (source%c(i) /= ' ' .and. source%c(i) /= achar(9) .and. source%c(i) /= achar(10) .and. source%c(i) /= achar(13)) exit
@@ -653,6 +751,7 @@ contains
     a = source%c(i)
     b = source%c(i + 1)
     length = 1
+    if (sentinel /= ' ' .and. (a == '(' .and. b == '/' .or. a == '/' .and. b == ')')) b = ' '   ! copyin (/block/)
     if (a == '.') then
       if (is_digit(b)) then
         call read_fraction(source, i)

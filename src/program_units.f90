@@ -8,7 +8,7 @@ module program_units
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
                           r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix, r_contains_stmt
-  use symbols, only: forget_names, forget_procedure, last_entry, find_module_in
+  use symbols, only: forget_names, hides_procedures, forget_procedure, last_entry, find_module_in
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
                change_scope, enter_alias, is_procedure_kind, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
@@ -20,10 +20,11 @@ module program_units
   use labels, only: check_labels, open_labels
   use transfers, only: open_transfers
   use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module, &
-                          is_library_module, is_library_part
+                          is_library_module, is_library_part, is_runtime_module, is_omp_include
   use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, &
                           declare_contained, move_declarations, make_instance_of
   use statements_meaning, only: open_statements, find_statements, find_late, check_names
+  use directive_meaning, only: open_directive_meaning
   use templates, only: open_templates, enter_templates, instance, instances, is_templated
   implicit none
   private
@@ -49,6 +50,7 @@ contains
     call open_templates()
     call open_declarations()
     call open_statements()
+    call open_directive_meaning()
     call enter_text(spelling, 'main_program', w_main)
   end subroutine open_meaning
 
@@ -74,7 +76,9 @@ contains
       call leave_file(token(node(n)%token)%place)
       select case (node(n)%kind)
       case (r_module)
+        hides_procedures = is_runtime_module(token(node(node(node(n)%child)%child)%token)%value)
         if (node(n)%symbol == 0) call find_module(n)
+        hides_procedures = .false.
       case (r_main_program)
         file_has_program = .true.
         call find_main_program(n)
@@ -132,6 +136,10 @@ contains
     is_used = .false.
     do i = 1, tokens
       if (is_library_module(token(i)%value) .and. token(i)%kind == k_name) is_used = .true.
+    end do
+    do i = 1, nodes
+      if (node(i)%kind /= r_include_stmt) cycle
+      if (is_omp_include(i)) is_used = .true.
     end do
     if (.not. is_used) return
     n = node(program)%child

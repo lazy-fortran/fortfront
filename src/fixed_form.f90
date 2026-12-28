@@ -4,7 +4,7 @@ module fixed_form
   use buffers, only: buffer, open_buffer, put_byte_to, put_text
   implicit none
   private
-  public :: make_free_form
+  public :: make_free_form, keeps_openmp, keeps_openacc
 
   type(buffer) :: free                               ! the result
   integer :: free_line
@@ -18,6 +18,9 @@ module fixed_form
   integer :: mark_count
   integer, allocatable :: mark_line(:)               ! their lines in the source
   integer :: word_place                              ! in s, behind the words that were recognised
+  logical :: keeps_openmp = .false., keeps_openacc = .false.     ! lines such as C$OMP PARALLEL become !$omp PARALLEL
+  type(buffer) :: directive                          ! such a statement, with its next lines
+  integer :: directive_line
 
 contains
 
@@ -32,6 +35,7 @@ contains
     call open_buffer(s, 1000)
     call open_buffer(label, 100)
     call open_buffer(marks, 1000)
+    call open_buffer(directive, 1000)
     mark_count = 0
     if (allocated(mark_line)) deallocate (mark_line)
     allocate (mark_line(lines + 1))
@@ -48,6 +52,8 @@ contains
       end do
       if (source%c(at) == '#') then
         call keep_mark(source, at, behind, line)
+      else if (is_directive(source, at)) then
+        call read_directive(source, at, behind, line)
       else if (.not. is_comment(source, at, behind)) then
         call read_line(source, at, behind, line)
       end if
@@ -79,6 +85,50 @@ contains
     if (i >= behind) return
     r = source%c(i) == '!' .and. i - first /= 5
   end function is_comment
+
+  function is_directive(source, first) result(r)     ! C$OMP, !$OMP or *$OMP in the first columns
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: first
+    logical :: r
+    character(len=1) :: c
+    integer :: i, k, fits
+    r = .false.
+    if (.not. keeps_openmp .and. .not. keeps_openacc) return
+    if (index('Cc*!', source%c(first)) == 0) return
+    if (source%c(first + 1) /= '$') return
+    do k = 0, 1
+      fits = 0
+      do i = 1, 3
+        c = source%c(first + 1 + i)
+        if (k == 0 .and. (index('OMP', c) == i .or. index('omp', c) == i)) fits = fits + 1
+        if (k == 1 .and. (index('ACC', c) == min(i, 2) .or. index('acc', c) == min(i, 2))) fits = fits + 1
+      end do
+      if (fits == 3 .and. k == 0) r = keeps_openmp
+      if (fits == 3 .and. k == 1) r = keeps_openacc
+    end do
+  end function is_directive
+
+  subroutine read_directive(source, first, behind, line)
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: first, behind, line
+    integer :: i
+    character(len=1) :: column
+    column = ' '
+    if (first + 5 < behind) column = source%c(first + 5)
+    if (is_blank(column) .or. column == '0') then
+      call end_statement()
+      directive_line = line
+      call put_text(directive, '!$')
+      call put_byte_to(directive, ichar(source%c(first + 2)))
+      call put_byte_to(directive, ichar(source%c(first + 3)))
+      call put_byte_to(directive, ichar(source%c(first + 4)))
+    end if
+    call put_text(directive, ' ')
+    do i = first + 6, min(behind - 1, first + 71)
+      if (source%c(i) == '!') return
+      call put_byte_to(directive, ichar(source%c(i)))
+    end do
+  end subroutine read_directive
 
   function is_blank(c) result(r)
     character(len=1), intent(in) :: c
@@ -234,7 +284,17 @@ contains
   end subroutine begin_statement
 
   subroutine end_statement()
+    integer :: i
     if (s%length > 0 .or. label%length > 0) call write_whole_statement()
+    s%length = 0
+    label%length = 0
+    if (directive%length > 0) then
+      call go_to_line(directive_line)
+      do i = 1, directive%length
+        call put_byte_to(free, ichar(directive%c(i)))
+      end do
+      directive%length = 0
+    end if
     call write_marks()
   end subroutine end_statement
 

@@ -8,6 +8,8 @@ module declarations
   use names, only: enter_text, enter_name
   use messages, only: reject, reject_name
   use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
+  use rule_numbers, only: r_directive_declaration_stmt
+  use shared_names, only: is_omp_include, read_text_statement
   use rule_numbers, only: r_bind_entity
   use rule_numbers, only: r_use_stmt, r_implicit_part, r_implicit_stmt, r_import_stmt, r_access_stmt, r_type_declaration_stmt, &
                           r_derived_type_def, r_interface_block, r_external_stmt, r_stmt_function_stmt, &
@@ -81,7 +83,7 @@ module declarations
 
   type :: attribute_record                           ! of all names in a statement
     logical :: is_parameter, is_allocatable, is_external, is_saved, is_pointer, is_target, is_optional, is_value, is_contiguous
-    logical :: is_protected, is_intrinsic, has_no_pass, is_deferred, is_automatic
+    logical :: is_protected, is_intrinsic, has_no_pass, is_deferred, is_automatic, is_volatile
     integer :: intent, access, pass
     integer :: shape, coshape                        ! nodes, 0: none
   end type attribute_record
@@ -198,6 +200,7 @@ contains
 
   recursive subroutine declare_other(n)
     integer, intent(in) :: n
+    integer :: use_stmt
     select case (node(n)%kind)
     case (r_procedure_declaration_stmt)
       call declare_procedures(n)
@@ -225,7 +228,12 @@ contains
     case (r_entry_stmt)
       call declare_entry_names(n)
     case (r_include_stmt)                            ! nobody has replaced it by the file
-      scope(current_scope)%has_unknown = .true.
+      if (is_omp_include(n)) then
+        call read_text_statement('use omp_lib', r_use_stmt, use_stmt)
+        call use_module(use_stmt, use_stmt)
+      else
+        scope(current_scope)%has_unknown = .true.
+      end if
     case (r_equivalence_stmt)
       call declare_parts(n)
     case (r_template_construct, r_requirement_construct)
@@ -235,7 +243,7 @@ contains
     case (r_deferred_const_decl_stmt)
       call declare_deferred_constant(n)
     case (r_deferred_type_declaration_stmt, r_deferred_proc_decl_stmt, r_require_stmt)     ! read with the instantiation
-    case (r_data_stmt, r_format_stmt)                ! when all types are known
+    case (r_data_stmt, r_format_stmt, r_directive_declaration_stmt)            ! when all types are known
     case default
       call reject(node(n)%token, 'declaration not supported')
     end select
@@ -410,6 +418,7 @@ contains
     attributes%has_no_pass = .false.
     attributes%is_deferred = .false.
     attributes%intent = intent_none
+    attributes%is_volatile = .false.
     attributes%access = 0
     attributes%pass = 0
     attributes%shape = 0
@@ -473,7 +482,9 @@ contains
       attributes%is_deferred = .true.
     else if (word == w_pass) then
       if (node(n)%child > 0) attributes%pass = word_of(node(n)%child)
-    else if (word /= w_volatile .and. word /= w_asynchronous .and. word /= w_bind .and. word /= w_non_overridable) then
+    else if (word == w_volatile) then
+      attributes%is_volatile = .true.
+    else if (word /= w_asynchronous .and. word /= w_bind .and. word /= w_non_overridable) then
       call reject(node(n)%token, 'attribute not supported')
     end if
   end subroutine read_more
@@ -502,6 +513,8 @@ contains
     if (attributes%has_no_pass) symbol(s)%has_no_pass = .true.
     if (attributes%is_deferred) symbol(s)%is_deferred = .true.
     if (attributes%intent /= intent_none) symbol(s)%intent = attributes%intent
+    if (attributes%is_volatile .and. attributes%intent == intent_in) &
+      call reject(node(this_statement)%token, 'intent (in) cannot be volatile')
     if (attributes%pass > 0) symbol(s)%pass = attributes%pass
     if (attributes%coshape > 0) call find_coshape(s, attributes%coshape)
     if (symbol(s)%argument == 0) then
@@ -645,12 +658,17 @@ contains
 
   subroutine declare_common(n)                       ! common /block/ a, b(3)
     integer, intent(in) :: n
-    integer :: child, s, name
+    integer :: child, s, name, block
     child = node(n)%child
+    block = -1
     do while (child > 0)
-      if (node(child)%kind == r_common_block_object) then
+      if (node(child)%kind /= r_common_block_object) then
+        block = -1
+        if (node(child)%token > 0) block = token(node(child)%token)%value
+      else
         name = node(child)%child
         call get_name(name, s)
+        symbol(s)%common = block
         node(name)%symbol = s
         if (symbol(s)%argument > 0) call reject(node(name)%token, 'a dummy argument')
         symbol(s)%is_saved = .true.

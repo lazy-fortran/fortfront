@@ -421,6 +421,10 @@ module rule_numbers
   integer, parameter :: r_old_initialization = 1740
   integer, parameter :: r_cray_pointer_stmt = 1741
   integer, parameter :: r_cray_pointer = 1742
+  integer, parameter :: r_directive_stmt = 1901      ! of OpenMP or OpenACC
+  integer, parameter :: r_directive_declaration_stmt = 1902
+  ! What directive_constructs makes of them
+  integer, parameter :: r_directive_construct = 1903, r_directive_clause = 1904, r_directive_private = 1905
 end module rule_numbers
 
 module syntax_rules
@@ -444,7 +448,8 @@ contains
     call add_rule(502, 128, 'program-unit = script')
     call add_rule(503, 6143, 'external-subprogram = function-subprogram')
     call add_rule(503, 6143, 'external-subprogram = subroutine-subprogram')
-    call add_part('specification-part = [ use-stmt ] ... [ import-stmt ] ... [ implicit-part ] [ ')
+    call add_part('specification-part = [ directive-declaration-stmt ] ... [ use-stmt ] ... [ import-stmt ] ... [ ')
+    call add_part('directive-declaration-stmt ] ... [ implicit-part ] [ ')
     call add_rule(504, 4125, 'declaration-construct ] ...')
     call add_part('specification-part = [ use-stmt ] ... [ import-stmt ] ... [ default-kind-stmt ] ... [ ')
     call add_rule(504, 130, 'implicit-part ] [ declaration-construct ] ...')
@@ -1681,6 +1686,16 @@ contains
     call add_rule(1740, 4096, 'old-initialization = / data-stmt-value-list /')
     call add_rule(1741, 4096, 'cray-pointer-stmt = POINTER cray-pointer-list')
     call add_rule(1742, 4096, 'cray-pointer = ( scalar-int-variable-name , object-name [ ( array-spec ) ] )')
+    call add_rule(1901, 8191, 'directive-stmt = OMP$DIRECTIVE rest-of-statement')
+    call add_rule(1901, 8191, 'directive-stmt = ACC$DIRECTIVE rest-of-statement')
+    call add_rule(1902, 8191, 'directive-declaration-stmt = OMP$DECLARATION rest-of-statement')
+    call add_rule(1902, 8191, 'directive-declaration-stmt = ACC$DECLARATION rest-of-statement')
+    call add_rule(1903, 8191, 'directive-construct = block')           ! only for the names, nothing uses these rules
+    call add_rule(1904, 8191, 'directive-clause = name')
+    call add_rule(1905, 8191, 'directive-private = name')
+    call add_rule(507, 8191, 'declaration-construct = directive-declaration-stmt')
+    call add_rule(510, 8191, 'execution-part-construct = directive-declaration-stmt')
+    call add_rule(514, 8191, 'executable-construct = directive-stmt')
   end subroutine add_all_rules
 
 end module syntax_rules

@@ -41,6 +41,9 @@ module statements_meaning
                      b_procedure, enter, find, leave_scope, make_class, open_block, resume_scope, s_variable, symbol, types, &
                      b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
   use constraints, only: check_symbols
+  use rule_numbers, only: r_directive_construct, r_directive_private, r_directive_declaration_stmt
+  use directive_constructs, only: d_barrier
+  use directive_meaning, only: open_region, next_private, open_statement_of, set_statement_of, find_directive_declaration
   implicit none
   private
   public :: open_statements, find_statements, find_late, check_names
@@ -201,6 +204,10 @@ contains
       call find_select_type(n)
     case (r_critical_construct, r_change_team_construct)
       call find_children(n)
+    case (r_directive_construct)
+      call find_directive(n)
+    case (r_directive_declaration_stmt)
+      call find_directive_declaration(n)
     case (r_change_team_stmt)
       call find_parts(child_of_kind(n, r_team_value))
     case (r_data_stmt, r_equivalence_stmt, r_namelist_stmt)
@@ -950,8 +957,36 @@ contains
       end do
     case (r_stmt_function_stmt)
       call find_statement_function(n)
+    case (r_directive_declaration_stmt)
+      call find_directive_declaration(n)
     end select
   end subroutine find_late_statement
+
+  ! A construct of OpenMP: first the statements that give values to its own variables, then those in it
+  recursive subroutine find_directive(n)
+    integer, intent(in) :: n
+    integer :: p, part, statement, here
+    if (node(n)%type >= d_barrier) return
+    call open_region(n)
+    p = node(n)%child
+    do while (p > 0)
+      if (node(p)%kind == r_directive_private) then
+        part = next_private(p)
+        do while (part > 0)
+          call open_statement_of(part, statement, here)
+          call find_statements(statement)
+          if (node(statement)%kind == r_assignment_stmt .and. node(part)%last == 0) node(statement)%symbol = 0
+          call leave_scope()
+          call change_scope(here)
+          call set_statement_of(p, part, statement)
+          part = next_private(p)
+        end do
+      end if
+      p = node(p)%next
+    end do
+    call find_statements(child_of_kind(n, r_block))
+    call leave_scope()
+  end subroutine find_directive
 
   subroutine find_named(n)                           ! a name that has to be a variable
     integer, intent(in) :: n

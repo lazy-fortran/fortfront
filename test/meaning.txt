@@ -357,3 +357,10 @@ contains
     end function one
   end subroutine s
 end module m
+--- invalid 4: volatile for an argument that stays the same
+module m
+contains
+  subroutine s(n)
+    integer, intent(in), volatile :: n
+  end subroutine s
+end module m
