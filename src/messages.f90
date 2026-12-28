@@ -6,9 +6,11 @@ module messages
   implicit none
   private
   public :: forget_places, find_file, is_same_file, note, advise
-  public :: reject, reject_name, reject_place, reject_end, complain, is_extended, is_repeated, first_action, last_action
+  public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, is_repeated, first_action, &
+               last_action
 
   type(buffer) :: message
+  logical :: has_escapes = .false.                   ! \n in a text is a line feed
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 
   ! For a program that starts the front end again after a mistake: a line in front of the message has what add_gap needs, the place of the

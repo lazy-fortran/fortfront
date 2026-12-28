@@ -34,7 +34,8 @@ module expression_types
                      sees_unknown, can_be_unknown, t_unknown, open_scope, find_in, specific, add_specific, a_explicit
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
-                        c_elemental, c_reduction, c_special, c_impure, want_scalar, want_array, want_vector, i_index, i_achar, &
+                        c_elemental, c_reduction, c_special, c_impure, c_subroutine, want_scalar, want_array, want_vector, &
+                            i_index, i_achar, &
                         i_ichar, i_size, i_allocated, i_move_alloc, i_lcobound, i_ucobound, i_coshape, i_this_image, &
                             i_no_images, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
                         i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
@@ -357,7 +358,7 @@ contains
       call get_type(b_integer, kind, 0, 0, type)
     case (k_text)
       call find_suffix(t, b_character, 1, kind)
-      call get_type(b_character, kind, text_length(t), 0, type)
+      call get_type(b_character, kind, text_length(t, kind), 0, type)
     case (k_dotted)
       call find_suffix(t, b_logical, 4, kind)
       call get_type(b_logical, kind, 0, 0, type)
@@ -370,7 +371,7 @@ contains
       call get_type(b_real, kind, 0, 0, type)
     case (k_boz)
     case (k_hollerith)
-      call get_type(b_character, 1, text_length(t), 0, type)
+      call get_type(b_character, 1, text_length(t, 1), 0, type)
     case default
       call reject(t, 'constant not supported')
     end select
@@ -1666,6 +1667,21 @@ contains
     if (number == i_allocated .and. name == n_scalar) place = 1
   end function place_of_name
 
+  subroutine check_text_kind(number, a, first, is_text)
+    integer, intent(in) :: number, a, first
+    logical, intent(in) :: is_text                   ! nothing else can be the argument
+    integer :: start, kind
+    logical :: has_effect
+    kind = types(node(a)%type)%kind
+    start = first
+    if (node(first)%kind == e_named) start = node(first)%child
+    has_effect = intrinsic(number)%class == c_impure .or. intrinsic(number)%class == c_subroutine
+    if (argument(intrinsic(number)%first + 1)%bases == 32) has_effect = .false.      ! but split
+    if (types(node(start)%type)%base == b_character .and. types(node(start)%type)%kind /= kind .and. number /= i_transfer &
+        .and. .not. has_effect) call reject(node(a)%token, 'other kind than the first text')
+    if (kind > 1 .and. has_effect .and. is_text) call reject(node(a)%token, 'needs a text of the usual kind')
+  end subroutine check_text_kind
+
   subroutine check_intrinsic_argument(number, a, place, first)
     integer, intent(in) :: number, a, place, first
     integer :: row, base, wanted, start
@@ -1686,6 +1702,7 @@ contains
         call reject(node(a)%token, 'other type than the first argument')
       end if
     end if
+    if (base == b_character) call check_text_kind(number, a, first, argument(row)%bases == 32)
     wanted = argument(row)%want
     if (wanted == want_scalar .and. node(a)%rank > 0) call reject(node(a)%token, 'needs one value')
     if (wanted == want_array .and. node(a)%rank == 0) call reject(node(a)%token, 'needs an array')
@@ -1705,6 +1722,16 @@ contains
       if (types(other)%base == types(type)%base .and. types(other)%kind > types(type)%kind) type = other
     end do
   end subroutine widen_type
+
+  subroutine check_code(n)                           ! of a character of kind 1
+    integer, intent(in) :: n
+    integer(int64) :: code
+    logical :: is_known
+    if (types(node(n)%type)%base /= b_integer) return
+    call find_value(n, code, is_known)
+    if (.not. is_known) return
+    if (code < 0 .or. code > 255) call reject(node(n)%token, 'no character has this number')
+  end subroutine check_code
 
   subroutine set_intrinsic_result(n, s, number, slot)
     integer, intent(in) :: n, s, number
@@ -1751,6 +1778,7 @@ contains
       if (number == i_new_line) kind = types(type)%kind
       if (kind == 0) type = t_character
       if (kind > 0) call get_type(b_character, kind, 1, 0, type)
+      if (kind <= 1 .and. first > 0) call check_code(first)
     case (x_logical)
       call get_kind_of(b_logical, 4, kind, type)
     case (x_text)

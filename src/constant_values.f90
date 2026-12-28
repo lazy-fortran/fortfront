@@ -3,7 +3,7 @@ module constant_values
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: source_text, spelling, token, symbol_code, k_symbol, k_text, k_boz, k_hollerith
   use names, only: enter_text
-  use messages, only: reject
+  use messages, only: reject, has_escapes
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
@@ -19,8 +19,10 @@ module constant_values
                         i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix
   implicit none
   private
-  public :: is_control, find_range, find_element, get_long_bits, get_integer, get_character, text_length, find_value, is_constant, &
-               is_constant_expression
+  public :: is_control, find_range, find_element, get_long_bits, get_integer, get_character, next_character, text_length, &
+            find_value, is_constant, is_constant_expression
+
+  logical :: was_escape                              ! the last character of a text
 
 contains
 
@@ -54,6 +56,7 @@ contains
     integer, intent(inout) :: at
     integer, intent(out) :: byte
     integer :: first, last, i
+    was_escape = .false.
     first = token(t)%place
     last = first + token(t)%length - 1
     if (token(t)%kind == k_hollerith) then           ! 5hhello
@@ -91,15 +94,77 @@ contains
     end if
     byte = ichar(source_text%c(at))
     if (source_text%c(at) == source_text%c(first)) at = at + 1             ! 'it''s'
+    if (has_escapes .and. byte == 92) call read_escape(at, byte)
   end subroutine get_character
 
-  function text_length(t) result(length)
-    integer, intent(in) :: t
-    integer :: length, at, byte
+  ! at: the backslash, then the last character of the sequence. One that is unknown stays as it is
+  subroutine read_escape(at, code)
+    integer, intent(inout) :: at, code
+    character(len=9), parameter :: letters = 'abtnvfr0\'
+    character(len=16), parameter :: digits = '0123456789abcdef'
+    integer, parameter :: codes(9) = [7, 8, 9, 10, 11, 12, 13, 0, 92]
+    character(len=1) :: letter
+    integer :: i, k, count, value
+    do i = 1, 9
+      if (source_text%c(at + 1) == letters(i:i)) then
+        code = codes(i)
+        at = at + 1
+        was_escape = .true.
+        return
+      end if
+    end do
+    count = 0
+    if (source_text%c(at + 1) == 'x') count = 2
+    if (source_text%c(at + 1) == 'u') count = 4
+    if (source_text%c(at + 1) == 'U') count = 8
+    if (count == 0) return
+    value = 0
+    do i = 2, count + 1
+      letter = source_text%c(at + i)
+      if (letter >= 'A' .and. letter <= 'F') letter = achar(ichar(letter) + 32)
+      k = 1
+      do while (k <= 16)
+        if (digits(k:k) == letter) exit
+        k = k + 1
+      end do
+      if (k > 16) return
+      value = ior(ishft(value, 4), k - 1)
+    end do
+    was_escape = .true.
+    code = value
+    at = at + count + 1
+  end subroutine read_escape
+
+  ! The same for a text of this kind. The source is UTF-8, so one of kind 4 can take several bytes there
+  subroutine next_character(t, kind, at, code)
+    integer, intent(in) :: t, kind
+    integer, intent(inout) :: at
+    integer, intent(out) :: code
+    integer :: ahead, byte, rest
+    call get_character(t, at, code)
+    if (kind /= 4 .and. code > 255) call reject(t, 'a text of kind 1 cannot have this character')
+    if (kind /= 4 .or. code < 192 .or. was_escape) return
+    rest = 1
+    if (code >= 224) rest = 2
+    if (code >= 240) rest = 3
+    code = iand(code, ishft(63, -rest))
+    do while (rest > 0)
+      ahead = at
+      call get_character(t, ahead, byte)
+      if (byte < 128 .or. byte > 191) call reject(t, 'a text of kind 4 has to be UTF-8')
+      code = ior(ishft(code, 6), iand(byte, 63))
+      at = ahead
+      rest = rest - 1
+    end do
+  end subroutine next_character
+
+  function text_length(t, kind) result(length)
+    integer, intent(in) :: t, kind
+    integer :: length, at, code
     length = 0
     at = 0
     do
-      call get_character(t, at, byte)
+      call next_character(t, kind, at, code)
       if (at == 0) exit
       length = length + 1
     end do
@@ -547,7 +612,7 @@ contains
       is_known = node(a)%kind == e_literal
       if (.not. is_known) return
       at = 0
-      call get_character(node(a)%token, at, byte)
+      call next_character(node(a)%token, kind, at, byte)
       value = byte
     case (i_len)
       value = types(node(a)%type)%length
