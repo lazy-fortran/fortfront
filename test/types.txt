@@ -584,6 +584,24 @@ program p
   if (t%ready) x = other_constant
   print *, x, y, i, etime(y)
 end program p
+--- open: numbers without a kind have the kinds of the first line
+!$fo language(gnu) integers(8) reals(8) doubles(16)
+program p
+  implicit none
+  integer, parameter :: large = 5000000000
+  logical :: l
+  l = .true.
+  call s(large, 5000000000, 1.0, 1.0d0, (1.0, 2.0), l, size([1, 2]), 1 == 2)
+contains
+  subroutine s(i, j, x, y, z, a, k, b)
+    integer(8), intent(in) :: i, j, k
+    real(8), intent(in) :: x
+    real(16), intent(in) :: y
+    complex(8), intent(in) :: z
+    logical(8), intent(in) :: a, b
+    print *, i, j, x, y, z, a, k, b
+  end subroutine s
+end program p
 --- valid: usual names of kinds and functions
 !$fo language(gnu)
 subroutine s(x, z, n)

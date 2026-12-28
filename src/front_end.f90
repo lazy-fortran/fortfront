@@ -4,7 +4,8 @@ module front_end
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
                             read_part, k_end
-  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, is_linked, add_detail, detail
+  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, is_linked, add_detail, detail, &
+    default_integer, default_real, default_double
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -183,7 +184,8 @@ contains
 
   ! Fortran 2023, or the language that the first line names: !$fo language(2008) or !$fo language(1990) form(fixed).
   ! With escapes(backslash) texts can have \n, \x41, \u20ac and the like as in C.
-  ! With links(c) external procedures come from libraries of C and gfortran
+  ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
+  ! of numbers and logical values whose kind is not given, in all parts
   subroutine find_language(first, language)
     integer, intent(in) :: first
     integer, intent(out) :: language
@@ -208,6 +210,11 @@ contains
     end if
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
     if (line_has(first, 'links(c)')) is_linked = .true.
+    if (line_has(first, 'integers(8)')) default_integer = 8
+    if (line_has(first, 'reals(8)')) default_real = 8
+    if (line_has(first, 'reals(10)')) default_real = 10
+    if (line_has(first, 'reals(16)')) default_real = 16
+    if (line_has(first, 'doubles(16)')) default_double = 16
     if (language > 0) return
     call read_tokens(source_text)
     call reject(1, 'unknown language in the first line')

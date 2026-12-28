@@ -6,6 +6,7 @@ module messages
   implicit none
   private
   public :: forget_places, find_file, is_same_file, note, advise
+  public :: default_integer, default_real, default_double
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, is_linked, is_repeated, &
                first_action, &
                last_action, add_detail, detail
@@ -14,6 +15,9 @@ module messages
   type(buffer) :: detail                             ! of the next message, in brackets behind the reason
   logical :: has_escapes = .false.                   ! \n in a text is a line feed
   logical :: is_linked = .false.                     ! external procedures are those of libraries of C
+  integer :: default_integer = 4                     ! kind of numbers and logical values without a kind
+  integer :: default_real = 4
+  integer :: default_double = 8                      ! of double precision and 1.0d0
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 
   ! For a program that starts the front end again after a mistake: a line in front of the message has what add_gap needs, the place of the
