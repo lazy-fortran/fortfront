@@ -310,8 +310,9 @@ contains
     call find_types(b)
     if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
     if (is_unknown(a) .or. is_unknown(b)) return
-    call fit_text(b, (node(a)%type))
-    if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type)) then
+    if (types(node(b)%type)%base /= b_character) call fit_text(b, (node(a)%type))
+    if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type) .or. &
+        (types(node(b)%type)%base == b_character .and. types(node(a)%type)%base /= b_character)) then
       here = current_scope
       call change_scope(place)
       call find_operator(n_assignment, a, (node(n)%token), s, call_node)
@@ -323,6 +324,7 @@ contains
         return
       end if
     end if
+    call fit_text(b, (node(a)%type))
     if (sees_unknown() .and. (types(node(a)%type)%base == b_derived .or. types(node(b)%type)%base == b_derived)) return
     if (.not. can_convert(node(b)%type, node(a)%type)) then
       call tell_types((node(b)%type), ' to ', (node(a)%type))

@@ -5195,3 +5195,68 @@ contains
     print *, size(b(::-1)), b(::2), b(5:n - 3:-1)
   end subroutine show
 end program main
+--- program: lower bounds of associate names
+module m
+  type t
+    integer :: i = 1
+  end type
+contains
+  subroutine a(p)
+    class(t) :: p(0:)
+    print *, lbound(p), ubound(p)
+    select type (q => p)
+    class is (t)
+      print *, lbound(q), ubound(q)
+    end select
+    select type (p)
+    type is (t)
+      print *, lbound(p), ubound(p), p(0)%i
+    end select
+    associate (q => p)
+      print *, lbound(q), ubound(q)
+    end associate
+  end subroutine
+  subroutine b(p)
+    integer :: p(-1:)
+    associate (q => p, r => p(0:), s => p + 1)
+      print *, lbound(q), lbound(r), lbound(s), q(-1)
+    end associate
+  end subroutine
+end module
+program main
+  use m
+  type(t) :: x(3)
+  integer :: i(3) = [5,6,7]
+  integer, allocatable :: z(:)
+  allocate (z(4:6))
+  z = 1
+  call a(x)
+  call b(i)
+  associate (q => z)
+    print *, lbound(q), ubound(q)
+  end associate
+end program main
+--- program: target read through its whole object
+module m
+  implicit none
+  type inner
+    real :: a(4)
+  end type
+contains
+  elemental real function f(x, s)
+    real, intent(in) :: x
+    type(inner), intent(in) :: s
+    f = x + s%a(1)*10
+  end function
+end module
+program main
+  use m
+  type(inner) :: q
+  logical :: k(4) = [.true., .false., .true., .true.]
+  q%a = [1, 2, 3, 4]
+  q%a = f(q%a, q)
+  print *, q%a
+  q%a = [1, 2, 3, 4]
+  where (k) q%a = f(q%a, q)
+  print *, q%a
+end program main

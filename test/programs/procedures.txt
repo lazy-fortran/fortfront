@@ -7197,3 +7197,74 @@ contains
     print *, x
   end subroutine texts
 end program main
+--- program: missing arrays of an elemental subroutine
+module m
+  implicit none
+contains
+  elemental subroutine add(a, b, x)
+    integer, intent(in), optional :: a, b
+    integer, intent(inout) :: x
+    x = x + 1
+    if (present(a)) x = x + 10*a
+    if (present(b)) x = x + 100*b
+  end subroutine
+  subroutine all_of(x, a, b)
+    integer, intent(inout) :: x(:)
+    integer, intent(in), optional :: a(:), b(:)
+    call add(a, b, x)
+  end subroutine
+end module
+program main
+  use m
+  integer :: x(3) = 0
+  call all_of(x)
+  print *, x
+  call all_of(x, b=[1,2,3])
+  print *, x
+  call all_of(x, [1,2,3])
+  print *, x
+end program main
+--- program: interface from an intrinsic function
+elemental real function twice(x)
+  real, intent(in) :: x
+  twice = 2*x
+end function
+program main
+  implicit none
+  procedure(sqrt) :: twice
+  print *, twice(1.5)
+end program main
+--- program: assignment of a text defined for class(*)
+module m
+  implicit none
+  type b
+    integer :: v
+  end type
+  interface assignment(=)
+    module procedure asg
+  end interface
+contains
+  subroutine asg(l, r)
+    integer, intent(out) :: l
+    class(*), intent(in) :: r
+    select type (r)
+    type is (character(*))
+      l = len(r)
+    type is (logical)
+      l = 7
+    end select
+  end subroutine
+end module
+program main
+  use m
+  integer :: x
+  character(5) :: c = 'ab'
+  x = 'abc'
+  print *, x
+  x = .true.
+  print *, x
+  x = c
+  print *, x
+  x = c // 'abc'
+  print *, x
+end program main

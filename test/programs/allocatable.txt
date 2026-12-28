@@ -2712,3 +2712,94 @@ program main
   a = .not. (b > 0.0)
   print *, a
 end program main
+--- program: operands once, components without a value, overlapping texts
+module m
+  implicit none
+  integer :: calls = 0
+  type r_t
+    real, allocatable :: v(:)
+  end type
+  interface operator(-)
+    module procedure sub
+  end interface
+contains
+  function mk(x) result(r)
+    real, intent(in) :: x
+    type(r_t) :: r
+    calls = calls + 1
+    allocate (r%v(2)); r%v = x
+  end function
+  function sub(a, b) result(r)
+    type(r_t), intent(in) :: a, b
+    type(r_t) :: r
+    r%v = a%v - b%v
+  end function
+end module
+program main
+  use m
+  type(r_t) :: r
+  type a_t
+    integer :: x = 1
+    integer, allocatable :: v(:)
+    character(2), allocatable :: c(:)
+  end type
+  type(a_t) :: a, b
+  character(12) :: d
+  integer, target :: s(8) = [1,2,3,4,5,6,7,8]
+  r = mk(3.) - mk(1.)
+  print *, calls, r%v
+  a%x = 5
+  b = a_t(a%x, a%v, a%c)
+  print *, b%x, allocated(b%v), allocated(b%c)
+  d = 'abcdefgh'
+  d(3:6) = trim(d(1:5))
+  print *, d
+  print *, transfer(every(), s(1:1), 4)
+  call w(s)
+contains
+  function every() result(q)
+    integer, pointer :: q(:)
+    q => s(::2)
+  end function
+  subroutine w(x)
+    integer, target :: x(:)
+    call c(x, 8)
+  end subroutine
+  subroutine c(q, n)
+    integer, pointer, intent(in) :: q(:)
+    integer, intent(in) :: n
+    print *, size(q) == n, lbound(q), q(n)
+  end subroutine
+end program main
+--- program: fixed length of an allocatable argument
+module m
+  implicit none
+contains
+  subroutine fill(v)
+    character(*), allocatable, intent(out) :: v(:)
+    allocate (v(1))
+    v = ['abc']
+    print *, len(v), size(v), '[', v, ']'
+    v = ['abc', 'def']
+    print *, len(v), size(v), '[', v, ']'
+  end subroutine
+  integer function twice(x)
+    integer, intent(in) :: x
+    twice = 2*x
+  end function
+  subroutine shifted(p)
+    class(*) :: p(0:)
+    select type (q => p)
+    type is (integer)
+      print *, lbound(q), ubound(q)
+    end select
+  end subroutine
+end module
+program main
+  use m
+  character(8), allocatable :: r(:)
+  integer :: i(3) = 1
+  call fill(r)
+  print *, len(r), r
+  call shifted(i)
+end program main

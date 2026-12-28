@@ -953,3 +953,118 @@ program main
   read (s, *, iostat=io) c
   print *, io, c
 end program main
+--- program: lengths that follow from later arguments
+module m
+  implicit none
+contains
+  subroutine s(b, a, c)
+    character(len=*), intent(in) :: c
+    character(len=len(c)+1), intent(in) :: a
+    character(len=len(a)*2), intent(in) :: b
+    print *, len(c), len(a), len(b), a, b
+  end subroutine
+end module
+program main
+  use m
+  character(8) :: d = '01234567'
+  call s(d, 'ABCD', 'xyz')
+end program main
+--- program: declared length of a longer argument
+module m
+contains
+  subroutine s(a, n, v)
+    integer, intent(in) :: n
+    character(len=n) :: a
+    character(len=n) :: v(2)
+    call t()
+    print *, len(a), a, len(v), v
+  contains
+    subroutine t()
+      print *, len(a), a, len(v), v
+      a = '+'
+    end subroutine
+  end subroutine
+end module
+program main
+  use m
+  character(8) :: c = 'abcdefgh', d(2) = '12345678'
+  call s(c, 3, d)
+  print *, c
+end program main
+--- program: arrays of texts from themselves
+program main
+  character(:), allocatable :: v(:)
+  v = ['one', 'two']
+  v = v // '--'
+  print *, v, len(v)
+  v = ['one', 'two']
+  v = v // v
+  print *, v, len(v)
+  v = ['one', 'two']
+  v = v // v(2)(2:3)
+  print *, v, len(v)
+  v = ['one', 'two']
+  v = v(:)(2:2) // v(1)(1:1)
+  print *, v, len(v)
+  v = ['one', 'two']
+  v = v(2:1:-1)
+  print *, v, len(v)
+  v = [v, 'abc']
+  print *, v, len(v)
+end program main
+--- program: lengths of elemental results
+module m
+contains
+  elemental function pad(s, n) result(r)
+    character(len=*), intent(in) :: s
+    integer, intent(in) :: n
+    character(len=len(s) + n) :: r
+    r = s
+  end function
+end module
+program main
+  use m
+  character(len=3) :: t(2) = ['abc', 'def']
+  print *, '[', pad(t, 2), ']', len(pad(t, 2))
+  print *, '[', pad(['ab', 'cd'], 2), ']'
+  print *, len(pad(['ab', 'cd'], 2))
+  print *, '[', t(2)//pad('x', 1), ']'
+end program main
+--- program: length once for all allocated objects
+module lengths
+  implicit none
+  integer :: calls = 0
+contains
+  integer function next()
+    calls = calls + 1
+    next = calls + 3
+  end function next
+end module lengths
+program main
+  use lengths
+  implicit none
+  character(len=:), allocatable :: c, d
+  character(10) :: t = '0123456789'
+  allocate (character(len=next()) :: c, d)
+  print *, calls, len(c), len(d)
+  call show(t, 3)
+  call twice(t, 3)
+  call both(t, 'ab')
+contains
+  subroutine show(a, n)
+    integer, intent(in) :: n
+    character(len=n), intent(in) :: a
+    print *, len(a), a//'|'
+  end subroutine show
+  subroutine twice(a, n)
+    integer, intent(in) :: n
+    character(len=2*n) :: a
+    print *, len(a), a
+    a = 'q'
+  end subroutine twice
+  subroutine both(a, b)
+    character(len=*), intent(in) :: b
+    character(len=len(b) + 1), intent(in) :: a
+    print *, len(a), a//'|'
+  end subroutine both
+end program main

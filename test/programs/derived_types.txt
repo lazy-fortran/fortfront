@@ -2072,3 +2072,46 @@ program main
   x = 1.25
   print *, x
 end program main
+--- program: constant with a whole parent
+module m
+  implicit none
+  type base_t
+    integer :: b1 = 1, b2 = 2
+  end type
+  type, extends(base_t) :: der_t
+    integer :: d1 = 3
+  end type
+  type, extends(der_t) :: der2_t
+    integer :: e1 = 4
+  end type
+  type(der2_t), parameter :: pe = der2_t(base_t=base_t(31, 32), e1=34)
+  type(der_t), parameter :: pd = der_t(base_t=base_t(31, 32), d1=5), pf = der_t(base_t(7, 8), 9)
+end module
+program main
+  use m
+  type(der_t) :: x = der_t(base_t=base_t(b2=32), d1=5)
+  print *, pe
+  print *, pd, pf, x
+  print *, pe%b1, pd%b2
+end program main
+--- program: components of a constant with a whole parent
+module m
+  implicit none
+  type base_t
+    integer :: b1 = 1, b2 = 2
+  end type
+  type, extends(base_t) :: der_t
+    integer :: d1 = 3
+  end type
+  type, extends(der_t) :: der2_t
+    integer :: e1 = 4
+  end type
+  type(der2_t), parameter :: pe = der2_t(base_t=base_t(31, 32), e1=34)
+end module
+program main
+  use m
+  print *, pe%b1, pe%b2, pe%d1, pe%e1
+  if (pe%b1 /= 31) print *, 'bad 1'
+  if (pe%d1 /= 3) print *, 'bad 2'
+  if (pe%e1 /= 34) print *, 'bad 3'
+end program main

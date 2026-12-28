@@ -2959,3 +2959,77 @@ program main
    print *, ai%sizereturn()
    print *, bi%sizereturn()
 end program main
+--- program: declared type behind deallocate
+program main
+  implicit none
+  type base
+    integer :: x = 3
+  end type base
+  type, extends(base) :: derived
+    real :: r = 1
+  end type derived
+  class(base), allocatable :: v
+  character(len=5) :: e
+  allocate (derived :: v)
+  deallocate (v)
+  select type (v)
+  type is (base)
+    print *, 'base'
+  type is (derived)
+    print *, 'derived'
+  end select
+  print *, storage_size(v)
+  e = 'abcde'
+  e(2:) = e
+  print *, e
+end program main
+--- program: operands of an operator of a type once
+module m
+  implicit none
+  integer :: calls = 0
+  type b
+    integer :: k = 0
+  contains
+    generic :: operator(*) => mul
+    procedure :: mul
+  end type
+  type, extends(b) :: c
+  contains
+    procedure :: mul => cmul
+  end type
+contains
+  function mk(k) result(r)
+    integer, intent(in) :: k
+    class(b), allocatable :: r
+    calls = calls + 1
+    allocate (c :: r)
+    r%k = k
+  end function
+  function mt(k) result(r)
+    integer, intent(in) :: k
+    type(b) :: r
+    calls = calls + 1
+    r%k = k
+  end function
+  integer function mul(x, y) result(r)
+    class(b), intent(in) :: x, y
+    r = x%k*y%k
+  end function
+  integer function cmul(x, y) result(r)
+    class(c), intent(in) :: x
+    class(b), intent(in) :: y
+    r = 10*x%k*y%k
+  end function
+end module
+program main
+  use m
+  type(b) :: v
+  integer :: i
+  i = mt(2)*mt(3)
+  print *, i, calls
+  i = mk(2)*mk(3)
+  print *, i, calls
+  i = v*mk(3)
+  print *, i, calls
+  print *, same_type_as(mk(1), v), calls
+end program main

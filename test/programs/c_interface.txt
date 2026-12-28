@@ -758,3 +758,28 @@ program submodule_bind_c_name_valid
     call run_foo(3)
     print *, scale_foo(21)
 end program submodule_bind_c_name_valid
+--- program: submodule bodies with names for C
+module m
+  implicit none
+  interface
+    module subroutine foo() bind(c)
+    end subroutine
+    module integer function bar(x) bind(c, name='bar_c')
+      integer, intent(in) :: x
+    end function
+  end interface
+end module
+submodule (m) s
+contains
+  module procedure foo
+    print *, 'foo'
+  end procedure
+  module procedure bar
+    bar = x + 1
+  end procedure
+end submodule
+program main
+  use m
+  call foo()
+  print *, bar(41)
+end program main
