@@ -134,7 +134,7 @@ logical, intent(in) :: a, b
 end function
 end interface
 end module k
---- entry has no interface, so all stays
+--- entry has no interface, so all stays, and the end names the module
 module m
   implicit none
   integer a, b, c, d, e, f, g, h
@@ -189,7 +189,7 @@ contains
   end procedure
   module subroutine mq
   end subroutine
-end module m
+end
 ===
 module m
 implicit none
