@@ -307,3 +307,53 @@ program p
   a = 'abcd'
   if (a(1:2)(1:1) == 'a') stop
 end program p
+--- valid: internal procedures of a program and of a module procedure
+module m
+contains
+  subroutine s(n)
+    integer, intent(out) :: n
+    call one()
+  contains
+    subroutine one()
+      n = 1
+    end subroutine one
+  end subroutine s
+end module m
+program p
+  use m, only: s
+  integer :: n
+  call set()
+  if (n /= 1) stop 1
+contains
+  subroutine set()
+    call s(n)
+  end subroutine set
+end program p
+--- invalid 6: an internal procedure in an internal procedure of a program
+program p
+  call a()
+contains
+  subroutine a()
+    call b()
+  contains
+    subroutine b()
+      print *, 1
+    end subroutine b
+  end subroutine a
+end program p
+--- invalid 10: an internal procedure in an internal function of a module procedure
+module m
+contains
+  subroutine s(n)
+    integer, intent(out) :: n
+    n = one()
+  contains
+    function one() result(k)
+      integer :: k
+      k = 1
+    contains
+      subroutine two()
+      end subroutine two
+    end function one
+  end subroutine s
+end module m
