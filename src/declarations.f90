@@ -8,6 +8,7 @@ module declarations
   use names, only: enter_text, enter_name
   use messages, only: reject, reject_name
   use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
+  use rule_numbers, only: r_bind_entity
   use rule_numbers, only: r_use_stmt, r_implicit_part, r_implicit_stmt, r_import_stmt, r_access_stmt, r_type_declaration_stmt, &
                           r_derived_type_def, r_interface_block, r_external_stmt, r_stmt_function_stmt, &
                           r_procedure_declaration_stmt, r_parameter_stmt, r_dimension_stmt, r_allocatable_stmt, r_pointer_stmt, &
@@ -581,6 +582,7 @@ contains
         else
           call get_name(name, s)
           call add_attributes(s, attributes)
+          if (node(child)%kind == r_bind_entity) node(child)%symbol = s
           before = s
           shape = 0
           if (name /= child) shape = node(name)%next
