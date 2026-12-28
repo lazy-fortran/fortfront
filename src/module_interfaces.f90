@@ -17,7 +17,8 @@ module module_interfaces
                           r_attr_spec, r_bind_stmt, r_coarray_spec, r_codimension_stmt, r_common_stmt, r_contiguous_stmt, &
                           r_data_stmt, r_declaration_type_spec, r_derived_type_def, r_dimension_stmt, r_entity_decl, &
                           r_entry_stmt, r_equivalence_stmt, r_external_stmt, r_format_stmt, r_function_subprogram, &
-                          r_generic_spec, r_implicit_part, r_initialization, r_integer_type_spec, r_intent_spec, &
+                          r_defined_io_generic_spec, r_generic_spec, r_implicit_part, r_initialization, r_integer_type_spec, &
+                              r_intent_spec, &
                           r_intent_stmt, r_interface_block, r_interface_body, r_interface_stmt, r_intrinsic_stmt, &
                           r_intrinsic_type_spec, r_language_binding_spec, r_module, r_module_subprogram_part, r_namelist_stmt, &
                           r_optional_stmt, r_parameter_stmt, r_pointer_stmt, r_prefix_spec, r_proc_attr_spec, &
@@ -520,6 +521,7 @@ contains
     logical :: is_open, is_whole
     child = node(item)%child
     generic = part_of_kind(child, r_generic_spec)
+    if (generic == 0) generic = part_of_kind(child, r_defined_io_generic_spec)
     is_whole = .false.
     if (generic > 0) then
       is_whole = name_in(generic) == 0 .and. (visit == 0 .or. .not. names_procedures(item))       ! those of a procedure stay inside

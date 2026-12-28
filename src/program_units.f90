@@ -8,7 +8,7 @@ module program_units
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
                           r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix, r_contains_stmt
-  use symbols, only: forget_names, forget_procedure, last_entry
+  use symbols, only: forget_names, forget_procedure, last_entry, find_module_in
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
                change_scope, enter_alias, is_procedure_kind, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
@@ -176,7 +176,7 @@ contains
     integer :: parent, module, e, s, name
     call check_names(n, .false.)
     parent = node(node(node(n)%child)%child)%child
-    e = find_in(global_scope, token(node(parent)%token)%value)
+    e = find_module_in(global_scope, token(node(parent)%token)%value)
     module = 0
     if (e > 0) module = entry(e)%symbol
     if (module > 0) then

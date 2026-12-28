@@ -51,7 +51,8 @@ module declarations
                enter_templates, is_templated, read_actuals, find_same_instance, add_instance, &
                        enter_actuals, name_of_template, instance, closing
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              pend_target, can_convert, fit_text, set_usual_type, is_declaring, found_length, found_argument, &
+                              pend_target, can_convert, fit_text, set_usual_type, is_declaring, sized, found_length, &
+                                  found_argument, &
                                   keep_pattern, &
                                   copy_tree, find_pending, &
                                   is_pattern
@@ -865,6 +866,7 @@ contains
     end if
     symbol(s)%shape = a_explicit
     rank = 0
+    sized = s
     do while (dimension > 0)
       if (node(dimension)%kind /= 0) then            ! 0: the name in pointer :: p(:)
         rank = rank + 1
@@ -872,6 +874,7 @@ contains
       end if
       dimension = node(dimension)%next
     end do
+    sized = 0
     if (symbol(s)%rank == 0) symbol(s)%rank = rank   ! not from an array with the bounds
   end subroutine find_shape
 

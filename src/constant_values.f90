@@ -3,12 +3,13 @@ module constant_values
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: source_text, spelling, token, symbol_code, k_symbol, k_text, k_boz, k_hollerith
   use names, only: enter_text
-  use messages, only: reject, has_escapes
+  use messages, only: reject, has_escapes, is_extended
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different
-  use symbols, only: symbol, types, is_unsigned, b_integer, b_complex, b_logical, b_typeless, s_constant, s_variable, s_component, &
+  use symbols, only: symbol, types, scope, entry, is_unsigned, b_integer, b_complex, b_logical, b_typeless, s_constant, &
+               s_variable, s_component, &
                s_parameter, s_function, &
                      s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
   use intrinsics, only: intrinsic, c_inquiry, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, i_int, &
@@ -20,7 +21,9 @@ module constant_values
                         i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix
   implicit none
   private
-  public :: is_control, find_range, find_element, get_long_bits, get_integer, get_character, next_character, text_length, &
+  public :: find_start, filled_length, is_control, find_range, find_element, get_long_bits, get_integer, get_character, &
+               next_character, &
+               text_length, &
             find_value, is_constant, is_constant_expression
 
   logical :: was_escape                              ! the last character of a text
@@ -221,12 +224,69 @@ contains
     if (answer) answer = symbol(node(n)%symbol)%kind == s_constant
   end function is_constant
 
+  recursive subroutine count_components(type, s, number, is_found)         ! number: of the component s, those of the parent first
+    integer, intent(in) :: type, s
+    integer, intent(inout) :: number
+    logical, intent(inout) :: is_found
+    integer :: e
+    if (symbol(type)%parent > 0) call count_components(symbol(type)%parent, s, number, is_found)
+    e = scope(symbol(type)%inner)%first
+    do while (e > 0 .and. .not. is_found)
+      if (symbol(entry(e)%symbol)%kind == s_component .and. symbol(entry(e)%symbol)%parent == 0) then
+        number = number + 1
+        is_found = entry(e)%symbol == s
+      end if
+      e = entry(e)%next
+    end do
+  end subroutine count_components
+
+  ! The expression behind the name of a constant or behind x%y with a constant x. 0: not known
+  recursive subroutine find_start(n, value)
+    integer, intent(in) :: n
+    integer, intent(out) :: value
+    integer :: structure, a, number, i, s
+    logical :: is_found
+    value = n
+    s = node(n)%symbol
+    if (node(n)%kind == e_name) then
+      value = 0
+      if (s == 0) return
+      if (symbol(s)%kind /= s_constant .or. symbol(s)%start == 0) return
+      call find_start(symbol(s)%start, value)
+    else if (node(n)%kind == e_member) then
+      value = 0
+      if (s == 0) return
+      if (symbol(s)%kind /= s_component .or. node(n)%rank > 0) return
+      call find_start(node(n)%child, structure)
+      if (structure == 0) return
+      if (node(structure)%kind /= e_structure) return
+      number = 0
+      is_found = .false.
+      call count_components(node(structure)%symbol, s, number, is_found)
+      a = node(node(structure)%child)%next
+      i = 0
+      do while (a > 0)
+        i = i + 1
+        if (node(a)%kind == e_named) then
+          if (token(node(a)%token)%value == symbol(s)%name) value = node(a)%child
+        else if (i == 1 .and. symbol(node(structure)%symbol)%parent > 0) then
+          return                                     ! it can be the whole parent
+        else if (i == number) then
+          value = a
+        end if
+        a = node(a)%next
+      end do
+      if (value == 0) value = symbol(s)%start
+      if (value > 0) call find_start((value), value)
+    end if
+  end subroutine find_start
+
   ! The value of an integer or logical expression whose types are known
   recursive subroutine find_value(n, value, is_known)
     integer, intent(in) :: n
     integer(int64), intent(out) :: value
     logical, intent(out) :: is_known
-    integer :: base
+    integer :: base, start
     value = 0
     is_known = .false.
     base = types(node(n)%type)%base
@@ -256,6 +316,11 @@ contains
     case (e_name)
       is_known = is_constant(n) .and. symbol(node(n)%symbol)%is_known
       if (is_known) value = symbol(node(n)%symbol)%value
+    case (e_member)
+      call find_start(n, start)
+      if (start > 0) then
+        if (node(start)%kind /= e_member) call find_value(start, value, is_known)
+      end if
     case (e_parentheses)
       call find_value(node(n)%child, value, is_known)
     case (e_unary)
@@ -700,21 +765,29 @@ contains
     integer, intent(in) :: number, a
     integer(int64), intent(inout) :: value
     logical, intent(inout) :: is_known
-    integer :: at, byte, base, kind
+    integer :: at, byte, base, kind, text
     base = types(node(a)%type)%base
     kind = types(node(a)%type)%kind
+    text = a
+    do while (node(text)%kind == e_name .and. (number == i_ichar .or. number == i_iachar .or. number == i_selected_char))
+      if (symbol(node(text)%symbol)%kind /= s_constant .or. symbol(node(text)%symbol)%start == 0) return
+      text = symbol(node(text)%symbol)%start
+    end do
     select case (number)
     case (i_ichar, i_iachar)
-      is_known = node(a)%kind == e_literal
+      is_known = node(text)%kind == e_literal
       if (.not. is_known) return
       at = 0
-      call next_character(node(a)%token, kind, at, byte)
+      call next_character(node(text)%token, kind, at, byte)
       value = byte
     case (i_len)
       value = types(node(a)%type)%length
       is_known = value >= 0
     case (i_size)
-      if (node(a)%next > 0) return
+      if (node(a)%next > 0) then
+        call find_extent(a, node(a)%next, value, is_known)
+        return
+      end if
       if (node(a)%kind /= e_name .and. node(a)%kind /= e_member) return
       if (node(a)%kind == e_member) then
         if (node(node(a)%child)%rank /= 0) return    ! a component of an array of objects
@@ -755,13 +828,75 @@ contains
         if (number == i_range .and. kind == 8) value = 19
       end if
     case (i_selected_char)
-      is_known = node(a)%kind == e_literal
+      is_known = node(text)%kind == e_literal
       if (.not. is_known) return
       value = -1
-      if (is_word(node(a)%token, 'ascii') .or. is_word(node(a)%token, 'default')) value = 1
-      if (is_word(node(a)%token, 'iso_10646')) value = 4
+      if (is_word(node(text)%token, 'ascii') .or. is_word(node(text)%token, 'default')) value = 1
+      if (is_word(node(text)%token, 'iso_10646')) value = 4
     end select
   end subroutine find_property
+
+  recursive subroutine find_extent(a, dim, value, is_known)      ! of an array with constant bounds
+    integer, intent(in) :: a, dim
+    integer(int64), intent(inout) :: value
+    logical, intent(inout) :: is_known
+    integer(int64) :: k, lower
+    integer :: n, i
+    if (node(a)%kind /= e_name) return
+    if (symbol(node(a)%symbol)%shape /= a_explicit .or. symbol(node(a)%symbol)%bounds == 0) return
+    n = dim
+    if (node(n)%kind == e_named) n = node(n)%child
+    call find_value(n, k, is_known)
+    if (.not. is_known) return
+    is_known = .false.
+    n = node(symbol(node(a)%symbol)%bounds)%child
+    i = 0
+    do while (n > 0)
+      if (node(n)%kind /= 0) i = i + 1
+      if (i == k .and. node(n)%kind /= 0) exit
+      n = node(n)%next
+    end do
+    if (n == 0) return
+    n = node(n)%child
+    if (n == 0) return
+    lower = 1
+    is_known = .true.
+    if (node(n)%next > 0) then
+      call find_value(node(n)%child, lower, is_known)
+      n = node(n)%next
+    end if
+    if (.not. is_known) return
+    call find_value(node(n)%child, value, is_known)
+    value = max(value - lower + 1, 0_int64)
+  end subroutine find_extent
+
+  recursive function filled_length(n) result(length) ! of a constant text without the blanks at its end, -1: not known
+    integer, intent(in) :: n
+    integer :: length, at, code, count, right
+    length = -1
+    if (node(n)%rank /= 0) return
+    if (node(n)%kind == e_parentheses) then
+      length = filled_length(node(n)%child)
+    else if (node(n)%kind == e_name) then
+      if (symbol(node(n)%symbol)%kind /= s_constant) return
+      if (symbol(node(n)%symbol)%start > 0) length = filled_length(symbol(node(n)%symbol)%start)
+      length = min(length, types(node(n)%type)%length)
+    else if (node(n)%kind == e_literal) then
+      length = 0
+      count = 0
+      at = 0
+      do
+        call next_character(node(n)%token, types(node(n)%type)%kind, at, code)
+        if (at == 0) exit
+        count = count + 1
+        if (code /= 32) length = count
+      end do
+    else if (node(n)%kind == e_binary) then
+      right = filled_length(node(node(n)%child)%next)
+      if (right > 0 .and. types(node(node(n)%child)%type)%length >= 0) length = types(node(node(n)%child)%type)%length + right
+      if (right == 0) length = filled_length(node(n)%child)
+    end if
+  end function filled_length
 
   function is_word(t, word) result(answer)           ! a text in any case, with spaces behind
     integer, intent(in) :: t
@@ -1004,7 +1139,11 @@ contains
       if (is_true) value = 1
       return
     end if
-    if (types(node(n)%type)%kind == 4 .and. abs(value) > 2147483648_int64) call reject(node(n)%token, 'result too large')
+    if (is_extended .and. types(node(n)%type)%kind < 8) then   ! as at run time: 48000*65536 is negative
+      call cut(value, 8*types(node(n)%type)%kind)
+    else if (types(node(n)%type)%kind == 4 .and. abs(value) > 2147483648_int64) then
+      call reject(node(n)%token, 'result too large')
+    end if
   end subroutine calculate
 
   subroutine calculate_bits(n, value, right, is_known)         ! for integers without sign

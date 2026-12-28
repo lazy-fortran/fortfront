@@ -664,7 +664,7 @@ program p
   y%a = 2
   if (x%n /= 3 .or. size(x%b) /= 4 .or. kind(y%a) /= 8) stop 1
 end program p
---- invalid 4: a first value for a component whose size a len parameter gives
+--- newer 4: a first value for a component whose size a len parameter gives
 program p
   type :: t(n)
     integer, len :: n = 2

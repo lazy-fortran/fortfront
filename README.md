@@ -7,7 +7,8 @@ The syntax is that of Fortran 2023, or of the language in the first line, such a
 the [usual extensions](https://github.com/lazy-fortran/standard/blob/main/docs/gnu.md)).
 Another such line at the start of a later line begins a file in its own language and form.
 The languages before 1990 are read in fixed form, the others with `!$fo language(1995) form(fixed)`. With `escapes(backslash)` in the same line, texts can have
-`\n`, `\x41` or `\u20ac` as in C, like with the option `-fbackslash` of gfortran.
+`\n`, `\x41` or `\u20ac` as in C, like with the option `-fbackslash` of gfortran. With `links(c)` the program calls C, and
+procedures without a definition are left to the linker.
 Nothing is said about names from modules whose source is not there, or behind an `include` line that nobody has replaced.
 Names and types are determined for all of Fortran 2023.
 It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md), a small subset of Fortran 2008, so the compiler F1 translates it as well as gfortran, Flang and LFortran.

@@ -4,7 +4,7 @@ module front_end
   use names, only: open_names
   use fortran_tokens, only: statement, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
                             read_part, k_end
-  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes
+  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, is_linked
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -152,7 +152,8 @@ contains
   end subroutine add_units
 
   ! Fortran 2023, or the language that the first line names: !$fo language(2008) or !$fo language(1990) form(fixed).
-  ! With escapes(backslash) texts can have \n, \x41, \u20ac and the like as in C
+  ! With escapes(backslash) texts can have \n, \x41, \u20ac and the like as in C.
+  ! With links(c) external procedures come from libraries of C and gfortran
   subroutine find_language(first, language)
     integer, intent(in) :: first
     integer, intent(out) :: language
@@ -176,6 +177,7 @@ contains
       is_extended = .true.
     end if
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
+    if (line_has(first, 'links(c)')) is_linked = .true.
     if (language > 0) return
     call read_tokens(source_text)
     call reject(1, 'unknown language in the first line')

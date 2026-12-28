@@ -4,11 +4,12 @@ module references
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token, is_lost
   use names, only: enter_name, enter_text
-  use messages, only: reject
+  use messages, only: reject, is_linked
   use tree, only: node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
   use expressions, only: operator_at, op_defined
   use array_sizes, only: count_elements
-  use symbols, only: is_unsigned, b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, find_outward, &
+  use symbols, only: global_scope, is_unsigned, b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, &
+               find_outward, &
                scope, entry, &
                      specific, is_procedure_kind, b_character, b_derived, b_any, b_nothing, b_procedure, any_rank, s_variable, &
                      s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, a_assumed_size
@@ -274,6 +275,9 @@ contains
       actual = node(actual)%next
     end do
     if (misfit == 0) call check_slots(procedure, count, slot)
+    if (is_linked .and. misfit > 0 .and. is_procedure_kind(procedure)) then
+      if (symbol(procedure)%is_external .and. symbol(procedure)%scope == global_scope) misfit = 0          ! as old programs do
+    end if
     fits = misfit == 0
     if (.not. fits .and. .not. is_silent) call reject_misfit()
   end subroutine check_arguments
