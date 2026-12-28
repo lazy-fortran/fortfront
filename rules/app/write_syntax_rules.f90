@@ -350,7 +350,8 @@ contains
         print '(a)', 'module gnu_procedures'
         print '(a)', '  use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_shiftl, &'
         print '(a)', '                        i_shifta, i_int, i_bessel, c_elemental, c_inquiry, c_impure, c_special, x_first, x_part, &'
-        print '(a)', '                        x_integer, x_short, x_long, x_special, x_real, x_double, x_complex, x_double_complex, x_logical, x_text'
+        print '(a)', '                        x_integer, x_unsigned, x_short, x_long, i_selected_unsigned, &'
+        print '(a)', '                        x_special, x_real, x_double, x_complex, x_double_complex, x_logical, x_text'
         print '(a)', '  implicit none'
         print '(a)', '  private'
         print '(a)', '  public :: enter_gnu_procedures'
@@ -384,7 +385,10 @@ contains
                 number = 'i_shiftl'
             case ('rshift')
                 number = 'i_shifta'
-            case ('int2', 'int8')
+            case ('selected_unsigned_kind')
+                number = 'i_selected_unsigned'
+                class = 'c_inquiry'
+            case ('int2', 'int8', 'uint')
                 number = 'i_int'
             case ('besjn', 'besyn', 'dbesjn', 'dbesyn')
                 number = 'i_bessel'

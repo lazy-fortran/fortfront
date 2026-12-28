@@ -8,7 +8,8 @@ module references
   use tree, only: node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
   use expressions, only: operator_at, op_defined
   use array_sizes, only: count_elements
-  use symbols, only: b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, find_outward, scope, entry, &
+  use symbols, only: is_unsigned, b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, find_outward, &
+               scope, entry, &
                      specific, is_procedure_kind, b_character, b_derived, b_any, b_nothing, b_procedure, any_rank, s_variable, &
                      s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, a_assumed_size
   implicit none
@@ -120,6 +121,7 @@ contains
       answer = symbol(types(a)%symbol)%is_sequence .and. symbol(types(b)%symbol)%is_sequence .and. &
                symbol(types(a)%symbol)%name == symbol(types(b)%symbol)%name
     end if
+    if (answer) answer = is_unsigned(a) .eqv. is_unsigned(b)
     if (answer) answer = types(a)%kind == types(b)%kind .or. types(a)%kind == 0 .or. types(b)%kind == 0
   end function same_types
 

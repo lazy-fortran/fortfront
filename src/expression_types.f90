@@ -22,7 +22,8 @@ module expression_types
                           r_data_component_def_stmt, r_component_attr_spec, r_component_array_spec, r_component_initialization, &
                           r_explicit_shape_spec
   use syntax, only: read_rule
-  use symbols, only: usual_type, symbol, types, get_type, get_class, change_length, make_real, make_class, find_behind, find, &
+  use symbols, only: is_unsigned, usual_type, symbol, types, get_type, get_class, change_length, make_real, make_class, &
+               find_behind, find, &
                      entry, scope, enter, enter_at, open_block, leave_scope, resume_scope, current_scope, unit_scope, &
                      s_program, is_procedure_kind, t_integer, t_logical, t_character, t_real, t_double, t_complex, &
                          t_typeless, t_nothing, &
@@ -39,7 +40,8 @@ module expression_types
                         i_ichar, i_size, i_allocated, i_move_alloc, i_lcobound, i_ucobound, i_coshape, i_this_image, &
                             i_no_images, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
                         i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
-                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long, x_short, i_min, i_max
+                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long, x_short, x_unsigned, i_bit_size, &
+                            i_min, i_max
   use constant_values, only: is_control, get_integer, text_length, find_value, is_constant_expression
   use array_sizes, only: count_elements, part
   use references, only: is_variable, operator_name, find_component, interface_of, choose_specific, check_arguments, &
@@ -60,7 +62,8 @@ module expression_types
   integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
 
   integer :: n_dim, n_scalar, n_array
-  integer :: w_logical, w_character, w_real, w_complex, w_double, w_byte, w_integer, w_class, w_type, w_typeof, w_classof
+  integer :: w_logical, w_character, w_real, w_complex, w_double, w_byte, w_unsigned, w_integer, w_class, w_type, w_typeof, &
+               w_classof
 
   integer, allocatable :: pending(:), pending_scope(:)           ! expressions in declarations whose names were not known yet
   integer :: pendings
@@ -90,6 +93,7 @@ contains
     call enter_text(spelling, 'complex', w_complex)
     call enter_text(spelling, 'double', w_double)
     call enter_text(spelling, 'byte', w_byte)
+    call enter_text(spelling, 'unsigned', w_unsigned)
     call enter_text(spelling, 'integer', w_integer)
     call enter_text(spelling, 'class', w_class)
     call enter_text(spelling, 'type', w_type)
@@ -356,6 +360,10 @@ contains
     case (k_integer)
       call find_suffix(t, b_integer, 4, kind)
       call get_type(b_integer, kind, 0, 0, type)
+      if (has_letter(t, 'u')) then
+        if (.not. is_extended) call reject(t, 'constant not supported')
+        call get_type(b_integer, kind, 1, 0, type)
+      end if
     case (k_text)
       call find_suffix(t, b_character, 1, kind)
       call get_type(b_character, kind, text_length(t, kind), 0, type)
@@ -558,6 +566,7 @@ contains
     first = types(a)%base
     second = types(b)%base
     type = 0
+    if (is_unsigned(a) .neqv. is_unsigned(b)) return
     if (op == op_join) then
       if (first /= b_character .or. second /= b_character .or. types(a)%kind /= types(b)%kind) return
       length = l_unknown
@@ -566,6 +575,7 @@ contains
     else if (op >= op_power .and. op <= op_subtract) then
       if (first > b_complex .or. second > b_complex) return
       call join_types(a, b, type)
+      if (op == op_power .and. is_unsigned(a)) type = a        ! as gfortran
     else if (op >= op_equal .and. op <= op_greater_equal) then
       if (first <= b_complex .and. second <= b_complex) then
         if (max(first, second) == b_complex .and. op /= op_equal .and. op /= op_not_equal) return
@@ -1696,7 +1706,8 @@ contains
     else
       start = first
       if (node(first)%kind == e_named) start = node(first)%child
-      if (is_extended .and. base <= b_real .and. base == types(node(start)%type)%base) then
+      if (is_extended .and. base <= b_real .and. base == types(node(start)%type)%base .and. &
+          (is_unsigned(node(a)%type) .eqv. is_unsigned(node(start)%type))) then
         ! kinds can differ
       else if (.not. types_fit(node(a)%type, node(start)%type) .and. base /= b_nothing) then
         call reject(node(a)%token, 'other type than the first argument')
@@ -1748,9 +1759,16 @@ contains
     case (x_first)
       if (first > 0 .and. types(max(type, 1))%base == b_typeless .and. slot(2) > 0) type = node(slot(2))%type
       if (number == i_min .or. number == i_max) call widen_type(slot, type)
+      if (number == i_bit_size) then
+        i = types(type)%kind
+        call get_type(b_integer, i, 0, 0, type)
+      end if
     case (x_integer, x_kind)
       call get_kind_of(b_integer, 4, kind, type)
       if (number == i_c_sizeof) call get_type(b_integer, 8, 0, 0, type)
+    case (x_unsigned)
+      if (kind == 0) kind = 4
+      call get_type(b_integer, max(kind, 0), 1, 0, type)
     case (x_long)
       call get_type(b_integer, 8, 0, 0, type)
     case (x_short)
@@ -2032,6 +2050,7 @@ contains
       if (word == w_real) base = b_real
       if (word == w_complex) base = b_complex
       if (word == w_integer) base = b_integer
+      if (word == w_unsigned) base = b_integer
       if (word == w_byte) then                       ! language gnu
         base = b_integer
         kind = 1
@@ -2047,6 +2066,7 @@ contains
         if (token(node(n)%token + 1)%value == symbol_code('*', ' ') .and. base == b_complex) kind = kind/2       ! complex*16
       end if
       call get_type(base, kind, 0, 0, type)
+      if (word == w_unsigned) call get_type(b_integer, kind, 1, 0, type)
     case (r_char_length)                             ! character*8, a
       call find_text_type(n, type)
     case (r_declaration_type_spec)

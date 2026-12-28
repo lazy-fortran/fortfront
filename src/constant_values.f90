@@ -8,12 +8,13 @@ module constant_values
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different
-  use symbols, only: symbol, types, b_integer, b_complex, b_logical, b_typeless, s_constant, s_variable, s_component, &
+  use symbols, only: symbol, types, is_unsigned, b_integer, b_complex, b_logical, b_typeless, s_constant, s_variable, s_component, &
                s_parameter, s_function, &
-                     s_subroutine, a_explicit, b_unknown, s_unknown
+                     s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
   use intrinsics, only: intrinsic, c_inquiry, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, i_int, &
                i_ichar, i_len, &
-                        i_size, i_kind, i_selected_int, i_selected_real, i_bit_size, i_huge, i_not, i_shiftl, i_shiftr, &
+                        i_size, i_kind, i_selected_int, i_selected_unsigned, i_selected_real, i_bit_size, i_huge, i_not, &
+                            i_shiftl, i_shiftr, &
                         i_shifta, i_modulo, i_range, i_precision, i_digits, i_rank, i_storage, i_selected_char, i_popcnt, &
                         i_leadz, i_trailz, i_sign, i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_iachar, i_dim, i_c_sizeof, &
                         i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix
@@ -25,6 +26,24 @@ module constant_values
   logical :: was_escape                              ! the last character of a text
 
 contains
+
+  function sum_of_bits(a, b) result(c)               ! modulo 2**64
+    integer(int64), intent(in) :: a, b
+    integer(int64) :: c, low, high
+    low = iand(a, 4294967295_int64) + iand(b, 4294967295_int64)
+    high = ishft(a, -32) + ishft(b, -32) + ishft(low, -32)
+    c = ior(ishft(high, 32), iand(low, 4294967295_int64))
+  end function sum_of_bits
+
+  function product_of_bits(a, b) result(c)           ! modulo 2**64
+    integer(int64), intent(in) :: a, b
+    integer(int64) :: c
+    integer :: i
+    c = 0
+    do i = 0, 63
+      if (iand(ishft(b, -i), 1_int64) == 1) c = sum_of_bits(c, ishft(a, i))
+    end do
+  end function product_of_bits
 
   ! ------ Literals
 
@@ -38,6 +57,10 @@ contains
     t = node(n)%token
     value = 0
     is_known = .true.
+    if (is_unsigned(node(n)%type)) then
+      call get_unsigned(n, value, is_known)
+      return
+    end if
     do i = token(t)%place, token(t)%place + token(t)%length - 1
       digit = ichar(source_text%c(i)) - ichar('0')
       if (value > (largest - digit)/10) then
@@ -49,6 +72,25 @@ contains
     end do
     if (types(node(n)%type)%kind == 4 .and. value > 2147483647) call reject(t, 'number too large')
   end subroutine get_integer
+
+  subroutine get_unsigned(n, value, is_known)        ! 4294967295u
+    integer, intent(in) :: n
+    integer(int64), intent(out) :: value
+    logical, intent(out) :: is_known
+    integer(int64) :: digit
+    integer :: i, t
+    t = node(n)%token
+    value = 0
+    is_known = .true.
+    do i = token(t)%place, token(t)%place + token(t)%length - 2
+      digit = ichar(source_text%c(i)) - ichar('0')
+      if (value < 0 .or. value > 1844674407370955161_int64 .or. (value == 1844674407370955161_int64 .and. digit > 5)) &
+        is_known = .false.
+      if (is_known) value = sum_of_bits(product_of_bits(value, 10_int64), digit)
+    end do
+    if (.not. is_known .and. types(node(n)%type)%kind < 16) call reject(t, 'number too large')
+    call wrap(node(n)%type, value)                   ! gfortran only warns
+  end subroutine get_unsigned
 
   ! The next character of a text in the source. at = 0 before the first call and after the last character
   subroutine get_character(t, at, byte)
@@ -205,6 +247,7 @@ contains
         else if (types(node(n)%type)%kind < 8) then
           call cut_to_bytes(types(node(n)%type)%kind, value)
         end if
+        if (is_unsigned(node(n)%type)) call wrap(node(n)%type, value)
       else if (base == b_integer) then
         call get_integer(n, value, is_known)
       else if (token(node(n)%token)%value == w_true) then
@@ -217,7 +260,11 @@ contains
       call find_value(node(n)%child, value, is_known)
     case (e_unary)
       call find_value(node(n)%child, value, is_known)
-      if (node(n)%symbol == op_subtract) value = -value
+      if (node(n)%symbol == op_subtract .and. is_unsigned(node(n)%type)) then
+        value = sum_of_bits(ieor(value, -1_int64), 1_int64)
+      else if (node(n)%symbol == op_subtract) then
+        value = -value
+      end if
       if (node(n)%symbol == op_different) value = 1 - value
     case (e_binary)
       call find_result(n, value, is_known)
@@ -227,7 +274,43 @@ contains
       call find_intrinsic_value(intrinsic(node(n)%symbol)%rule, node(node(n)%child)%next, value, is_known)
       if (is_known) call shorten(n, value, is_known)
     end select
+    if (is_known .and. base == b_integer) then
+      if (is_unsigned(node(n)%type)) then
+        call wrap(node(n)%type, value)
+        if (types(node(n)%type)%kind == 16 .and. value < 0) is_known = .false.
+      end if
+    end if
   end subroutine find_value
+
+  subroutine wrap(type, value)                       ! of an integer without sign. Kind 8: the bits
+    integer, intent(in) :: type
+    integer(int64), intent(inout) :: value
+    if (types(type)%kind < 8) value = iand(value, ishft(1_int64, 8*types(type)%kind) - 1)
+  end subroutine wrap
+
+  function is_below(a, b) result(answer)             ! for bits without sign
+    integer(int64), intent(in) :: a, b
+    logical :: answer
+    answer = a < b
+    if ((a < 0) .neqv. (b < 0)) answer = b < 0
+  end function is_below
+
+  subroutine divide_bits(a, b, quotient, rest)       ! without sign
+    integer(int64), intent(in) :: a, b
+    integer(int64), intent(out) :: quotient, rest
+    integer :: i
+    logical :: is_large
+    quotient = 0
+    rest = 0
+    do i = 63, 0, -1
+      is_large = rest < 0
+      rest = ior(ishft(rest, 1), iand(ishft(a, -i), 1_int64))
+      if (is_large .or. .not. is_below(rest, b)) then
+        rest = sum_of_bits(rest, sum_of_bits(ieor(b, -1_int64), 1_int64))
+        quotient = ior(quotient, ishft(1_int64, i))
+      end if
+    end do
+  end subroutine divide_bits
 
   subroutine cut_to_bytes(bytes, value)              ! the low bytes as a number
     integer, intent(in) :: bytes
@@ -326,7 +409,12 @@ contains
     if (.not. is_known) return
     call find_value(b, right, both)
     is_known = both
-    if (both) call calculate(n, value, right, is_known)
+    if (.not. both) return
+    if (is_unsigned(node(a)%type)) then
+      call calculate_bits(n, value, right, is_known)
+    else
+      call calculate(n, value, right, is_known)
+    end if
   end subroutine find_result
 
   recursive subroutine find_element_value(n, value, is_known)    ! constant(i)
@@ -497,7 +585,8 @@ contains
     if (node(a)%kind == e_named) return
     call find_property(number, a, value, is_known)
     if (is_known) return
-    if (intrinsic(number)%class == c_inquiry .and. number /= i_selected_int) return
+    if (intrinsic(number)%class == c_inquiry .and. number /= i_selected_int .and. &
+        number /= i_selected_unsigned) return
     call find_value(a, value, is_known)
     b = 0
     c = 0
@@ -516,13 +605,16 @@ contains
     select case (number)
     case (i_int, i_logical)
     case (i_abs)
-      value = abs(value)
+      if (.not. is_unsigned(node(a)%type)) value = abs(value)
     case (i_not)
-      value = -value - 1
+      value = ieor(value, -1_int64)
     case (i_popcnt, i_leadz, i_trailz)
       is_known = types(node(a)%type)%kind <= 8
       if (is_known) call count_bits(number, types(node(a)%type)%kind, value)
     case (i_selected_int)
+      call select_integer(value)
+    case (i_selected_unsigned)
+      if (value == 19) value = 18                    ! 2**64 > 10**19
       call select_integer(value)
     case (i_merge)
       is_known = has_b .and. has_c
@@ -531,7 +623,11 @@ contains
       call find_extreme(number, node(a)%next, value, is_known)
     case default
       is_known = has_b
-      if (has_b) call combine(number, types(node(a)%type)%kind, value, b, is_known)
+      if (has_b .and. is_unsigned(node(a)%type)) then
+        call combine_bits(number, types(node(a)%type)%kind, value, b, is_known)
+      else if (has_b) then
+        call combine(number, types(node(a)%type)%kind, value, b, is_known)
+      end if
     end select
   end subroutine find_intrinsic_value
 
@@ -624,7 +720,7 @@ contains
         if (node(node(a)%child)%rank /= 0) return    ! a component of an array of objects
       end if
       value = symbol(node(a)%symbol)%elements
-      is_known = value >= 0 .and. symbol(node(a)%symbol)%shape == a_explicit
+      is_known = value >= 0 .and. (symbol(node(a)%symbol)%shape == a_explicit .or. symbol(node(a)%symbol)%shape == a_implied)
     case (i_lbound, i_ubound)
       if (node(a)%rank /= 1 .or. node(a)%next == 0 .or. node(a)%kind /= e_name) return
       value = symbol(node(a)%symbol)%lower
@@ -650,9 +746,14 @@ contains
       if (.not. is_known) return
       value = 9223372036854775807_int64
       if (kind < 8) value = ishft(1_int64, 8*kind - 1) - 1
+      if (is_unsigned(node(a)%type)) value = -1
     case (i_range, i_precision, i_digits, i_minexponent, i_maxexponent, i_radix)
       is_known = kind > 0
       value = property_of_kind(number, base, kind)
+      if (is_unsigned(node(a)%type)) then
+        if (number == i_digits) value = 8*kind
+        if (number == i_range .and. kind == 8) value = 19
+      end if
     case (i_selected_char)
       is_known = node(a)%kind == e_literal
       if (.not. is_known) return
@@ -733,15 +834,45 @@ contains
     integer(int64), intent(inout) :: value
     logical, intent(inout) :: is_known
     integer :: next
-    integer(int64) :: other
+    integer(int64) :: other, shift
+    shift = 0
+    if (next_is_signed(b)) shift = ishft(1_int64, 63)          ! puts the numbers with sign in the order of the bits
     next = b
     do while (next > 0 .and. is_known)
       call find_value(next, other, is_known)
-      if (number == i_min) value = min(value, other)
-      if (number == i_max) value = max(value, other)
+      if (number == i_min .and. is_below(ieor(other, shift), ieor(value, shift))) value = other
+      if (number == i_max .and. is_below(ieor(value, shift), ieor(other, shift))) value = other
       next = node(next)%next
     end do
   end subroutine find_extreme
+
+  function next_is_signed(b) result(answer)
+    integer, intent(in) :: b
+    logical :: answer
+    answer = .true.
+    if (b > 0) answer = .not. is_unsigned(node(b)%type)
+  end function next_is_signed
+
+  subroutine combine_bits(number, kind, value, b, is_known)    ! for integers without sign
+    integer, intent(in) :: number, kind
+    integer(int64), intent(inout) :: value
+    integer(int64), intent(in) :: b
+    logical, intent(inout) :: is_known
+    integer(int64) :: quotient, rest
+    if (number == i_mod .or. number == i_modulo) then
+      is_known = b /= 0 .and. kind <= 8
+      if (.not. is_known) return
+      call divide_bits(value, b, quotient, rest)
+      value = rest
+      return
+    end if
+    if (number == i_shifta .and. kind < 8) call cut_to_bytes(kind, value)
+    if (number == i_sign .or. number == i_dim) then
+      is_known = .false.
+      return
+    end if
+    call combine(number, kind, value, b, is_known)
+  end subroutine combine_bits
 
   subroutine combine(number, kind, value, b, is_known)
     integer, intent(in) :: number, kind
@@ -875,6 +1006,53 @@ contains
     end if
     if (types(node(n)%type)%kind == 4 .and. abs(value) > 2147483648_int64) call reject(node(n)%token, 'result too large')
   end subroutine calculate
+
+  subroutine calculate_bits(n, value, right, is_known)         ! for integers without sign
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: value
+    integer(int64), intent(in) :: right
+    logical, intent(inout) :: is_known
+    integer(int64) :: a, rest
+    integer :: i
+    logical :: is_true, is_less
+    is_known = types(node(node(n)%child)%type)%kind <= 8 .and. types(node(node(node(n)%child)%next)%type)%kind <= 8
+    if (.not. is_known) return
+    is_less = is_below(value, right)
+    is_true = .false.
+    a = value
+    select case (node(n)%symbol)
+    case (op_add)
+      value = sum_of_bits(a, right)
+    case (op_subtract)
+      value = sum_of_bits(a, sum_of_bits(ieor(right, -1_int64), 1_int64))
+    case (op_multiply)
+      value = product_of_bits(a, right)
+    case (op_divide)
+      if (right == 0) call reject(node(n)%token, 'division by zero')
+      call divide_bits(a, right, value, rest)
+    case (op_power)
+      value = 1
+      do i = 0, 63
+        if (iand(ishft(right, -i), 1_int64) == 1) value = product_of_bits(value, a)
+        a = product_of_bits(a, a)
+      end do
+    case (op_equal)
+      is_true = a == right
+    case (op_not_equal)
+      is_true = a /= right
+    case (op_less)
+      is_true = is_less
+    case (op_less_equal)
+      is_true = is_less .or. a == right
+    case (op_greater)
+      is_true = .not. is_less .and. a /= right
+    case (op_greater_equal)
+      is_true = .not. is_less
+    end select
+    if (types(node(n)%type)%base /= b_logical) return
+    value = 0
+    if (is_true) value = 1
+  end subroutine calculate_bits
 
   subroutine give_up(n, is_known)                    ! more than 64 bits
     integer, intent(in) :: n

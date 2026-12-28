@@ -8,6 +8,7 @@ module symbols
   public :: type_record, get_type, get_class, change_length, make_real, make_class, types, t_integer, t_int64, t_logical, &
     t_character, t_real, t_double, t_complex
   public :: t_typeless, t_nothing, t_procedure
+  public :: is_unsigned
   public :: b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, b_unknown, &
     t_unknown, s_unknown, sees_unknown, can_be_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
@@ -654,5 +655,11 @@ contains
     logical :: answer
     answer = symbol(s)%kind == s_function .or. symbol(s)%kind == s_subroutine
   end function is_procedure_kind
+
+  function is_unsigned(t) result(answer)             ! an integer without sign has the length 1
+    integer, intent(in) :: t
+    logical :: answer
+    answer = types(t)%base == b_integer .and. types(t)%length == 1
+  end function is_unsigned
 
 end module symbols
