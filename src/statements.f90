@@ -43,7 +43,7 @@ module statements_meaning
   private
   public :: open_statements, find_statements, find_late, check_names
 
-  integer :: w_concurrent, w_source, w_class, w_local, w_default, w_rank
+  integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_rank
 
 contains
 
@@ -51,6 +51,7 @@ contains
     call enter_text(spelling, 'concurrent', w_concurrent)
     call enter_text(spelling, 'class', w_class)
     call enter_text(spelling, 'source', w_source)
+    call enter_text(spelling, 'errmsg', w_errmsg)
     call enter_text(spelling, 'local', w_local)
     call enter_text(spelling, 'default', w_default)
     call enter_text(spelling, 'rank', w_rank)
@@ -643,6 +644,8 @@ contains
     call find_types(n)
     if (is_unknown(n) .or. types(type)%base == b_unknown) return
     if (types(node(n)%type)%base /= types(type)%base) call reject(node(n)%token, 'other type than the value behind select case')
+    if (types(type)%base == b_character .and. types(node(n)%type)%kind /= types(type)%kind) &
+      call reject(node(n)%token, 'other kind than the text behind select case')
     call find_value(n, value, is_known)
     if (is_known) return
     if (.not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
@@ -803,6 +806,8 @@ contains
         if (node(child)%kind == r_alloc_opt) then
           call find_parts(child)
           if (token(node(child)%token)%value == w_source) source = node(child)%child
+          if (token(node(child)%token)%value == w_errmsg .and. types(node(node(child)%child)%type)%kind > 1) &
+            call reject(node(child)%token, 'needs a text of the usual kind')
         else if (child == node(n)%child) then
           call find_type(child, type)
           node(child)%type = type
