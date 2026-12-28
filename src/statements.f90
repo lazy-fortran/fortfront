@@ -929,6 +929,7 @@ contains
       if (node(n)%kind == r_data_stmt_object) then
         if (node(item)%kind == e_implied_do) then
           call find_items(item, .false.)
+          call check_data_items(item)
         else
           call find_types(item)
           if (.not. is_variable(item)) call reject(node(item)%token, 'cannot have a value here')
@@ -960,6 +961,21 @@ contains
     node(n)%child = unary
     node(n)%last = unary
   end subroutine find_sign
+
+  recursive subroutine check_data_items(n)           ! of an implied do: its parts of variables, in front of the name of its index
+    integer, intent(in) :: n
+    integer :: a
+    a = node(n)%child
+    do while (a > 0)
+      if (node(a)%kind == e_name) return
+      if (node(a)%kind == e_implied_do) then
+        call check_data_items(a)
+      else if (is_variable(a)) then
+        call check_data_object(a)
+      end if
+      a = node(a)%next
+    end do
+  end subroutine check_data_items
 
   subroutine check_data_object(n)                    ! a, a(1), a%b(2)
     integer, intent(in) :: n

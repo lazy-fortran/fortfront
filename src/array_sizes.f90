@@ -1,15 +1,15 @@
 ! How many elements an array has, as far as the program text tells it.
 module array_sizes
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: token, symbol_code, k_symbol
   use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_empty, e_constructor, e_typed, e_implied_do, &
-                  e_parentheses, e_part, e_intrinsic
-  use symbols, only: symbol, types, b_unknown
-  use intrinsics, only: intrinsic, c_elemental, i_shape, i_lbound, i_ubound
-  use constant_values, only: find_value
+                  e_parentheses, e_part, e_intrinsic, e_named
+  use symbols, only: symbol, types, b_unknown, s_constant, a_explicit, a_implied
+  use rule_numbers, only: r_explicit_shape_spec, r_lower_bound
+  use intrinsics, only: intrinsic, c_elemental, i_shape, i_lbound, i_ubound, i_reshape, i_transpose
+  use constant_values, only: find_value, find_element, find_range, is_control
   implicit none
   private
-  public :: count_elements, part, is_control
+  public :: count_elements, find_bounds_of, part
 
 contains
 
@@ -22,18 +22,17 @@ contains
     end do
   end function part
 
-  function is_control(n) result(answer)              ! the name in front of =
+  function argument_value(n) result(value)           ! without its name
     integer, intent(in) :: n
-    logical :: answer
-    integer :: t
-    t = node(n)%token + 1
-    answer = node(n)%kind == e_name .and. token(t)%kind == k_symbol .and. token(t)%value == symbol_code('=', ' ')
-  end function is_control
+    integer :: value
+    value = n
+    if (node(n)%kind == e_named) value = node(n)%child
+  end function argument_value
 
   recursive subroutine count_elements(n, count)      ! -1: not known
     integer, intent(in) :: n
     integer(int64), intent(out) :: count
-    integer :: child, rule
+    integer :: child, rule, dim
     integer(int64) :: more, first, last, step
     logical :: is_known, both
     count = 1
@@ -58,6 +57,15 @@ contains
       child = part(n, 2)
       rule = intrinsic(node(n)%symbol)%rule
       if (rule == node(n)%symbol .and. (rule == i_shape .or. rule == i_lbound .or. rule == i_ubound)) count = node(child)%rank
+      if (rule == i_reshape .or. rule == i_transpose) then
+        count = 1
+        do dim = 1, node(n)%rank
+          call count_dimension(n, dim, more)
+          if (more < 0 .or. count < 0) count = -1
+          if (count >= 0) count = count*more
+        end do
+        return
+      end if
       if (intrinsic(node(n)%symbol)%class /= c_elemental) return
       do while (child > 0)
         if (node(child)%rank > 0) then
@@ -112,15 +120,125 @@ contains
     end select
   end subroutine count_elements
 
+  recursive subroutine count_dimension(n, k, count)  ! of an array expression. -1: not known
+    integer, intent(in) :: n, k
+    integer(int64), intent(out) :: count
+    integer(int64) :: lower
+    integer :: child, rule
+    logical :: is_known
+    count = -1
+    if (types(node(n)%type)%base == b_unknown) return
+    rule = 0
+    if (node(n)%kind == e_intrinsic) rule = intrinsic(node(n)%symbol)%rule
+    if (rule == i_reshape) then
+      call find_element(argument_value(part(n, 3)), k - 1_int64, count, is_known)
+      if (.not. is_known) count = -1
+      if (is_known) count = max(count, 0_int64)
+    else if (rule == i_transpose) then
+      call count_dimension(argument_value(part(n, 2)), 3 - k, count)
+    else if (node(n)%rank == 1) then
+      call count_elements(n, count)
+    else if (node(n)%kind == e_name) then
+      call find_bounds_of(node(n)%symbol, k, lower, count)
+    else if (node(n)%kind == e_parentheses .or. node(n)%kind == e_unary .or. node(n)%kind == e_binary .or. &
+             node(n)%kind == e_intrinsic) then
+      if (rule > 0) then
+        if (intrinsic(node(n)%symbol)%class /= c_elemental) return
+      end if
+      child = node(n)%child
+      if (rule > 0) child = node(child)%next
+      do while (child > 0)
+        if (node(argument_value(child))%rank > 0) then
+          call count_dimension(argument_value(child), k, count)
+          return
+        end if
+        child = node(child)%next
+      end do
+    end if
+  end subroutine count_dimension
+
+  ! The bounds of dimension k. extent = -1: not known, or the one of an array with *
+  recursive subroutine find_bounds_of(s, k, lower, extent)
+    integer, intent(in) :: s, k
+    integer(int64), intent(out) :: lower, extent
+    integer :: n, bound, i
+    logical :: is_known, both
+    integer(int64) :: upper
+    lower = symbol(s)%lower
+    extent = symbol(s)%elements
+    if (symbol(s)%rank <= 1 .and. symbol(s)%shape /= a_explicit) return
+    if (symbol(s)%bounds == 0) return
+    n = node(symbol(s)%bounds)%child
+    i = 0
+    do while (n > 0)
+      if (node(n)%kind /= 0) i = i + 1
+      if (i == k .and. node(n)%kind /= 0) exit
+      n = node(n)%next
+    end do
+    if (n == 0) return
+    if (node(n)%kind /= r_explicit_shape_spec .and. symbol(s)%shape /= a_implied) return
+    lower = 1
+    bound = node(n)%child
+    if (node(n)%kind /= r_explicit_shape_spec) then
+      if (bound > 0) then
+        if (node(bound)%kind == r_lower_bound) call find_value(node(bound)%child, lower, is_known)
+      end if
+      call count_dimension(symbol(s)%start, k, extent)
+      return
+    end if
+    is_known = .true.
+    if (node(bound)%next > 0) then
+      call find_value(node(bound)%child, lower, is_known)
+      bound = node(bound)%next
+    end if
+    call find_value(node(bound)%child, upper, both)
+    extent = -1
+    if (is_known .and. both) extent = max(upper - lower + 1, 0_int64)
+  end subroutine find_bounds_of
+
   recursive subroutine count_loop(n, count)
     integer, intent(in) :: n
     integer(int64), intent(out) :: count
-    integer :: child
-    integer(int64) :: more, first, last, step
+    integer :: control, index, kind
+    integer(int64) :: more, first, last, step, i
     logical :: is_known
+    count = -1
+    call find_range(n, control, first, last, step, is_known)
+    if (.not. is_known) return
+    call count_round(n, control, more)
+    if (more >= 0) then
+      count = more*max((last - first + step)/step, 0_int64)
+      return
+    end if
+    index = node(control)%symbol                     ! the number can be another one in each round
+    if (index == 0) return
+    kind = symbol(index)%kind
+    symbol(index)%kind = s_constant
+    symbol(index)%is_known = .true.
+    count = 0
+    i = first
+    do while (step > 0 .and. i <= last .or. step < 0 .and. i >= last)
+      symbol(index)%value = i
+      call count_round(n, control, more)
+      count = count + more
+      if (more < 0) then
+        count = -1
+        exit
+      end if
+      i = i + step
+    end do
+    symbol(index)%kind = kind
+    symbol(index)%is_known = .false.
+  end subroutine count_loop
+
+  recursive subroutine count_round(n, control, count)            ! the values of a loop for one value of its index
+    integer, intent(in) :: n, control
+    integer(int64), intent(out) :: count
+    integer(int64) :: more
+    integer :: child
     count = 0
     child = node(n)%child
-    do while (.not. is_control(child))
+    do while (child /= control)
       more = 0
       if (node(child)%kind == e_implied_do) call count_loop(child, more)
       if (node(child)%kind /= e_implied_do .and. node(child)%kind /= e_typed) call count_elements(child, more)
@@ -131,18 +249,5 @@ contains
       count = count + more
       child = node(child)%next
     end do
-    child = node(child)%next
-    call find_value(child, first, is_known)
-    child = node(child)%next
-    more = count
-    count = -1
-    if (.not. is_known) return
-    call find_value(child, last, is_known)
-    if (.not. is_known) return
-    step = 1
-    if (node(child)%next > 0) call find_value(node(child)%next, step, is_known)
-    if (.not. is_known .or. step == 0) return
-    count = more*max((last - first + step)/step, 0_int64)
-  end subroutine count_loop
-
+  end subroutine count_round
 end module array_sizes

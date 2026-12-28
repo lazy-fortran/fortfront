@@ -1,7 +1,7 @@
 ! Constants: digits and characters in the source, values of integer and logical expressions, and what counts as constant (10.1.12).
 module constant_values
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: source_text, spelling, token
+  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_symbol
   use names, only: enter_text
   use messages, only: reject
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
@@ -11,14 +11,16 @@ module constant_values
   use symbols, only: symbol, types, b_integer, b_complex, b_logical, b_typeless, s_constant, s_variable, s_component, &
                s_parameter, s_function, &
                      s_subroutine, a_explicit, b_unknown, s_unknown
-  use intrinsics, only: intrinsic, c_inquiry, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, i_int, i_ichar, i_len, &
+  use intrinsics, only: intrinsic, c_inquiry, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, i_int, &
+               i_ichar, i_len, &
                         i_size, i_kind, i_selected_int, i_selected_real, i_bit_size, i_huge, i_not, i_shiftl, i_shiftr, &
                         i_shifta, i_modulo, i_range, i_precision, i_digits, i_rank, i_storage, i_selected_char, i_popcnt, &
                         i_leadz, i_trailz, i_sign, i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_iachar, i_dim, i_c_sizeof, &
                         i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix
   implicit none
   private
-  public :: get_long_bits, get_integer, get_character, text_length, find_value, is_constant, is_constant_expression
+  public :: is_control, find_range, find_element, get_long_bits, get_integer, get_character, text_length, find_value, is_constant, &
+               is_constant_expression
 
 contains
 
@@ -226,6 +228,18 @@ contains
     call find_in_array(a, index, value, is_known)
   end subroutine find_element_value
 
+  recursive subroutine find_element(a, behind, value, is_known)  ! of a constant array expression
+    integer, intent(in) :: a
+    integer(int64), intent(in) :: behind
+    integer(int64), intent(out) :: value
+    logical, intent(out) :: is_known
+    integer(int64) :: rest
+    rest = behind
+    value = 0
+    is_known = .false.
+    call find_in_array(a, rest, value, is_known)
+  end subroutine find_element
+
   ! The element behind so many others of a constant array, whose number of elements is subtracted if it has fewer
   recursive subroutine find_in_array(a, behind, value, is_known)
     integer, intent(in) :: a
@@ -253,6 +267,16 @@ contains
       call find_in_array(element, behind, value, is_known)
       return
     end if
+    if (node(a)%kind == e_parentheses) then
+      call find_in_array(node(a)%child, behind, value, is_known)
+      return
+    end if
+    if (node(a)%kind == e_intrinsic) then
+      if (intrinsic(node(a)%symbol)%rule == i_reshape) then
+        call find_in_array(node(node(a)%child)%next, behind, value, is_known)
+        return
+      end if
+    end if
     if (node(a)%kind /= e_constructor) then
       behind = -1                                    ! not found
       return
@@ -262,7 +286,7 @@ contains
       if (node(element)%rank > 0) then
         call find_in_array(element, behind, value, is_known)
       else if (node(element)%kind == e_implied_do) then
-        behind = -1
+        call find_in_loop(element, behind, value, is_known)
       else if (node(element)%kind /= e_typed) then
         if (behind == 0) call find_value(element, value, is_known)
         behind = behind - 1
@@ -270,6 +294,74 @@ contains
       element = node(element)%next
     end do
   end subroutine find_in_array
+
+  function is_control(n) result(answer)              ! the name in front of =
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: t
+    t = node(n)%token + 1
+    answer = node(n)%kind == e_name .and. token(t)%kind == k_symbol .and. token(t)%value == symbol_code('=', ' ')
+  end function is_control
+
+  recursive subroutine find_range(n, control, first, last, step, is_known)       ! of a loop: values, name = first, last, step
+    integer, intent(in) :: n
+    integer, intent(out) :: control
+    integer(int64), intent(out) :: first, last, step
+    logical, intent(out) :: is_known
+    integer :: a
+    control = node(n)%child
+    do while (.not. is_control(control))
+      control = node(control)%next
+    end do
+    first = 0
+    last = 0
+    step = 1
+    a = node(control)%next
+    call find_value(a, first, is_known)
+    if (.not. is_known) return
+    a = node(a)%next
+    call find_value(a, last, is_known)
+    if (.not. is_known) return
+    if (node(a)%next > 0) call find_value(node(a)%next, step, is_known)
+    if (step == 0) is_known = .false.
+  end subroutine find_range
+
+  recursive subroutine find_in_loop(n, behind, value, is_known)  ! as find_in_array, for (i*i, i = 1, 3)
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: behind, value
+    logical, intent(inout) :: is_known
+    integer :: control, index, kind, a
+    integer(int64) :: i, first, last, step
+    logical :: has_range
+    call find_range(n, control, first, last, step, has_range)
+    index = node(control)%symbol
+    if (.not. has_range .or. index == 0) then
+      behind = -1
+      return
+    end if
+    kind = symbol(index)%kind
+    symbol(index)%kind = s_constant
+    symbol(index)%is_known = .true.
+    i = first
+    do while ((step > 0 .and. i <= last .or. step < 0 .and. i >= last) .and. .not. is_known .and. behind >= 0)
+      symbol(index)%value = i
+      a = node(n)%child
+      do while (a /= control .and. .not. is_known .and. behind >= 0)
+        if (node(a)%rank > 0) then
+          call find_in_array(a, behind, value, is_known)
+        else if (node(a)%kind == e_implied_do) then
+          call find_in_loop(a, behind, value, is_known)
+        else if (node(a)%kind /= e_typed) then
+          if (behind == 0) call find_value(a, value, is_known)
+          behind = behind - 1
+        end if
+        a = node(a)%next
+      end do
+      i = i + step
+    end do
+    symbol(index)%kind = kind
+    symbol(index)%is_known = .false.
+  end subroutine find_in_loop
 
   recursive subroutine find_intrinsic_value(number, a, value, is_known)    ! of the argument a and those behind it
     integer, intent(in) :: number, a
@@ -410,6 +502,9 @@ contains
     case (i_size)
       if (node(a)%next > 0) return
       if (node(a)%kind /= e_name .and. node(a)%kind /= e_member) return
+      if (node(a)%kind == e_member) then
+        if (node(node(a)%child)%rank /= 0) return    ! a component of an array of objects
+      end if
       value = symbol(node(a)%symbol)%elements
       is_known = value >= 0 .and. symbol(node(a)%symbol)%shape == a_explicit
     case (i_lbound, i_ubound)

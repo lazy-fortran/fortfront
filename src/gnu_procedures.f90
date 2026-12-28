@@ -1,8 +1,8 @@
 ! Made by rules/app/write_syntax_rules.f90 from the dialect gnu of the standard. Do not change it.
 module gnu_procedures
   use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_shiftl, &
-                        i_shifta, c_elemental, c_inquiry, c_impure, x_first, x_part, &
-                        x_integer, x_long, x_real, x_double, x_complex, x_double_complex, x_logical, x_text
+                        i_shifta, i_int, i_bessel, c_elemental, c_inquiry, c_impure, c_special, x_first, x_part, &
+                        x_integer, x_short, x_long, x_special, x_real, x_double, x_complex, x_double_complex, x_logical, x_text
   implicit none
   private
   public :: enter_gnu_procedures
@@ -25,6 +25,40 @@ contains
     call add('and', i_iand, c_elemental, x_first, 'i:il j:t')
     call add('or', i_ior, c_elemental, x_first, 'i:il j:t')
     call add('xor', i_ieor, c_elemental, x_first, 'i:il j:t')
+    call add('dasinh', other, c_elemental, x_first, 'x:r')
+    call add('dacosh', other, c_elemental, x_first, 'x:r')
+    call add('datanh', other, c_elemental, x_first, 'x:r')
+    call add('derf', other, c_elemental, x_first, 'x:r')
+    call add('derfc', other, c_elemental, x_first, 'x:r')
+    call add('dgamma', other, c_elemental, x_first, 'x:r')
+    call add('algama', other, c_elemental, x_first, 'x:r')
+    call add('dlgama', other, c_elemental, x_first, 'x:r')
+    call add('besj0', other, c_elemental, x_first, 'x:r')
+    call add('dbesj0', other, c_elemental, x_first, 'x:r')
+    call add('besj1', other, c_elemental, x_first, 'x:r')
+    call add('dbesj1', other, c_elemental, x_first, 'x:r')
+    call add('besy0', other, c_elemental, x_first, 'x:r')
+    call add('dbesy0', other, c_elemental, x_first, 'x:r')
+    call add('besy1', other, c_elemental, x_first, 'x:r')
+    call add('dbesy1', other, c_elemental, x_first, 'x:r')
+    call add('besjn', i_bessel, c_special, x_special, 'n:i x:r')
+    call add('dbesjn', i_bessel, c_special, x_special, 'n:i x:r')
+    call add('besyn', i_bessel, c_special, x_special, 'n:i x:r')
+    call add('dbesyn', i_bessel, c_special, x_special, 'n:i x:r')
+    call add('cdabs', other, c_elemental, x_part, 'a:c')
+    call add('zabs', other, c_elemental, x_part, 'a:c')
+    call add('cdcos', other, c_elemental, x_first, 'x:c')
+    call add('zcos', other, c_elemental, x_first, 'x:c')
+    call add('cdexp', other, c_elemental, x_first, 'x:c')
+    call add('zexp', other, c_elemental, x_first, 'x:c')
+    call add('cdlog', other, c_elemental, x_first, 'x:c')
+    call add('zlog', other, c_elemental, x_first, 'x:c')
+    call add('cdsin', other, c_elemental, x_first, 'x:c')
+    call add('zsin', other, c_elemental, x_first, 'x:c')
+    call add('cdsqrt', other, c_elemental, x_first, 'x:c')
+    call add('zsqrt', other, c_elemental, x_first, 'x:c')
+    call add('int2', i_int, c_elemental, x_short, 'a:irc')
+    call add('int8', i_int, c_elemental, x_long, 'a:irc')
     call add('lshift', i_shiftl, c_elemental, x_first, 'i:i shift:i')
     call add('rshift', i_shifta, c_elemental, x_first, 'i:i shift:i')
     call add('sizeof', i_c_sizeof, c_inquiry, x_long, 'x:.')

@@ -19,7 +19,7 @@ module intrinsics
             i_dim, &
             i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function, &
             i_minexponent, i_maxexponent, i_radix, i_lcobound, i_ucobound, i_coshape, i_this_image, i_no_images, i_image_index
-  public :: add, add_statement, other, x_double_complex, x_long
+  public :: add, add_statement, other, x_double_complex, x_long, x_short
   public :: x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, x_double, x_complex, x_part, x_absolute, &
             x_special, x_derived, x_round, x_text, x_real_first
   public :: c_elemental, c_inquiry, c_reduction, c_special, c_subroutine, c_impure
@@ -58,6 +58,7 @@ module intrinsics
 
   integer, parameter :: x_double_complex = 17
   integer, parameter :: x_long = 18                  ! integer(int64)
+  integer, parameter :: x_short = 19                 ! integer(int16)
 
   integer, parameter :: c_elemental = 1              ! works on each element
   integer, parameter :: c_inquiry = 2                ! one value about an argument

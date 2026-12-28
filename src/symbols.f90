@@ -133,6 +133,7 @@ module symbols
     integer :: usual_type(26)                        ! of names that are not declared, by the first letter. 0: none
     logical :: has_unknown                           ! uses all names of a module whose source is not there
     logical :: needs_external                        ! procedures have to be declared
+    logical :: saves_all                             ! save without names
   end type scope_record
   type(scope_record), allocatable :: scope(:)
   integer :: scopes, current_scope
@@ -276,6 +277,7 @@ contains
     end do
     scope(s)%needs_external = .false.
     scope(s)%has_unknown = .false.
+    scope(s)%saves_all = .false.
   end subroutine set_usual_types
 
   function usual_type(place, name) result(type)      ! of a name without a declaration, 0: none
@@ -489,7 +491,7 @@ contains
     integer, intent(in) :: name
     integer :: s, e
     s = 0
-    if (name > size(seen)) return
+    if (name == 0 .or. name > size(seen)) return
     e = seen(name)
     do while (e > 0)
       s = entry(e)%symbol
@@ -563,7 +565,7 @@ contains
     integer :: e
     e = 0
     if (place == current_scope) then
-      if (name > size(seen)) return
+      if (name == 0 .or. name > size(seen)) return
       if (seen(name) > 0) e = seen(name)
       if (e == 0) return
       if (entry(e)%scope /= place) e = 0

@@ -347,8 +347,8 @@ contains
         print '(a)', '! Made by rules/app/write_syntax_rules.f90 from the dialect gnu of the standard. Do not change it.'
         print '(a)', 'module gnu_procedures'
         print '(a)', '  use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_shiftl, &'
-        print '(a)', '                        i_shifta, c_elemental, c_inquiry, c_impure, x_first, x_part, &'
-        print '(a)', '                        x_integer, x_long, x_real, x_double, x_complex, x_double_complex, x_logical, x_text'
+        print '(a)', '                        i_shifta, i_int, i_bessel, c_elemental, c_inquiry, c_impure, c_special, x_first, x_part, &'
+        print '(a)', '                        x_integer, x_short, x_long, x_special, x_real, x_double, x_complex, x_double_complex, x_logical, x_text'
         print '(a)', '  implicit none'
         print '(a)', '  private'
         print '(a)', '  public :: enter_gnu_procedures'
@@ -382,6 +382,12 @@ contains
                 number = 'i_shiftl'
             case ('rshift')
                 number = 'i_shifta'
+            case ('int2', 'int8')
+                number = 'i_int'
+            case ('besjn', 'besyn', 'dbesjn', 'dbesyn')
+                number = 'i_bessel'
+                class = 'c_special'
+                result = 'special'
             case default
                 number = 'other'
             end select
@@ -392,7 +398,7 @@ contains
         print '(a)', 'end module gnu_procedures'
     end subroutine write_gnu_procedures
 
-    !> The parser does not check the kind of a complex argument: z:z becomes z:c
+    !> The parser does not check kinds: z:z becomes z:c, x:d x:r
     pure function with_plain_complex(text) result(r)
         character(len=*), intent(in) :: text
         character(len=len(text)) :: r
@@ -400,6 +406,7 @@ contains
         r = text
         do i = 2, len(text)
             if (text(i - 1:i) == ':z') r(i:i) = 'c'
+            if (text(i - 1:i) == ':d') r(i:i) = 'r'
         end do
     end function with_plain_complex
 
