@@ -4,7 +4,8 @@ module front_end
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
                             read_part, k_end
-  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, is_linked, add_detail, detail, &
+  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
+                      is_linked, add_detail, detail, &
     default_integer, default_real, default_double
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
@@ -209,6 +210,7 @@ contains
       is_extended = .true.
     end if
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
+    if (line_has(first, 'formats(old)')) has_old_formats = .true.
     if (line_has(first, 'links(c)')) is_linked = .true.
     if (line_has(first, 'integers(8)')) default_integer = 8
     if (line_has(first, 'reals(8)')) default_real = 8

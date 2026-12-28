@@ -202,3 +202,351 @@ program main
   print '(a)', 'done'
   stop 0
 end program main
+--- program: errors of files
+program er1
+  implicit none
+  integer :: ios, i, k, u
+  character(len=100) :: msg
+  character(len=20) :: s, adv = 'x'
+  character(len=60) :: b
+  real :: x
+  open (20, file='er1.txt', status='replace')
+  backspace (99, iostat=ios, iomsg=msg); call show('backspace 99')
+  rewind (98, iostat=ios, iomsg=msg); call show('rewind 98')
+  flush (97, iostat=ios, iomsg=msg); call show('flush 97')
+  close (96, iostat=ios, iomsg=msg); call show('close 96')
+  open (30, file='er2.txt', status=adv, iostat=ios, iomsg=msg); call show('status')
+  open (30, file='er2.txt', access=adv, iostat=ios, iomsg=msg); call show('access')
+  open (30, file='er2.txt', form=adv, iostat=ios, iomsg=msg); call show('form')
+  open (30, file='er2.txt', action=adv, iostat=ios, iomsg=msg); call show('action')
+  open (30, file='er2.txt', position=adv, iostat=ios, iomsg=msg); call show('position')
+  open (30, file='er2.txt', blank=adv, iostat=ios, iomsg=msg); call show('blank')
+  open (30, file='er2.txt', delim=adv, iostat=ios, iomsg=msg); call show('delim')
+  open (30, file='er2.txt', pad=adv, iostat=ios, iomsg=msg); call show('pad')
+  open (30, file='er2.txt', decimal=adv, iostat=ios, iomsg=msg); call show('decimal')
+  open (30, file='er2.txt', sign=adv, iostat=ios, iomsg=msg); call show('sign')
+  open (30, file='er2.txt', round=adv, iostat=ios, iomsg=msg); call show('round')
+  open (30, file='er2.txt', encoding=adv, iostat=ios, iomsg=msg); call show('encoding')
+  open (30, file='er2.txt', asynchronous=adv, iostat=ios, iomsg=msg); call show('asynchronous')
+  open (30, file='er2.txt', access='direct', iostat=ios, iomsg=msg); call show('no recl')
+  open (30, file='er2.txt', access='direct', recl=0, iostat=ios, iomsg=msg); call show('recl 0')
+  open (30, file='nowhere/er2.txt', iostat=ios, iomsg=msg); call show('no folder')
+  open (30, file='er9.txt', status='old', iostat=ios, iomsg=msg); call show('old')
+  open (30, file='er1.txt', status='new', iostat=ios, iomsg=msg); call show('new')
+  open (30, file='er1.txt', iostat=ios, iomsg=msg); call show('twice')
+  close (30)
+  open (30, status='scratch', file='x.txt', iostat=ios, iomsg=msg); call show('scratch with name')
+  close (30)
+  open (30, status='scratch', position='append', access='direct', recl=4, iostat=ios, iomsg=msg); call show('direct position')
+  close (30)
+  open (30, status='scratch', form='unformatted', blank='zero', iostat=ios, iomsg=msg); call show('unformatted blank')
+  close (30)
+  open (30, file='er2.txt', status='replace', access='direct', recl=4)
+  rewind (30, iostat=ios, iomsg=msg); call show('rewind direct')
+  backspace (30, iostat=ios, iomsg=msg); call show('backspace direct')
+  endfile (30, iostat=ios, iomsg=msg); call show('endfile direct')
+  write (30, iostat=ios, iomsg=msg) 1; call show('direct without rec')
+  write (30, rec=0, iostat=ios, iomsg=msg) 1; call show('direct rec=0')
+  write (30, rec=1, iostat=ios, iomsg=msg) 1, 2; call show('direct long record')
+  read (30, rec=7, iostat=ios, iomsg=msg) k; call show('direct no record')
+  read (30, '(i1)', rec=1, iostat=ios, iomsg=msg) k; call show('direct format')
+  close (30, status='delete')
+  close (20, status=adv, iostat=ios, iomsg=msg); call show('close status')
+  write (20, '(a)', rec=1, iostat=ios, iomsg=msg) 'a'; call show('sequential rec')
+  write (20, '(a)', pos=1, iostat=ios, iomsg=msg) 'a'; call show('sequential pos')
+  write (20, iostat=ios, iomsg=msg) 'a'; call show('unformatted write')
+  write (20, '(a)', advance=adv, iostat=ios, iomsg=msg) 'a'; call show('advance')
+  write (20, '(a)') 'abc'
+  rewind 20
+  read (20, '(a)', iostat=ios, iomsg=msg) s; call show('read')
+  read (20, '(a)', iostat=ios, iomsg=msg) s; call show('read end')
+  read (20, '(a)', iostat=ios, iomsg=msg) s; call show('read behind end')
+  write (20, '(a)', iostat=ios, iomsg=msg) s; call show('write behind end')
+  rewind 20
+  read (20, '(i3)', iostat=ios, iomsg=msg) k; call show('bad integer')
+  rewind 20
+  read (20, '(f3.0)', iostat=ios, iomsg=msg) x; call show('bad real')
+  rewind 20
+  read (20, '(a5)', advance='no', iostat=ios, iomsg=msg) s; call show('end of record')
+  close (20, status='delete')
+  open (20, file='er1.txt', status='replace', action='write')
+  read (20, '(a)', iostat=ios, iomsg=msg) s; call show('only write')
+  write (20, '(a)') 'abc'
+  close (20)
+  open (20, file='er1.txt', action='read')
+  write (20, '(a)', iostat=ios, iomsg=msg) s; call show('only read')
+  close (20, status='delete')
+  do i = 2, 12
+    s = 'abc'
+    select case (i)
+    case (1); s = '(i2.2-)'; write (b, s, iostat=ios, iomsg=msg) 1
+    case (2); s = '(i2 i2)'; write (b, s, iostat=ios, iomsg=msg) 1, 2
+    case (3); s = ''; write (b, s, iostat=ios, iomsg=msg) 1
+    case (4); s = 'i2'; write (b, s, iostat=ios, iomsg=msg) 1
+    case (5); s = '(i2'; write (b, s, iostat=ios, iomsg=msg) 1
+    case (6); s = '(q2)'; write (b, s, iostat=ios, iomsg=msg) 1
+    case (7); s = '(f5)'; write (b, s, iostat=ios, iomsg=msg) 1.0
+    case (8); s = '(a)'; write (b, s, iostat=ios, iomsg=msg) 1
+    case (9); s = '(i5)'; write (b, s, iostat=ios, iomsg=msg) 1.0
+    case (10); s = '(l5)'; write (b, s, iostat=ios, iomsg=msg) 1.0
+    case (11); s = '(5x)'; write (b, s, iostat=ios, iomsg=msg) 1.0
+    case (12); s = '(2(i2)'; write (b, s, iostat=ios, iomsg=msg) 1
+    end select
+    write (*, '(a,i0)', advance='no') 'format ', i
+    call show('')
+  end do
+contains
+  subroutine show(what)
+    character(len=*), intent(in) :: what
+    print '(a,1x,i0,1x,a)', what, ios, msg(1:index(trim(msg)//new_line('a'), new_line('a')) - 1)
+    msg = ''
+    ios = 0
+  end subroutine show
+end program er1
+--- program: errors of values and records
+program er2
+  implicit none
+  integer :: ios, i, k, u
+  integer(1) :: k1
+  character(len=100) :: msg
+  character(len=20) :: s, t, r, sg, fo
+  real :: x
+  logical :: l, op
+  complex :: z
+  open (20, file='er1.txt', status='replace')
+  open (30, file='er1.txt', iostat=ios, iomsg=msg); call show('twice')
+  close (30)
+  open (30, file='./er1.txt', iostat=ios, iomsg=msg); call show('twice other name')
+  close (30)
+  s = '1'
+  read (s, '(f5.1)', iostat=ios, iomsg=msg) k; call show('f for integer')
+  fo = '(i5)'
+  read (s, fo, iostat=ios, iomsg=msg) x; call show('i for real')
+  read (s, fo, iostat=ios, iomsg=msg) l; call show('i for logical')
+  write (t, fo, iostat=ios, iomsg=msg) 'a'; call show('i for text')
+  fo = '(l5)'
+  write (t, fo, iostat=ios, iomsg=msg) 'a'; call show('l for text')
+  write (t, fo, iostat=ios, iomsg=msg) 1; call show('l for integer')
+  read (s, fo, iostat=ios, iomsg=msg) x; call show('l for real')
+  fo = '(f5.1)'
+  write (t, fo, iostat=ios, iomsg=msg) 1; call show('f for integer')
+  write (t, fo, iostat=ios, iomsg=msg) 1.0, 'a'; call show('f for text')
+  fo = '(a5)'
+  write (t, fo, iostat=ios, iomsg=msg) 1; call show('a for integer')
+  s = 'xx'
+  read (s, '(l2)', iostat=ios, iomsg=msg) l; call show('bad logical')
+  read (s, '(z2)', iostat=ios, iomsg=msg) k; call show('bad hex')
+  read (s, '(b2)', iostat=ios, iomsg=msg) k; call show('bad bits')
+  s = '99999999999'
+  read (s, '(i11)', iostat=ios, iomsg=msg) k; call show('large integer')
+  read (s, *, iostat=ios, iomsg=msg) k; call show('large integer list')
+  s = '300'
+  read (s, '(i3)', iostat=ios, iomsg=msg) k1; call show('large integer 1')
+  read (s, *, iostat=ios, iomsg=msg) k1; call show('large integer 1 list')
+  s = '1e999'
+  read (s, '(e6.1)', iostat=ios, iomsg=msg) x; call show('large real')
+  read (s, *, iostat=ios, iomsg=msg) x; call show('large real list')
+  write (t(1:3), '(a)', iostat=ios, iomsg=msg) 'abcde'; call show('long internal')
+  write (t(1:3), *, iostat=ios, iomsg=msg) 'abcde'; call show('long internal list')
+  write (t, '(a/a)', iostat=ios, iomsg=msg) 'abcde','b'; call show('two internal')
+  s = '1'
+  read (s, *, iostat=ios, iomsg=msg) i, k; call show('short internal')
+  open (31, file='er3.txt', status='replace', access='direct', form='formatted', recl=4)
+  write (31, '(a)', rec=1, iostat=ios, iomsg=msg) 'abcde'; call show('long direct')
+  write (31, '(a)', rec=1, iostat=ios, iomsg=msg) 'ab'; call show('direct')
+  inquire (31, nextrec=k); print *, k
+  read (31, '(a8)', rec=1, iostat=ios, iomsg=msg) s; call show('read long direct'); print *, s
+  inquire (31, nextrec=k); print *, k
+  read (31, '(a/a)', rec=1, iostat=ios, iomsg=msg) s, t; call show('read two direct')
+  read (31, '(a)', rec=3, iostat=ios, iomsg=msg) s; call show('read no direct')
+  close (31, status='delete')
+  open (31, file='er3.txt', status='replace', access='direct', form='unformatted', recl=4)
+  write (31, rec=1) 5
+  inquire (31, nextrec=k); print *, k
+  read (31, rec=1) i
+  inquire (31, nextrec=k); print *, k
+  read (31, rec=1, iostat=ios, iomsg=msg) i, k; call show('read long')
+  close (31, status='delete')
+  open (31, file='er3.txt', status='replace', form='unformatted')
+  write (31) 5
+  write (31) 6
+  rewind 31
+  read (31, iostat=ios, iomsg=msg) i, k; call show('read long sequential')
+  read (31, iostat=ios, iomsg=msg) i; call show('read'); print *, i
+  read (31, iostat=ios, iomsg=msg) i; call show('read end')
+  read (31, iostat=ios, iomsg=msg) i; call show('read behind end')
+  backspace (31, iostat=ios, iomsg=msg); call show('back')
+  read (31, iostat=ios, iomsg=msg) i; call show('read')
+  backspace (31, iostat=ios, iomsg=msg); call show('back')
+  read (31, iostat=ios, iomsg=msg) i; call show('read'); print *, i
+  close (31, status='delete')
+  open (31, file='er3.txt', status='replace', access='stream')
+  write (31) 5
+  inquire (31, pos=k); print *, k
+  read (31, pos=1, iostat=ios, iomsg=msg) i, k; call show('stream end')
+  read (31, pos=0, iostat=ios, iomsg=msg) i, k; call show('stream pos 0')
+  read (31, rec=1, iostat=ios, iomsg=msg) i, k; call show('stream rec')
+  read (31, '(a)', iostat=ios, iomsg=msg) s; call show('stream format')
+  close (31, status='delete')
+  open (31, file='er3.txt', status='replace', recl=20)
+  inquire (31, sign=sg, round=r, recl=k); print *, sg, r, k
+  write (31, '(a)', iostat=ios, iomsg=msg) 'abcdefghijklmnopqrstuvwxyz'; call show('recl')
+  write (31, '(a)', iostat=ios, iomsg=msg) 'abc'; call show('recl')
+  
+  close (31, status='delete')
+  do i = 1, 6
+    r = 'nearest'; sg='suppress'
+    if (i == 2) r = 'up'
+    if (i == 3) r = 'down'
+    if (i == 4) r = 'zero'
+    if (i == 5) r = 'compatible'
+    if (i == 6) r = 'processor_defined'
+    if (i == 2) sg = 'plus'
+    if (i == 3) sg = 'processor_defined'
+    open (31, status='scratch', round=r, sign=sg)
+    inquire (31, sign=sg, round=r); print *, i, r, sg
+    close (31)
+  end do
+  inquire (6, sign=sg, round=r, recl=k, pad=s, blank=t); print *, sg, r, k, s, t
+  inquire (5, sign=sg, round=r, recl=k, pad=s, blank=t); print *, sg, r, k, s, t
+  inquire (77, sign=sg, round=r, recl=k, pad=s, blank=t, opened=op); print *, sg, r, k, s, t, op
+  call execute_command_line('exit 3', exitstat=k, cmdstat=i, cmdmsg=msg); print *, k, i
+  call execute_command_line('nosuchcommand 2>/dev/null', exitstat=k, cmdstat=i, cmdmsg=msg); print *, k, i, trim(msg)
+contains
+  subroutine show(name)
+    character(len=*), intent(in) :: name
+    if (ios == 0) msg = ''
+    print '(a,1x,i0,1x,a)', name, ios, msg(1:index(trim(msg)//new_line('a'), new_line('a')) - 1)
+  end subroutine show
+end program er2
+--- program: formats with mistakes
+program er4
+  implicit none
+  character(len=24) :: f(60) = [character(len=24) :: '(1x i2)', '(i2 1x)', "(i2 'a')", "('a' i2)", '(i2 1x )', '(i2 i2)', &
+    '(i2(i2))', '(1p e10.2)', '(1p,i2 1x)', '(i2 :i2)', '(t5 i2)', '(tr2 i2)', '(sp i2)', '(bn i2)', '(3x3x,i2)', '(i2 $)', &
+    '((i2)i2)', '((i2)(i2))', '(i2,)', '(,i2)', '(i2,,i2)', '(i2.)', '(i)', '(x,i2)', '(0i2)', '(-2x,i2)', '(+2p,i2)', &
+    '(i2)i2', '(i2)) abc', '(3(i2)', '(1xi2)', '(i-2)', '(ru i2)', '(0x,i2)', '(p,i2)', '(1p2i2)', '(1pi2)', '(s9)', '(r9)', &
+    '(i2/,i2)', '(i2,/,i2)', '(/i2)', "('a','b',i2)", "('a", '(2h a,i2)', '(h,i2)', '(*(i2))', '(2*(i2))', '(*i2)', &
+    '(i2,*(i2),i2)', '(t,i2)', '(tl,i2)', '(t0,i2)', '(3,i2)', '(3/i2)', '(3:i2)', "(3'a',i2)", '($i2)', '($,i2)', '(3$,i2)']
+  character(len=24) :: g(26) = [character(len=24) :: '(f5)','(f5.1)','(f.1)','(f5.)','(d)','(d9.1e2)','(e9)','(e9.1e)','(e9.1e2)', &
+    '(es9.1e2)','(en12.1)','(es12.1)','(g)','(g9)','(g9.)','(g9.2e2)','(g0)','(g0.2)','(f5.1e2)','(2f5.1)','(+2f5.1)', &
+    '(-2p,f5.1)','(-2pf5.1)','(2pf5.1,i2)','(e0.2)','(1p,,e9.2)']
+  character(len=100) :: m
+  character(len=30) :: t(2)
+  integer :: i, ios
+  do i = 1, size(f)
+    t = ' '
+    write (t, f(i), iostat=ios, iomsg=m) 7, 8
+    if (ios == 0) m = ''
+    print '(a,i5,1x,3a)', f(i), ios, t(1), t(2), ''
+  end do
+  do i = 1, size(g)
+    t = ' '
+    write (t, g(i), iostat=ios, iomsg=m) 1.5
+    if (ios == 0) m = ''
+    print '(a,i5,1x,3a)', g(i), ios, t(1), t(2), ''
+  end do
+  do i = 1, 5
+    f(1:5) = [character(len=24) :: '(a)', '(a5)', '(a5.2)', '(a i2)', '(l,i2)']
+    t = ' '
+    write (t, f(i), iostat=ios, iomsg=m) 'xy'
+    if (ios == 0) m = ''
+    print '(a,i5,1x,3a)', f(i), ios, t(1), t(2), ''
+  end do
+end program
+--- program: namelist groups and scattered items
+program main
+  implicit none
+  type :: point
+    integer :: x = 1, y = 2
+    real :: weights(3) = 0
+  end type point
+  type(point) :: p, q(2)
+  integer :: a(6) = 0, i, k(3) = 0, ios
+  integer, target :: j
+  integer, pointer :: jp
+  character(len=3) :: c(4) = '---'
+  character(len=60) :: lines(4)
+  namelist /first/ a, p
+  namelist /second/ k, q
+  lines(1) = '&second k(2:3) = 5, 6 / &first a(5:) = 7, 8 ! a comment / '
+  lines(2) = ' p%x = 4, p%weights = 1.5, 2*2.5 /'
+  lines(3) = '&second q(2)%y = 9, q(1) = 3, 4, 3*0.5 /'
+  lines(4) = ' '
+  read (lines, nml=first, iostat=ios)
+  print *, ios, a, p
+  read (lines, nml=second, iostat=ios)
+  print *, ios, k
+  read (lines(3:), nml=second, iostat=ios)
+  print *, ios, q
+  a = 0
+  read (lines(1)(12:12), *, iostat=ios) a(1)
+  print *, ios > 0
+  lines(1) = '11 12 13'
+  read (lines(1), *) a([5, 1, 3])
+  print *, a
+  read (lines(1), '(3(i2,1x))') a([2, 4, 6])
+  print *, a
+  lines(1) = 'abcdef'
+  read (lines(1), '(2a3)') c([4, 2])
+  print '(4(a,1x))', c
+  jp => j
+  lines(3) = '1 2 3'
+  read (lines(3), *) (k(jp), jp = 1, 3)
+  print *, k, jp
+  write (*, *) (k(4 - jp), jp = 1, 3), jp
+  i = 0
+end program main
+--- program: numbers in input
+program main
+  implicit none
+  integer :: i, k, ios
+  real :: x, y
+  complex :: z
+  character(len=9) :: s
+  character(len=20) :: b, texts(12) = [character(len=20) :: 'inf', '-infinity', 'nan', 'nan(12)', '1.5.2', '1e', '+', '.', &
+    '1.5d2', '3+4', 'infin', '1e99999']
+  do i = 1, size(texts)
+    x = -7
+    read (texts(i), *, iostat=ios) x
+    if (ios > 0) x = -7
+    print *, texts(i), ios > 0, x
+    x = -7
+    read (texts(i), '(f20.3)', iostat=ios) x
+    if (ios > 0) x = -7
+    print *, texts(i), ios > 0, x
+  end do
+  open (20, status='scratch', pad='no')
+  write (20, '(a)') '123', '4,56', ''
+  rewind 20
+  read (20, '(i5)', iostat=ios) k
+  print *, ios
+  read (20, '(i2,i2)', iostat=ios) i, k
+  print *, ios, i, k
+  close (20)
+  open (20, status='scratch')
+  write (20, '(a)') '', '(1.5 , 2.5)', '(1 .5,2)'
+  rewind 20
+  read (20, *, iostat=ios) z
+  print *, ios, z
+  read (20, *, iostat=ios) z
+  print *, ios > 0
+  close (20)
+  open (20, status='scratch', access='stream', form='formatted')
+  write (20, '(a)', advance='no') '1 2 3'
+  rewind 20
+  read (20, '(i1,1x)', advance='no', iostat=ios) k
+  print *, ios, k
+  read (20, '(i1,1x)', advance='no', iostat=ios) k
+  print *, ios, k
+  read (20, '(a)', advance='no', iostat=ios, size=i) s
+  print *, is_iostat_eor(ios) .or. is_iostat_end(ios), i
+  close (20)
+  b = '1 2 3 4'
+  read (b, '(bz,i3,bn,i3)') i, k
+  print *, i, k
+  read (b, '(i1,t1,i1,tl9,i1,tr1,i1)') i, k, i, k
+  print *, i, k
+  read (b, '(dc,f3.1)') y
+  print *, y
+end program main
