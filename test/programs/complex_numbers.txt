@@ -575,3 +575,18 @@ program main
   c8 = (2.0d0, 0.0d0)
   stop 7
 end program main
+--- program: part of an optional complex number as an optional argument
+program optional_part
+  implicit none
+  call show((1.0, 2.0))
+contains
+  subroutine show(z)
+    complex, intent(in), optional :: z
+    print *, real_or_zero(z%re), real_or_zero(z%im), real_or_zero()
+  end subroutine show
+  real function real_or_zero(x)
+    real, intent(in), optional :: x
+    real_or_zero = 0
+    if (present(x)) real_or_zero = x
+  end function real_or_zero
+end program optional_part

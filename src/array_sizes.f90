@@ -5,7 +5,7 @@ module array_sizes
                   e_parentheses, e_part, e_intrinsic, e_named
   use symbols, only: symbol, types, b_unknown, s_constant, a_explicit, a_implied
   use rule_numbers, only: r_explicit_shape_spec, r_lower_bound
-  use intrinsics, only: intrinsic, c_elemental, i_shape, i_lbound, i_ubound, i_reshape, i_transpose
+  use intrinsics, only: intrinsic, c_elemental, i_shape, i_lbound, i_ubound, i_reshape, i_transpose, i_pack
   use constant_values, only: find_value, find_element, find_range, is_control
   implicit none
   private
@@ -65,6 +65,7 @@ contains
         end do
         return
       end if
+      if (rule == i_pack) call count_packed(n, count)
       if (intrinsic(node(n)%symbol)%class /= c_elemental) return
       do while (child > 0)
         if (node(child)%rank > 0) then
@@ -109,6 +110,53 @@ contains
       end do
     end select
   end subroutine count_elements
+
+  recursive subroutine count_packed(n, count)        ! pack(array, mask [, vector])
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: count
+    integer :: array, mask, vector, a, number
+    integer(int64) :: i, elements, value
+    logical :: is_known
+    array = 0
+    mask = 0
+    vector = 0
+    number = 0
+    a = part(n, 2)
+    do while (a > 0)
+      number = number + 1
+      if (node(a)%kind /= e_named) then
+        if (number == 1) array = a
+        if (number == 2) mask = a
+        if (number == 3) vector = a
+      else
+        return
+      end if
+      a = node(a)%next
+    end do
+    if (vector > 0) then
+      call count_elements(vector, count)
+      return
+    end if
+    if (mask == 0) return
+    if (node(mask)%rank == 0) then
+      call find_value(mask, value, is_known)
+      if (.not. is_known) return
+      if (value /= 0) call count_elements(array, count)
+      if (value == 0) count = 0
+      return
+    end if
+    call count_elements(mask, elements)
+    if (elements < 0) return
+    i = 0
+    a = 0
+    do while (i < elements)
+      call find_element(mask, i, value, is_known)
+      if (.not. is_known) return
+      if (value /= 0) a = a + 1
+      i = i + 1
+    end do
+    count = a
+  end subroutine count_packed
 
   recursive subroutine count_section(n, section, dim, count)     ! first:last:step or a vector in dimension dim of the part n
     integer, intent(in) :: n, section, dim

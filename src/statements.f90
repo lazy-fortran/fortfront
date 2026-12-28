@@ -738,6 +738,7 @@ contains
         call open_block()
         call enter_associate(name, selector, s)
         node(guard)%symbol = s
+        if (is_extended .and. node(guard)%kind == r_type_guard_stmt) symbol(s)%is_target = .true.          ! as gfortran
         symbol(s)%is_allocatable = has_attribute(selector, .false.) .and. node(guard)%kind == r_select_rank_case_stmt
         symbol(s)%is_pointer = has_attribute(selector, .true.) .and. node(guard)%kind == r_select_rank_case_stmt
         if (node(guard)%kind == r_type_guard_stmt) call set_guarded_type(guard, (node(selector)%type), s)

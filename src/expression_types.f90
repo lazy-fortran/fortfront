@@ -1742,6 +1742,10 @@ contains
     integer, intent(inout) :: type
     integer :: i, other
     if (type == 0) return
+    if (types(type)%base == b_character) then
+      call find_longest(slot, type)
+      return
+    end if
     if (types(type)%base /= b_integer .and. types(type)%base /= b_real) return
     do i = 2, size(slot)
       if (slot(i) == 0) cycle
@@ -1750,6 +1754,21 @@ contains
       if (types(other)%base == types(type)%base .and. types(other)%kind > types(type)%kind) type = other
     end do
   end subroutine widen_type
+
+  subroutine find_longest(slot, type)                ! a text gets the length of the longest argument
+    integer, intent(in) :: slot(:)
+    integer, intent(inout) :: type
+    integer :: i, length, other
+    length = types(type)%length
+    do i = 2, size(slot)
+      if (slot(i) == 0) cycle
+      if (node(slot(i))%type == 0) cycle
+      other = types(node(slot(i))%type)%length
+      if (length >= 0 .and. other >= 0) length = max(length, other)
+      if (length < 0 .or. other < 0) length = l_unknown
+    end do
+    if (length /= types(type)%length) call change_length(type, length)
+  end subroutine find_longest
 
   subroutine check_code(n)                           ! of a character of kind 1
     integer, intent(in) :: n
