@@ -3,15 +3,16 @@ module shared_names
   use fortran_tokens, only: spelling, token, symbol_code, k_name, k_dotted, k_symbol
   use names, only: enter_text
   use messages, only: reject
-  use tree, only: node
-  use rule_numbers, only: r_module_nature, r_rename, r_use_stmt, r_access_stmt
+  use tree, only: node, child_of_kind
+  use rule_numbers, only: r_module_nature, r_module_options, r_rename, r_use_stmt, r_access_stmt
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
                      is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
                      access_private, open_scope, s_unknown, sees_unknown, t_unknown, enter_module
   use references, only: procedure_named, operator_name, n_assignment
   implicit none
   private
-  public :: open_shared_names, use_module, set_access, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
+  public :: open_shared_names, use_module, use_instance, set_access, set_entry_access, generic_name, enter_procedure, &
+               enter_generic, word_of, &
             enter_unknown_module, is_library_module, is_library_part
 
   integer :: w_private, w_only, w_operator, w_assignment, w_read, w_formatted, w_intrinsic
@@ -73,15 +74,14 @@ contains
 
   subroutine use_module(n, first_use)                ! first_use: the first part of the specification, for all renames of the module
     integer, intent(in) :: n, first_use
-    integer :: child, module, first, name
+    integer :: child, nature, module, first, name
     logical :: is_intrinsic, is_own
-    child = node(n)%child
+    call find_module_name(n, child, nature)
     is_intrinsic = .false.
     is_own = .false.
-    if (node(child)%kind == r_module_nature) then
-      is_intrinsic = word_of(child) == w_intrinsic
+    if (nature > 0) then
+      is_intrinsic = word_of(nature) == w_intrinsic
       is_own = .not. is_intrinsic
-      child = node(child)%next
     end if
     call find_module(word_of(child), is_intrinsic, is_own, module)
     if (module == 0) then
@@ -92,12 +92,22 @@ contains
     first = node(child)%next
     if (token(node(child)%behind)%value == symbol_code(',', ' ') .and. token(node(child)%behind + 1)%value == w_only .and. &
         token(node(child)%behind + 2)%value == symbol_code(':', ' ')) then
-      call use_names(module, first)
+      call use_names(module, first, .false.)
     else
       call use_everything(module, name, first_use, node(n)%token)
-      call use_names(module, first)
+      call use_names(module, first, .false.)
     end if
   end subroutine use_module
+
+  subroutine find_module_name(n, name, nature)       ! of a use statement. nature: intrinsic or non_intrinsic, 0: none
+    integer, intent(in) :: n
+    integer, intent(out) :: name, nature
+    name = node(n)%child
+    nature = 0
+    if (node(name)%kind == r_module_nature) nature = name
+    if (node(name)%kind == r_module_options) nature = child_of_kind(name, r_module_nature)       ! Fortran 2028
+    if (node(name)%kind /= 0) name = node(name)%next
+  end subroutine find_module_name
 
   subroutine enter_unknown_module(name, t, s)        ! its source is not there. Nothing is said about what comes from it
     integer, intent(in) :: name, t
@@ -142,8 +152,9 @@ contains
     answer = name == n_library_omp_lib .or. name == n_library_openacc
   end function is_library_part
 
-  subroutine use_names(module, first)                ! a, b => c
+  subroutine use_names(module, first, takes_all)                ! a, b => c
     integer, intent(in) :: module, first
+    logical, intent(in) :: takes_all
     integer :: n, local, original, name, e, unknown
     n = first
     do while (n > 0)
@@ -156,7 +167,7 @@ contains
       call generic_name(original, name)
       e = find_in(module, name)
       if (e > 0) then
-        if (entry(e)%access == access_private) call reject(node(n)%token, 'private in this module')
+        if (entry(e)%access == access_private .and. .not. takes_all) call reject(node(n)%token, 'private in this module')
         call generic_name(local, name)
         call enter_used(name, (entry(e)%symbol), node(local)%token)
       else
@@ -185,16 +196,32 @@ contains
     end do
   end subroutine use_everything
 
+  subroutine use_instance(place, first, is_only, t)  ! of a template: its names come into the current scope as from a module
+    integer, intent(in) :: place, first, t
+    logical, intent(in) :: is_only
+    integer :: e, next
+    if (.not. is_only) then
+      e = scope(place)%first
+      do while (e /= 0)
+        next = entry(e)%next
+        if (entry(e)%access /= access_private) then
+          if (.not. is_renamed(entry(e)%name, first)) call enter_used((entry(e)%name), (entry(e)%symbol), t)
+        end if
+        e = next
+      end do
+    end if
+    call use_names(place, first, is_only)            ! only: also names that are private in the template
+  end subroutine use_instance
+
   function is_renamed_somewhere(name, module_name, first_use) result(answer)
     integer, intent(in) :: name, module_name, first_use
     logical :: answer
-    integer :: n, child
+    integer :: n, child, nature
     answer = .false.
     n = first_use
     do while (n > 0 .and. .not. answer)
       if (node(n)%kind /= r_use_stmt) return
-      child = node(n)%child
-      if (node(child)%kind == r_module_nature) child = node(child)%next
+      call find_module_name(n, child, nature)
       if (word_of(child) == module_name) answer = is_renamed(name, node(child)%next)
       n = node(n)%next
     end do

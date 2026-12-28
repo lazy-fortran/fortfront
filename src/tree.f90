@@ -3,10 +3,10 @@
 module tree
   implicit none
   private
-  public :: syntax_node, node, nodes, open_tree, new_node, set_end
+  public :: syntax_node, node, nodes, open_tree, new_node, set_end, child_of_kind
   public :: e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, e_named, e_constructor, e_typed, &
             e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses
-  public :: e_element, e_part, e_substring, e_call, e_intrinsic, e_structure, e_passed_value
+  public :: e_element, e_part, e_substring, e_call, e_intrinsic, e_structure, e_passed_value, e_instance
 
   ! Kinds beyond the rules
   integer, parameter :: e_name = 3001                ! also any other single token
@@ -33,6 +33,7 @@ module tree
   integer, parameter :: e_structure = 3023           ! a value of a derived type: its name, then the components
 
   integer, parameter :: e_passed_value = 3024        ! %val(a)
+  integer, parameter :: e_instance = 3025            ! name{...} of a template
 
   type :: syntax_node
     integer :: kind
@@ -78,6 +79,16 @@ contains
     node(n)%type = 0
     node(n)%rank = 0
   end subroutine new_node
+
+  function child_of_kind(n, kind) result(child)      ! 0: none
+    integer, intent(in) :: n, kind
+    integer :: child
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == kind) return
+      child = node(child)%next
+    end do
+  end function child_of_kind
 
   subroutine set_end(n, behind)
     integer, intent(in) :: n, behind

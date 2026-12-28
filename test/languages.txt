@@ -99,7 +99,7 @@ module m
   integer :: i
   typeof(i) :: j
 end module m
---- 2028: a template
+--- 2028 lfortran: a template
 module m
   template t(k)
     deferred type :: k
@@ -109,6 +109,46 @@ module m
     end subroutine s
   end template t
   instantiate t{integer}
+end module m
+--- 2028 lfortran: a requirement, a templated procedure and instantiations
+module m
+  requirement r {t, f}
+    deferred type :: t
+    deferred interface
+      function f(x) result(y)
+        type(t), intent(in) :: x
+        type(t) :: y
+      end function f
+    end interface
+  end requirement r
+  template u(t, f, n)
+    require :: r {t, f=f}
+    deferred integer, parameter :: n
+  end template u
+  instantiate u {integer, abs, 3}
+contains
+  recursive template subroutine s(t)(x)
+    deferred type, extensible :: t
+    type(t), intent(inout) :: x
+    instantiate :: v => s{real(8)}
+    call s{character(len=3)}(x)
+  end subroutine s
+end module m
+--- lfortran: templates with braces, declarations between statements
+module m
+  template u {t}
+    deferred type :: t
+  end template u
+contains
+  template function f{t}(x) result(y)
+    deferred type :: t
+    type(t), intent(in) :: x
+    type(t) :: y
+    y = x
+    integer :: i
+    i = 2
+    instantiate u {t}
+  end function f
 end module m
 --- lfortran: a script
 integer :: i

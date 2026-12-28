@@ -1,15 +1,16 @@
 ! Modules, programs and procedures. After find_meaning every name in the tree has its symbol, every expression its type, and node%symbol of
 ! a module, program or procedure is its symbol.
 module program_units
-  use fortran_tokens, only: spelling, token, tokens, k_name
-  use names, only: enter_text
+  use fortran_tokens, only: spelling, token, tokens, k_name, add_name
+  use names, only: enter_text, enter_name
   use messages, only: find_file, is_same_file, reject, is_extended, first_action, last_action
-  use tree, only: node
+  use tree, only: node, nodes, new_node, child_of_kind, e_name, e_instance
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
-                          r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix
+                          r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix, r_contains_stmt
   use symbols, only: forget_names, forget_procedure, last_entry
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
+               change_scope, enter_alias, is_procedure_kind, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
   use gnu_procedures, only: enter_gnu_procedures
   use intrinsics, only: enter_intrinsics
@@ -20,12 +21,16 @@ module program_units
   use transfers, only: open_transfers
   use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module, &
                           is_library_module, is_library_part
-  use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, copy_interface
-  use statements_meaning, only: open_statements, find_statements, find_late, child_of_kind, check_names
+  use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, &
+                          declare_contained, move_declarations, make_instance_of
+  use statements_meaning, only: open_statements, find_statements, find_late, check_names
+  use templates, only: open_templates, enter_templates, instance, instances, is_templated
   implicit none
   private
   public :: open_meaning, find_meaning
 
+  integer :: instances_found                         ! up to here, with their statements
+  integer :: link_of(5000)                           ! scope of the procedure whose variables an instance needs, 0: none
   integer :: w_main                                  ! name of a program without one
 
   integer :: file                                    ! place of the line that names the file of the current unit, 0: none
@@ -41,6 +46,7 @@ contains
     call open_shared_names()
     call open_labels()
     call open_transfers()
+    call open_templates()
     call open_declarations()
     call open_statements()
     call enter_text(spelling, 'main_program', w_main)
@@ -50,6 +56,7 @@ contains
     integer, intent(in) :: program
     integer :: n
     file = 0
+    instances_found = 0
     file_searched = 1
     file_has_program = .false.
     call open_symbols()
@@ -86,6 +93,7 @@ contains
       case default
         call reject(node(n)%token, 'not supported')
       end select
+      call find_instances(program)
       n = node(n)%next
     end do
     call check_symbols()                             ! the procedures outside a module
@@ -152,9 +160,10 @@ contains
     integer :: specification, procedures
     specification = child_of_kind(n, r_specification_part)
     procedures = child_of_kind(n, r_module_subprogram_part)
+    call enter_templates(procedures)
     call declare_all(specification)
     call complete_names()
-    call declare_procedures(procedures)
+    call declare_contained(procedures)
     call find_pending()
     call check_symbols()
     call set_access(specification)
@@ -222,11 +231,13 @@ contains
     if (stmt > 0) name = token(node(node(stmt)%child)%token)%value
     call enter(name, s_program, node(n)%token, node(n)%symbol)
     call open_scope(node(n)%symbol)
+    call move_declarations(n)
     specification = child_of_kind(n, r_specification_part)
     procedures = child_of_kind(n, r_internal_subprogram_part)
+    call enter_templates(procedures)
     call declare_all(specification)
     call complete_names()
-    call declare_procedures(procedures)
+    call declare_contained(procedures)
     call find_pending()
     call check_symbols()
     call find_late(specification)
@@ -253,59 +264,13 @@ contains
     call leave_scope()
   end subroutine find_block_data
 
-  subroutine declare_procedures(part)                ! behind contains, 0: none
-    integer, intent(in) :: part
-    integer :: n
-    if (part == 0) return
-    n = node(node(part)%child)%next
-    do while (n > 0)
-      if (node(n)%kind == r_separate_module_subprogram) then
-        call declare_separate_procedure(n)
-      else if (node(n)%kind == r_function_subprogram .or. node(n)%kind == r_subroutine_subprogram) then
-        call declare_procedure(n, .false.)
-        call declare_entries(n, node(n)%symbol)
-      else
-        call reject(node(n)%token, 'not supported')
-      end if
-      n = node(n)%next
-    end do
-  end subroutine declare_procedures
-
-  subroutine declare_separate_procedure(n)           ! module procedure s, whose arguments are in an interface
-    integer, intent(in) :: n
-    integer :: name, from, s, specification
-    name = node(node(node(n)%child)%child)%token
-    from = find(token(name)%value)
-    if (from > 0) then
-      if (symbol(from)%result > 0 .and. symbol(from)%arguments < 0) from = symbol(from)%result     ! of a generic name
-      if (.not. symbol(from)%is_module_procedure) from = 0
-    end if
-    if (from == 0) then
-      if (sees_unknown()) return
-      call reject(name, 'needs an interface with module')
-    end if
-    if (symbol(from)%scope == current_scope) then
-      s = from
-      symbol(s)%is_module_procedure = .false.
-    else
-      call enter_procedure(token(name)%value, (symbol(from)%kind), name, s)
-      call copy_interface(from, s)
-    end if
-    node(n)%symbol = s
-    specification = child_of_kind(n, r_specification_part)
-    call resume_scope(symbol(s)%inner)
-    call declare_all(specification)
-    call complete_names()
-    call leave_scope()
-  end subroutine declare_separate_procedure
-
   recursive subroutine find_bodies(part)
     integer, intent(in) :: part
     integer :: n
     if (part == 0) return
     n = node(node(part)%child)%next
     do while (n > 0)
-      call find_body(n)
+      if (.not. is_templated(node(n)%kind)) call find_body(n)
       n = node(n)%next
     end do
   end subroutine find_bodies
@@ -313,6 +278,7 @@ contains
   subroutine find_actions(n)
     integer, intent(in) :: n
     if (n == 0) return
+    call find_inline(n)
     first_action = node(n)%token
     last_action = tokens
     if (node(n)%next > 0) last_action = node(node(n)%next)%token - 1
@@ -327,7 +293,7 @@ contains
     call check_names(n, .false.)
     procedures = child_of_kind(n, r_internal_subprogram_part)
     call resume_scope(symbol(node(n)%symbol)%inner)
-    call declare_procedures(procedures)
+    call declare_contained(procedures)
     call find_pending()
     call check_symbols()
     call find_late(child_of_kind(n, r_specification_part))
@@ -338,5 +304,133 @@ contains
     call find_bodies(procedures)
     call leave_scope()
   end subroutine find_body
+
+  ! ------ Instances of templates
+
+  ! name{...} in statements: an instance, whose procedure gets a name of its own in the current scope
+  recursive subroutine find_inline(n)
+    integer, intent(in) :: n
+    character(len=1) :: digit(12)
+    integer :: child, name, place, number, k
+    child = node(n)%child
+    do while (child > 0)
+      call find_inline(child)
+      child = node(child)%next
+    end do
+    if (node(n)%kind /= e_instance) return
+    call make_instance_of(node(n)%token, place, name)
+    number = place
+    do k = size(digit), 2, -1
+      digit(k) = achar(ichar('0') + mod(number, 10))
+      number = number/10
+    end do
+    digit(1) = '{'
+    number = name
+    call enter_name(spelling, digit, name)
+    k = find_in(place, number)
+    if (find_in(current_scope, name) == 0) call enter_alias(name, (entry(k)%symbol), node(n)%token)
+    call add_name(name, (node(n)%token), node(n)%token)
+    node(n)%kind = e_name
+  end subroutine find_inline
+
+  ! The statements in all instances that came with a unit. They can bring more. Then their procedures stand where the template stands
+  subroutine find_instances(program)
+    integer, intent(in) :: program
+    integer :: place, tree, specification, first, i
+    place = current_scope
+    first = instances_found + 1
+    do while (instances_found < instances)
+      instances_found = instances_found + 1
+      tree = instance(instances_found)%tree
+      call change_scope(instance(instances_found)%scope)
+      call find_pending()
+      call check_symbols()
+      if (is_templated_procedure(tree)) then
+        call find_body(tree)
+      else
+        specification = child_of_kind(tree, r_specification_part)
+        call find_late(specification)
+        call find_bodies(child_of_kind(tree, r_module_subprogram_part))
+      end if
+      link_of(instances_found) = 0
+      call find_link(instances_found)
+      if (link_of(instances_found) == 0) call add_to_host(instances_found, program)
+    end do
+    call change_scope(place)
+    do i = first, instances_found
+      if (link_of(i) == 0) cycle
+      scope(instance(i)%scope)%owner = scope(link_of(i))%owner
+      scope(instance(i)%scope)%outer = link_of(i)
+      call add_to_host(i, program)
+    end do
+  end subroutine find_instances
+
+  ! With an internal procedure as an argument the instance belongs to the procedure around it, whose variables it needs. All names in
+  ! the instance are found, so its scope can be put there
+  subroutine find_link(i)
+    integer, intent(in) :: i
+    integer :: e, s, owner
+    e = scope(current_scope)%first
+    do while (e > 0)
+      s = entry(e)%symbol
+      if (is_procedure_kind(s) .and. symbol(s)%scope /= current_scope .and. .not. symbol(s)%is_external) then
+        owner = scope(symbol(s)%scope)%owner
+        if (owner > 0) then
+          if (is_procedure_kind(owner)) link_of(i) = symbol(owner)%inner
+        end if
+      end if
+      e = entry(e)%next
+    end do
+  end subroutine find_link
+
+  function is_templated_procedure(tree) result(answer)
+    integer, intent(in) :: tree
+    logical :: answer
+    answer = node(tree)%kind == r_function_subprogram .or. node(tree)%kind == r_subroutine_subprogram
+  end function is_templated_procedure
+
+  subroutine add_to_host(i, program)                 ! the procedures of an instance
+    integer, intent(in) :: i, program
+    integer :: tree, owner, host, part, kind, n, next
+    tree = instance(i)%tree
+    owner = scope(instance(i)%scope)%owner
+    host = program
+    do n = 1, nodes
+      select case (node(n)%kind)
+      case (r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_separate_module_subprogram)
+        if (node(n)%symbol == owner) host = n
+      end select
+    end do
+    kind = r_internal_subprogram_part
+    if (node(host)%kind == r_module .or. node(host)%kind == r_submodule) kind = r_module_subprogram_part
+    part = child_of_kind(host, kind)
+    if (part == 0) then
+      call new_node(kind, (node(host)%token), part)
+      call new_node(r_contains_stmt, (node(host)%token), n)
+      node(part)%child = n
+      node(part)%last = n
+      n = node(host)%child                           ! in front of the last statement
+      do while (node(node(n)%next)%next > 0)
+        n = node(n)%next
+      end do
+      node(part)%next = node(n)%next
+      node(n)%next = part
+    end if
+    n = tree
+    if (.not. is_templated_procedure(tree)) then
+      n = child_of_kind(tree, r_module_subprogram_part)
+      if (n == 0) return
+      n = node(node(n)%child)%next
+    end if
+    do while (n > 0)
+      next = node(n)%next
+      node(n)%next = 0
+      if (.not. is_templated(node(n)%kind)) then
+        node(node(part)%last)%next = n
+        node(part)%last = n
+      end if
+      n = next
+    end do
+  end subroutine add_to_host
 
 end module program_units
