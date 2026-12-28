@@ -1,7 +1,7 @@
 ! Constants: digits and characters in the source, values of integer and logical expressions, and what counts as constant (10.1.12).
 module constant_values
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_symbol
+  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_symbol, k_text, k_boz, k_hollerith
   use names, only: enter_text
   use messages, only: reject
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
@@ -56,6 +56,19 @@ contains
     integer :: first, last, i
     first = token(t)%place
     last = first + token(t)%length - 1
+    if (token(t)%kind == k_hollerith) then           ! 5hhello
+      if (at == 0) then
+        at = first
+        do while (source_text%c(at) >= '0' .and. source_text%c(at) <= '9')
+          at = at + 1
+        end do
+      end if
+      at = at + 1
+      byte = 0
+      if (at <= last) byte = ichar(source_text%c(at))
+      if (at > last) at = 0
+      return
+    end if
     if (at == 0) at = first
     at = at + 1
     byte = 0
@@ -119,8 +132,19 @@ contains
     select case (node(n)%kind)
     case (e_literal)
       is_known = .true.
-      if (base == b_integer) call get_integer(n, value, is_known)
-      if (base == b_logical .and. token(node(n)%token)%value == w_true) value = 1
+      if (token(node(n)%token)%kind == k_text .or. token(node(n)%token)%kind == k_hollerith .or. &
+          token(node(n)%token)%kind == k_boz) then
+        call get_bits(node(n)%token, value)
+        if (base == b_logical) then
+          if (value /= 0) value = 1
+        else if (types(node(n)%type)%kind < 8) then
+          call cut_to_bytes(types(node(n)%type)%kind, value)
+        end if
+      else if (base == b_integer) then
+        call get_integer(n, value, is_known)
+      else if (token(node(n)%token)%value == w_true) then
+        value = 1
+      end if
     case (e_name)
       is_known = is_constant(n) .and. symbol(node(n)%symbol)%is_known
       if (is_known) value = symbol(node(n)%symbol)%value
@@ -139,6 +163,15 @@ contains
       if (is_known) call shorten(n, value, is_known)
     end select
   end subroutine find_value
+
+  subroutine cut_to_bytes(bytes, value)              ! the low bytes as a number
+    integer, intent(in) :: bytes
+    integer(int64), intent(inout) :: value
+    integer(int64) :: half
+    half = ishft(1_int64, 8*bytes - 1)
+    value = iand(value, 2*half - 1)
+    if (value >= half) value = value - 2*half
+  end subroutine cut_to_bytes
 
   subroutine shorten(n, value, is_known)             ! int(z'ff', int8) = -1
     integer, intent(in) :: n
@@ -175,6 +208,10 @@ contains
     integer(int64), intent(out) :: high, value
     integer :: i, first, last, digit, bits
     character(len=1) :: letter
+    if (token(t)%kind /= k_boz) then
+      call get_text_bits(t, high, value)
+      return
+    end if
     first = token(t)%place
     last = first + token(t)%length - 1
     letter = achar(token(t)%value)
@@ -194,6 +231,22 @@ contains
       end if
     end do
   end subroutine get_long_bits
+
+  subroutine get_text_bits(t, high, value)           ! 4habcd as a number: the first 16 characters, with spaces behind them
+    integer, intent(in) :: t
+    integer(int64), intent(out) :: high, value
+    integer :: i, at, byte
+    value = 0
+    high = 0
+    at = 0
+    byte = 32
+    do i = 0, 15
+      if (i == 0 .or. at > 0) call get_character(t, at, byte)
+      if (at == 0) byte = 32
+      if (i < 8) value = ior(value, ishft(int(byte, int64), 8*i))
+      if (i >= 8) high = ior(high, ishft(int(byte, int64), 8*i - 64))
+    end do
+  end subroutine get_text_bits
 
   recursive subroutine find_result(n, value, is_known)           ! of an operator
     integer, intent(in) :: n

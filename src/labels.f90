@@ -1,16 +1,22 @@
 ! The labels of a procedure: each is given once, and those that are used exist.
 module labels
-  use fortran_tokens, only: statement, statement_of, token, gaps
+  use fortran_tokens, only: statement, statement_of, token, gaps, k_format
   use messages, only: reject
-  use tree, only: node
+  use tree, only: node, new_node
+  use rule_numbers, only: r_format
   implicit none
   private
-  public :: open_labels, use_label, check_labels
+  public :: open_labels, use_label, assign_label, wait_for_labels, check_labels
 
   integer, allocatable :: used(:), larger(:)         ! tokens
   integer :: uses
   integer :: unit_with(99999)                      ! the last procedure with a label
   integer :: units
+
+  ! assign 10 to i, and the statements that go to i or have it as their format
+  integer, parameter :: assigned_limit = 1000
+  integer :: assigned(assigned_limit), assignments = 0     ! tokens
+  integer :: waiting(assigned_limit), waits = 0            ! nodes, which get all of these labels as children
 
 contains
 
@@ -38,6 +44,46 @@ contains
     used(uses) = t
   end subroutine use_label
 
+  subroutine assign_label(t)
+    integer, intent(in) :: t
+    integer :: i
+    do i = 1, assignments
+      if (token(assigned(i))%value == token(t)%value) return
+    end do
+    if (assignments == assigned_limit) call reject(t, 'too many labels are assigned')
+    assignments = assignments + 1
+    assigned(assignments) = t
+  end subroutine assign_label
+
+  subroutine wait_for_labels(n)
+    integer, intent(in) :: n
+    if (waits == assigned_limit) call reject(node(n)%token, 'too many statements with assigned labels')
+    waits = waits + 1
+    waiting(waits) = n
+  end subroutine wait_for_labels
+
+  subroutine give_labels(first, last)                ! statements. A format gets those of formats, go to the others
+    integer, intent(in) :: first, last
+    integer :: i, k, s, n, child, before
+    logical :: is_format
+    do i = 1, waits
+      n = node(waiting(i))%child
+      before = n
+      do k = 1, assignments
+        is_format = .false.
+        do s = first, last
+          if (statement(s)%label == token(assigned(k))%value) is_format = token(statement(s)%first + 1)%kind == k_format
+        end do
+        if (is_format .neqv. node(waiting(i))%kind == r_format) cycle
+        call new_node(0, assigned(k), child)
+        node(before)%next = child
+        before = child
+      end do
+    end do
+    assignments = 0
+    waits = 0
+  end subroutine give_labels
+
   subroutine check_labels(n, procedures)             ! of the unit n without the procedures in it
     integer, intent(in) :: n, procedures
     integer :: i, first, last, label
@@ -45,6 +91,7 @@ contains
     first = statement_of(node(n)%token)
     last = statement_of(node(node(n)%last)%token)
     if (procedures > 0) last = statement_of(node(procedures)%token)
+    call give_labels(first, last)
     do i = first, last
       label = statement(i)%label
       if (label > 0 .and. label <= 99999) then

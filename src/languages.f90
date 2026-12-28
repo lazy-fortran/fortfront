@@ -29,7 +29,7 @@ module languages
   integer, parameter :: with_defined_operator = 4351
   integer, parameter :: with_dotted_relation = 5119
   integer, parameter :: with_equivalence = 4607
-  integer, parameter :: with_hollerith = 1536
+  integer, parameter :: with_hollerith = 5632
   integer, parameter :: with_image = 4239
   integer, parameter :: with_join = 4607
   integer, parameter :: with_keyword = 4351
@@ -37,6 +37,7 @@ module languages
   integer, parameter :: with_logic = 5119
   integer, parameter :: with_member = 4351
   integer, parameter :: with_old_bracket = 4351
+  integer, parameter :: with_passing = 4096
   integer, parameter :: with_power = 8191
   integer, parameter :: with_quote = 4351
   integer, parameter :: with_real = 8191

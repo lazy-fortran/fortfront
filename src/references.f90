@@ -176,6 +176,7 @@ contains
     logical :: answer
     integer :: s
     answer = .false.
+    if (node(n)%kind == e_call .and. node(n)%type > 0) answer = types(node(n)%type)%base == b_procedure       ! as result
     if (node(n)%kind /= e_name .and. node(n)%kind /= e_member) return
     s = node(n)%symbol
     if (s == 0) return

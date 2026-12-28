@@ -25,7 +25,7 @@ contains
     do while (e > 0)
       s = entry(e)%symbol
       if (.not. entry(e)%is_used .and. symbol(s)%scope == current_scope) then
-        if (scope(current_scope)%saves_all .and. s /= result) call save_variable(s)
+        if (scope(current_scope)%saves_all .and. s /= result .and. .not. symbol(s)%is_automatic) call save_variable(s)
         select case (symbol(s)%kind)
         case (s_variable, s_constant)
           call check_variable(s, s == result)

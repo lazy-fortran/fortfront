@@ -4,12 +4,14 @@ module expressions
   use languages, only: all_languages, with_alternate, with_array_section, with_boz, with_bracket, &
                        with_choice, with_complex, with_defined_operator, with_dotted_relation, with_equivalence, &
                        with_hollerith, with_image, with_join, with_keyword, with_kind, with_logic, with_member, &
-                       with_old_bracket, with_power, with_quote, with_real, with_relation, with_substring, with_text
+                       with_old_bracket, with_passing, with_power, with_quote, with_real, with_relation, with_substring, with_text
   use fortran_tokens, only: source_text, token, spelling, symbol_code, k_name, k_integer, k_real, k_text, k_boz, k_symbol, &
                             k_dotted, k_hollerith
   use names, only: enter_text
   use tree, only: syntax_node, node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, &
-                  e_empty, e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses
+                  e_empty, e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
+                      e_parentheses, &
+                  e_passed_value
   implicit none
   private
   public :: open_expressions, read_expression, read_primary, is_symbol, operator_at, w_not, w_true
@@ -27,6 +29,7 @@ module expressions
     with_dotted_relation, with_logic, with_logic, with_equivalence, with_equivalence, with_defined_operator]
   integer :: chosen                                  ! language
 
+  integer :: w_val, w_ref, w_loc
   integer :: w_not, w_and, w_or, w_eqv, w_neqv, w_eq, w_ne, w_lt, w_le, w_gt, w_ge, w_true, w_false
 
 contains
@@ -34,6 +37,9 @@ contains
   subroutine open_expressions(language)
     integer, intent(in) :: language
     chosen = language
+    call enter_text(spelling, 'val', w_val)
+    call enter_text(spelling, 'ref', w_ref)
+    call enter_text(spelling, 'loc', w_loc)
     call enter_text(spelling, 'not', w_not)
     call enter_text(spelling, 'and', w_and)
     call enter_text(spelling, 'or', w_or)
@@ -216,9 +222,31 @@ contains
       else if (is_symbol(at, '{', ' ')) then
         call read_constructor(at, behind)
         if (behind > 0) call read_parts(n, behind)
+      else if (is_symbol(at, '%', ' ') .and. has(with_passing)) then
+        call read_passing(at, behind)
       end if
     end select
   end subroutine read_primary
+
+  recursive subroutine read_passing(at, behind)      ! %val(a), %ref(a), %loc(a)
+    integer, intent(in) :: at
+    integer, intent(out) :: behind
+    integer :: n, child
+    behind = 0
+    if (token(at + 1)%kind /= k_name) return
+    if (token(at + 1)%value == w_loc) then           ! the function loc
+      call read_primary(at + 1, behind)
+    else if (token(at + 1)%value == w_ref) then      ! as every argument
+      call read_primary(at + 2, behind)
+    else if (token(at + 1)%value == w_val) then
+      call new_node(e_passed_value, at, n)
+      child = nodes + 1
+      call read_primary(at + 2, behind)
+      if (behind == 0) return
+      call add_child(n, child)
+      node(n)%behind = behind
+    end if
+  end subroutine read_passing
 
   function has_literal(at) result(r)                 ! whether the language has this form of a constant
     integer, intent(in) :: at

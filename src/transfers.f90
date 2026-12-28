@@ -2,7 +2,7 @@
 module transfers
   use fortran_tokens, only: spelling, token, k_integer
   use names, only: enter_text
-  use messages, only: reject
+  use messages, only: reject, is_extended
   use tree, only: node, e_name, e_literal, e_implied_do
   use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
                           r_write_stmt
@@ -10,7 +10,7 @@ module transfers
                      b_any, b_nothing, b_procedure, b_typeless, sees_unknown
   use references, only: is_variable, is_in_pure, find_component, is_hidden, is_unknown
   use expression_types, only: find_types, find_items
-  use labels, only: use_label
+  use labels, only: use_label, wait_for_labels
   implicit none
   private
   public :: open_transfers, find_transfer, is_given
@@ -85,8 +85,9 @@ contains
   subroutine find_transfer(n)
     integer, intent(in) :: n
     integer :: child
-    logical :: is_internal
+    logical :: is_internal, has_unit
     is_internal = .false.
+    has_unit = .false.
     child = node(n)%child
     do while (child > 0)
       if (node(child)%kind == r_input_item .or. node(child)%kind == r_output_item) then
@@ -99,6 +100,12 @@ contains
         call find_types(child)
         call need(child, b_integer)
       else
+        if (node(child)%child > 0) then
+          if (node(node(child)%child)%kind == r_io_unit) then
+            if (has_unit) node(node(child)%child)%kind = r_format        ! the second specifier without a name
+            has_unit = .true.
+          end if
+        end if
         call find_specifier(child, (node(n)%kind), is_internal)
       end if
       child = node(child)%next
@@ -185,6 +192,11 @@ contains
     end if
     call find_types(child)
     if (is_unknown(child)) return
+    if (is_extended .and. types(node(child)%type)%base == b_integer .and. node(child)%rank == 0) then
+      call wait_for_labels(n)                        ! assign 10 to i
+      return
+    end if
+    if (is_extended .and. types(node(child)%type)%base <= b_logical .and. node(child)%rank > 0) return    ! 4habcd in numbers
     if (types(node(child)%type)%base /= b_character) call reject(node(child)%token, 'needs a text')
     if (types(node(child)%type)%kind > 1) call reject(node(child)%token, 'needs a text of the usual kind')
   end subroutine find_format

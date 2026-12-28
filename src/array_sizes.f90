@@ -33,8 +33,7 @@ contains
     integer, intent(in) :: n
     integer(int64), intent(out) :: count
     integer :: child, rule, dim
-    integer(int64) :: more, first, last, step
-    logical :: is_known, both
+    integer(int64) :: more
     count = 1
     if (node(n)%rank == 0 .and. types(node(n)%type)%base /= b_unknown) return
     count = -1
@@ -75,30 +74,21 @@ contains
         child = node(child)%next
       end do
     case (e_part)
+      count = 1
+      dim = 0
       child = part(n, 2)
-      if (node(child)%next > 0) return
-      if (node(child)%kind /= e_section) then
-        call count_elements(child, count)
-        return
-      end if
-      if (node(child)%rank > 0) return
-      first = 1
-      last = -1
-      is_known = .false.
-      if (node(node(n)%child)%kind == e_name) then
-        is_known = symbol(node(n)%symbol)%elements >= 0
-        first = symbol(node(n)%symbol)%lower
-        last = first + symbol(node(n)%symbol)%elements - 1
-        both = symbol(node(n)%symbol)%elements >= 0
-      else
-        both = .false.
-      end if
-      if (node(part(child, 1))%kind /= e_empty) call find_value(part(child, 1), first, is_known)
-      if (node(part(child, 2))%kind /= e_empty) call find_value(part(child, 2), last, both)
-      if (.not. is_known .or. .not. both) return
-      step = 1
-      if (part(child, 3) > 0) call find_value(part(child, 3), step, is_known)
-      if (is_known .and. step /= 0) count = max((last - first + step)/step, 0_int64)
+      do while (child > 0)
+        dim = dim + 1
+        if (node(child)%kind == e_section .or. node(child)%rank > 0) then
+          call count_section(n, child, dim, more)
+          if (more < 0) then
+            count = -1
+            return
+          end if
+          count = count*more
+        end if
+        child = node(child)%next
+      end do
     case (e_constructor)
       count = 0
       child = node(n)%child
@@ -120,11 +110,42 @@ contains
     end select
   end subroutine count_elements
 
+  recursive subroutine count_section(n, section, dim, count)     ! first:last:step or a vector in dimension dim of the part n
+    integer, intent(in) :: n, section, dim
+    integer(int64), intent(out) :: count
+    integer :: array
+    integer(int64) :: first, last, step, extent
+    logical :: is_known, both
+    count = -1
+    if (node(section)%kind /= e_section) then
+      call count_elements(section, count)
+      return
+    end if
+    if (node(section)%rank > 0) return
+    first = 1
+    last = -1
+    is_known = .false.
+    both = .false.
+    array = node(n)%child
+    if (node(array)%kind == e_name .and. symbol(node(array)%symbol)%rank > 0) then
+      call find_bounds_of(node(array)%symbol, dim, first, extent)
+      is_known = extent >= 0
+      both = is_known
+      last = first + extent - 1
+    end if
+    if (node(part(section, 1))%kind /= e_empty) call find_value(part(section, 1), first, is_known)
+    if (node(part(section, 2))%kind /= e_empty) call find_value(part(section, 2), last, both)
+    if (.not. is_known .or. .not. both) return
+    step = 1
+    if (part(section, 3) > 0) call find_value(part(section, 3), step, is_known)
+    if (is_known .and. step /= 0) count = max((last - first + step)/step, 0_int64)
+  end subroutine count_section
+
   recursive subroutine count_dimension(n, k, count)  ! of an array expression. -1: not known
     integer, intent(in) :: n, k
     integer(int64), intent(out) :: count
     integer(int64) :: lower
-    integer :: child, rule
+    integer :: child, rule, dim, seen
     logical :: is_known
     count = -1
     if (types(node(n)%type)%base == b_unknown) return
@@ -140,6 +161,19 @@ contains
       call count_elements(n, count)
     else if (node(n)%kind == e_name) then
       call find_bounds_of(node(n)%symbol, k, lower, count)
+    else if (node(n)%kind == e_part) then
+      dim = 0
+      seen = 0
+      child = part(n, 2)
+      do while (child > 0)
+        dim = dim + 1
+        if (node(child)%kind == e_section .or. node(child)%rank > 0) seen = seen + 1
+        if (seen == k) then
+          call count_section(n, child, dim, count)
+          return
+        end if
+        child = node(child)%next
+      end do
     else if (node(n)%kind == e_parentheses .or. node(n)%kind == e_unary .or. node(n)%kind == e_binary .or. &
              node(n)%kind == e_intrinsic) then
       if (rule > 0) then
