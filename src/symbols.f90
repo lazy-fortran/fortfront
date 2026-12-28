@@ -524,7 +524,7 @@ contains
     integer, intent(in) :: s
     logical :: answer
     integer :: owner
-    answer = symbol(s)%kind == s_component .or. symbol(s)%kind == s_binding
+    answer = symbol(s)%kind == s_component .and. .not. symbol(s)%is_fixed .or. symbol(s)%kind == s_binding     ! len parameters
     if (symbol(s)%kind /= s_generic) return
     owner = scope(symbol(s)%scope)%owner
     if (owner > 0) answer = symbol(owner)%kind == s_type

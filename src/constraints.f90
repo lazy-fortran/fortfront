@@ -191,13 +191,16 @@ contains
 
   subroutine check_object(b, procedure, type)        ! the argument for a in a%b()
     integer, intent(in) :: b, procedure, type
-    integer :: place, dummy
+    integer :: place, dummy, own
     place = 1
     if (symbol(b)%pass > 0) place = number_of_dummy(procedure, symbol(b)%pass)
     if (place == 0 .or. symbol(procedure)%arguments == 0) call complain(symbol(b)%token, 'no argument for the object')
     dummy = dummy_at(procedure, place)
     if (symbol(dummy)%type == 0 .or. symbol(dummy)%is_procedure) call complain(symbol(b)%token, 'no argument for the object')
-    if (types(symbol(dummy)%type)%symbol /= type) call complain(symbol(b)%token, 'the argument for the object has another type')
+    own = types(symbol(dummy)%type)%symbol
+    if (symbol(type)%is_optional .and. own > 0) own = symbol(own)%result         ! the pattern of a type with parameters
+    if (own /= type .and. types(symbol(dummy)%type)%symbol /= type) call complain(symbol(b)%token, &
+        'the argument for the object has another type')
     if (.not. types(symbol(dummy)%type)%is_class .and. .not. symbol(type)%is_sequence) &
       call complain(symbol(b)%token, 'the argument for the object needs class')
     if (symbol(dummy)%rank /= 0 .or. symbol(dummy)%is_allocatable .or. symbol(dummy)%is_pointer) &
