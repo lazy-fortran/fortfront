@@ -823,7 +823,8 @@ contains
     integer :: component(1000)
     logical :: is_given(1000)
     a = node(n)%child
-    generic = symbol(type)%generic
+    generic = symbol(type)%generic                   ! an instance can be older than the interface
+    if (generic == 0 .and. symbol(type)%result > 0) generic = symbol(symbol(type)%result)%generic
     if (generic > 0) then
       call find_actuals(n)
       call choose_specific(generic, n, 0, 0, s)

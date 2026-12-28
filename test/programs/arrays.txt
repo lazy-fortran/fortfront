@@ -5122,3 +5122,32 @@ program main
   read (line, *) (a(i), i = i + 1, i + 3)
   print *, a, i
 end program main
+--- program: constants whose size is calculated
+program p
+implicit none
+integer, parameter :: n(*) = [2, 2, 3, 2]
+integer, parameter :: m = maxval(n), l = size(n), k = minval(n + 1), s = sum(n), q = product(n(:)), c = count(n == 2)
+integer, parameter :: w_shape(*) = [m, m, l-1]
+real, parameter :: w(*,*,*) = reshape([1.,0.,0., 0.,1.,0., 0.,0.,0., 1.,0.,0., 0.,.5,.5, 0.,0.,0., 1.,0.,0., 0.,1.,0., 0.,1.,1.], w_shape)
+logical, parameter :: a = any(n > 2), b = all(n > 2)
+real :: x(maxval(n)), y(sum(n(2:3))), z(merge(5, 6, any(n == 3)))
+integer(1), parameter :: t(2) = [100_1, 27_1]
+print *, m, l, k, s, q, c, a, b
+print *, shape(w), w(:, 2, 2), size(x), size(y), size(z), sum(t)
+end program
+--- program: sizes from loops and substrings in constants
+program main
+  implicit none
+  integer :: k
+  integer, parameter :: a(2) = 2
+  integer, parameter :: b(a(1)) = 3
+  integer, parameter :: d(a(1) + a(2)) = 3
+  logical, parameter :: m(*) = [(.true., k = 1, 2), .false.]
+  integer, parameter :: squares(*) = pack([(k**2, k = 1, 3)], m)
+  integer, parameter :: low(*) = pack([1, 2, 3], [(k < 3, k = 1, 3)])
+  character(*), parameter :: s(*) = ['abcd', 'efgh', 'ijkl']
+  character(*), parameter :: t(*) = s(:)(2:3)
+  print *, size(b), size(d), d, size(m), m
+  print *, squares, low
+  print *, size(t), t
+end program main

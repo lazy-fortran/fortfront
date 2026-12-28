@@ -2,7 +2,7 @@
 module array_sizes
   use, intrinsic :: iso_fortran_env, only: int64
   use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_empty, e_constructor, e_typed, e_implied_do, &
-                  e_parentheses, e_part, e_intrinsic, e_named
+                  e_parentheses, e_part, e_intrinsic, e_named, e_substring
   use symbols, only: symbol, types, b_unknown, s_constant, a_explicit, a_implied
   use rule_numbers, only: r_explicit_shape_spec, r_lower_bound
   use intrinsics, only: intrinsic, c_elemental, i_shape, i_lbound, i_ubound, i_reshape, i_transpose, i_pack
@@ -39,7 +39,7 @@ contains
     count = -1
     if (types(node(n)%type)%base == b_unknown) return
     select case (node(n)%kind)
-    case (e_parentheses, e_unary)
+    case (e_parentheses, e_unary, e_substring)
       call count_elements(node(n)%child, count)
     case (e_binary)
       call count_elements(node(n)%child, count)

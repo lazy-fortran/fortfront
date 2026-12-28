@@ -936,3 +936,20 @@ program longest_text
   u = 'cc    '
   print *, len(max(s, t)), '['//max(s, t)//']', len(min(t, s, u)), '['//min(t, s, u)//']', len(max('a', 'bbbb'))
 end program longest_text
+--- program: values on several lines of a text
+program main
+  implicit none
+  character(len=:), allocatable :: s
+  integer :: a(2, 3), io
+  real :: r(3)
+  complex :: c(2)
+  s = '1,2,3'//new_line('')//'4,5,6'
+  read (s, *, iostat=io) a(1, :), a(2, :)
+  print *, io, a
+  s = '1.5,2.5,'//new_line('')//' 3.5'
+  read (s, *, iostat=io) r
+  print *, io, r
+  s = '(1.,2.)'//achar(13)//new_line('')//'(3.,4.)'
+  read (s, *, iostat=io) c
+  print *, io, c
+end program main

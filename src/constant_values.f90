@@ -12,7 +12,8 @@ module constant_values
                s_variable, s_component, &
                s_parameter, s_function, &
                      s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
-  use intrinsics, only: intrinsic, c_elemental, c_inquiry, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
+  use intrinsics, only: intrinsic, c_elemental, c_inquiry, c_reduction, i_maxval, i_minval, i_sum, i_product, &
+               i_count, i_any, i_all, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
                i_int, i_ichar, i_len, &
                         i_size, i_kind, i_selected_int, i_selected_unsigned, i_selected_real, i_bit_size, i_huge, i_not, &
                             i_shiftl, i_shiftr, &
@@ -540,6 +541,11 @@ contains
       end if
       element = symbol(s)%start
       if (element == 0) return
+      if (node(element)%rank == 0 .and. symbol(s)%elements >= 0) then      ! one value for all
+        if (behind < symbol(s)%elements) call find_value(element, value, is_known)
+        behind = behind - symbol(s)%elements
+        return
+      end if
       call find_in_array(element, behind, value, is_known)
       return
     end if
@@ -563,10 +569,10 @@ contains
     end if
     element = node(a)%child
     do while (element > 0 .and. .not. is_known .and. behind >= 0)
-      if (node(element)%rank > 0) then
-        call find_in_array(element, behind, value, is_known)
-      else if (node(element)%kind == e_implied_do) then
+      if (node(element)%kind == e_implied_do) then
         call find_in_loop(element, behind, value, is_known)
+      else if (node(element)%rank > 0) then
+        call find_in_array(element, behind, value, is_known)
       else if (node(element)%kind /= e_typed) then
         if (behind == 0) call find_value(element, value, is_known)
         behind = behind - 1
@@ -604,6 +610,52 @@ contains
     if (a > 0) call find_in_array(a, behind, value, is_there)
     if (a == 0 .or. is_there) behind = -1
   end subroutine calculate_element
+
+  ! sum, maxval and so on of a whole constant array
+  recursive subroutine reduce(number, a, value, is_known)
+    integer, intent(in) :: number, a
+    integer(int64), intent(inout) :: value
+    logical, intent(out) :: is_known
+    integer(int64), parameter :: limit = 5000        ! each element is looked for from the first one on
+    integer(int64) :: i, rest, element
+    logical :: is_there
+    is_known = .false.
+    if (is_unsigned(node(a)%type)) return
+    value = 0
+    if (number == i_product .or. number == i_all) value = 1
+    do i = 0, limit
+      rest = i
+      element = 0
+      is_there = .false.
+      call find_in_array(a, rest, element, is_there)
+      if (.not. is_there) then
+        is_known = rest == 0 .and. (i > 0 .or. (number /= i_maxval .and. number /= i_minval))
+        return
+      end if
+      select case (number)
+      case (i_maxval)
+        if (i == 0 .or. element > value) value = element
+      case (i_minval)
+        if (i == 0 .or. element < value) value = element
+      case (i_sum)
+        if (.not. fits_sum(value, element)) return
+        value = value + element
+      case (i_product)
+        if (.not. fits_product(value, element)) return
+        value = value*element
+      case (i_count)
+        value = value + element
+      case (i_any)
+        value = max(value, element)
+      case (i_all)
+        value = min(value, element)
+      case default
+        return
+      end select
+      if (types(node(a)%type)%kind < 4) return       ! can be too large for the kind
+      if (types(node(a)%type)%kind == 4 .and. abs(value) > 2147483647_int64) return
+    end do
+  end subroutine reduce
 
   function is_control(n) result(answer)              ! the name in front of =
     integer, intent(in) :: n
@@ -657,10 +709,10 @@ contains
       symbol(index)%value = i
       a = node(n)%child
       do while (a /= control .and. .not. is_known .and. behind >= 0)
-        if (node(a)%rank > 0) then
-          call find_in_array(a, behind, value, is_known)
-        else if (node(a)%kind == e_implied_do) then
+        if (node(a)%kind == e_implied_do) then
           call find_in_loop(a, behind, value, is_known)
+        else if (node(a)%rank > 0) then
+          call find_in_array(a, behind, value, is_known)
         else if (node(a)%kind /= e_typed) then
           if (behind == 0) call find_value(a, value, is_known)
           behind = behind - 1
@@ -687,6 +739,10 @@ contains
       return
     end if
     if (node(a)%kind == e_named) return
+    if (intrinsic(number)%class == c_reduction) then
+      if (node(a)%rank > 0 .and. node(a)%next == 0) call reduce(number, a, value, is_known)
+      return
+    end if
     call find_property(number, a, value, is_known)
     if (is_known) return
     if (intrinsic(number)%class == c_inquiry .and. number /= i_selected_int .and. &
