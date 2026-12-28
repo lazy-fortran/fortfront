@@ -1186,3 +1186,30 @@ program main
   x = 1.0_16
   stop 7
 end program main
+--- program: powers and imaginary parts of all kinds
+program main
+  implicit none
+  real(4) :: a
+  real(10) :: b
+  real(16) :: c
+  complex(10) :: z, w(3)
+  complex(16) :: q(3)
+  a = 1.5
+  b = 1.5_10
+  c = 1.5_16
+  print *, (a + 1)**3 == a**3 + 3*a**2 + 3*a + 1, a**7 == a*a*a*a*a*a*a
+  print *, (b + 1)**3 == 15.625_10, b**3 == 3.375_10, b**5 == 7.59375_10, b**6 == 11.390625_10
+  print *, (c + 1)**3 == 15.625_16, c**3 == 3.375_16, c**5 == 7.59375_16, c**7 == 17.0859375_16
+  z = (1.0_10, 2.0_10)
+  print *, z%im == 2, z%re == 1
+  z%im = 5
+  print *, aimag(z) == 5
+  w = z
+  w(2)%im = 7
+  print *, aimag(w) == [5, 7, 5], w%im == [5, 7, 5]
+  w%im = [1.0_10, 2.0_10, 3.0_10]
+  print *, aimag(w) == [1, 2, 3], real(w) == 1
+  q%re = 2
+  q%im = [4.0_16, 5.0_16, 6.0_16]
+  print *, aimag(q) == [4, 5, 6], real(q) == 2
+end program main
