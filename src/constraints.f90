@@ -8,6 +8,7 @@ module constraints
                any_rank, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
                      s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown
+  use references, only: replaced_binding, find_replacement, find_bound_specific
   use references, only: interface_of, find_component, same_types, is_extension, procedure_named, is_protected
   implicit none
   private
@@ -216,7 +217,7 @@ contains
     if (symbol(procedure)%arguments < 0) call complain(t, 'the interface is not known')
     if (.not. symbol(b)%has_no_pass) call check_object(b, procedure, type)
     if (symbol(type)%parent == 0) return
-    inherited = find_component(symbol(type)%parent, symbol(b)%name)
+    inherited = replaced_binding(b)
     if (inherited == 0) return
     if (symbol(inherited)%kind /= s_binding) call complain(t, 'the extended type has this name already')
     call check_override(b, procedure, inherited)
@@ -288,8 +289,7 @@ contains
         b = entry(e)%symbol
         if (symbol(b)%kind == s_binding) then
           if (symbol(b)%is_deferred) then
-            b = find_component(s, symbol(b)%name)
-            if (b == 0) return                       ! replaced in an unknown type
+            b = find_replacement(s, b)
             if (symbol(b)%is_deferred) call complain(symbol(s)%token, 'a deferred procedure is missing')
           end if
         end if
@@ -382,7 +382,7 @@ contains
     integer :: s
     s = specific(i)%symbol
     if (s > 0) return
-    if (type > 0) s = find_component(type, specific(i)%name)
+    if (type > 0) s = find_bound_specific(i, type)
     if (type == 0) s = procedure_named(specific(i)%scope, specific(i)%name)
   end function specific_symbol
 

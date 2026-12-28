@@ -21,6 +21,7 @@ module references
   public :: fits_procedure, dummy_number
   public :: is_unknown
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
+            first_binding, replaced_binding, find_replacement, find_bound_specific, &
             choose_specific, check_arguments, types_fit, same_types, is_variable, intrinsic_named, is_procedure_value, &
             can_be_allocated, has_attribute, n_kind, n_len, n_re, n_im
 
@@ -31,7 +32,8 @@ module references
 
   integer, parameter :: slot_limit = 1000
   integer, parameter :: f_many = 1, f_name = 2, f_twice = 3, f_missing = 4, f_type = 5, f_rank = 6, f_allocatable = 7, &
-                        f_changed = 8, f_procedure = 9, f_pointer = 10, f_kind = 11, f_size = 12, f_length = 13, f_interface = 14
+                        f_changed = 8, f_procedure = 9, f_pointer = 10, f_kind = 11, f_size = 12, f_length = 13, &
+                        f_interface = 14, f_label = 15, f_no_label = 16
   integer :: misfit, misfit_token                    ! reason and place, if the arguments do not fit
   integer :: misfit_type, misfit_rank                ! of the argument
   integer :: misfit_dummy
@@ -91,6 +93,19 @@ contains
   function find_component(type, name) result(s)      ! also a procedure of the type, or one of a type that it extends. 0: none
     integer, intent(in) :: type, name
     integer :: s, t, e
+    s = find_seen(type, name, current_scope)
+    t = type
+    do while (t > 0 .and. s == 0)                    ! a private one of another module, for the message
+      e = 0
+      if (symbol(t)%inner > 0) e = find_in(symbol(t)%inner, name)
+      if (e > 0) s = entry(e)%symbol
+      t = symbol(t)%parent
+    end do
+  end function find_component
+
+  function find_seen(type, name, place) result(s)    ! the same, without private ones of modules that the scope place is not in
+    integer, intent(in) :: type, name, place
+    integer :: s, t, e
     s = 0
     t = type
     do while (t > 0)
@@ -98,11 +113,70 @@ contains
       if (symbol(t)%inner > 0) e = find_in(symbol(t)%inner, name)
       if (e > 0) then
         s = entry(e)%symbol
-        return
+        if (entry(e)%access == access_private) then
+          if (.not. is_within(place, symbol(t)%scope)) s = 0
+        end if
+        if (s > 0) return
       end if
       t = symbol(t)%parent
     end do
-  end function find_component
+  end function find_seen
+
+  ! A procedure of a type replaces that of the same name in an extended type, if its module can see it. Otherwise it is a new
+  ! one, and those who see only the private one still get that
+  function first_binding(b) result(first)            ! the one that b replaces, directly or not, or b itself
+    integer, intent(in) :: b
+    integer :: first, above
+    first = b
+    above = b
+    do while (above > 0)
+      above = replaced_binding(first)
+      if (above == 0) return
+      if (symbol(above)%kind /= s_binding) return
+      first = above
+    end do
+  end function first_binding
+
+  function replaced_binding(b) result(s)             ! by the procedure b of a type. 0: none
+    integer, intent(in) :: b
+    integer :: s, type
+    s = 0
+    type = scope(symbol(b)%scope)%owner
+    if (symbol(type)%parent == 0) return
+    s = find_seen(symbol(type)%parent, symbol(b)%name, symbol(type)%scope)
+    if (s > 0) return
+    s = find_component(symbol(type)%parent, symbol(b)%name)            ! a private and deferred one: nobody else could complete the type
+    if (s == 0) return
+    if (.not. symbol(s)%is_deferred) s = 0
+  end function replaced_binding
+
+  function find_replacement(type, b) result(s)       ! what an object of the type has for the procedure b of an extended type
+    integer, intent(in) :: type, b
+    integer :: s, t, e, first
+    s = b
+    if (symbol(b)%kind /= s_binding) return
+    first = first_binding(b)
+    t = type
+    do while (t > 0)
+      e = 0
+      if (symbol(t)%inner > 0) e = find_in(symbol(t)%inner, symbol(b)%name)
+      if (e > 0) then
+        s = entry(e)%symbol
+        if (symbol(s)%kind == s_binding) then
+          if (first_binding(s) == first) return
+        end if
+      end if
+      t = symbol(t)%parent
+    end do
+    s = b
+  end function find_replacement
+
+  function find_bound_specific(i, type) result(s)    ! of a generic name of a type, for an object of this type. 0: not known
+    integer, intent(in) :: i, type
+    integer :: s
+    s = find_seen(scope(specific(i)%scope)%owner, specific(i)%name, specific(i)%scope)
+    if (s > 0) s = find_replacement(type, s)
+  end function find_bound_specific
 
   function is_extension(type, base) result(answer)   ! or the same type
     integer, intent(in) :: type, base
@@ -204,7 +278,7 @@ contains
       i = symbol(generic)%first_specific
       do while (i > 0)
         candidate = specific(i)%symbol
-        if (candidate == 0 .and. type > 0) candidate = find_component(type, specific(i)%name)
+        if (candidate == 0 .and. type > 0) candidate = find_bound_specific(i, type)
         if (candidate == 0 .and. type == 0) candidate = procedure_named(specific(i)%scope, specific(i)%name)
         if (candidate > 0) then
           if (symbol(candidate)%kind == s_unknown) then
@@ -328,6 +402,10 @@ contains
       call reject(misfit_token, 'the array has too few elements')
     case (f_length)
       call reject(misfit_token, 'the text is too short')
+    case (f_label)
+      call reject(misfit_token, 'the procedure expects a value, not a label')
+    case (f_no_label)
+      call reject(misfit_token, 'the procedure expects a label')
     case (f_interface)
       call reject(misfit_token, 'a procedure with other arguments or another result is expected')
     case default
@@ -358,7 +436,11 @@ contains
       if (slot(i) == 0) then
         misfit_dummy = dummy
         if (.not. symbol(dummy)%is_optional) call miss(f_missing, misfit_token)
-      else if (node(slot(i))%kind /= e_alternate) then
+      else if (node(slot(i))%kind == e_alternate) then
+        if (.not. symbol(dummy)%is_star) call miss(f_label, (node(slot(i))%token))
+      else if (symbol(dummy)%is_star) then
+        call miss(f_no_label, (node(slot(i))%token))
+      else
         call check_argument(slot(i), dummy, symbol(procedure)%is_elemental)
       end if
       if (misfit > 0) return
@@ -541,14 +623,20 @@ contains
   function is_inside(place) result(answer)           ! whether the current scope is this one or in it
     integer, intent(in) :: place
     logical :: answer
+    answer = is_within(current_scope, place)
+  end function is_inside
+
+  function is_within(inner, place) result(answer)
+    integer, intent(in) :: inner, place
+    logical :: answer
     integer :: p
     answer = .false.
-    p = current_scope
+    p = inner
     do while (p > 0 .and. .not. answer)
       answer = p == place
       p = scope(p)%outer
     end do
-  end function is_inside
+  end function is_within
 
   ! Whether the statement stands in a pure procedure, or in one within it. s > 0: and the variable s comes from outside of it
   function is_in_pure(s) result(answer)
@@ -593,8 +681,9 @@ contains
       e = 0
       if (symbol(t)%inner > 0) e = find_in(symbol(t)%inner, name)
       if (e > 0) then
+        answer = .false.
         if (entry(e)%access == access_private) answer = .not. is_inside(symbol(t)%scope)
-        return
+        if (.not. answer) return
       end if
       t = symbol(t)%parent
     end do

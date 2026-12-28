@@ -44,7 +44,7 @@ module expression_types
                             i_no_images, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
                         i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
                         i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long, x_short, x_unsigned, i_bit_size, &
-                            i_min, i_max
+                            i_min, i_max, i_mod, i_modulo, i_dim
   use constant_values, only: is_control, get_integer, text_length, find_value, filled_length, is_constant_expression
   use array_sizes, only: count_elements, part
   use references, only: is_variable, operator_name, find_component, interface_of, choose_specific, check_arguments, &
@@ -1828,7 +1828,10 @@ contains
     select case (intrinsic(number)%result)
     case (x_first)
       if (first > 0 .and. types(max(type, 1))%base == b_typeless .and. slot(2) > 0) type = node(slot(2))%type
-      if (number == i_min .or. number == i_max) call widen_type(slot, type)
+      select case (intrinsic(number)%rule)
+      case (i_min, i_max, i_mod, i_modulo, i_dim)
+        call widen_type(slot, type)
+      end select
       if (number == i_bit_size) then
         i = types(type)%kind
         call get_type(b_integer, i, 0, 0, type)

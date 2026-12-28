@@ -473,7 +473,8 @@ contains
       call enter(name, kind, t, s)
       return
     end if
-    if (entry(e)%is_used .and. symbol(old)%kind /= s_generic) call reject(t, 'declared twice')
+    if (entry(e)%is_used .and. symbol(old)%kind /= s_generic .and. .not. symbol(old)%is_module_procedure) &
+      call reject(t, 'declared twice')
     if (symbol(old)%kind == s_generic) then
       if (symbol(old)%result > 0) then
         if (symbol(symbol(old)%result)%scope == current_scope .and. .not. symbol(symbol(old)%result)%is_module_procedure) &
