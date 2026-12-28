@@ -2,13 +2,15 @@
 module symbols
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, tokens, has_lost_names, is_lost
-  use messages, only: reject, is_extended
+  use messages, only: reject, is_extended, add_detail, detail
+  use buffers, only: put_decimal
+  use names, only: put_name
   implicit none
   private
   public :: type_record, get_type, get_class, change_length, make_real, make_class, types, t_integer, t_int64, t_logical, &
     t_character, t_real, t_double, t_complex
   public :: t_typeless, t_nothing, t_procedure
-  public :: is_unsigned
+  public :: is_unsigned, tell_types
   public :: b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, b_unknown, &
     t_unknown, s_unknown, sees_unknown, can_be_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
@@ -721,6 +723,63 @@ contains
     logical :: answer
     answer = symbol(s)%kind == s_function .or. symbol(s)%kind == s_subroutine
   end function is_procedure_kind
+
+  subroutine tell_types(given, between, wanted)      ! in the next message: real(8) instead of integer(4)
+    integer, intent(in) :: given, wanted
+    character(len=*), intent(in) :: between
+    call tell_type(given)
+    call add_detail(between)
+    call tell_type(wanted)
+  end subroutine tell_types
+
+  subroutine tell_type(type)
+    integer, intent(in) :: type
+    select case (types(type)%base)
+    case (b_integer)
+      if (is_unsigned(type)) then
+        call add_detail('unsigned')
+      else
+        call add_detail('integer')
+      end if
+    case (b_real)
+      call add_detail('real')
+    case (b_complex)
+      call add_detail('complex')
+    case (b_logical)
+      call add_detail('logical')
+    case (b_character)
+      call add_detail('character')
+      if (types(type)%kind == 1) return
+    case (b_derived)
+      if (types(type)%is_class) then
+        call add_detail('class(')
+      else
+        call add_detail('type(')
+      end if
+      call put_name(detail, spelling, symbol(types(type)%symbol)%name)
+      call add_detail(')')
+      return
+    case (b_any)
+      call add_detail('class(*)')
+      return
+    case (b_typeless)
+      call add_detail('a constant without type')
+      return
+    case (b_nothing)
+      call add_detail('null()')
+      return
+    case (b_procedure)
+      call add_detail('a procedure')
+      return
+    case default
+      call add_detail('an unknown type')
+      return
+    end select
+    if (types(type)%kind == 0) return
+    call add_detail('(')
+    call put_decimal(detail, int(types(type)%kind, int64))
+    call add_detail(')')
+  end subroutine tell_type
 
   function is_unsigned(t) result(answer)             ! an integer without sign has the length 1
     integer, intent(in) :: t

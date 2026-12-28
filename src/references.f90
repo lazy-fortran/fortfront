@@ -3,11 +3,13 @@
 module references
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token, is_lost
-  use names, only: enter_name, enter_text
-  use messages, only: reject, is_linked
+  use buffers, only: open_buffer, put_decimal
+  use names, only: enter_name, enter_text, put_name
+  use messages, only: reject, is_linked, add_detail, detail
   use tree, only: node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
   use expressions, only: operator_at, op_defined
   use array_sizes, only: count_elements
+  use symbols, only: tell_types
   use symbols, only: global_scope, is_unsigned, b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, &
                find_outward, &
                scope, entry, &
@@ -31,6 +33,8 @@ module references
   integer, parameter :: f_many = 1, f_name = 2, f_twice = 3, f_missing = 4, f_type = 5, f_rank = 6, f_allocatable = 7, &
                         f_changed = 8, f_procedure = 9, f_pointer = 10, f_kind = 11, f_size = 12, f_length = 13, f_interface = 14
   integer :: misfit, misfit_token                    ! reason and place, if the arguments do not fit
+  integer :: misfit_type, misfit_rank                ! of the argument
+  integer :: misfit_dummy
 
 contains
 
@@ -297,12 +301,22 @@ contains
     case (f_twice)
       call reject(misfit_token, 'argument given twice')
     case (f_missing)
+      call open_buffer(detail, 100)
+      call put_name(detail, spelling, symbol(misfit_dummy)%name)
       call reject(misfit_token, 'argument missing')
     case (f_type)
+      call tell_types(misfit_type, ' instead of ', (symbol(misfit_dummy)%type))
       call reject(misfit_token, 'argument has the wrong type')
     case (f_kind)
+      call tell_types(misfit_type, ' instead of ', (symbol(misfit_dummy)%type))
       call reject(misfit_token, 'argument has the wrong kind')
     case (f_rank)
+      if (misfit_rank >= 0 .and. symbol(misfit_dummy)%rank >= 0) then
+        call open_buffer(detail, 100)
+        call put_decimal(detail, int(misfit_rank, int64))
+        call add_detail(' instead of ')
+        call put_decimal(detail, int(symbol(misfit_dummy)%rank, int64))
+      end if
       call reject(misfit_token, 'argument has the wrong rank')
     case (f_allocatable)
       call reject(misfit_token, 'not allocatable')
@@ -342,6 +356,7 @@ contains
     do i = 1, count
       dummy = entry(e)%symbol
       if (slot(i) == 0) then
+        misfit_dummy = dummy
         if (.not. symbol(dummy)%is_optional) call miss(f_missing, misfit_token)
       else if (node(slot(i))%kind /= e_alternate) then
         call check_argument(slot(i), dummy, symbol(procedure)%is_elemental)
@@ -357,6 +372,9 @@ contains
     integer :: t, base, wanted
     t = node(actual)%token
     base = types(node(actual)%type)%base
+    misfit_type = node(actual)%type
+    misfit_rank = node(actual)%rank
+    misfit_dummy = dummy
     if (base == b_unknown) return
     if (symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) then
       if (base /= b_procedure .and. base /= b_nothing) call miss(f_procedure, t)

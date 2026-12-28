@@ -22,6 +22,7 @@ module expression_types
                           r_data_component_def_stmt, r_component_attr_spec, r_component_array_spec, r_component_initialization, &
                           r_explicit_shape_spec
   use syntax, only: read_rule
+  use symbols, only: tell_types
   use symbols, only: find_outward, is_unsigned, usual_type, symbol, types, get_type, get_class, change_length, make_real, &
                make_class, &
                find_behind, find, &
@@ -515,6 +516,7 @@ contains
     call find_defined(n, a, s)
     if (s > 0) return
     if (type > 0) call reject(node(n)%token, 'the arrays do not fit together')
+    call tell_types((node(a)%type), ' and ', (node(b)%type))
     call reject(node(n)%token, 'the types do not fit together')
   end subroutine find_binary
 
@@ -971,7 +973,10 @@ contains
       return
     end if
     call fit_text(n, (symbol(s)%type))
-    if (.not. can_convert(node(n)%type, symbol(s)%type)) call reject(node(n)%token, 'the component has another type')
+    if (.not. can_convert(node(n)%type, symbol(s)%type)) then
+      call tell_types((node(n)%type), ' instead of ', (symbol(s)%type))
+      call reject(node(n)%token, 'the component has another type')
+    end if
     if (node(n)%rank /= symbol(s)%rank .and. (node(n)%rank > 0 .or. symbol(s)%is_pointer .or. symbol(s)%is_allocatable)) &
       call reject(node(n)%token, 'the component has another rank')
   end subroutine find_component_value

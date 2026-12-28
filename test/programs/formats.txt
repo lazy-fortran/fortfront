@@ -368,6 +368,18 @@ program issue_2254_free_form_continuation
         es12.4)") "value", x, real(x)
     print *, x
 end program issue_2254_free_form_continuation
+--- program: tokens in two lines
+program two_lines
+  implicit none
+  integer, parameter :: ilp = 8, dp = kind(1.0d0)
+  print *, [4_il&
+    &p, 5_&
+    &ilp], 1.5&
+    &_dp, 2.5_d&
+    &p, 12&
+    &34, il&
+    &p
+end program two_lines
 --- program: openmp directives
 program issue_2285_openmp_directives
     implicit none
