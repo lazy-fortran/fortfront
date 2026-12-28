@@ -15,7 +15,9 @@ module declarations
                           r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt, r_intrinsic_stmt, &
                           r_common_stmt, r_enum_def, r_enumeration_type_def, r_namelist_stmt, r_generic_stmt, r_entry_stmt, &
                               r_final_procedure_stmt, &
-                          r_include_stmt, r_data_stmt, r_equivalence_stmt, r_equivalence_set, r_equivalence_object, &
+                          r_include_stmt, r_data_stmt, r_data_stmt_set, r_data_stmt_object, r_static_stmt, r_automatic_stmt, &
+                              r_cray_pointer_stmt, &
+                              r_old_initialization, r_equivalence_stmt, r_equivalence_set, r_equivalence_object, &
                               r_format_stmt, r_execution_part, r_assignment_stmt, &
                           r_implicit_none_spec, r_letter_spec, r_intrinsic_type_spec, r_coarray_spec, r_upper_cobound, &
                               r_array_spec, &
@@ -37,7 +39,8 @@ module declarations
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              pend_target, can_convert, set_usual_type, is_declaring, found_length, keep_pattern, is_pattern
+                              pend_target, can_convert, fit_text, set_usual_type, is_declaring, found_length, keep_pattern, &
+                                  is_pattern
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
                      change_length, current_scope, enter, enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
@@ -53,11 +56,13 @@ module declarations
     w_allocatable, w_intent, w_dimension, w_save, w_external, w_in, w_out, &
              w_inout, w_pointer, w_target, w_optional, w_value, w_contiguous, w_codimension, w_intrinsic, w_recursive, w_pure, &
              w_elemental, w_impure, w_module, w_none, w_type, w_nopass, w_deferred, w_pass, w_len, w_abstract, w_extends, &
-             w_non_recursive, w_volatile, w_non_overridable, w_asynchronous, w_bind, w_simple
+             w_non_recursive, w_volatile, w_non_overridable, w_asynchronous, w_bind, w_simple, w_static, w_automatic
+
+  integer :: this_statement                          ! with the variables that are declared
 
   type :: attribute_record                           ! of all names in a statement
     logical :: is_parameter, is_allocatable, is_external, is_saved, is_pointer, is_target, is_optional, is_value, is_contiguous
-    logical :: is_protected, is_intrinsic, has_no_pass, is_deferred
+    logical :: is_protected, is_intrinsic, has_no_pass, is_deferred, is_automatic
     integer :: intent, access, pass
     integer :: shape, coshape                        ! nodes, 0: none
   end type attribute_record
@@ -93,6 +98,8 @@ contains
     call enter_text(spelling, 'recursive', w_recursive)
     call enter_text(spelling, 'non_recursive', w_non_recursive)
     call enter_text(spelling, 'pure', w_pure)
+    call enter_text(spelling, 'static', w_static)
+    call enter_text(spelling, 'automatic', w_automatic)
     call enter_text(spelling, 'simple', w_simple)
     call enter_text(spelling, 'elemental', w_elemental)
     call enter_text(spelling, 'impure', w_impure)
@@ -177,9 +184,12 @@ contains
     case (r_parameter_stmt)
       call set_parameters(n)
     case (r_dimension_stmt, r_allocatable_stmt, r_pointer_stmt, r_target_stmt, r_optional_stmt, r_value_stmt, r_protected_stmt, &
-          r_contiguous_stmt, r_codimension_stmt, r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt)
+          r_contiguous_stmt, r_codimension_stmt, r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt, &
+          r_static_stmt, r_automatic_stmt)
       if (node(n)%kind == r_save_stmt .and. node(n)%child == 0) scope(current_scope)%saves_all = .true.
       call set_attributes(n)
+    case (r_cray_pointer_stmt)
+      call declare_cray_pointers(n)
     case (r_intrinsic_stmt)
       call declare_intrinsic(n)
     case (r_common_stmt)
@@ -362,6 +372,7 @@ contains
     attributes%is_allocatable = .false.
     attributes%is_external = .false.
     attributes%is_saved = .false.
+    attributes%is_automatic = .false.
     attributes%is_pointer = .false.
     attributes%is_target = .false.
     attributes%is_optional = .false.
@@ -389,8 +400,10 @@ contains
       attributes%is_allocatable = .true.
     else if (word == w_external) then
       attributes%is_external = .true.
-    else if (word == w_save) then
+    else if (word == w_save .or. word == w_static) then
       attributes%is_saved = .true.
+    else if (word == w_automatic) then
+      attributes%is_automatic = .true.
     else if (word == w_dimension) then
       attributes%shape = node(n)%child
     else if (word == w_intent) then
@@ -452,6 +465,7 @@ contains
     type(attribute_record), intent(in) :: attributes
     if (attributes%is_allocatable) symbol(s)%is_allocatable = .true.
     if (attributes%is_saved) symbol(s)%is_saved = .true.
+    if (attributes%is_automatic) symbol(s)%is_automatic = .true.
     if (attributes%is_pointer) symbol(s)%is_pointer = .true.
     if (attributes%is_target) symbol(s)%is_target = .true.
     if (attributes%is_optional) symbol(s)%is_optional = .true.
@@ -585,6 +599,22 @@ contains
     end do
   end subroutine set_parameters
 
+  subroutine declare_cray_pointers(n)                ! pointer (p, a(10)): p is a number with the address of a
+    integer, intent(in) :: n
+    integer :: child, name, p, s
+    child = node(n)%child
+    do while (child > 0)
+      name = node(child)%child
+      call get_name(name, p)
+      symbol(p)%is_address = .true.
+      name = node(name)%next
+      call get_name(name, s)
+      symbol(s)%address = p
+      if (node(name)%next > 0) call find_shape((node(name)%next), s)
+      child = node(child)%next
+    end do
+  end subroutine declare_cray_pointers
+
   subroutine declare_common(n)                       ! common /block/ a, b(3)
     integer, intent(in) :: n
     integer :: child, s, name
@@ -648,6 +678,7 @@ contains
     integer, intent(in) :: n
     type(attribute_record) :: attributes
     integer :: child, type, length_node
+    this_statement = n
     call clear_attributes(attributes)
     child = node(n)%child
     call find_type(child, type)
@@ -694,6 +725,9 @@ contains
         call change_length(type, length)
       case (r_initialization, r_component_initialization)
         start = child
+      case (r_old_initialization)
+        call move_values(n, child)
+        symbol(s)%is_saved = .true.
       case (r_coarray_spec, r_explicit_coshape_spec, r_deferred_coshape_spec)
         call find_coshape(s, n)
       case default
@@ -720,6 +754,21 @@ contains
     if (start > 0) call find_start(s, (node(start)%child), token(node(start)%token)%value == symbol_code('=', '>'))
     if (attributes%is_parameter .and. start == 0) call reject(node(n)%token, 'needs a value')
   end subroutine declare_variable
+
+  subroutine move_values(n, values)                  ! integer :: a(2) /1, 2/ becomes a data statement behind this one
+    integer, intent(in) :: n, values
+    integer :: data, set, item, name
+    call new_node(r_data_stmt, (node(n)%token), data)
+    call new_node(r_data_stmt_set, (node(n)%token), set)
+    call new_node(r_data_stmt_object, (node(n)%token), item)
+    call new_node(e_name, (node(n)%token), name)
+    node(data)%child = set
+    node(set)%child = item
+    node(item)%child = name
+    node(item)%next = node(values)%child
+    node(data)%next = node(this_statement)%next
+    node(this_statement)%next = data
+  end subroutine move_values
 
   function is_saved_unit() result(answer)
     logical :: answer
@@ -881,6 +930,7 @@ contains
       return
     end if
     call find_types(n)
+    call fit_text(n, (symbol(s)%type))
     symbol(s)%start = n
     type = symbol(s)%type
     if (types(type)%length == l_assumed .and. symbol(s)%kind == s_constant) symbol(s)%type = node(n)%type
@@ -1648,11 +1698,20 @@ contains
     end do
   end subroutine complete_names
 
+  subroutine set_address_type(s)
+    integer, intent(in) :: s
+    integer :: type
+    call get_type(b_integer, 8, 0, 0, type)
+    symbol(s)%type = type
+  end subroutine set_address_type
+
   subroutine complete_variable(s, is_result)
     integer, intent(in) :: s
     logical, intent(in) :: is_result
     integer :: length
     if (symbol(s)%name <= 0 .or. symbol(s)%is_procedure) return
+    if (symbol(s)%is_address .and. symbol(s)%type == 0) call set_address_type(s)
+    if (symbol(s)%address > 0) symbol(s)%is_saved = .false.
     if (symbol(s)%type == 0) then
       symbol(s)%is_undeclared = symbol(s)%argument > 0 .and. symbol(s)%rank == 0
       if (symbol(s)%is_undeclared .and. usual_type(current_scope, symbol(s)%name) == 0 .and. .not. is_lost(symbol(s)%name)) &
@@ -1673,7 +1732,7 @@ contains
       else if (symbol(s)%argument == 0) then
         call reject(symbol(s)%token, 'needs a size')
       end if
-    else if (symbol(s)%shape == a_assumed_size .and. symbol(s)%argument == 0) then
+    else if (symbol(s)%shape == a_assumed_size .and. symbol(s)%argument == 0 .and. symbol(s)%address == 0) then
       call reject(symbol(s)%token, 'needs a size')
     else if (symbol(s)%shape == a_explicit .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer)) then
       call reject(symbol(s)%token, 'the size of an allocatable array comes with allocate')

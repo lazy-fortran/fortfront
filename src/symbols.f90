@@ -92,6 +92,9 @@ module symbols
     integer :: length                                ! node of the length of a text, if it is not constant. 0: none
     integer :: corank
     integer :: cobounds                              ! node explicit-coshape-spec, 0: none or deferred
+    integer :: address                               ! symbol of the number with the address in the dialect gnu, 0: none
+    logical :: is_address                            ! such a number
+    logical :: is_automatic                          ! not saved by a save statement without names
     integer :: pass                                  ! name of the argument that gets the object, 0: the first
     integer :: target                                ! name of the interface or of the procedure of a binding, 0: none
     integer :: parent                                ! symbol of the type that is extended, 0: none
@@ -415,6 +418,9 @@ contains
     symbol(s)%is_module_procedure = .false.
     symbol(s)%is_procedure = .false.
     symbol(s)%is_deferred = .false.
+    symbol(s)%address = 0
+    symbol(s)%is_address = .false.
+    symbol(s)%is_automatic = .false.
     symbol(s)%has_no_pass = .false.
     symbol(s)%is_undeclared = .false.
     symbol(s)%is_known = .false.

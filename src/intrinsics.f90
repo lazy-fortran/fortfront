@@ -683,6 +683,7 @@ contains
     call enter(n, s_constant, 0, s)
     symbol(s)%type = t_character
     symbol(s)%value = value
+    symbol(s)%is_known = .true.
   end subroutine add_character
 
   subroutine enter_ieee()                            ! clause 17

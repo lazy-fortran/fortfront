@@ -9,7 +9,8 @@ module statements_meaning
                   e_element, e_part, e_substring, e_implied_do
   use expressions, only: read_expression, is_symbol
   use rule_numbers, only: r_select_type_stmt, r_select_rank_stmt, r_label_do_stmt, r_block, r_execution_part, &
-                          r_specification_part, r_block_specification_part, r_goto_stmt, r_computed_goto_stmt, &
+                          r_specification_part, r_block_specification_part, r_goto_stmt, r_computed_goto_stmt, r_assign_stmt, &
+                              r_assigned_goto_stmt, &
                           r_forall_construct, r_where_construct, r_forall_stmt, r_if_construct, r_case_construct, &
                           r_do_construct, r_if_stmt, r_if_then_stmt, r_else_if_stmt, r_assignment_stmt, r_call_stmt, &
                           r_nonlabel_do_stmt, r_loop_control, r_select_case_stmt, r_allocate_stmt, r_deallocate_stmt, &
@@ -29,9 +30,9 @@ module statements_meaning
   use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, n_assignment, need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
-                              find_items, find_pending, can_convert, set_index, check_counts, found_length
+                              find_items, find_pending, can_convert, fit_text, set_index, check_counts, found_length
   use array_sizes, only: count_elements
-  use labels, only: use_label
+  use labels, only: use_label, assign_label, wait_for_labels
   use transfers, only: find_transfer
   use declarations, only: declare_all, complete_names
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
@@ -220,6 +221,20 @@ contains
       end do
     case (r_goto_stmt)
       call use_label(node(child)%token)
+    case (r_assign_stmt)
+      call use_label(node(child)%token)
+      call assign_label(node(child)%token)
+      call find_types((node(child)%next))
+      call need_scalar((node(child)%next), b_integer)
+    case (r_assigned_goto_stmt)
+      call find_types(child)
+      call need_scalar(child, b_integer)
+      if (node(child)%next == 0) call wait_for_labels(n)
+      child = node(child)%next
+      do while (child > 0)
+        call use_label(node(child)%token)
+        child = node(child)%next
+      end do
     case (r_computed_goto_stmt)
       do while (node(child)%kind == 0)
         call use_label(node(child)%token)
@@ -297,6 +312,7 @@ contains
     call find_types(b)
     if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
     if (is_unknown(a) .or. is_unknown(b)) return
+    call fit_text(b, (node(a)%type))
     if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type)) then
       call find_operator(n_assignment, a, (node(n)%token), s, call_node)
       node(a)%next = b

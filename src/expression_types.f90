@@ -5,11 +5,13 @@
 module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
   use names, only: enter_text
-  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, gap_name, &
+  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
+               k_hollerith, gap_name, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
   use messages, only: reject, is_extended, reject_name
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
-                  e_named, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, e_parentheses, &
+                  e_named, e_passed_value, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
+                      e_parentheses, &
                   e_element, e_part, e_substring, e_call, e_intrinsic, e_structure
   use expressions, only: read_expression, operator_at, w_not, op_power, op_add, op_subtract, op_join, op_equal, op_not_equal, &
                          op_greater_equal, op_and, op_or, op_equivalent, op_different, op_divide
@@ -22,7 +24,9 @@ module expression_types
   use syntax, only: read_rule
   use symbols, only: usual_type, symbol, types, get_type, get_class, change_length, make_real, make_class, find_behind, find, &
                      entry, scope, enter, enter_at, open_block, leave_scope, resume_scope, current_scope, unit_scope, &
-                     is_procedure_kind, t_integer, t_logical, t_character, t_real, t_typeless, t_nothing, t_procedure, &
+                     s_program, is_procedure_kind, t_integer, t_logical, t_character, t_real, t_double, t_complex, &
+                         t_typeless, t_nothing, &
+                         t_procedure, &
                      b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, &
                      l_unknown, l_assumed, l_deferred, s_variable, s_constant, s_component, s_subroutine, s_function, &
                      s_intrinsic, s_type, s_generic, s_binding, s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
@@ -42,7 +46,8 @@ module expression_types
                         concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
   implicit none
   private
-  public :: open_expression_types, find_types, find_actual, pend_target, find_call, find_object, get_constant, need_type, &
+  public :: fit_text, open_expression_types, find_types, find_actual, pend_target, find_call, find_object, get_constant, &
+               need_type, &
                need_scalar, &
             check_counts, find_type, find_length, find_operator, find_items, list_components, &
             is_component_of, names_are_known, pend, find_pending, can_convert, set_index, &
@@ -52,10 +57,11 @@ module expression_types
   integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
 
   integer :: n_dim, n_scalar, n_array
-  integer :: w_logical, w_character, w_real, w_complex, w_double, w_integer, w_class, w_type, w_typeof, w_classof
+  integer :: w_logical, w_character, w_real, w_complex, w_double, w_byte, w_integer, w_class, w_type, w_typeof, w_classof
 
   integer, allocatable :: pending(:), pending_scope(:)           ! expressions in declarations whose names were not known yet
   integer :: pendings
+  logical :: is_after_names = .false.                ! a name that is still not known belongs to the host
   logical :: is_declaring = .false.                  ! names can follow that are not known yet
   integer :: found_length = 0                        ! node of the length of the last type, if it is not constant
 
@@ -76,6 +82,7 @@ contains
     call enter_text(spelling, 'real', w_real)
     call enter_text(spelling, 'complex', w_complex)
     call enter_text(spelling, 'double', w_double)
+    call enter_text(spelling, 'byte', w_byte)
     call enter_text(spelling, 'integer', w_integer)
     call enter_text(spelling, 'class', w_class)
     call enter_text(spelling, 'type', w_type)
@@ -120,7 +127,7 @@ contains
       call find_member(n, a, .false.)
     case (e_arguments)
       call find_arguments(n)
-    case (e_parentheses)
+    case (e_parentheses, e_passed_value)
       call find_types(a)
       call set_type(n, node(a)%type, node(a)%rank)
     case (e_constructor)
@@ -179,6 +186,7 @@ contains
     integer, intent(out) :: s
     integer :: place
     place = unit_scope(current_scope)
+    if (kind == s_variable .and. belongs_to_host(place)) place = unit_scope((scope(place)%outer))
     if (can_be_unknown(name)) then
       call enter_unknown(name, t, s)
       return
@@ -193,6 +201,21 @@ contains
     if (kind /= s_subroutine) symbol(s)%type = usual_type(place, name)
     if (kind /= s_variable) symbol(s)%is_external = .true.
   end subroutine use_undeclared
+
+  ! real a(n) in an internal procedure and f(x) = x + n: n is a variable of the host that is not declared either
+  function belongs_to_host(place) result(answer)
+    integer, intent(in) :: place
+    logical :: answer
+    integer :: owner, host
+    answer = .false.
+    owner = scope(place)%owner
+    if (owner == 0 .or. scope(place)%outer == 0) return
+    host = scope(unit_scope((scope(place)%outer)))%owner
+    if (host == 0) return
+    if (symbol(host)%kind /= s_program .and. .not. is_procedure_kind(host)) return
+    if (is_after_names) answer = is_procedure_kind(owner)
+    if (symbol(owner)%kind == s_function .and. symbol(owner)%result == 0) answer = .true.
+  end function belongs_to_host
 
   subroutine set_usual_type(s, t)
     integer, intent(in) :: s, t
@@ -251,6 +274,7 @@ contains
   subroutine find_pending()                          ! integers and targets in scopes within the current one
     integer :: i, n, place
     is_declaring = .false.
+    is_after_names = .true.
     i = 1
     do while (i <= pendings)                         ! more can come meanwhile
       n = pending(i)
@@ -268,6 +292,7 @@ contains
       i = i + 1
     end do
     pendings = 0
+    is_after_names = .false.
   end subroutine find_pending
 
   recursive subroutine visit_scope(s, from)
@@ -304,6 +329,8 @@ contains
       call find_suffix(t, b_real, usual, kind)
       call get_type(b_real, kind, 0, 0, type)
     case (k_boz)
+    case (k_hollerith)
+      call get_type(b_character, 1, text_length(t), 0, type)
     case default
       call reject(t, 'constant not supported')
     end select
@@ -406,6 +433,10 @@ contains
     if (is_unknown(a) .or. is_unknown(b)) then
       call set_type(n, t_unknown, 0)
       return
+    end if
+    if (op /= op_join) then
+      call fit_text(a, (node(b)%type))
+      call fit_text(b, (node(a)%type))
     end if
     call find_operation(op, node(a)%type, node(b)%type, type)
     if (type > 0) then
@@ -593,6 +624,7 @@ contains
         call find_types(a)
         if (type == 0) type = node(a)%type
         if (has_type) then
+          call fit_text(a, type)
           if (.not. can_convert(node(a)%type, type)) call reject(node(a)%token, 'other type than the array')
         else
           if (.not. same_types(node(a)%type, type)) call reject(node(a)%token, 'other type than the first value')
@@ -843,10 +875,31 @@ contains
       if (.not. (symbol(s)%is_pointer .or. symbol(s)%is_allocatable)) call reject(node(n)%token, 'no pointer')
       return
     end if
+    call fit_text(n, (symbol(s)%type))
     if (.not. can_convert(node(n)%type, symbol(s)%type)) call reject(node(n)%token, 'the component has another type')
     if (node(n)%rank /= symbol(s)%rank .and. (node(n)%rank > 0 .or. symbol(s)%is_pointer .or. symbol(s)%is_allocatable)) &
       call reject(node(n)%token, 'the component has another rank')
   end subroutine find_component_value
+
+  ! In the dialect gnu a constant text where a number or logical value is expected gives its bytes
+  recursive subroutine fit_text(n, wanted)
+    integer, intent(in) :: n, wanted
+    integer :: base, a
+    if (.not. is_extended .or. n == 0) return
+    base = types(wanted)%base
+    if (base > b_logical .or. base == b_unknown) return
+    if (types(node(n)%type)%base /= b_character .or. types(node(n)%type)%kind /= 1) return
+    if (node(n)%kind == e_name) then
+      if (symbol(node(n)%symbol)%kind /= s_constant .or. symbol(node(n)%symbol)%start == 0 .or. node(n)%rank > 0) return
+      a = symbol(node(n)%symbol)%start
+      if (node(a)%kind /= e_literal) return
+      node(n)%kind = e_literal
+      node(n)%token = node(a)%token
+    end if
+    if (node(n)%kind == e_parentheses) call fit_text((node(n)%child), wanted)
+    if (node(n)%kind == e_literal) node(n)%type = wanted
+    if (node(n)%kind == e_parentheses) node(n)%type = node(node(n)%child)%type
+  end subroutine fit_text
 
   function can_convert(from, to) result(answer)      ! by an assignment that the language defines
     integer, intent(in) :: from, to
@@ -1377,13 +1430,31 @@ contains
     call set_type(n, symbol(procedure)%type, rank)
   end subroutine set_result
 
+  subroutine find_specific_type(name, type)          ! of the result of a specific intrinsic function (16.8), whose name tells it
+    integer, intent(in) :: name
+    integer, intent(out) :: type
+    integer :: first
+    first = spelling%first(name)
+    type = t_real
+    select case (spelling%text%c(first))
+    case ('i', 'l', 'm', 'n')
+      type = t_integer
+    case ('d')                                       ! all but dim
+      if (spelling%text%c(first + 2) /= 'm') type = t_double
+    case ('c')                                       ! all but cabs, cos and cosh
+      if (spelling%text%c(first + 1) /= 'a' .and. spelling%text%c(first + 2) /= 's') type = t_complex
+      if (spelling%text%c(first + 1) == 's') type = t_complex
+    end select
+  end subroutine find_specific_type
+
   subroutine find_unknown_result(n, s)               ! external :: f, f(x)
     integer, intent(in) :: n, s
-    integer :: procedure
+    integer :: procedure, type
     procedure = interface_of(s)
     if (procedure > 0) then
       if (symbol(procedure)%kind == s_intrinsic) then
-        call set_type(n, t_real, 0)
+        call find_specific_type((symbol(procedure)%name), type)
+        call set_type(n, type, 0)
         if (node(node(n)%child)%next > 0) node(n)%rank = node(node(node(n)%child)%next)%rank
         return
       end if
@@ -1590,11 +1661,38 @@ contains
     case (x_special)
       call find_special_type(number, slot, type)
     end select
+    call set_pattern_types(number, slot, type)
     rank = 0
     if (intrinsic(number)%class == c_elemental) call find_common_rank(n, rank)
     if (intrinsic(number)%class == c_reduction .or. intrinsic(number)%class == c_special) call find_rank(number, slot, type, rank)
     call set_type(n, type, rank)
   end subroutine set_intrinsic_result
+
+  subroutine set_pattern_types(number, slot, result)           ! real(z'3f800000'), ior(i, z'ff')
+    integer, intent(in) :: number, slot(:), result
+    integer :: i, a, type
+    type = 0
+    select case (intrinsic(number)%result)
+    case (x_real, x_real_first, x_double, x_complex, x_double_complex)
+      type = result
+      if (types(type)%base == b_complex) call make_real(type)
+    case default
+      if (number == i_int) return
+      do i = intrinsic(number)%count, 1, -1
+        a = slot(i)
+        if (a > 0) then
+          if (types(max(node(a)%type, 1))%base == b_integer) type = node(a)%type
+        end if
+      end do
+      if (type == 0) call get_type(b_integer, 8, 0, 0, type)
+    end select
+    do i = 1, intrinsic(number)%count
+      a = slot(i)
+      if (a > 0) then
+        if (node(a)%kind == e_literal .and. types(max(node(a)%type, 1))%base == b_typeless) node(a)%type = type
+      end if
+    end do
+  end subroutine set_pattern_types
 
   subroutine get_kind_of(base, usual, kind, type)
     integer, intent(in) :: base, usual, kind
@@ -1802,6 +1900,10 @@ contains
       if (word == w_real) base = b_real
       if (word == w_complex) base = b_complex
       if (word == w_integer) base = b_integer
+      if (word == w_byte) then                       ! language gnu
+        base = b_integer
+        kind = 1
+      end if
       if (word == w_double) then
         base = b_real
         kind = 8

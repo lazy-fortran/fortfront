@@ -416,6 +416,11 @@ module rule_numbers
   integer, parameter :: r_sense_stmt = 1735
   integer, parameter :: r_frequency_stmt = 1736
   integer, parameter :: r_frequency = 1737
+  integer, parameter :: r_automatic_stmt = 1738
+  integer, parameter :: r_static_stmt = 1739
+  integer, parameter :: r_old_initialization = 1740
+  integer, parameter :: r_cray_pointer_stmt = 1741
+  integer, parameter :: r_cray_pointer = 1742
 end module rule_numbers
 
 module syntax_rules
@@ -512,6 +517,9 @@ contains
     call add_rule(513, 4239, 'other-specification-stmt = include-stmt')
     call add_rule(513, 2, 'other-specification-stmt = protected-target-stmt')
     call add_rule(513, 8, 'other-specification-stmt = data-stmt')
+    call add_rule(513, 4096, 'other-specification-stmt = automatic-stmt')
+    call add_rule(513, 4096, 'other-specification-stmt = static-stmt')
+    call add_rule(513, 4096, 'other-specification-stmt = cray-pointer-stmt')
     call add_rule(514, 8191, 'executable-construct = action-stmt')
     call add_rule(514, 4255, 'executable-construct = associate-construct')
     call add_rule(514, 4239, 'executable-construct = block-construct')
@@ -567,8 +575,8 @@ contains
     call add_rule(515, 4287, 'action-stmt = forall-stmt')
     call add_rule(515, 8191, 'action-stmt = include-stmt')
     call add_rule(515, 8056, 'action-stmt = arithmetic-if-stmt')
-    call add_rule(515, 3904, 'action-stmt = assign-stmt')
-    call add_rule(515, 3904, 'action-stmt = assigned-goto-stmt')
+    call add_rule(515, 8000, 'action-stmt = assign-stmt')
+    call add_rule(515, 8000, 'action-stmt = assigned-goto-stmt')
     call add_rule(515, 8000, 'action-stmt = pause-stmt')
     call add_rule(515, 128, 'action-stmt = inferred-declaration-stmt')
     call add_rule(515, 3072, 'action-stmt = punch-stmt')
@@ -617,6 +625,7 @@ contains
     call add_rule(715, 4096, 'intrinsic-type-spec = COMPLEX * int-literal-constant')
     call add_rule(715, 4096, 'intrinsic-type-spec = LOGICAL * int-literal-constant')
     call add_rule(715, 4096, 'intrinsic-type-spec = DOUBLE COMPLEX')
+    call add_rule(715, 4096, 'intrinsic-type-spec = BYTE')
     call add_rule(716, 4255, 'integer-type-spec = INTEGER [ kind-selector ]')
     call add_rule(716, 4096, 'integer-type-spec = INTEGER * int-literal-constant')
     call add_rule(717, 4239, 'kind-selector = ( [ KIND = ] scalar-int-constant-expr )')
@@ -757,12 +766,15 @@ contains
     call add_rule(802, 4255, 'attr-spec = VALUE')
     call add_rule(802, 4255, 'attr-spec = VOLATILE')
     call add_rule(802, 2, 'attr-spec = PROTECTED_TARGET')
+    call add_rule(802, 4096, 'attr-spec = AUTOMATIC')
+    call add_rule(802, 4096, 'attr-spec = STATIC')
     call add_part('entity-decl = object-name [ ( array-spec ) ] [ { coarray-spec } ] [ * char-length ] [ ')
     call add_rule(803, 4239, 'initialization ]')
     call add_rule(803, 4351, 'entity-decl = function-name [ * char-length ]')
     call add_rule(803, 48, 'entity-decl = object-name [ ( array-spec ) ] [ * char-length ] [ initialization ]')
     call add_rule(803, 64, 'entity-decl = object-name [ ( array-spec ) ] [ * char-length ] [ = initialization-expr ]')
     call add_rule(803, 768, 'entity-decl = object-name [ ( array-spec ) ] [ * char-length ]')
+    call add_rule(803, 4096, 'entity-decl = object-name [ ( array-spec ) ] [ * char-length ] old-initialization')
     call add_rule(805, 4287, 'initialization = = expr')
     call add_rule(805, 4287, 'initialization = => expr')
     call add_rule(807, 4351, 'access-spec = PUBLIC')
@@ -848,6 +860,7 @@ contains
     call add_rule(856, 4351, 'intent-stmt = INTENT ( intent-spec ) [ :: ] dummy-arg-name-list')
     call add_rule(857, 4351, 'optional-stmt = OPTIONAL [ :: ] dummy-arg-name-list')
     call add_rule(858, 4607, 'parameter-stmt = PARAMETER ( named-constant-def-list )')
+    call add_rule(858, 4096, 'parameter-stmt = PARAMETER named-constant-def-list')
     call add_rule(859, 4239, 'named-constant-def = named-constant = constant-expr')
     call add_rule(859, 368, 'named-constant-def = named-constant = initialization-expr')
     call add_rule(860, 4255, 'pointer-stmt = POINTER [ :: ] pointer-decl-list')
@@ -1165,6 +1178,8 @@ contains
     call add_rule(1211, 4096, 'write-stmt = WRITE ( io-control-spec-list ) , output-item-list')
     call add_rule(1212, 4607, 'print-stmt = PRINT format [ , output-item-list ]')
     call add_rule(1212, 3072, 'print-stmt = PRINT label [ , output-item-list ]')
+    call add_rule(1212, 4096, 'print-stmt = TYPE * [ , output-item-list ]')
+    call add_rule(1212, 4096, 'print-stmt = TYPE label [ , output-item-list ]')
     call add_rule(1213, 4607, 'io-control-spec = [ UNIT = ] io-unit')
     call add_rule(1213, 4607, 'io-control-spec = [ FMT = ] format')
     call add_rule(1213, 4351, 'io-control-spec = [ NML = ] namelist-group-name')
@@ -1630,8 +1645,8 @@ contains
     call add_rule(1722, 512, 'external-file-unit = do-limit')
     call add_rule(1723, 32, 'only-rename = local-name => use-name')
     call add_rule(1724, 96, 'module-procedure-stmt = MODULE PROCEDURE procedure-name-list')
-    call add_rule(1725, 3904, 'assign-stmt = ASSIGN label TO scalar-int-variable')
-    call add_rule(1726, 320, 'assigned-goto-stmt = GO TO scalar-int-variable [ [ , ] ( label-list ) ]')
+    call add_rule(1725, 8000, 'assign-stmt = ASSIGN label TO scalar-int-variable')
+    call add_rule(1726, 4416, 'assigned-goto-stmt = GO TO scalar-int-variable [ [ , ] ( label-list ) ]')
     call add_rule(1726, 3584, 'assigned-goto-stmt = GO TO scalar-int-variable , ( label-list )')
     call add_rule(1727, 8000, 'pause-stmt = PAUSE [ stop-code ]')
     call add_rule(1728, 1856, 'executable-program = program-unit [ program-unit ] ...')
@@ -1651,6 +1666,11 @@ contains
     call add_rule(1735, 3072, 'sense-stmt = IF DIVIDE CHECK label , label')
     call add_rule(1736, 3072, 'frequency-stmt = FREQUENCY frequency-list')
     call add_rule(1737, 3072, 'frequency = label ( int-literal-constant-list )')
+    call add_rule(1738, 4096, 'automatic-stmt = AUTOMATIC [ :: ] object-name-list')
+    call add_rule(1739, 4096, 'static-stmt = STATIC [ :: ] object-name-list')
+    call add_rule(1740, 4096, 'old-initialization = / data-stmt-value-list /')
+    call add_rule(1741, 4096, 'cray-pointer-stmt = POINTER cray-pointer-list')
+    call add_rule(1742, 4096, 'cray-pointer = ( scalar-int-variable-name , object-name [ ( array-spec ) ] )')
   end subroutine add_all_rules
 
 end module syntax_rules

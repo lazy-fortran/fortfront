@@ -1,11 +1,25 @@
 ! Programs and the languages that have their syntax. All others have to reject it. `fixed` says that the program is in fixed form, which the
 ! languages before 1990 always have.
---- 1990: statements that Fortran 95 deleted
+--- 1990 gnu: statements that Fortran 95 deleted
 program p
   integer i
   assign 10 to i
   go to i
 10 pause
+end
+--- gnu: forms from before the standard
+program p
+  parameter n = 3
+  byte b
+  integer i(3) /1, 2, 3/, k
+  integer, static :: s
+  automatic k
+  real a(10), x(3)
+  pointer (q, x)
+  i(1) = 4habcd
+  q = %loc(a)
+  call f(%val(n), %ref(k))
+  type *, b, s
 end
 --- 1990 1995 2003 2008 gnu: a jump by the sign of a number
 program p
@@ -189,7 +203,7 @@ C     AREA UNDER A CURVE, AND EVERY STATEMENT OF THE IBM 704
    10 SUM = SUM + A(I)
       RETURN
       END
---- fixed 1966: Hollerith texts, types, logical expressions
+--- fixed 1966 gnu: Hollerith texts, types, logical expressions
       LOGICAL FUNCTION FULL (A, N)
       REAL A(N)
       INTEGER TITLE(2)
@@ -233,7 +247,7 @@ C     AREA UNDER A CURVE, AND EVERY STATEMENT OF THE IBM 704
       F = X
       ENTRY G (X)
       END
---- fixed 1977 1990: a statement of Fortran 77 that Fortran 95 deleted
+--- fixed 1977 1990 gnu: a statement of Fortran 77 that Fortran 95 deleted
       ASSIGN 10 TO I
    10 PAUSE 'A'
       END
