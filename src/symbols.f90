@@ -2,7 +2,7 @@
 module symbols
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, tokens, has_lost_names, is_lost
-  use messages, only: reject
+  use messages, only: reject, is_extended
   implicit none
   private
   public :: type_record, get_type, get_class, change_length, make_real, make_class, types, t_integer, t_int64, t_logical, &
@@ -15,7 +15,8 @@ module symbols
   public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
   public :: change_scope
   public :: forget_names, forget_procedure, last_entry
-  public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_outward, scope_record, scope, unit_scope, global_scope, &
+  public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_module_in, find_outward, scope_record, scope, &
+               unit_scope, global_scope, &
     entry_record, entry
   public :: s_variable, s_constant, s_type, s_component, s_subroutine, s_function, s_module, s_intrinsic, s_program, s_generic, &
             s_binding, s_group, s_parameter, s_template, s_deferred, s_operator, s_type_name
@@ -275,6 +276,7 @@ contains
     scope(scopes)%outer = current_scope
     scope(scopes)%owner = owner
     scope(scopes)%is_block = .false.
+    scope(scopes)%saves_all = .false.                ! holds for the variables of one scope (8.6.14)
     current_scope = scopes
   end subroutine add_scope
 
@@ -492,7 +494,9 @@ contains
       end do
       call move_alloc(more, seen)
     end if
-    if (find_in(place, name) > 0) call reject(t, 'declared twice')
+    if (find_in(place, name) > 0) then
+      if (.not. can_share(place, name, s)) call reject(t, 'declared twice')
+    end if
     if (entries == size(entry)) then
       allocate (larger(2*entries))
       do i = 1, entries
@@ -525,11 +529,15 @@ contains
     if (name == 0 .or. name > size(seen)) return
     e = seen(name)
     do while (e > 0)
+      e = beside_module(e)
       s = entry(e)%symbol
       if (.not. is_part_of_type(s)) exit             ! these are only found behind %
       e = entry(e)%hidden
       s = 0
     end do
+    if (is_extended .and. s > 0) then                ! only use means a module, see can_share
+      if (symbol(s)%kind == s_module .and. entry(e)%scope == global_scope) s = 0
+    end if
     if (has_lost_names .and. s > 0) then             ! the declaration hid an intrinsic procedure
       if (symbol(s)%kind == s_intrinsic .and. entry(e)%scope == 1 .and. is_lost(name)) s = 0
     end if
@@ -600,14 +608,72 @@ contains
       if (seen(name) > 0) e = seen(name)
       if (e == 0) return
       if (entry(e)%scope /= place) e = 0
+      if (e > 0) e = beside_module(e)
       return
     end if
     if (place > 0) e = scope(place)%first
     do while (e /= 0)
-      if (entry(e)%name == name) return
+      if (entry(e)%name == name) then
+        if (symbol(entry(e)%symbol)%kind == s_module) e = beside_module(last_with_name(e))
+        return
+      end if
       e = entry(e)%next
     end do
   end function find_in
+
+  ! gfortran accepts an external procedure with the name of a module, because it translates them one by one. The standard does
+  ! not: both are global (19.2). Only use and submodule mean the module then
+  function can_share(place, name, s) result(answer)
+    integer, intent(in) :: place, name, s
+    logical :: answer
+    integer :: e
+    logical :: is_module
+    answer = .false.
+    if (.not. is_extended .or. place /= global_scope) return
+    is_module = symbol(s)%kind == s_module
+    e = scope(place)%first
+    do while (e /= 0)
+      if (entry(e)%name == name) then
+        if ((symbol(entry(e)%symbol)%kind == s_module) .eqv. is_module) return
+      end if
+      e = entry(e)%next
+    end do
+    answer = .true.
+  end function can_share
+
+  function beside_module(e) result(other)            ! the entry of the same name in the same scope if e is a module, otherwise e
+    integer, intent(in) :: e
+    integer :: other, h
+    other = e
+    if (symbol(entry(e)%symbol)%kind /= s_module) return
+    h = entry(e)%hidden
+    if (h == 0) return
+    if (entry(h)%scope == entry(e)%scope) other = h
+  end function beside_module
+
+  function last_with_name(e) result(last)            ! in the scope of the entry e
+    integer, intent(in) :: e
+    integer :: last, k
+    last = e
+    k = entry(e)%next
+    do while (k /= 0)
+      if (entry(k)%name == entry(e)%name) last = k
+      k = entry(k)%next
+    end do
+  end function last_with_name
+
+  function find_module_in(place, name) result(e)     ! the entry of the module if there is one, otherwise as find_in
+    integer, intent(in) :: place, name
+    integer :: e
+    e = scope(place)%first
+    do while (e /= 0)
+      if (entry(e)%name == name) then
+        if (symbol(entry(e)%symbol)%kind == s_module) return
+      end if
+      e = entry(e)%next
+    end do
+    e = find_in(place, name)
+  end function find_module_in
 
   function find_outward(place, name) result(s)       ! the symbol that a scope or one around it has under a name, 0: none
     integer, intent(in) :: place, name

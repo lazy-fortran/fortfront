@@ -6,6 +6,7 @@ module shared_names
   use tree, only: node, child_of_kind
   use rule_numbers, only: r_module_nature, r_module_options, r_rename, r_use_stmt, r_access_stmt
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
+                     find_module_in, &
                      is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
                      access_private, open_scope, s_unknown, sees_unknown, t_unknown, enter_module
   use references, only: procedure_named, operator_name, n_assignment
@@ -127,7 +128,7 @@ contains
     integer, intent(out) :: s
     integer :: e
     e = 0
-    if (.not. is_intrinsic) e = find_in(global_scope, name)
+    if (.not. is_intrinsic) e = find_module_in(global_scope, name)
     if (e == 0 .and. .not. is_own) e = find_in(1, name)
     if (e == 0) then                                 ! a runtime library behind the program can have these
       if (name == n_omp_lib) e = find_in(global_scope, n_library_omp_lib)
@@ -330,7 +331,7 @@ contains
     integer, intent(in) :: name
     logical :: answer
     integer :: e
-    e = find_in(global_scope, name)
+    e = find_module_in(global_scope, name)
     if (e == 0) e = find_in(1, name)
     answer = .false.
     if (e > 0) answer = symbol(entry(e)%symbol)%kind == s_module
@@ -413,6 +414,10 @@ contains
       return
     end if
     old = entry(e)%symbol
+    if (symbol(old)%kind == s_module) then           ! rejects it unless both can have the name
+      call enter(name, kind, t, s)
+      return
+    end if
     if (entry(e)%is_used .and. symbol(old)%kind /= s_generic) call reject(t, 'declared twice')
     if (symbol(old)%kind == s_generic) then
       if (symbol(old)%result > 0) then

@@ -6,11 +6,13 @@ module labels
   use rule_numbers, only: r_format
   implicit none
   private
-  public :: open_labels, use_label, assign_label, wait_for_labels, check_labels
+  public :: open_labels, use_label, assign_label, wait_for_labels, check_labels, labelled_statement
 
   integer, allocatable :: used(:), larger(:)         ! tokens
   integer :: uses
   integer :: unit_with(99999)                      ! the last procedure with a label
+  integer :: statement_with(99999)                 ! and its statement there
+  integer, allocatable :: labelled_statement(:)      ! for the token of a label in use, 0: none
   integer :: units
 
   ! assign 10 to i, and the statements that go to i or have it as their format
@@ -97,18 +99,36 @@ contains
       if (label > 0 .and. label <= 99999) then
         if (unit_with(label) == units) call reject(statement(i)%first, 'this label is given twice')
         unit_with(label) = units
+        statement_with(label) = i
       end if
     end do
     if (procedures > 0) then                         ! end program with a label
       label = statement(statement_of(node(node(n)%last)%token))%label
       if (label > 0 .and. label <= 99999) unit_with(label) = units
     end if
+    call make_room()
     do i = 1, uses
       label = token(used(i))%value
       if (label < 1 .or. label > 99999) call reject(used(i), 'no label')
       if (unit_with(label) /= units .and. gaps == 0) call reject(used(i), 'no statement has this label')
+      if (unit_with(label) == units) labelled_statement(used(i)) = statement_with(label)
     end do
     uses = 0
   end subroutine check_labels
+
+  subroutine make_room()
+    integer :: i, before
+    before = 0
+    if (allocated(labelled_statement)) before = size(labelled_statement)
+    if (before >= size(token)) return
+    allocate (larger(size(token)))
+    do i = 1, before
+      larger(i) = labelled_statement(i)
+    end do
+    do i = before + 1, size(token)
+      larger(i) = 0
+    end do
+    call move_alloc(larger, labelled_statement)
+  end subroutine make_room
 
 end module labels

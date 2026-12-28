@@ -22,7 +22,8 @@ module expression_types
                           r_data_component_def_stmt, r_component_attr_spec, r_component_array_spec, r_component_initialization, &
                           r_explicit_shape_spec
   use syntax, only: read_rule
-  use symbols, only: is_unsigned, usual_type, symbol, types, get_type, get_class, change_length, make_real, make_class, &
+  use symbols, only: find_outward, is_unsigned, usual_type, symbol, types, get_type, get_class, change_length, make_real, &
+               make_class, &
                find_behind, find, &
                      entry, scope, enter, enter_at, open_block, leave_scope, resume_scope, current_scope, unit_scope, &
                      s_program, is_procedure_kind, t_integer, t_logical, t_character, t_real, t_double, t_complex, &
@@ -37,12 +38,13 @@ module expression_types
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, c_subroutine, want_scalar, want_array, want_vector, &
                             i_index, i_achar, &
-                        i_ichar, i_size, i_allocated, i_move_alloc, i_lcobound, i_ucobound, i_coshape, i_this_image, &
+                        i_trim, i_repeat, i_ichar, i_size, i_allocated, i_move_alloc, i_lcobound, i_ucobound, i_coshape, &
+                            i_this_image, &
                             i_no_images, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
                         i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
                         i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long, x_short, x_unsigned, i_bit_size, &
                             i_min, i_max
-  use constant_values, only: is_control, get_integer, text_length, find_value, is_constant_expression
+  use constant_values, only: is_control, get_integer, text_length, find_value, filled_length, is_constant_expression
   use array_sizes, only: count_elements, part
   use references, only: is_variable, operator_name, find_component, interface_of, choose_specific, check_arguments, &
                types_fit, same_types, &
@@ -56,7 +58,8 @@ module expression_types
             check_counts, find_type, find_length, find_operator, find_items, list_components, &
             is_component_of, names_are_known, pend, find_pending, pend_procedure, copy_tree, find_operation_of, &
             can_convert, set_index, &
-            set_usual_type, is_declaring, found_length, found_argument, keep_pattern, is_pattern, has_lengths, list_parameters
+            set_usual_type, is_declaring, sized, found_length, found_argument, keep_pattern, is_pattern, has_lengths, &
+                list_parameters
 
   integer, parameter :: parameter_limit = 100
   integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
@@ -70,6 +73,7 @@ module expression_types
   integer :: late_entry(1000), late_token(1000), late_scope(1000)          ! procedures given to templates
   integer :: procedures
   logical :: is_after_names = .false.                ! a name that is still not known belongs to the host
+  integer :: sized = 0                               ! symbol whose bounds are read, 0: none
   logical :: is_declaring = .false.                  ! names can follow that are not known yet
   logical :: found_argument = .false.                ! the last type is a deferred argument of a template
   integer :: found_length = 0                        ! node of the length of the last type, if it is not constant
@@ -177,9 +181,13 @@ contains
 
   subroutine find_name(n)
     integer, intent(in) :: n
-    integer :: s, name
+    integer :: s, name, a
     name = token(node(n)%token)%value
     s = find(name)
+    if (s > 0 .and. s == sized) then                 ! n(n): the size comes from outside
+      a = find_outward(scope(current_scope)%outer, name)
+      if (a > 0) s = a
+    end if
     if (s > 0) then                                  ! min = 1 without a declaration
       if (symbol(s)%kind == s_intrinsic .and. (sees_unknown() .or. &
           usual_type(unit_scope(current_scope), name) > 0)) s = 0
@@ -972,9 +980,13 @@ contains
   recursive subroutine fit_text(n, wanted)
     integer, intent(in) :: n, wanted
     integer :: base, a
-    if (.not. is_extended .or. n == 0) return
+    if (n == 0) return
     base = types(wanted)%base
     if (base > b_logical .or. base == b_unknown) return
+    if (node(n)%kind == e_literal .and. base /= b_complex) then
+      if (token(node(n)%token)%kind == k_boz) node(n)%type = wanted
+    end if
+    if (.not. is_extended) return
     if (types(node(n)%type)%base /= b_character .or. types(node(n)%type)%kind /= 1) return
     if (node(n)%kind == e_name) then
       if (symbol(node(n)%symbol)%kind /= s_constant .or. symbol(node(n)%symbol)%start == 0 .or. node(n)%rank > 0) return
@@ -1747,7 +1759,7 @@ contains
   subroutine set_intrinsic_result(n, s, number, slot)
     integer, intent(in) :: n, s, number
     integer, intent(in) :: slot(:)
-    integer :: type, rank, kind, first, i
+    integer :: type, rank, kind, first, i, length
     first = slot(1)
     kind = 0
     do i = 1, intrinsic(number)%count
@@ -1802,7 +1814,9 @@ contains
     case (x_text)
       kind = 1
       if (first > 0 .and. types(max(type, 1))%base == b_character) kind = types(type)%kind
-      call get_type(b_character, kind, l_unknown, 0, type)
+      length = l_unknown
+      if (first > 0) call find_text_length(number, first, slot, length)
+      call get_type(b_character, kind, length, 0, type)
     case (x_derived)
       type = symbol(s)%type
     case (x_nothing)
@@ -1816,6 +1830,21 @@ contains
     if (intrinsic(number)%class == c_reduction .or. intrinsic(number)%class == c_special) call find_rank(number, slot, type, rank)
     call set_type(n, type, rank)
   end subroutine set_intrinsic_result
+
+  subroutine find_text_length(number, first, slot, length)       ! of repeat and trim with constants
+    integer, intent(in) :: number, first, slot(:)
+    integer, intent(inout) :: length
+    integer(int64) :: count
+    logical :: is_known
+    if (number == i_trim) then
+      if (filled_length(first) >= 0) length = filled_length(first)
+    end if
+    if (number /= i_repeat .or. types(node(first)%type)%length < 0) return
+    if (slot(2) == 0) return
+    call find_value(slot(2), count, is_known)
+    if (is_known .and. count >= 0 .and. count*types(node(first)%type)%length < 100000000) &
+      length = int(count)*types(node(first)%type)%length
+  end subroutine find_text_length
 
   subroutine set_pattern_types(number, slot, result)           ! real(z'3f800000'), ior(i, z'ff')
     integer, intent(in) :: number, slot(:), result
