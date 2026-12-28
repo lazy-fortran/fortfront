@@ -15,7 +15,10 @@ module expression_types
                          op_greater_equal, op_and, op_or, op_equivalent, op_different, op_divide
   use rule_numbers, only: r_type_spec, r_integer_type_spec, r_kind_selector, r_intrinsic_type_spec, r_char_length, &
                           r_declaration_type_spec, r_derived_type_spec, r_enum_type_spec, r_enumeration_type_spec, &
-                          r_type_param_spec, r_type_param_value, r_length_selector, r_char_selector
+                          r_type_param_spec, r_type_param_value, r_length_selector, r_char_selector, r_component_part, &
+                              r_component_decl, &
+                          r_data_component_def_stmt, r_component_attr_spec, r_component_array_spec, r_component_initialization, &
+                          r_explicit_shape_spec
   use syntax, only: read_rule
   use symbols, only: usual_type, symbol, types, get_type, get_class, change_length, make_real, make_class, find_behind, find, &
                      entry, scope, enter, enter_at, open_block, leave_scope, resume_scope, current_scope, unit_scope, &
@@ -23,7 +26,7 @@ module expression_types
                      b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, &
                      l_unknown, l_assumed, l_deferred, s_variable, s_constant, s_component, s_subroutine, s_function, &
                      s_intrinsic, s_type, s_generic, s_binding, s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
-                     sees_unknown, can_be_unknown, t_unknown
+                     sees_unknown, can_be_unknown, t_unknown, open_scope, find_in, specific, add_specific, a_explicit
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, want_scalar, want_array, want_vector, i_index, i_achar, &
@@ -42,7 +45,9 @@ module expression_types
                need_scalar, &
             check_counts, find_type, find_length, find_operator, find_items, list_components, &
             is_component_of, names_are_known, pend, find_pending, can_convert, set_index, &
-            set_usual_type, is_declaring, found_length
+            set_usual_type, is_declaring, found_length, keep_pattern, is_pattern, has_lengths, list_parameters
+
+  integer, parameter :: parameter_limit = 100, scope_limit = 100
 
   integer :: n_dim, n_scalar, n_array
   integer :: w_logical, w_character, w_real, w_complex, w_double, w_integer, w_class, w_type, w_typeof, w_classof
@@ -96,8 +101,8 @@ contains
     case (e_name)
       call find_name(n)
       a = symbol(node(n)%symbol)%kind
-      if ((a /= s_variable .and. a /= s_constant .and. a /= s_parameter .and. a /= s_unknown) .or. &
-        symbol(node(n)%symbol)%is_procedure) &
+      if ((a /= s_variable .and. a /= s_constant .and. a /= s_parameter .and. a /= s_unknown .and. &
+        .not. (a == s_component .and. symbol(node(n)%symbol)%is_fixed)) .or. symbol(node(n)%symbol)%is_procedure) &
         call reject(node(n)%token, 'no value')
     case (e_literal)
       call find_literal(n)
@@ -693,7 +698,7 @@ contains
     count = 0
     call list_components(type, component, count)
     do i = 1, count
-      is_given(i) = .false.
+      is_given(i) = symbol(component(i))%is_fixed
     end do
     number = 0
     a = node(a)%next
@@ -709,6 +714,10 @@ contains
         end do
       else
         number = number + 1
+        do while (number <= count)                   ! no parameter of the type
+          if (.not. symbol(component(number))%is_fixed) exit
+          number = number + 1
+        end do
         if (number > count) then
           if (symbol(type)%is_fixed) exit             ! a number of an enumeration
           call reject(node(a)%token, 'too many values')
@@ -870,6 +879,12 @@ contains
     end if
     if (is_hidden(types(node(a)%type)%symbol, name)) call reject(node(node(a)%next)%token, 'private in its module')
     node(n)%symbol = s
+    if (symbol(s)%kind == s_constant) then           ! x%k is a constant, whatever x is
+      node(n)%kind = e_name
+      node(n)%child = 0
+      call set_type(n, symbol(s)%type, 0)
+      return
+    end if
     if (symbol(s)%is_procedure .or. symbol(s)%kind == s_binding .or. symbol(s)%kind == s_generic) then
       call set_type(n, t_procedure, 0)
       return
@@ -922,9 +937,12 @@ contains
         s = find(token(node(inner)%token)%value)
         if (s > 0) then
           if (symbol(s)%kind == s_type) then
+            call find_instance((node(inner)%next), s)
             node(a)%kind = e_name
-            node(a)%child = 0
+            node(a)%child = node(inner)%next         ! for the len parameters
             node(a)%token = node(inner)%token
+            call find_structure(n, s)
+            return
           end if
         end if
       end if
@@ -933,6 +951,7 @@ contains
       s = find(token(node(a)%token)%value)
       if (s == 0) call use_undeclared(token(node(a)%token)%value, node(a)%token, s_function, s)
       if (symbol(s)%kind == s_type) then
+        call find_instance(0, s)
         call find_structure(n, s)
         return
       end if
@@ -1702,7 +1721,7 @@ contains
 
   ! ------ Types in the source
 
-  subroutine get_kind(n, base, kind)                 ! 0: a parameter of a derived type
+  recursive subroutine get_kind(n, base, kind)                 ! 0: a parameter of a derived type
     integer, intent(in) :: n, base
     integer, intent(out) :: kind
     integer(int64) :: value
@@ -1780,10 +1799,10 @@ contains
     end select
   end subroutine find_type
 
-  subroutine find_derived_type(n, type)
+  recursive subroutine find_derived_type(n, type)
     integer, intent(in) :: n
     integer, intent(out) :: type
-    integer :: s, child, value, place
+    integer :: s, place, first
     s = find(token(node(n)%token)%value)
     if (s == 0) then
       if (is_gap(gap_name, token(node(n)%token)%place)) call lose_name(token(node(n)%token)%value)       ! one message is enough
@@ -1807,8 +1826,143 @@ contains
     end if
     if (symbol(s)%kind /= s_type) call reject(node(n)%token, 'no type')
     type = symbol(s)%type
+    first = 0                                        ! behind the name
+    if (node(n)%child > 0) first = node(node(n)%child)%next
+    call find_instance(first, s)
+    type = symbol(s)%type
+    if (has_lengths(s)) found_length = n
+  end subroutine find_derived_type
+
+  ! ------ Types with parameters
+  !
+  ! The declaration of a type with parameters is a pattern: its tree is kept as it was read. Each combination of its kind parameters
+  ! gives a type of its own, whose kind parameters are constants. The len parameters are the first components of such a type, and
+  ! bounds and lengths can refer to them.
+
+  subroutine keep_pattern(n, type)                   ! n: the declaration, before its names are looked for
+    integer, intent(in) :: n, type
+    call copy_tree(n, symbol(type)%bounds)
+  end subroutine keep_pattern
+
+  recursive subroutine copy_tree(n, copy)
+    integer, intent(in) :: n
+    integer, intent(out) :: copy
+    integer :: child, part, before
+    call new_node((node(n)%kind), (node(n)%token), copy)
+    node(copy)%behind = node(n)%behind
+    before = 0
     child = node(n)%child
-    do while (child > 0)                             ! parameters
+    do while (child > 0)
+      call copy_tree(child, part)
+      if (before == 0) node(copy)%child = part
+      if (before > 0) node(before)%next = part
+      node(copy)%last = part
+      before = part
+      child = node(child)%next
+    end do
+  end subroutine copy_tree
+
+  function is_pattern(type) result(answer)           ! symbol of a type with parameters of its own or inherited
+    integer, intent(in) :: type
+    logical :: answer
+    answer = symbol(type)%is_optional
+  end function is_pattern
+
+  function has_lengths(type) result(answer)          ! an instance of a type with len parameters
+    integer, intent(in) :: type
+    logical :: answer
+    integer :: t, e
+    answer = .false.
+    t = type
+    do while (t > 0 .and. .not. answer)
+      if (symbol(t)%inner == 0) return
+      e = scope(symbol(t)%inner)%first
+      do while (e > 0)
+        if (symbol(entry(e)%symbol)%kind == s_component .and. symbol(entry(e)%symbol)%is_fixed) answer = .true.
+        e = entry(e)%next
+      end do
+      t = symbol(t)%parent
+    end do
+  end function has_lengths
+
+  recursive subroutine list_parameters(type, list, count)        ! those of the type that is extended come first
+    integer, intent(in) :: type
+    integer, intent(inout) :: list(:)
+    integer, intent(inout) :: count
+    integer :: e, s
+    if (symbol(type)%parent > 0) call list_parameters(symbol(type)%parent, list, count)
+    e = scope(symbol(type)%inner)%first
+    do while (e > 0)
+      s = entry(e)%symbol
+      if (symbol(s)%kind == s_parameter .or. symbol(s)%kind == s_component .and. symbol(s)%is_fixed) then
+        if (count == size(list)) call reject(symbol(type)%token, 'too many parameters')
+        count = count + 1
+        list(count) = s
+      end if
+      e = entry(e)%next
+    end do
+  end subroutine list_parameters
+
+  ! The type with these parameters. It stays the pattern while a kind is not known, as in the declaration of the pattern itself
+  recursive subroutine find_instance(first, type)
+    integer, intent(in) :: first                     ! type-param-spec, or expressions as in t(4)(1, 2). 0: only usual values
+    integer, intent(inout) :: type                   ! symbol
+    integer :: list(parameter_limit)
+    integer(int64) :: value(parameter_limit)
+    logical :: is_given(parameter_limit), is_open(parameter_limit)       ! is_open: it has a value that is not known yet
+    integer :: child, i, count, number
+    if (.not. is_pattern(type)) then
+      call find_parameter_values(first)
+      return
+    end if
+    count = 0
+    call list_parameters(type, list, count)
+    do i = 1, count
+      is_given(i) = .false.
+      is_open(i) = .false.
+      value(i) = 0
+    end do
+    number = 0
+    child = first
+    do while (child > 0)
+      if (node(child)%kind == r_type_param_spec) then
+        call find_parameter_spec(child, list, count, number, value, is_given)
+        is_open(number) = .true.
+      else if (node(child)%kind == e_named) then
+        call name_parameter(token(node(child)%token)%value, node(child)%token, list, count, number)
+        call find_parameter((node(child)%child), list(number), value(number), is_given(number))
+        is_open(number) = .true.
+      else
+        number = number + 1
+        if (number > count) call reject(node(child)%token, 'too many parameters')
+        call find_parameter(child, list(number), value(number), is_given(number))
+        is_open(number) = .true.
+      end if
+      child = node(child)%next
+    end do
+    if (symbol(type)%bounds == 0) return             ! its declaration has not ended
+    do i = 1, count
+      if (is_given(i) .or. symbol(list(i))%is_value) cycle
+      if (is_open(i)) return
+      if (symbol(list(i))%start == 0) then
+        if (first == 0) return
+        call reject(node(first)%token, 'a parameter of the type is missing')
+      end if
+      call find_value(symbol(list(i))%start, value(i), is_given(i))
+      if (.not. is_given(i)) return
+    end do
+    do i = 1, count
+      if (.not. is_given(i) .and. .not. symbol(list(i))%is_value) return
+    end do
+    call make_instance(type, list, value, count, i)
+    type = i
+  end subroutine find_instance
+
+  recursive subroutine find_parameter_values(first)  ! for a type that is not known well enough
+    integer, intent(in) :: first
+    integer :: child, value
+    child = first
+    do while (child > 0)
       if (node(child)%kind == r_type_param_spec) then
         value = node(child)%child
         do while (value > 0)
@@ -1818,9 +1972,266 @@ contains
       end if
       child = node(child)%next
     end do
-  end subroutine find_derived_type
+  end subroutine find_parameter_values
 
-  subroutine find_or_pend(n)
+  recursive subroutine find_parameter_spec(n, list, count, number, value, is_given)      ! [ k = ] value
+    integer, intent(in) :: n, list(:), count
+    integer, intent(inout) :: number
+    integer(int64), intent(inout) :: value(:)
+    logical, intent(inout) :: is_given(:)
+    integer :: part
+    part = node(n)%child
+    if (node(part)%kind /= r_type_param_value) then
+      call name_parameter(token(node(part)%token)%value, node(part)%token, list, count, number)
+      part = node(part)%next
+    else
+      number = number + 1
+      if (number > count) call reject(node(n)%token, 'too many parameters')
+    end if
+    if (node(part)%child > 0) call find_parameter((node(part)%child), list(number), value(number), is_given(number))
+    if (node(part)%child == 0 .and. .not. symbol(list(number))%is_value) call reject(node(part)%token, 'has to be constant')
+  end subroutine find_parameter_spec
+
+  subroutine name_parameter(name, t, list, count, number)
+    integer, intent(in) :: name, t, list(:), count
+    integer, intent(out) :: number
+    integer :: i
+    number = 0
+    do i = 1, count
+      if (symbol(list(i))%name == name) number = i
+    end do
+    if (number == 0) call reject(t, 'no parameter of this type')
+  end subroutine name_parameter
+
+  recursive subroutine find_parameter(n, s, value, is_known)
+    integer, intent(in) :: n, s
+    integer(int64), intent(out) :: value
+    logical, intent(out) :: is_known
+    value = 0
+    is_known = .false.
+    if (symbol(s)%is_value) then
+      if (node(n)%kind /= e_empty .and. node(n)%kind /= e_section) call find_or_pend(n)
+      return
+    end if
+    call find_types(n)
+    call need_scalar(n, b_integer)
+    call find_value(n, value, is_known)
+    if (.not. is_known .and. .not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
+  end subroutine find_parameter
+
+  recursive subroutine make_instance(pattern, list, value, count, type)
+    integer, intent(in) :: pattern, list(:), count
+    integer(int64), intent(in) :: value(:)
+    integer, intent(out) :: type
+    integer :: parent, chain(scope_limit), home(scope_limit), depth, homes, i, kept
+    logical :: was_declaring
+    parent = symbol(pattern)%parent
+    if (parent > 0) then
+      if (is_pattern(parent)) call make_instance((symbol(pattern)%parent), list, value, count, parent)
+    end if
+    type = symbol(pattern)%target
+    do while (type > 0)
+      if (symbol(type)%parent == parent .and. has_values(type, list, value, count)) return
+      type = symbol(type)%target
+    end do
+    call enter_at(symbol(pattern)%scope, 0, s_type, symbol(pattern)%token, type)
+    symbol(type)%name = symbol(pattern)%name
+    symbol(type)%parent = parent
+    symbol(type)%result = pattern
+    symbol(type)%generic = symbol(pattern)%generic
+    symbol(type)%is_sequence = symbol(pattern)%is_sequence
+    symbol(type)%is_abstract = symbol(pattern)%is_abstract
+    symbol(type)%target = symbol(pattern)%target
+    symbol(pattern)%target = type
+    call get_type(b_derived, 0, 0, type, symbol(type)%type)
+    ! the names in it are those that were known where the pattern stands
+    depth = 0
+    do while (current_scope > 0)
+      depth = depth + 1
+      if (depth > scope_limit) call reject(symbol(pattern)%token, 'too many scopes')
+      chain(depth) = current_scope
+      call leave_scope()
+    end do
+    homes = 0
+    i = symbol(pattern)%scope
+    do while (i > 0)
+      homes = homes + 1
+      if (homes > scope_limit) call reject(symbol(pattern)%token, 'too many scopes')
+      home(homes) = i
+      i = scope(i)%outer
+    end do
+    do i = homes, 1, -1
+      call resume_scope(home(i))
+    end do
+    kept = found_length
+    was_declaring = is_declaring
+    is_declaring = .false.
+    call open_scope(type)
+    call fill_instance(pattern, type, list, value, count)
+    do while (current_scope > 0)
+      call leave_scope()
+    end do
+    do i = depth, 1, -1
+      call resume_scope(chain(i))
+    end do
+    found_length = kept
+    is_declaring = was_declaring
+  end subroutine make_instance
+
+  function has_values(type, list, value, count) result(answer)   ! an instance has these kinds
+    integer, intent(in) :: type, list(:), count
+    integer(int64), intent(in) :: value(:)
+    logical :: answer
+    integer :: i, e
+    answer = .true.
+    do i = 1, count
+      if (symbol(list(i))%is_value) cycle
+      e = find_in(symbol(type)%inner, symbol(list(i))%name)
+      if (e == 0) cycle
+      if (symbol(entry(e)%symbol)%value /= value(i)) answer = .false.
+    end do
+  end function has_values
+
+  recursive subroutine fill_instance(pattern, type, list, value, count)
+    integer, intent(in) :: pattern, type, list(:), count
+    integer(int64), intent(in) :: value(:)
+    integer :: e, i, s, old, tree, part, child
+    call copy_tree((symbol(pattern)%bounds), tree)
+    e = scope(symbol(pattern)%inner)%first
+    do while (e > 0)                                 ! the parent and the parameters
+      old = entry(e)%symbol
+      if (symbol(old)%kind == s_component .and. symbol(old)%parent > 0) then
+        call copy_symbol(old, s)
+        symbol(s)%parent = symbol(type)%parent
+        symbol(s)%type = symbol(symbol(type)%parent)%type
+      else if (symbol(old)%kind == s_parameter) then
+        call copy_symbol(old, s)
+        if (symbol(old)%is_value) then
+          symbol(s)%kind = s_component
+          symbol(s)%is_fixed = .true.
+        else
+          symbol(s)%kind = s_constant
+          symbol(s)%is_known = .true.
+          do i = 1, count
+            if (symbol(list(i))%name == symbol(old)%name) symbol(s)%value = value(i)
+          end do
+        end if
+      end if
+      e = entry(e)%next
+    end do
+    part = node(tree)%child
+    do while (part > 0)
+      if (node(part)%kind == r_component_part) then
+        child = node(part)%child
+        do while (child > 0)
+          if (node(child)%kind == r_data_component_def_stmt) call declare_again(child, pattern)
+          child = node(child)%next
+        end do
+      end if
+      part = node(part)%next
+    end do
+    e = scope(symbol(pattern)%inner)%first
+    do while (e > 0)                                 ! procedures
+      if (find_in(current_scope, entry(e)%name) == 0) call copy_symbol(entry(e)%symbol, s)
+      e = entry(e)%next
+    end do
+    symbol(type)%first_specific = symbol(pattern)%first_specific
+    symbol(type)%last_specific = symbol(pattern)%last_specific
+  end subroutine fill_instance
+
+  subroutine copy_symbol(old, s)                     ! into the current scope
+    integer, intent(in) :: old
+    integer, intent(out) :: s
+    integer :: e, i, access
+    e = find_in(symbol(old)%scope, symbol(old)%name)
+    access = entry(e)%access
+    call enter(symbol(old)%name, symbol(old)%kind, symbol(old)%token, s)
+    symbol(s) = symbol(old)
+    symbol(s)%scope = current_scope
+    e = find_in(current_scope, symbol(old)%name)
+    entry(e)%access = access
+    if (symbol(s)%kind /= s_generic) return
+    symbol(s)%first_specific = 0                     ! its procedures are those of this type
+    symbol(s)%last_specific = 0
+    i = symbol(old)%first_specific
+    do while (i > 0)
+      call add_specific(s, specific(i)%name, current_scope, 0)
+      i = specific(i)%next
+    end do
+  end subroutine copy_symbol
+
+  recursive subroutine declare_again(n, pattern)     ! components, as in the pattern but with other kinds
+    integer, intent(in) :: n, pattern
+    integer :: child, type, s, own, part, length, shape, usual_shape, usual_length, e
+    child = node(n)%child
+    call find_type(child, type)
+    usual_length = found_length
+    usual_shape = 0
+    child = node(child)%next
+    do while (child > 0)
+      if (node(child)%kind == r_component_attr_spec .and. node(child)%child > 0) then
+        if (node(node(child)%child)%kind == r_component_array_spec) usual_shape = node(child)%child
+      else if (node(child)%kind == r_component_decl) then
+        part = node(child)%child
+        e = find_in(symbol(pattern)%inner, token(node(part)%token)%value)
+        call copy_symbol(entry(e)%symbol, s)
+        own = type
+        shape = usual_shape
+        found_length = usual_length
+        part = node(part)%next
+        do while (part > 0)
+          if (node(part)%kind == r_component_array_spec) shape = part
+          if (node(part)%kind == r_char_length) then
+            call find_length(part, length)
+            call change_length(own, length)
+          end if
+          if (node(part)%kind == r_component_initialization) then
+            symbol(s)%start = node(part)%child
+            call find_actual((node(part)%child))
+          end if
+          part = node(part)%next
+        end do
+        symbol(s)%type = own
+        symbol(s)%length = found_length
+        symbol(s)%bounds = shape
+        if (shape > 0 .and. symbol(s)%shape == a_explicit) call find_bounds_again(shape, s)
+      end if
+      child = node(child)%next
+    end do
+  end subroutine declare_again
+
+  recursive subroutine find_bounds_again(shape, s)
+    integer, intent(in) :: shape, s
+    integer :: n, bound
+    integer(int64) :: lower, upper
+    logical :: is_known, both
+    symbol(s)%elements = 1
+    symbol(s)%lower = 1
+    n = node(shape)%child
+    do while (n > 0)
+      if (node(n)%kind == r_explicit_shape_spec) then
+        bound = node(n)%child
+        lower = 1
+        is_known = .true.
+        if (node(bound)%next > 0) then
+          call find_types((node(bound)%child))
+          call find_value((node(bound)%child), lower, is_known)
+          bound = node(bound)%next
+        end if
+        call find_types((node(bound)%child))
+        call find_value((node(bound)%child), upper, both)
+        if (is_known) symbol(s)%lower = lower
+        if (is_known .and. both .and. symbol(s)%elements >= 0) then
+          symbol(s)%elements = symbol(s)%elements*max(upper - lower + 1, 0_int64)
+        else
+          symbol(s)%elements = -1
+        end if
+      end if
+      n = node(n)%next
+    end do
+  end subroutine find_bounds_again
+
+  recursive subroutine find_or_pend(n)
     integer, intent(in) :: n
     if (names_are_known(n)) then
       call find_types(n)
@@ -1830,7 +2241,7 @@ contains
     end if
   end subroutine find_or_pend
 
-  subroutine find_text_type(selector, type)          ! 0: no selector
+  recursive subroutine find_text_type(selector, type)          ! 0: no selector
     integer, intent(in) :: selector
     integer, intent(out) :: type
     integer :: child, length, kind

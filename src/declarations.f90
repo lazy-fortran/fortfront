@@ -26,6 +26,7 @@ module declarations
                           r_implied_shape_or_assumed_size_spec, r_lower_bound, r_type_attr_spec, r_end_type_stmt, &
                           r_component_part, r_type_bound_procedure_part, r_type_param_def_stmt, r_private_components_stmt, &
                           r_sequence_stmt, r_proc_component_def_stmt, r_data_component_def_stmt, r_type_param_decl, &
+                          r_type_param_attr_spec, &
                           r_type_bound_procedure_stmt, r_type_bound_generic_stmt, r_binding_attr, r_enumerator_def_stmt, &
                           r_enumeration_enumerator_stmt, r_proc_attr_spec, r_proc_component_attr_spec, r_proc_interface, &
                           r_proc_decl, r_end_interface_stmt, r_procedure_stmt, r_interface_body, r_prefix, r_function_stmt, &
@@ -35,7 +36,7 @@ module declarations
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              pend_target, can_convert, set_usual_type, is_declaring, found_length
+                              pend_target, can_convert, set_usual_type, is_declaring, found_length, keep_pattern, is_pattern
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
                      change_length, current_scope, enter, enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
@@ -50,7 +51,7 @@ module declarations
   integer :: w_integer, w_real, w_complex, w_logical, w_character, w_double, w_private, w_public, w_protected, w_parameter, &
     w_allocatable, w_intent, w_dimension, w_save, w_external, w_in, w_out, &
              w_inout, w_pointer, w_target, w_optional, w_value, w_contiguous, w_codimension, w_intrinsic, w_recursive, w_pure, &
-             w_elemental, w_impure, w_module, w_none, w_type, w_nopass, w_deferred, w_pass, w_abstract, w_extends, &
+             w_elemental, w_impure, w_module, w_none, w_type, w_nopass, w_deferred, w_pass, w_len, w_abstract, w_extends, &
              w_non_recursive, w_volatile, w_non_overridable, w_asynchronous, w_bind, w_simple
 
   type :: attribute_record                           ! of all names in a statement
@@ -99,6 +100,7 @@ contains
     call enter_text(spelling, 'type', w_type)
     call enter_text(spelling, 'nopass', w_nopass)
     call enter_text(spelling, 'pass', w_pass)
+    call enter_text(spelling, 'len', w_len)
     call enter_text(spelling, 'deferred', w_deferred)
     call enter_text(spelling, 'abstract', w_abstract)
     call enter_text(spelling, 'extends', w_extends)
@@ -896,7 +898,7 @@ contains
   subroutine declare_type(n)
     integer, intent(in) :: n
     logical :: is_private
-    integer :: child, name, s
+    integer :: child, name, s, pattern
     is_private = .false.
     child = node(n)%child
     name = node(child)%child
@@ -908,6 +910,21 @@ contains
     call enter_type(word_of(name), node(name)%token, s)
     call open_scope(s)
     call read_type_attributes(node(child)%child, s)
+    pattern = 0
+    do while (child > 0)
+      if (node(child)%kind == r_type_param_def_stmt) pattern = s
+      child = node(child)%next
+    end do
+    child = node(n)%child
+    if (symbol(s)%parent > 0) then
+      if (is_pattern(symbol(s)%parent)) pattern = s
+    end if
+    if (pattern > 0) then
+      symbol(s)%is_optional = .true.
+      call keep_pattern(n, s)
+      pattern = symbol(s)%bounds
+      symbol(s)%bounds = 0                           ! until it is complete
+    end if
     child = node(child)%next
     do while (node(child)%kind /= r_end_type_stmt)
       select case (node(child)%kind)
@@ -927,6 +944,7 @@ contains
     end do
     if (is_private) call hide_components()
     call leave_scope()
+    symbol(s)%bounds = pattern
   end subroutine declare_type
 
   subroutine hide_components()                       ! those without an access of their own, in the scope of a type
@@ -1031,12 +1049,16 @@ contains
   subroutine declare_type_parameters(n)              ! integer, kind :: k = 4
     integer, intent(in) :: n
     integer :: child, type, s, name
+    logical :: is_length
     call find_type((node(n)%child), type)
     child = node(node(n)%child)%next
+    is_length = .false.
     do while (child > 0)
+      if (node(child)%kind == r_type_param_attr_spec) is_length = word_of(child) == w_len
       if (node(child)%kind == r_type_param_decl) then
         name = node(child)%child
         call enter(word_of(name), s_parameter, node(name)%token, s)
+        symbol(s)%is_value = is_length
         symbol(s)%type = type
         if (node(name)%next > 0) then
           call find_types((node(name)%next))
