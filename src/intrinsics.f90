@@ -3,6 +3,7 @@ module intrinsics
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling
   use names, only: enter_name, enter_text
+  use messages, only: is_extended
   use symbols, only: b_derived, b_any, get_type, enter, symbol, s_intrinsic, s_module, s_constant, s_type, t_integer, &
                      t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, find_in, &
                      s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
@@ -18,8 +19,9 @@ module intrinsics
             i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_bessel, i_next, i_trim, i_nint, i_floor, i_ceiling, i_c_sizeof, &
             i_dim, &
             i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function, &
-            i_minexponent, i_maxexponent, i_radix, i_lcobound, i_ucobound, i_coshape, i_this_image, i_no_images, i_image_index
-  public :: add, add_statement, other, x_double_complex, x_long, x_short
+            i_minexponent, i_maxexponent, i_radix, i_lcobound, i_ucobound, i_coshape, i_this_image, i_no_images, i_image_index, &
+            i_selected_unsigned
+  public :: add, add_statement, other, x_double_complex, x_long, x_short, x_unsigned
   public :: x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, x_double, x_complex, x_part, x_absolute, &
             x_special, x_derived, x_round, x_text, x_real_first
   public :: c_elemental, c_inquiry, c_reduction, c_special, c_subroutine, c_impure
@@ -40,7 +42,7 @@ module intrinsics
                         i_iachar = 75, i_maxval = 76, i_minval = 77, i_sum = 78, i_product = 79, i_count = 80, i_any = 81, &
                         i_all = 82, i_max_real = 83, i_c_function = 84, i_minexponent = 85, &
                         i_maxexponent = 86, i_radix = 87, i_lcobound = 88, i_ucobound = 89, i_coshape = 90, &
-                        i_this_image = 91, i_no_images = 92, i_image_index = 93
+                        i_this_image = 91, i_no_images = 92, i_image_index = 93, i_selected_unsigned = 94
   integer, parameter :: other = 0                    ! gets the next number
   integer, parameter :: intrinsic_limit = 500
 
@@ -59,6 +61,7 @@ module intrinsics
   integer, parameter :: x_double_complex = 17
   integer, parameter :: x_long = 18                  ! integer(int64)
   integer, parameter :: x_short = 19                 ! integer(int16)
+  integer, parameter :: x_unsigned = 20              ! language gnu
 
   integer, parameter :: c_elemental = 1              ! works on each element
   integer, parameter :: c_inquiry = 2                ! one value about an argument
@@ -525,6 +528,12 @@ contains
     call add_kind('int16', 2)
     call add_kind('int32', 4)
     call add_kind('int64', 8)
+    if (is_extended) then
+      call add_kind('uint8', 1)
+      call add_kind('uint16', 2)
+      call add_kind('uint32', 4)
+      call add_kind('uint64', 8)
+    end if
     call add_kind('real32', 4)
     call add_kind('real64', 8)
     call add_kind('real16', 2)
@@ -642,6 +651,7 @@ contains
     call add_kind('c_intmax_t', 8)
     call add_kind('c_intptr_t', 8)
     call add_kind('c_ptrdiff_t', 8)
+    if (is_extended) call enter_unsigned_kinds()
     call add_kind('c_float', 4)
     call add_kind('c_double', 8)
     call add_kind('c_long_double', 10)
@@ -674,6 +684,30 @@ contains
     call add('f_c_string', other, c_inquiry, x_text, 'string:h= asis?l=')
     call leave_scope()
   end subroutine enter_c_binding
+
+  subroutine enter_unsigned_kinds()
+    call add_kind('c_unsigned', 4)
+    call add_kind('c_unsigned_short', 2)
+    call add_kind('c_unsigned_char', 1)
+    call add_kind('c_unsigned_long', 8)
+    call add_kind('c_unsigned_long_long', 8)
+    call add_kind('c_uintmax_t', 8)
+    call add_kind('c_uint8_t', 1)
+    call add_kind('c_uint16_t', 2)
+    call add_kind('c_uint32_t', 4)
+    call add_kind('c_uint64_t', 8)
+    call add_kind('c_uint128_t', 16)
+    call add_kind('c_uint_least8_t', 1)
+    call add_kind('c_uint_least16_t', 2)
+    call add_kind('c_uint_least32_t', 4)
+    call add_kind('c_uint_least64_t', 8)
+    call add_kind('c_uint_least128_t', 16)
+    call add_kind('c_uint_fast8_t', 1)
+    call add_kind('c_uint_fast16_t', 8)
+    call add_kind('c_uint_fast32_t', 8)
+    call add_kind('c_uint_fast64_t', 8)
+    call add_kind('c_uint_fast128_t', 16)
+  end subroutine enter_unsigned_kinds
 
   subroutine add_character(name, value)
     character(len=*), intent(in) :: name

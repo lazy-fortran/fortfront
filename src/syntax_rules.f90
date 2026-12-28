@@ -628,6 +628,7 @@ contains
     call add_rule(715, 4096, 'intrinsic-type-spec = LOGICAL * int-literal-constant')
     call add_rule(715, 4096, 'intrinsic-type-spec = DOUBLE COMPLEX')
     call add_rule(715, 4096, 'intrinsic-type-spec = BYTE')
+    call add_rule(715, 4096, 'intrinsic-type-spec = UNSIGNED [ kind-selector ]')
     call add_rule(716, 4255, 'integer-type-spec = INTEGER [ kind-selector ]')
     call add_rule(716, 4096, 'integer-type-spec = INTEGER * int-literal-constant')
     call add_rule(717, 4239, 'kind-selector = ( [ KIND = ] scalar-int-constant-expr )')

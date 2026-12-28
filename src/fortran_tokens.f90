@@ -543,6 +543,9 @@ contains
         n = 10*n + ichar(source%c(next)) - ichar('0')
       end do
     end if
+    if (kind == k_integer .and. ior(ichar(source%c(i)), 32) == ichar('u')) then     ! 1u, 1u_8, language gnu
+      if (source%c(i + 1) == '_' .or. word_end(source, i) == i + 1) i = i + 1
+    end if
     call add_token(kind, n, start, i - start)         ! the value of short integers, also used for labels
     if (source%c(i) == '_') then
       if (source%c(i + 1) == '''' .or. source%c(i + 1) == '"') then        ! 1_'text'

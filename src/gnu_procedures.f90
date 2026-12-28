@@ -2,7 +2,8 @@
 module gnu_procedures
   use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_shiftl, &
                         i_shifta, i_int, i_bessel, c_elemental, c_inquiry, c_impure, c_special, x_first, x_part, &
-                        x_integer, x_short, x_long, x_special, x_real, x_double, x_complex, x_double_complex, x_logical, x_text
+                        x_integer, x_unsigned, x_short, x_long, i_selected_unsigned, &
+                        x_special, x_real, x_double, x_complex, x_double_complex, x_logical, x_text
   implicit none
   private
   public :: enter_gnu_procedures
@@ -59,6 +60,10 @@ contains
     call add('zsqrt', other, c_elemental, x_first, 'x:c')
     call add('int2', i_int, c_elemental, x_short, 'a:irc')
     call add('int8', i_int, c_elemental, x_long, 'a:irc')
+    call add('uint', i_int, c_elemental, x_unsigned, 'a:ircb kind?i=')
+    call add('umaskl', other, c_elemental, x_unsigned, 'i:i kind?i=')
+    call add('umaskr', other, c_elemental, x_unsigned, 'i:i kind?i=')
+    call add('selected_unsigned_kind', i_selected_unsigned, c_inquiry, x_integer, 'r:i=')
     call add('lshift', i_shiftl, c_elemental, x_first, 'i:i shift:i')
     call add('rshift', i_shifta, c_elemental, x_first, 'i:i shift:i')
     call add('sizeof', i_c_sizeof, c_inquiry, x_long, 'x:.')
