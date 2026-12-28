@@ -245,7 +245,7 @@ contains
     child = node(n)%child
     do while (child > 0)
       if (node(child)%kind == e_implied_do) then
-        call find_items(child)
+        call find_items(child, .false.)
         return
       else if (node(child)%kind == e_alternate .or. node(child)%kind == e_empty) then
       else if (node(child)%kind >= e_name) then
@@ -928,7 +928,7 @@ contains
       item = node(n)%child
       if (node(n)%kind == r_data_stmt_object) then
         if (node(item)%kind == e_implied_do) then
-          call find_items(item)
+          call find_items(item, .false.)
         else
           call find_types(item)
           if (.not. is_variable(item)) call reject(node(item)%token, 'cannot have a value here')

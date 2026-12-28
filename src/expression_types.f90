@@ -33,10 +33,11 @@ module expression_types
                         i_ichar, i_size, i_allocated, i_move_alloc, i_lcobound, i_ucobound, i_coshape, i_this_image, &
                             i_no_images, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
                         i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, i_findloc, i_transfer, i_dot_product, i_null, &
-                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long
+                        i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long, i_min, i_max
   use constant_values, only: get_integer, text_length, find_value, is_constant_expression
   use array_sizes, only: count_elements, part, is_control
-  use references, only: operator_name, find_component, interface_of, choose_specific, check_arguments, types_fit, same_types, &
+  use references, only: is_variable, operator_name, find_component, interface_of, choose_specific, check_arguments, &
+               types_fit, same_types, &
                         intrinsic_named, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, is_extension, &
                         concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
   implicit none
@@ -48,6 +49,7 @@ module expression_types
             set_usual_type, is_declaring, found_length, keep_pattern, is_pattern, has_lengths, list_parameters
 
   integer, parameter :: parameter_limit = 100, scope_limit = 100
+  integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
 
   integer :: n_dim, n_scalar, n_array
   integer :: w_logical, w_character, w_real, w_complex, w_double, w_integer, w_class, w_type, w_typeof, w_classof
@@ -276,6 +278,7 @@ contains
   subroutine find_literal(n)
     integer, intent(in) :: n
     integer :: t, type, kind, usual
+    logical :: is_known
     integer(int64) :: value
     t = node(n)%token
     type = t_typeless
@@ -291,7 +294,8 @@ contains
       call get_type(b_logical, kind, 0, 0, type)
     case (k_real)
       kind = 4
-      if (has_letter_d(t)) kind = 8
+      if (has_letter(t, 'd')) kind = 8
+      if (has_letter(t, 'q')) kind = 16
       usual = kind
       call find_suffix(t, b_real, usual, kind)
       call get_type(b_real, kind, 0, 0, type)
@@ -300,18 +304,19 @@ contains
       call reject(t, 'constant not supported')
     end select
     call set_type(n, type, 0)
-    if (token(t)%kind == k_integer) call get_integer(n, value)   ! checks its size
+    if (token(t)%kind == k_integer) call get_integer(n, value, is_known)   ! checks its size
   end subroutine find_literal
 
-  function has_letter_d(t) result(answer)            ! 1.0d0
+  function has_letter(t, letter) result(answer)      ! 1.0d0, 1.0q0
     integer, intent(in) :: t
+    character(len=1), intent(in) :: letter
     logical :: answer
     integer :: i
     answer = .false.
     do i = token(t)%place, token(t)%place + token(t)%length - 1
-      if (source_text%c(i) == 'd' .or. source_text%c(i) == 'D') answer = .true.
+      if (ior(ichar(source_text%c(i)), 32) == ichar(letter)) answer = .true.
     end do
-  end function has_letter_d
+  end function has_letter
 
   subroutine find_suffix(t, base, usual, kind)       ! 1_int64, 1_8
     integer, intent(in) :: t, base, usual
@@ -598,7 +603,8 @@ contains
     end do
   end subroutine find_values
 
-  ! (values, i = first, last, step). The index has the type of the variable with this name, but is another one
+  ! (values, i = first, last, step). The index has the type of the variable with this name, but is another one except in input
+  ! and output
   recursive subroutine find_implied_do(n, type, has_type)
     integer, intent(in) :: n
     integer, intent(inout) :: type
@@ -620,10 +626,16 @@ contains
     index_type = 0
     if (node(before)%kind == e_typed) call find_typed(before, index_type)
     call open_block()
-    call set_index(name, index_type)
+    if (type == t_transfer .and. index_type == 0) then
+      call find_types(name)
+      call need_scalar(name, b_integer)
+      if (.not. is_variable(name)) call reject(node(name)%token, 'cannot be changed')
+    else
+      call set_index(name, index_type)
+    end if
     node(before)%next = 0                            ! only the values
-    if (type < 0) then                               ! of input or output, each with its own type
-      call find_items(a)
+    if (type < 0) then                               ! each with its own type
+      call find_items(a, type == t_transfer)
     else
       call find_values(a, type, has_type)
     end if
@@ -631,13 +643,15 @@ contains
     call leave_scope()
   end subroutine find_implied_do
 
-  recursive subroutine find_items(first)             ! of input or output
+  recursive subroutine find_items(first, is_transfer)            ! of input or output, or of a data statement
     integer, intent(in) :: first
+    logical, intent(in) :: is_transfer
     integer :: a, type
     a = first
     do while (a > 0)
       if (node(a)%kind == e_implied_do) then
         type = -1
+        if (is_transfer) type = t_transfer
         call find_implied_do(a, type, .true.)
       else if (node(a)%kind /= e_typed) then
         call find_types(a)
@@ -1500,6 +1514,20 @@ contains
     if (wanted == want_vector .and. node(a)%rank /= 1) call reject(node(a)%token, 'needs an array with one dimension')
   end subroutine check_intrinsic_argument
 
+  subroutine widen_type(slot, type)                  ! the largest kind of all arguments, as gfortran
+    integer, intent(in) :: slot(:)
+    integer, intent(inout) :: type
+    integer :: i, other
+    if (type == 0) return
+    if (types(type)%base /= b_integer .and. types(type)%base /= b_real) return
+    do i = 2, size(slot)
+      if (slot(i) == 0) cycle
+      other = node(slot(i))%type
+      if (other == 0) cycle
+      if (types(other)%base == types(type)%base .and. types(other)%kind > types(type)%kind) type = other
+    end do
+  end subroutine widen_type
+
   subroutine set_intrinsic_result(n, s, number, slot)
     integer, intent(in) :: n, s, number
     integer, intent(in) :: slot(:)
@@ -1514,6 +1542,7 @@ contains
     select case (intrinsic(number)%result)
     case (x_first)
       if (first > 0 .and. types(max(type, 1))%base == b_typeless .and. slot(2) > 0) type = node(slot(2))%type
+      if (number == i_min .or. number == i_max) call widen_type(slot, type)
     case (x_integer, x_kind)
       call get_kind_of(b_integer, 4, kind, type)
       if (number == i_c_sizeof) call get_type(b_integer, 8, 0, 0, type)
