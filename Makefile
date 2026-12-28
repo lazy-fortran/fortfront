@@ -11,7 +11,7 @@ vpath %.f90 src app
 
 PARSER := buffers.f90 names.f90 languages.f90 fixed_form.f90 fortran_tokens.f90 tree.f90 expressions.f90 syntax.f90
 TREE := $(PARSER) syntax_rules.f90 messages.f90 directive_constructs.f90 front_end.f90
-MEANING := symbols.f90 intrinsics.f90 gnu_procedures.f90 constant_values.f90 array_sizes.f90 references.f90 constraints.f90 expression_types.f90 shared_names.f90 templates.f90 declarations.f90 \
+MEANING := symbols.f90 intrinsics.f90 gnu_procedures.f90 constant_values.f90 array_sizes.f90 references.f90 constraints.f90 expression_types.f90 argument_hints.f90 shared_names.f90 templates.f90 declarations.f90 \
   labels.f90 transfers.f90 directive_meaning.f90 statements.f90 program_units.f90
 PROGRAMS := fortran_to_tree check_fortran write_module_interfaces
 

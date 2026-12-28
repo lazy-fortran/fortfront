@@ -4,7 +4,7 @@ module fortran_tokens
   use names, only: name_table, enter_name, enter_text
   implicit none
   private
-  public :: source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, &
+  public :: hint, hints, source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, &
                read_more_tokens, add_name, copy_token, &
             symbol_code, ends_line, skip_continuation, begins_with, reads_openmp, reads_openacc
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
@@ -42,6 +42,8 @@ module fortran_tokens
   logical :: reads_openmp = .false., reads_openacc = .false.
   character(len=5) :: sentinel = ' '                 ! of the directive that is being read, blank: none
   integer :: w_omp_directive, w_omp_declaration, w_acc_directive, w_acc_declaration
+  integer, parameter :: hint_limit = 20000
+  integer :: hint(hint_limit), hints = 0             ! places behind !gcc$ and the like
   integer, parameter :: pair_limit = 40
   integer :: pair(pair_limit), first_word(pair_limit), second_word(pair_limit), pairs        ! enddo is end do
   integer :: start_pairs                             ! the first ones are such only at the beginning of a statement
@@ -286,6 +288,7 @@ contains
     if (allocated(token)) deallocate (token, statement)        ! a program can read one source after the other
     allocate (token(source%length/4 + 100), statement(source%length/20 + 100))
     tokens = 0
+    hints = 0
     statements = 0
   end subroutine open_tokens
 
@@ -342,7 +345,10 @@ contains
         select case (c)
         case ('!')
           if (at_start .and. (reads_openmp .or. reads_openacc)) call begin_directive(source, i)
-          if (source%c(i) == '!') call skip_line(source, i)
+          if (source%c(i) == '!') then
+            if (at_start) call note_hint(source, i)
+            call skip_line(source, i)
+          end if
         case ('''', '"')
           call read_text(source, i)
         case ('&')
@@ -364,6 +370,16 @@ contains
       end if
     end do
   end subroutine read_until
+
+  subroutine note_hint(source, i)                    ! !gcc$, !dir$ and !dec$ can say something about arguments
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i
+    if (i + 4 > source%length) return
+    if (source%c(i + 4) /= '$') return
+    if (hints == size(hint)) return
+    hints = hints + 1
+    hint(hints) = i + 5
+  end subroutine note_hint
 
   subroutine begin_directive(source, i)              ! i: behind !$omp if one stands there
     type(buffer), intent(in) :: source

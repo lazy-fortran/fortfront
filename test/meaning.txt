@@ -384,3 +384,40 @@ subroutine s(*)
   integer :: a(2)
   return a
 end subroutine s
+--- valid: a comment takes the check of an argument away
+module m
+  interface
+    subroutine send(buffer, count)
+      !GCC$ attributes no_arg_check :: buffer
+      integer, intent(in) :: buffer(*), count
+    end subroutine send
+  end interface
+contains
+  subroutine s(a)
+    real :: a
+    call send(a, 1)
+    call send('text', 4)
+  end subroutine s
+end module m
+--- invalid 9: the comment names another argument
+module m
+  interface
+    subroutine send(buffer, count)
+      !GCC$ attributes no_arg_check :: buffer
+      integer, intent(in) :: buffer(*), count
+    end subroutine send
+  end interface
+contains
+  subroutine s(); call send(1.0, 1.0); end subroutine s
+end module m
+--- invalid 3: a procedure has to be declared
+subroutine s(f)
+  implicit none (type, external)
+  call f()
+end subroutine s
+--- valid: call reaches a subroutine with the name of an intrinsic function
+program p
+  call real()
+end program p
+subroutine real()
+end subroutine real

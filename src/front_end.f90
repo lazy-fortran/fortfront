@@ -15,7 +15,7 @@ module front_end
   use directive_constructs, only: open_directives, group_directives, has_directives
   use languages, only: fortran_2028, fortran_2023, fortran_2018, fortran_2008, fortran_2003, fortran_1995, fortran_1990, &
                        fortran_1977, fortran_1966, fortran_1958, fortran_1956, lfortran, gnu
-  use fixed_form, only: make_free_form, keeps_openmp, keeps_openacc
+  use fixed_form, only: make_free_form, keeps_openmp, keeps_openacc, has_long_lines
   implicit none
   private
   public :: open_front_end, read_program
@@ -115,6 +115,8 @@ contains
       end if
       keeps_openmp = part_openmp(parts)
       keeps_openacc = part_openacc(parts)
+      has_long_lines = names_language(first)
+      if (has_long_lines) has_long_lines = line_has(first, 'columns(any)')
       if (parts == 1 .and. last == source_text%length) then
         if (is_fixed) call make_free_form(source_text)
         part_end(1) = source_text%length
@@ -201,6 +203,7 @@ contains
   ! Fortran 2023, or the language that the first line names: !$fo language(2008) or !$fo language(1990) form(fixed).
   ! With escapes(backslash) texts can have \n, \x41, \u20ac and the like as in C.
   ! With directives(openmp), directives(openacc) or directives(openmp,openacc) lines such as !$omp parallel are statements.
+  ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
   subroutine find_language(first, language)
