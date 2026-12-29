@@ -6,7 +6,7 @@ module messages
   implicit none
   private
   public :: forget_places, find_file, is_same_file, note, advise
-  public :: default_integer, default_real, default_double
+  public :: default_integer, default_real, default_double, real_of_4, real_of_8, last_other_kind, wraps_numbers
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -20,6 +20,9 @@ module messages
   integer :: default_integer = 4                     ! kind of numbers and logical values without a kind
   integer :: default_real = 4
   integer :: default_double = 8                      ! of double precision and 1.0d0
+  integer :: real_of_4 = 4, real_of_8 = 8            ! what the kinds 4 and 8 of real and complex numbers mean
+  integer :: last_other_kind = 0                     ! up to this place in the source. The library behind it keeps its kinds
+  logical :: wraps_numbers = .false.                 ! integer constants that are too large lose their upper bits
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 
   ! For a program that starts the front end again after a mistake: a line in front of the message has what add_gap needs, the place of the

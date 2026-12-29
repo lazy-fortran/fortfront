@@ -157,7 +157,7 @@ contains
   function is_blank(c) result(r)
     character(len=1), intent(in) :: c
     logical :: r
-    r = c == ' ' .or. c == achar(9) .or. c == achar(13)
+    r = c == ' ' .or. c == achar(9) .or. c == achar(12) .or. c == achar(13)
   end function is_blank
 
   function is_digit(c) result(r)
@@ -510,6 +510,13 @@ contains
       call write_part(first, s%length)
       return
     end if
+    at = behind_words(first, 'ELSEIF(')
+    if (at > 0) at = closing(at - 1)
+    if (at > 0) then
+      call put_text(free, 'ELSE ')
+      call write_condition(first + 4, at)
+      return
+    end if
     call write_words(first)
     if (word_place == 0) then
       call write_part(first, s%length)
@@ -553,6 +560,10 @@ contains
     at = behind_words(last + 1, 'THEN')
     if (is_digit(s%c(last + 1)) .or. at == s%length + 1) then
       call write_part(last + 1, s%length)
+    else if (at > 0 .and. name_end(max(at, 1)) == s%length + 1) then
+      call write_part(last + 1, at - 1)
+      call put_text(free, ' ')                       ! the name of the construct
+      call write_part(at, s%length)
     else
       call write_statement(last + 1)
     end if
@@ -563,8 +574,21 @@ contains
     logical :: r
     r = begins(first, 'INTEGER') .or. begins(first, 'REAL') .or. begins(first, 'DOUBLEPRECISION') .or. begins(first, 'COMPLEX') &
         .or. begins(first, 'DOUBLECOMPLEX') .or. begins(first, 'LOGICAL') .or. begins(first, 'CHARACTER') &
-        .or. begins(first, 'TYPE(') .or. begins(first, 'CLASS(')
+        .or. begins(first, 'TYPE(') .or. begins(first, 'CLASS(') .or. begins(first, 'BYTE')
   end function is_type
+
+  function is_function(first) result(r)              ! FUNCTION F(X), and not the variable FUNCTIONX(3)
+    integer, intent(in) :: first
+    logical :: r
+    integer :: at
+    r = .false.
+    at = behind_words(first, 'FUNCTION')
+    if (at == 0) return
+    if (is_digit(s%c(at))) return
+    at = name_end(at)
+    if (s%c(at) == '*') at = digits_end(at + 1)
+    if (s%c(at) == '(') r = .not. is_digit(s%c(at + 1))
+  end function is_function
 
   subroutine write_behind_type(first)                ! *8 X, (KIND=4) X, FUNCTION F(X)
     integer, intent(in) :: first
@@ -578,10 +602,10 @@ contains
     if (s%c(at) == '(') at = closing(at) + 1
     call write_part(start, at - 1)
     call put_text(free, ' ')
-    if (begins(at, 'FUNCTION') .or. begins(at, 'RECURSIVE') .or. begins(at, 'PURE') .or. begins(at, 'ELEMENTAL')) then
+    if (is_function(at) .or. begins(at, 'RECURSIVE') .or. begins(at, 'PURE') .or. begins(at, 'ELEMENTAL')) then
       call write_words(at)
       at = word_place
-      if (begins(at, 'FUNCTION')) then
+      if (is_function(at)) then
         call write_words(at)
         at = word_place
       end if
@@ -615,17 +639,22 @@ contains
     call try(first, 'BACKSPACE')
     call try(first, 'BLOCK DATA')
     call try(first, 'BLOCK')
+    call try(first, 'BYTE')
     call try(first, 'CALL')
     call try(first, 'CASE DEFAULT')
     call try(first, 'CASE')
     call try(first, 'CHARACTER')
+    call try(first, 'CHANGE TEAM')
     call try(first, 'CLASS DEFAULT')
     call try(first, 'CLASS')
     call try(first, 'CLOSE')
+    call try(first, 'CODIMENSION')
     call try(first, 'COMMON')
     call try(first, 'COMPLEX')
     call try(first, 'CONTAINS')
+    call try(first, 'CONTIGUOUS')
     call try(first, 'CONTINUE')
+    call try(first, 'CRITICAL')
     call try(first, 'CYCLE')
     call try(first, 'DATA')
     call try(first, 'DEALLOCATE')
@@ -633,6 +662,7 @@ contains
     call try(first, 'DOUBLE COMPLEX')
     call try(first, 'DOUBLE PRECISION')
     call try(first, 'DO WHILE')
+    call try(first, 'DO CONCURRENT')
     call try(first, 'DO')
     call try(first, 'ELEMENTAL')
     call try(first, 'ELSE IF')
@@ -640,16 +670,22 @@ contains
     call try(first, 'ELSE')
     call write_end_words(first)
     call try(first, 'ENTRY')
+    call try(first, 'ENUMERATOR')
+    call try(first, 'ENUM')
     call try(first, 'EQUIVALENCE')
     call try(first, 'ERROR STOP')
+    call try(first, 'EVENT POST')
+    call try(first, 'EVENT WAIT')
     call try(first, 'EXIT')
     call try(first, 'EXTERNAL')
     call try(first, 'FLUSH')
     call try(first, 'FORALL')
     call try(first, 'FORMAT')
     call try(first, 'FREQUENCY')
-    call try(first, 'FUNCTION')
+    call try(first, 'FORM TEAM')
+    if (is_function(first)) call try(first, 'FUNCTION')
     call try(first, 'GO TO')
+    call try(first, 'GENERIC')
     call try(first, 'IF ACCUMULATOR OVERFLOW')
     call try(first, 'IF QUOTIENT OVERFLOW')
     call try(first, 'IF DIVIDE CHECK')
@@ -662,6 +698,7 @@ contains
     call try(first, 'INTENT')
     call try(first, 'INTERFACE')
     call try(first, 'INTRINSIC')
+    call try(first, 'LOCK')
     call try(first, 'LOGICAL')
     call try(first, 'MODULE PROCEDURE')
     call try(first, 'MODULE')
@@ -680,6 +717,8 @@ contains
     call try(first, 'PUBLIC')
     call try(first, 'PUNCH')
     call try(first, 'PURE')
+    call try(first, 'RANK DEFAULT')
+    call try(first, 'RANK')
     call try(first, 'READ INPUT TAPE')
     call try(first, 'READ TAPE')
     call try(first, 'READ DRUM')
@@ -690,15 +729,21 @@ contains
     call try(first, 'REWIND')
     call try(first, 'SAVE')
     call try(first, 'SELECT CASE')
+    call try(first, 'SELECT RANK')
     call try(first, 'SELECT TYPE')
     call try(first, 'SENSE LIGHT')
     call try(first, 'SENSE SWITCH')
     call try(first, 'SEQUENCE')
     call try(first, 'STOP')
+    call try(first, 'SUBMODULE')
     call try(first, 'SUBROUTINE')
+    call try(first, 'SYNC ALL')
+    call try(first, 'SYNC IMAGES')
+    call try(first, 'SYNC MEMORY')
     call try(first, 'TARGET')
     call try(first, 'TYPE IS')
     call try(first, 'TYPE')
+    call try(first, 'UNLOCK')
     call try(first, 'USE')
     call try(first, 'VALUE')
     call try(first, 'VOLATILE')
@@ -716,15 +761,20 @@ contains
     call try(first, 'END BLOCK DATA')
     call try(first, 'END BLOCK')
     call try(first, 'END DO')
+    call try(first, 'END ENUM')
     call try(first, 'END FILE')
+    call try(first, 'END CRITICAL')
     call try(first, 'END FORALL')
     call try(first, 'END FUNCTION')
     call try(first, 'END IF')
     call try(first, 'END INTERFACE')
     call try(first, 'END MODULE')
+    call try(first, 'END PROCEDURE')
     call try(first, 'END PROGRAM')
     call try(first, 'END SELECT')
+    call try(first, 'END SUBMODULE')
     call try(first, 'END SUBROUTINE')
+    call try(first, 'END TEAM')
     call try(first, 'END TYPE')
     call try(first, 'END WHERE')
     call try(first, 'END')

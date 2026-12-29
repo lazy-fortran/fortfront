@@ -12,7 +12,7 @@ module directive_meaning
   use messages, only: reject
   use tree, only: node, new_node, child_of_kind, e_name, e_empty, e_member, e_arguments
   use expressions, only: is_symbol
-  use references, only: operator_name, intrinsic_named
+  use references, only: is_in_pure, operator_name, intrinsic_named
   use syntax, only: read_rule
   use rule_numbers, only: r_directive_construct, r_directive_clause, r_directive_private, r_block, r_do_construct, &
                           r_loop_control, &
@@ -26,7 +26,7 @@ module directive_meaning
   use constant_values, only: find_value
   use expression_types, only: find_types, need_scalar, find_type
   use directive_constructs, only: clause_of, read_items, d_parallel, d_do, d_task, d_taskloop, d_target, d_teams, &
-                                  d_distribute, d_loop, &
+                                  d_distribute, d_loop, d_assume, d_tile, d_error, d_other, &
                                   k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, &
                                   k_copyprivate, k_threads, k_if, k_schedule, k_collapse, k_ordered, k_linear, k_filter, &
                                   k_expression, k_in_reduction, k_depend, d_simd, k_teams, k_limit, k_final, k_detach
@@ -137,6 +137,9 @@ contains
     integer :: code, c, outside
     call read_texts()
     code = node(n)%type
+    if (code /= d_simd .and. code /= d_assume .and. code /= d_tile .and. code /= d_error .and. code /= d_other) then
+      if (is_in_pure(0)) call reject(node(n)%token, 'not possible in a pure procedure')
+    end if
     c = node(n)%child
     do while (c > 0)
       if (node(c)%kind == r_directive_clause) call find_values(c)

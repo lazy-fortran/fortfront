@@ -184,7 +184,10 @@ contains
     call get_type(b_character, 1, 1, 0, t)
     call get_type(b_real, default_real, 0, 0, t)
     i = default_double
-    if (i == default_real) i = 4                     ! keeps the numbers of the types behind it
+    if (i == default_real) then                      ! another one keeps the numbers of the types behind it
+      i = 4
+      if (default_real == 4) i = 8
+    end if
     call get_type(b_real, i, 0, 0, t)
     call get_type(b_complex, default_real, 0, 0, t)
     call get_type(b_typeless, 0, 0, 0, t)

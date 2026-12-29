@@ -6,7 +6,7 @@ module front_end
                             read_part, k_end, reads_openmp, reads_openacc
   use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
                       is_linked, add_detail, detail, &
-    default_integer, default_real, default_double
+    default_integer, default_real, default_double, real_of_4, real_of_8, last_other_kind, wraps_numbers
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -120,6 +120,7 @@ contains
       if (parts == 1 .and. last == source_text%length) then
         if (is_fixed) call make_free_form(source_text)
         part_end(1) = source_text%length
+        last_other_kind = source_text%length
         return
       end if
       if (parts == 1) call open_buffer(whole, source_text%length + 1000)
@@ -135,6 +136,7 @@ contains
         call put_byte_to(whole, ichar(part%c(i)))
       end do
       part_end(parts) = whole%length
+      if (changes_kinds(first)) last_other_kind = whole%length
       first = last + 1
     end do
     source_text%length = 0
@@ -203,6 +205,7 @@ contains
   ! Fortran 2023, or the language that the first line names: !$fo language(2008) or !$fo language(1990) form(fixed).
   ! With escapes(backslash) texts can have \n, \x41, \u20ac and the like as in C.
   ! With directives(openmp), directives(openacc) or directives(openmp,openacc) lines such as !$omp parallel are statements.
+  ! With kind4(8) and kind8(10) real numbers of these kinds are others, with overflow(wrap) constants can be too large.
   ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
@@ -236,10 +239,31 @@ contains
     if (line_has(first, 'reals(10)')) default_real = 10
     if (line_has(first, 'reals(16)')) default_real = 16
     if (line_has(first, 'doubles(16)')) default_double = 16
+    call find_real_kinds(first)
+    if (line_has(first, 'overflow(wrap)')) wraps_numbers = .true.
     if (language > 0) return
     call read_tokens(source_text)
     call reject(1, 'unknown language in the first line')
   end subroutine find_language
+
+  subroutine find_real_kinds(first)                  ! what a program calls kind 4 can be kind 8
+    integer, intent(in) :: first
+    if (line_has(first, 'kind4(8)')) real_of_4 = 8
+    if (line_has(first, 'kind4(10)')) real_of_4 = 10
+    if (line_has(first, 'kind4(16)')) real_of_4 = 16
+    if (line_has(first, 'kind8(4)')) real_of_8 = 4
+    if (line_has(first, 'kind8(10)')) real_of_8 = 10
+    if (line_has(first, 'kind8(16)')) real_of_8 = 16
+    if (real_of_4 /= 4) default_real = real_of_4
+    if (real_of_8 /= 8) default_double = real_of_8
+  end subroutine find_real_kinds
+
+  function changes_kinds(first) result(r)
+    integer, intent(in) :: first
+    logical :: r
+    r = names_language(first)
+    if (r) r = line_has(first, 'kind4(') .or. line_has(first, 'kind8(')
+  end function changes_kinds
 
   function names_language(first) result(r)           ! the line that begins there
     integer, intent(in) :: first

@@ -324,7 +324,7 @@ contains
     character(len=1) :: c
     do while (i <= last)
       c = source%c(i)
-      if (c == ' ' .or. c == achar(9) .or. c == achar(13)) then
+      if (c == ' ' .or. c == achar(9) .or. c == achar(12) .or. c == achar(13)) then       ! 12: a new page of old listings
         i = i + 1
       else if (is_letter(c)) then
         call read_name(source, i)
@@ -723,15 +723,28 @@ contains
   subroutine read_text(source, i)
     type(buffer), intent(in) :: source
     integer, intent(inout) :: i
-    integer :: start
+    integer :: start, behind
     character(len=1) :: quote
     start = i
     quote = source%c(i)
     i = i + 1
     do while (i <= source%length)
       if (source%c(i) == quote) then
-        if (source%c(i + 1) /= quote) exit
         i = i + 1
+        if (source%c(i) == quote) then
+          i = i + 1
+          cycle
+        end if
+        behind = i                                   ! 'it' and & here, &'s' in the next line: a quote in the text
+        if (source%c(i) /= '&') exit
+        if (.not. ends_line(source, i + 1)) exit
+        call skip_continuation(source, i)
+        if (source%c(i) == quote .and. source%c(max(i - 1, 1)) == '&') then
+          i = i + 1
+          cycle
+        end if
+        i = behind
+        exit
       else if (source%c(i) == '&') then
         if (ends_line(source, i + 1)) then
           call skip_continuation(source, i)
@@ -743,7 +756,6 @@ contains
       end if
       i = i + 1
     end do
-    i = i + 1
     call add_token(k_text, 0, start, i - start)
   end subroutine read_text
 
