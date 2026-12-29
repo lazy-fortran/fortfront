@@ -431,3 +431,46 @@ program p
   integer, parameter :: right = 1/merge(1, 0, a == "ab'cd" .and. b == 'it"s')
   print *, a, b, right
 end program p
+--- valid: a procedure is chosen by a dummy procedure, null(x) by type and rank of x
+module m
+  interface g
+    procedure :: of_value, of_procedure
+  end interface g
+  interface h
+    procedure :: of_vector, of_matrix
+  end interface h
+contains
+  integer function of_value(x)
+    real, intent(in) :: x
+    of_value = int(x)
+  end function of_value
+  character function of_procedure(f)
+    procedure(real) :: f
+    of_procedure = achar(int(f(65.0)))
+  end function of_procedure
+  integer function of_vector(x)
+    real, pointer, intent(in) :: x(:)
+    of_vector = merge(1, 0, associated(x))
+  end function of_vector
+  character function of_matrix(x)
+    real, pointer, intent(in) :: x(:, :)
+    of_matrix = merge('1', '0', associated(x))
+  end function of_matrix
+end module m
+program p
+  use m
+  intrinsic :: sqrt
+  real, pointer :: a(:), b(:, :)
+  integer :: i
+  character :: c
+  i = g(2.0) + h(null(a))
+  c = g(sqrt)
+  c = h(null(b))
+end program p
+--- valid: a bit constant in two lines
+program p
+  integer, parameter :: i = int(z'12&
+    &34')
+  integer, parameter :: right = 1/merge(1, 0, i == 4660)
+  print *, i, right
+end program p

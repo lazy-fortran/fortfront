@@ -6,7 +6,7 @@ module references
   use buffers, only: open_buffer, put_decimal
   use names, only: enter_name, enter_text, put_name
   use messages, only: reject, is_linked, add_detail, detail
-  use tree, only: node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
+  use tree, only: e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
   use expressions, only: operator_at, op_defined
   use array_sizes, only: count_elements
   use symbols, only: tell_types
@@ -37,6 +37,7 @@ module references
   integer :: misfit, misfit_token                    ! reason and place, if the arguments do not fit
   integer :: misfit_type, misfit_rank                ! of the argument
   integer :: misfit_dummy
+  logical :: is_choice = .false.                     ! between the specific procedures of a generic name
 
 contains
 
@@ -274,6 +275,7 @@ contains
     integer, intent(out) :: s                        ! 0: none fits
     integer :: i, candidate, procedure, round
     logical :: fits
+    is_choice = .true.
     do round = 1, 2
       i = symbol(generic)%first_specific
       do while (i > 0)
@@ -284,12 +286,14 @@ contains
           if (symbol(candidate)%kind == s_unknown) then
             if (round == 2) then
               s = candidate
+              is_choice = .false.
               return
             end if
           else if (symbol(candidate)%kind == s_generic) then
             if (round == 2) then
               call choose_specific(candidate, n, object, type, s)
               if (s > 0) return
+              is_choice = .true.
             end if
           else
             procedure = interface_of(candidate)
@@ -299,6 +303,7 @@ contains
             end if
             if (fits) then
               s = candidate
+              is_choice = .false.
               return
             end if
           end if
@@ -306,6 +311,7 @@ contains
         i = specific(i)%next
       end do
     end do
+    is_choice = .false.
     s = 0
   end subroutine choose_specific
 
@@ -469,10 +475,19 @@ contains
     if (wanted == 0 .or. base == b_unknown) return
     if (types(wanted)%base == b_unknown) return
     if (base == b_nothing) then
+      if (node(actual)%kind == e_intrinsic) then     ! null(x) has the type and the rank of x
+        t = node(node(actual)%child)%next
+        if (t > 0) then
+          if (.not. types_fit(node(t)%type, wanted)) call miss(f_type, node(actual)%token)
+          if (node(t)%rank /= symbol(dummy)%rank .and. symbol(dummy)%rank >= 0) call miss(f_rank, node(actual)%token)
+          if (misfit > 0) return
+        end if
+        t = node(actual)%token
+      end if
       if (.not. (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable .or. symbol(dummy)%is_optional)) call miss(f_pointer, t)
       return
     end if
-    if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none) return
+    if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none .and. .not. is_choice) return
     if (.not. types_fit(node(actual)%type, wanted)) then
       if (types(wanted)%base == base .and. base /= b_derived) then
         if (.not. symbol(dummy)%has_any_kind) call miss(f_kind, t)

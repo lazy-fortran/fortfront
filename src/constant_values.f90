@@ -449,7 +449,10 @@ contains
     value = 0
     high = 0
     digit = 0
-    do i = first, last
+    i = first - 1
+    do while (i < last)
+      i = i + 1
+      if (source_text%c(i) == '&') call skip_continuation(source_text, i)
       letter = source_text%c(i)
       if (letter == '''' .or. letter == '"') then
         digit = digit + 1
