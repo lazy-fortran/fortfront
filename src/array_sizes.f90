@@ -288,6 +288,7 @@ contains
     lower = symbol(s)%lower
     extent = symbol(s)%elements
     if (symbol(s)%rank <= 1 .and. symbol(s)%shape /= a_explicit) return
+    if (symbol(s)%rank > 1) extent = -1              ! an associate name only knows the number of all elements
     if (symbol(s)%bounds == 0) return
     n = node(symbol(s)%bounds)%child
     i = 0

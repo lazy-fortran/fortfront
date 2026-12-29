@@ -11,7 +11,8 @@ module messages
   public :: forget_places, find_file, is_same_file, note, advise
   public :: default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers
   public :: add_file, has_rule, file_limit, rule_shapes, rule_bounds, rule_loops, rule_pointers, rule_recursion, rule_locals, &
-               rule_unset, rule_kinds
+               rule_unset, rule_kinds, rule_elsewhere
+  public :: makes_objects, makes_functions
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -22,6 +23,8 @@ module messages
   logical :: has_escapes = .false.                   ! \n in a text is a line feed
   logical :: has_old_formats = .false.               ! formats without commas and widths are right
   logical :: is_linked = .false.                     ! external procedures are those of libraries of C
+  logical :: makes_functions = .false.               ! only the functions that the library takes from C
+  logical :: makes_objects = .false.                 ! each file becomes an object file of its own
   integer :: default_integer = 4                     ! kind of numbers and logical values without a kind
   integer :: default_real = 4
   integer :: default_double = 8                      ! of double precision and 1.0d0
@@ -29,6 +32,7 @@ module messages
   ! Which of the options below count in which file: those that its first line names. The library has none
   integer, parameter :: rule_shapes = 1, rule_bounds = 2, rule_loops = 4, rule_pointers = 8, rule_recursion = 16, rule_locals = 32
   integer, parameter :: rule_unset = 64, rule_kinds = 128
+  integer, parameter :: rule_elsewhere = 256         ! only interfaces of modules whose object file has the variables
   integer, parameter :: file_limit = 20000
   integer :: files = 0, file_end(file_limit), file_rules(file_limit)         ! file_end: last place in source_text
   logical :: keeps_shapes = .false.                  ! allocatable arrays never get another shape by an assignment
