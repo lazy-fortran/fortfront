@@ -30,8 +30,10 @@ module statements_meaning
   use constant_values, only: find_value, is_constant_expression
   use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, n_assignment, need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown
+  use value_checks, only: check_shapes
+  use storage_checks, only: check_allocate, check_equivalence
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
-                              find_items, find_pending, can_convert, fit_text, fit_logical, set_index, check_counts, found_length
+                              find_items, find_pending, can_convert, fit_text, fit_logical, set_index, found_length
   use array_sizes, only: count_elements
   use labels, only: use_label, assign_label, wait_for_labels
   use transfers, only: find_transfer
@@ -146,6 +148,7 @@ contains
         end if
         child = node(child)%next
       end do
+      call check_allocate(n, 0)
     case (r_stop_stmt)
       if (child > 0) call find_stop(child)
     case (r_return_stmt)
@@ -346,7 +349,7 @@ contains
     if (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) call reject(node(n)%token, 'the arrays do not fit together')
     if (types(node(a)%type)%is_class .and. .not. has_attribute(a, .false.)) &
       call reject(node(a)%token, 'class needs allocatable for an assignment')
-    if (.not. has_attribute(a, .false.)) call check_counts(a, b, node(n)%token)
+    if (.not. has_attribute(a, .false.)) call check_shapes(a, b, node(n)%token)
   end subroutine find_assignment_in
 
   subroutine find_pointer_assignment(n)
@@ -823,6 +826,7 @@ contains
     logical :: has_shape                             ! from source= or mold=
     has_shape = child_of_kind(n, r_alloc_opt) > 0
     source = 0
+    type = 0
     child = node(n)%child
     do while (child > 0)
       if (node(child)%kind == r_allocation) then
@@ -841,6 +845,7 @@ contains
       end if
       child = node(child)%next
     end do
+    call check_allocate(n, type)
     if (source == 0) return
     child = node(n)%child
     do while (child > 0)
@@ -952,6 +957,7 @@ contains
     case (r_equivalence_stmt)
       do while (child > 0)
         call find_parts(child)
+        call check_equivalence(child)
         child = node(child)%next
       end do
     case (r_namelist_stmt)

@@ -19,6 +19,8 @@ module program_units
   use constraints, only: check_symbols
   use labels, only: check_labels, open_labels
   use transfers, only: open_transfers
+  use value_checks, only: open_value_checks
+  use storage_checks, only: open_storage_checks
   use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module, &
                           is_library_module, is_library_part, is_runtime_module, is_omp_include
   use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, &
@@ -45,6 +47,8 @@ contains
     call open_references()
     call open_expression_types()
     call open_shared_names()
+    call open_value_checks()
+    call open_storage_checks()
     call open_labels()
     call open_transfers()
     call open_templates()

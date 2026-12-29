@@ -486,7 +486,7 @@ end program p
 program p
   real, allocatable, pointer :: a
 end program p
---- invalid 2: two procedures of a generic name for the same arguments
+--- invalid 9: two procedures of a generic name for the same arguments
 module m
   interface g
     module procedure a, b
@@ -499,6 +499,125 @@ contains
     real, intent(in) :: y
   end subroutine b
 end module m
+--- invalid 8: an optional argument of another type tells nothing
+module m
+  interface g
+    subroutine a(x, y, z)
+      real, optional :: x
+      integer :: y
+      real :: z
+    end subroutine a
+    subroutine b(x, z, y)
+      integer, optional :: x
+      integer :: z
+      real :: y
+    end subroutine b
+  end interface g
+end module m
+--- valid: procedures told apart by the place and the name, by the number of arguments and by the order of operands
+module m
+  type :: t
+    integer :: k
+  contains
+    procedure, pass(a) :: left
+    procedure, pass(a) :: right
+    generic :: operator(+) => left, right
+  end type t
+  interface g
+    procedure one, two, three
+  end interface g
+contains
+  integer function left(a, i)
+    class(t), intent(in) :: a
+    integer, intent(in) :: i
+    left = a%k + i
+  end function left
+  integer function right(i, a)
+    integer, intent(in) :: i
+    class(t), intent(in) :: a
+    right = a%k - i
+  end function right
+  subroutine one(x, i)
+    real, intent(in) :: x
+    integer, intent(in), optional :: i
+    print *, x, present(i)
+  end subroutine one
+  subroutine two(i, y)
+    integer, intent(in) :: i
+    real, intent(in), optional :: y
+    print *, i, present(y)
+  end subroutine two
+  subroutine three(x, y)
+    real, intent(in) :: x, y
+    print *, x, y
+  end subroutine three
+end module m
+--- invalid 3: an attribute given twice
+program p
+  implicit none
+  real, save, save :: x
+  x = 1.0
+end program p
+--- invalid 3: a constant cannot be saved
+program p
+  implicit none
+  integer, parameter, save :: n = 3
+  print *, n
+end program p
+--- invalid 6: first values in a common block
+program p
+  type :: t
+    sequence
+    integer :: k = 3
+  end type t
+  type(t) :: a
+  common /c/ a
+  print *, a%k
+end program p
+--- invalid 4: a bit that no number has
+program p
+  integer :: i
+  i = 3
+  print *, btest(i, -1)
+end program p
+--- invalid 4: a shift by more than all bits
+program p
+  integer :: i
+  i = 3
+  print *, ishft(i, 33)
+end program p
+--- valid: a shift by all bits in both directions
+program p
+  integer :: i
+  i = 3
+  print *, ishft(i, 32), ishft(i, -32), btest(i, 31), ibits(i, 0, 32)
+end program p
+--- invalid 4: a dimension that the array does not have
+program p
+  real :: a(2, 3)
+  a = 1.0
+  print *, sum(a, dim=3)
+end program p
+--- invalid 5: a matrix product of sizes that do not fit
+program p
+  real :: a(2, 3), b(2, 3)
+  a = 1.0
+  b = 2.0
+  print *, matmul(a, b)
+end program p
+--- invalid 4: as many elements in another shape
+program p
+  real :: a(2, 3), b(3, 2)
+  b = 1.0
+  a = b
+  print *, a
+end program p
+--- invalid 4: modulo zero
+program p
+  integer :: i
+  i = 3
+  print *, modulo(i, 0)
+end program p
 --- invalid 10: a deferred procedure is missing
 module m
   type, abstract :: a
@@ -708,4 +827,123 @@ program p
   end type t
   type(t(3)) :: x
   x%a = 1
+end program p
+--- invalid 5: the same object twice in allocate
+program p
+  implicit none
+  real, allocatable :: a(:), b(:)
+  integer :: status
+  allocate (a(3), b(4), a(5), stat=status)
+end program p
+--- valid: objects that differ in a number or in their last part
+program p
+  implicit none
+  type :: t
+    real, allocatable :: a(:), b(:)
+  end type t
+  type(t) :: x(2)
+  allocate (x(1)%a(3), x(2)%a(3), x(1)%b(3))
+  deallocate (x(1)%a, x(2)%a, x(1)%b)
+end program p
+--- invalid 5: stat is an array
+program p
+  implicit none
+  real, allocatable :: a(:)
+  integer :: status(2)
+  allocate (a(3), stat=status)
+end program p
+--- invalid 4: another type in allocate
+program p
+  implicit none
+  real, allocatable :: a(:)
+  allocate (integer :: a(3))
+end program p
+--- invalid 6: an abstract type cannot be allocated
+program p
+  type, abstract :: t
+    integer :: k
+  end type t
+  class(t), allocatable :: x
+  allocate (x)
+end program p
+--- invalid 5: a target in equivalence
+program p
+  implicit none
+  real, target :: a
+  real :: b
+  equivalence (a, b)
+  b = 1.0
+  print *, a
+end program p
+--- invalid 12: a list of indices for an argument that changes
+module m
+contains
+  subroutine s(x)
+    real, intent(out) :: x(:)
+    x = 1.0
+  end subroutine s
+end module m
+program p
+  use m
+  real :: a(3)
+  a = 0.0
+  call s(a([1, 3]))
+end program p
+--- invalid 13: a pointer has no fixed order of elements
+module m
+contains
+  subroutine s(x)
+    real, intent(in) :: x(2)
+    print *, x
+  end subroutine s
+end module m
+program p
+  use m
+  real, pointer :: a(:)
+  allocate (a(3))
+  a = 0.0
+  call s(a(1))
+end program p
+--- valid: an element of an allocatable array for the array behind it
+module m
+contains
+  subroutine s(x)
+    real, intent(in) :: x(2)
+    print *, x
+  end subroutine s
+end module m
+program p
+  use m
+  real, allocatable :: a(:)
+  allocate (a(3))
+  a = 0.0
+  call s(a(2))
+end program p
+--- invalid 15: an intrinsic function with another number of arguments
+module m
+contains
+  subroutine s(f)
+    interface
+      real function f(x, y)
+        real, intent(in) :: x, y
+      end function f
+    end interface
+    print *, f(1.0, 2.0)
+  end subroutine s
+end module m
+program p
+  use m
+  intrinsic :: cos
+  call s(cos)
+end program p
+--- invalid 9: an elemental procedure as an argument
+program p
+  implicit none
+  interface
+    elemental real function f(x)
+      real, intent(in) :: x
+    end function f
+  end interface
+  external :: s
+  call s(f)
 end program p
