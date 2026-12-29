@@ -1,18 +1,21 @@
 ! What the standard forbids although every single name and type is right: attributes that exclude each other, types whose procedures do not
 ! fit, generic names that mean two procedures at once.
 module constraints
-  use fortran_tokens, only: is_lost, token
-  use messages, only: complain, keeps_locals, has_rule, rule_locals
+  use fortran_tokens, only: is_lost, token, spelling
+  use names, only: put_name
+  use buffers, only: open_buffer
+  use messages, only: detail, add_detail, complain, keeps_locals, has_rule, rule_locals
   use tree, only: node, e_name
   use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, b_character, &
                any_rank, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
-                     s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown
+                     s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown, &
+                     s_function, s_subroutine
   use references, only: replaced_binding, find_replacement, find_bound_specific
   use references, only: interface_of, find_component, same_types, is_extension, procedure_named, is_protected
   implicit none
   private
-  public :: check_symbols
+  public :: check_symbols, has_first_value
 
 contains
 
@@ -93,11 +96,47 @@ contains
                                   symbol(s)%shape == a_assumed_size)) call complain(t, 'value excludes another attribute')
     if (is_dummy .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'a dummy argument cannot be saved')
     if (is_result .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'the result cannot be saved')
+    if (symbol(s)%common /= 0) call check_common(s, is_result)
     if (is_dummy .or. symbol(s)%is_allocatable .or. symbol(s)%is_pointer) return
     if (symbol(s)%type == 0) return
     if (types(symbol(s)%type)%is_class .or. types(symbol(s)%type)%base == b_any) &
       call complain(t, 'class needs a dummy argument, allocatable or pointer')
   end subroutine check_variable
+
+  subroutine check_common(s, is_result)              ! all units have to find the same memory
+    integer, intent(in) :: s
+    logical, intent(in) :: is_result
+    integer :: t, type
+    t = symbol(s)%token
+    type = symbol(s)%type
+    if (is_result) call complain(t, 'the result cannot be in a common block')
+    if (symbol(s)%is_allocatable) call complain(t, 'an allocatable variable cannot be in a common block')
+    if (type == 0) return
+    if (types(type)%base == b_character .and. types(type)%length < 0) call complain(t, &
+      'a text in a common block needs a constant length')
+    if (types(type)%base /= b_derived) return
+    if (.not. symbol(types(type)%symbol)%is_sequence) call complain(t, 'a type in a common block needs sequence')
+    if (has_first_value(types(type)%symbol)) call complain(t, 'a type with first values cannot be in a common block')
+  end subroutine check_common
+
+  recursive function has_first_value(type) result(answer)
+    integer, intent(in) :: type
+    logical :: answer
+    integer :: e, c
+    answer = .false.
+    if (symbol(type)%inner == 0) return
+    e = scope(symbol(type)%inner)%first
+    do while (e > 0 .and. .not. answer)
+      c = entry(e)%symbol
+      if (symbol(c)%kind == s_component) then
+        answer = symbol(c)%start > 0
+        if (.not. answer .and. symbol(c)%type > 0 .and. .not. symbol(c)%is_pointer .and. .not. symbol(c)%is_allocatable) then
+          if (types(symbol(c)%type)%base == b_derived) answer = has_first_value(types(symbol(c)%type)%symbol)
+        end if
+      end if
+      e = entry(e)%next
+    end do
+  end function has_first_value
 
   subroutine check_pointer(s)                        ! to a procedure
     integer, intent(in) :: s
@@ -338,7 +377,7 @@ contains
 
   subroutine check_generic(g, type)                  ! type = 0: not of a type
     integer, intent(in) :: g, type
-    integer :: i, k, a, b
+    integer :: i, k, a, b, object_a, object_b
     logical :: has_function, has_subroutine
     has_function = .false.
     has_subroutine = .false.
@@ -347,6 +386,7 @@ contains
       a = specific_symbol(i, type)
       if (a == 0 .and. .not. sees_unknown()) call complain(symbol(g)%token, 'a procedure of this name is not known')
       if (is_specific(a)) then
+        object_a = object_place(a, type)
         a = interface_of(a)
         if (a > 0) then
           if (is_procedure_kind(a)) then
@@ -356,12 +396,15 @@ contains
           k = specific(i)%next
           do while (k > 0)
             b = specific_symbol(k, type)
+            object_b = 0
             if (b > 0) then
+              object_b = object_place(b, type)
               if (symbol(b)%kind /= s_generic) b = interface_of(b)
             end if
             if (b > 0) then
               if (is_specific(b)) then
-                if (is_same_for_calls(a, b)) call complain(symbol(g)%token, 'two procedures fit the same arguments')
+                if (is_same_for_calls(a, b, object_a, object_b, .not. is_operator(g))) &
+                  call complain_about_two(g, a, b, type)
               end if
             end if
             k = specific(k)%next
@@ -373,6 +416,18 @@ contains
     if (has_function .and. has_subroutine .and. .not. has_type_name(g)) &
       call complain(symbol(g)%token, 'functions and subroutines under one name')
   end subroutine check_generic
+
+  subroutine complain_about_two(g, a, b, type)
+    integer, intent(in) :: g, a, b, type
+    integer :: t
+    t = symbol(g)%token
+    if (type == 0 .and. symbol(b)%scope == symbol(g)%scope .and. symbol(b)%token > 0) t = symbol(b)%token
+    call open_buffer(detail, 100)
+    call put_name(detail, spelling, symbol(a)%name)
+    call add_detail(', ')
+    call put_name(detail, spelling, symbol(b)%name)
+    call complain(t, 'two procedures fit the same arguments')
+  end subroutine complain_about_two
 
   function has_type_name(g) result(answer)           ! a type and its constructors
     integer, intent(in) :: g
@@ -399,25 +454,124 @@ contains
     if (type == 0) s = procedure_named(specific(i)%scope, specific(i)%name)
   end function specific_symbol
 
-  ! No argument tells which one is meant. Procedures with optional arguments are left out, their rules need all combinations
-  function is_same_for_calls(a, b) result(answer)
-    integer, intent(in) :: a, b
+  ! Some call fits both, by the rules for generic names in 15.4.3.4.5. The numbers of the arguments that get the object: 0 for none
+  function is_same_for_calls(a, b, object_a, object_b, has_names) result(answer)
+    integer, intent(in) :: a, b, object_a, object_b
+    logical, intent(in) :: has_names                 ! a call can name its arguments
     logical :: answer
     integer :: i, x, y
     answer = .false.
-    if (symbol(a)%kind /= symbol(b)%kind .or. symbol(a)%arguments < 0) return
-    if (symbol(a)%arguments /= symbol(b)%arguments) return
+    if (symbol(a)%kind /= symbol(b)%kind .or. symbol(a)%arguments < 0 .or. symbol(b)%arguments < 0) return
     if (a == b) then
       answer = .true.
       return
     end if
-    do i = 1, symbol(a)%arguments
+    do i = 1, min(symbol(a)%arguments, symbol(b)%arguments)      ! the usual case, which needs no further search
       x = dummy_at(a, i)
       y = dummy_at(b, i)
-      if (is_different(x, y)) return
+      if ((symbol(x)%name == symbol(y)%name .or. .not. has_names) .and. &
+          .not. (symbol(x)%is_optional .and. symbol(y)%is_optional)) then
+        if (is_different(x, y)) return
+      end if
     end do
+    if (.not. has_names .and. symbol(a)%arguments /= symbol(b)%arguments) return
+    if (object_a > 0 .and. object_b > 0) then
+      if (is_different(dummy_at(a, object_a), dummy_at(b, object_b))) return
+    end if
+    if (has_more(a, b, object_a, object_b) .or. has_more(b, a, object_b, object_a)) return
+    if (is_told_by_place_and_name(a, b, object_a, object_b)) return
+    if (is_told_by_place_and_name(b, a, object_b, object_a)) return
     answer = .true.
   end function is_same_for_calls
+
+  function has_more(a, b, object_a, object_b) result(answer)   ! a needs more arguments of some type than b can get
+    integer, intent(in) :: a, b, object_a, object_b
+    logical :: answer
+    integer :: i, x
+    answer = .false.
+    do i = 1, symbol(a)%arguments
+      x = dummy_at(a, i)
+      if (i == object_a .or. is_for_procedure(x)) cycle
+      if (count_similar(a, x, object_a, .true.) > count_similar(b, x, object_b, .false.)) answer = .true.
+      if (answer) return
+    end do
+  end function has_more
+
+  function count_similar(procedure, x, object, is_needed) result(count)
+    integer, intent(in) :: procedure, x, object
+    logical, intent(in) :: is_needed                 ! only arguments that every call has
+    integer :: count, i, y
+    count = 0
+    do i = 1, symbol(procedure)%arguments
+      y = dummy_at(procedure, i)
+      if (i == object .or. is_for_procedure(y) .or. (is_needed .and. symbol(y)%is_optional)) cycle
+      if (.not. is_different(x, y)) count = count + 1
+    end do
+  end function count_similar
+
+  ! An argument that every call of a has and b cannot get at this place, and the same one or a later one by its name
+  function is_told_by_place_and_name(a, b, object_a, object_b) result(answer)
+    integer, intent(in) :: a, b, object_a, object_b
+    logical :: answer
+    integer :: i, x, place, other
+    logical :: is_told
+    answer = .false.
+    is_told = .false.
+    do i = 1, symbol(a)%arguments
+      x = dummy_at(a, i)
+      if (i == object_a .or. symbol(x)%is_optional) cycle
+      place = i
+      if (object_a > 0 .and. i > object_a) place = place - 1
+      if (object_b > 0 .and. place >= object_b) place = place + 1
+      if (place > symbol(b)%arguments) then
+        is_told = .true.
+      else if (is_different(x, dummy_at(b, place))) then
+        is_told = .true.
+      end if
+      other = number_of_dummy(b, symbol(x)%name)
+      if (other == object_b) other = 0
+      if (is_told .and. other == 0) answer = .true.
+      if (is_told .and. other > 0) answer = is_different(x, dummy_at(b, other))
+      if (answer) return
+    end do
+  end function is_told_by_place_and_name
+
+  function is_for_procedure(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    answer = symbol(s)%is_procedure .or. is_procedure_kind(s)
+  end function is_for_procedure
+
+  function sort_of_procedure(s) result(kind)         ! function or subroutine
+    integer, intent(in) :: s
+    integer :: kind, p
+    kind = s_unknown
+    p = interface_of(s)
+    if (p == 0) return
+    if (symbol(p)%result > 0 .or. (symbol(p)%kind == s_function .and. symbol(p)%type > 0)) kind = s_function
+    if (symbol(p)%kind == s_subroutine .and. symbol(p)%arguments >= 0) kind = s_subroutine
+  end function sort_of_procedure
+
+  function is_operator(g) result(answer)             ! operator(+), assignment(=), whose arguments have no names in a call
+    integer, intent(in) :: g
+    logical :: answer
+    character(len=1) :: last
+    last = spelling%text%c(spelling%first(symbol(g)%name + 1) - 1)
+    answer = .not. ((last >= 'a' .and. last <= 'z') .or. (last >= '0' .and. last <= '9') .or. last == '_')
+  end function is_operator
+
+  function object_place(s, type) result(place)       ! number of the argument for a in a%s(), 0: none
+    integer, intent(in) :: s, type
+    integer :: place, procedure
+    place = 0
+    if (type == 0 .or. symbol(s)%kind /= s_binding) return
+    if (symbol(s)%has_no_pass) return
+    procedure = interface_of(s)
+    if (procedure == 0) return
+    place = 1
+    if (symbol(s)%pass > 0) place = number_of_dummy(procedure, symbol(s)%pass)
+    if (place > symbol(procedure)%arguments) place = 0
+  end function object_place
 
   function has_parameters(type) result(answer)       ! t(4) and t(8) are different types
     integer, intent(in) :: type
@@ -434,7 +588,13 @@ contains
     logical :: answer
     integer :: a, b
     answer = .true.
-    if (symbol(x)%is_procedure .or. symbol(y)%is_procedure .or. is_procedure_kind(x) .or. is_procedure_kind(y)) return
+    if (is_for_procedure(x) .and. is_for_procedure(y)) then
+      a = sort_of_procedure(x)
+      b = sort_of_procedure(y)
+      answer = a /= b .or. a == s_unknown
+      return
+    end if
+    if (is_for_procedure(x) .or. is_for_procedure(y)) return
     a = symbol(x)%type
     b = symbol(y)%type
     if (a == 0 .or. b == 0) return

@@ -6,15 +6,18 @@ module references
   use buffers, only: open_buffer, put_decimal
   use names, only: enter_name, enter_text, put_name
   use messages, only: reject, is_linked, add_detail, detail
-  use tree, only: e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images
+  use tree, only: e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images, &
+                  e_section
   use expressions, only: operator_at, op_defined
   use array_sizes, only: count_elements
+  use intrinsics, only: intrinsic
   use symbols, only: tell_types
   use symbols, only: global_scope, is_unsigned, b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, &
                find_outward, &
                scope, entry, &
                      specific, is_procedure_kind, b_character, b_derived, b_any, b_nothing, b_procedure, any_rank, s_variable, &
-                     s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, a_assumed_size
+                     s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, &
+                     a_assumed_size, a_assumed
   implicit none
   private
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
@@ -510,7 +513,22 @@ contains
     if (symbol(dummy)%is_pointer .and. .not. fits_pointer(actual, dummy)) call miss(f_pointer, t)
     if (symbol(dummy)%intent == intent_in .or. symbol(dummy)%intent == intent_none .or. symbol(dummy)%is_pointer) return
     if (.not. is_variable(actual)) call miss(f_changed, t)
+    if (node(actual)%kind == e_part .and. .not. is_elemental) then
+      if (has_list_of_indices(actual)) call miss(f_changed, t)
+    end if
   end subroutine check_argument
+
+  function has_list_of_indices(n) result(answer)     ! a([3, 1, 1])
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: i
+    answer = .false.
+    i = node(node(n)%child)%next
+    do while (i > 0)
+      if (node(i)%kind /= e_section .and. node(i)%rank > 0) answer = .true.
+      i = node(i)%next
+    end do
+  end function has_list_of_indices
 
   ! A procedure for an argument or pointer s that has a known interface
   function fits_procedure(n, s) result(answer)
@@ -520,9 +538,15 @@ contains
     answer = .true.
     if (node(n)%kind /= e_name .and. node(n)%kind /= e_member) return
     if (node(n)%symbol == 0) return
-    if (symbol(node(n)%symbol)%kind == s_intrinsic) return
-    a = interface_of(node(n)%symbol)
     b = interface_of(s)
+    if (symbol(node(n)%symbol)%kind == s_intrinsic) then
+      if (b == 0) return
+      if (symbol(b)%arguments < 0 .or. .not. is_procedure_kind(b)) return
+      a = int(symbol(node(n)%symbol)%value)
+      answer = symbol(b)%result > 0 .and. symbol(b)%arguments >= intrinsic(a)%fewest .and. symbol(b)%arguments <= intrinsic(a)%most
+      return
+    end if
+    a = interface_of(node(n)%symbol)
     if (a == 0 .or. b == 0) return
     if (symbol(a)%arguments < 0 .or. symbol(b)%arguments < 0) return
     if (.not. is_procedure_kind(a) .or. .not. is_procedure_kind(b)) return
@@ -582,12 +606,26 @@ contains
         n = actual
         if (node(n)%kind == e_substring) n = node(n)%child
         if (node(n)%kind == e_images) n = node(n)%child
-        if (node(n)%kind == e_element) return
+        if (node(n)%kind == e_element) then
+          if (has_order((node(n)%child)) .or. types(node(actual)%type)%base == b_character) return
+        end if
         if (types(node(actual)%type)%base == b_character .or. types(symbol(dummy)%type)%base == b_any) return
       end if
     end if
     call miss(f_rank, node(actual)%token)
   end subroutine check_rank
+
+  function has_order(a) result(answer)               ! the elements of the array stand behind each other
+    integer, intent(in) :: a
+    logical :: answer
+    integer :: s
+    answer = .true.
+    if (node(a)%kind /= e_name .and. node(a)%kind /= e_member) return
+    s = node(a)%symbol
+    if (s == 0) return
+    answer = .not. symbol(s)%is_pointer .and. (symbol(s)%argument == 0 .or. symbol(s)%shape /= a_assumed .or. &
+                                               symbol(s)%is_allocatable)
+  end function has_order
 
   subroutine check_size(actual, dummy)               ! an array or text that is larger than what is given for it
     integer, intent(in) :: actual, dummy

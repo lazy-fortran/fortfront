@@ -431,6 +431,7 @@ contains
     type(attribute_record), intent(inout) :: attributes
     integer :: word
     word = word_of(n)
+    call check_attribute(n, word, attributes)
     if (word == w_parameter) then
       attributes%is_parameter = .true.
     else if (word == w_allocatable) then
@@ -449,6 +450,23 @@ contains
       call read_more(n, word, attributes)
     end if
   end subroutine read_attribute
+
+  subroutine check_attribute(n, word, attributes)    ! against those in front of it
+    integer, intent(in) :: n, word
+    type(attribute_record), intent(in) :: attributes
+    logical :: is_twice, is_excluded
+    is_twice = (word == w_parameter .and. attributes%is_parameter) .or. (word == w_allocatable .and. attributes%is_allocatable) &
+               .or. (word == w_external .and. attributes%is_external) .or. (word == w_save .and. attributes%is_saved) &
+               .or. (word == w_automatic .and. attributes%is_automatic) .or. (word == w_pointer .and. attributes%is_pointer) &
+               .or. (word == w_target .and. attributes%is_target) .or. (word == w_optional .and. attributes%is_optional) &
+               .or. (word == w_value .and. attributes%is_value) .or. (word == w_contiguous .and. attributes%is_contiguous) &
+               .or. (word == w_protected .and. attributes%is_protected) .or. (word == w_volatile .and. attributes%is_volatile) &
+               .or. (word == w_intent .and. attributes%intent /= intent_none) .or. (word == w_dimension .and. attributes%shape > 0)
+    if (is_twice) call reject(node(n)%token, 'attribute given twice')
+    is_excluded = (word == w_save .and. (attributes%is_automatic .or. attributes%is_parameter)) .or. &
+                  ((word == w_automatic .or. word == w_parameter) .and. attributes%is_saved)
+    if (is_excluded) call reject(node(n)%token, 'excluded by another attribute')
+  end subroutine check_attribute
 
   subroutine read_intent(n, intent)
     integer, intent(in) :: n

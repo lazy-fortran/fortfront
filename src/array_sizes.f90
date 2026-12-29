@@ -11,7 +11,7 @@ module array_sizes
   use constant_values, only: find_value, find_element, find_range, is_control
   implicit none
   private
-  public :: count_elements, find_bounds_of, part
+  public :: count_elements, count_dimension, find_bounds_of, part
 
 contains
 

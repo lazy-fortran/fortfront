@@ -38,6 +38,7 @@ module expression_types
                          s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
                      sees_unknown, can_be_unknown, t_unknown, open_scope, find_in, specific, add_specific, a_explicit
   use intrinsics, only: i_iand, i_ior, i_ieor
+  use value_checks, only: check_values, check_shapes
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, c_subroutine, want_scalar, want_array, want_vector, &
@@ -60,7 +61,7 @@ module expression_types
   public :: fit_text, open_expression_types, find_types, find_actual, pend_target, find_call, find_object, get_constant, &
                need_type, &
                need_scalar, &
-            check_counts, find_type, find_length, find_operator, find_items, list_components, &
+            find_type, find_length, find_operator, find_items, list_components, &
             is_component_of, names_are_known, pend, find_pending, pend_procedure, copy_tree, find_operation_of, &
             can_convert, set_index, &
             set_usual_type, is_declaring, sized, found_length, found_argument, keep_pattern, is_pattern, has_lengths, &
@@ -658,17 +659,8 @@ contains
       call find_value(b, second, is_known)
       if (is_known .and. second == 0) call reject(node(b)%token, 'division by zero')
     end if
-    if (node(a)%rank == node(b)%rank) call check_counts(a, b, node(n)%token)
+    if (node(a)%rank == node(b)%rank) call check_shapes(a, b, node(n)%token)
   end subroutine check_operands
-
-  subroutine check_counts(a, b, t)                   ! arrays that have to have the same shape
-    integer, intent(in) :: a, b, t
-    integer(int64) :: first, second
-    if (node(a)%rank <= 0 .or. node(b)%rank <= 0) return
-    call count_elements(a, first)
-    call count_elements(b, second)
-    if (first >= 0 .and. second >= 0 .and. first /= second) call reject(t, 'the arrays have different sizes')
-  end subroutine check_counts
 
   subroutine find_operation(op, a, b, type)          ! type of the result for two types, 0 if the language has none
     integer, intent(in) :: op, a, b
@@ -1804,6 +1796,8 @@ contains
       if (s > 0) then
         node(n)%symbol = s
         if (is_procedure_value(n)) then
+          if (symbol(s)%is_elemental .and. symbol(s)%kind /= s_intrinsic) &
+            call reject(node(n)%token, 'an elemental procedure is not possible here')
           call set_type(n, t_procedure, 0)
           return
         end if
@@ -1874,6 +1868,7 @@ contains
     if (number == i_size) then
       if (node(slot(1))%rank == 0) call reject(node(slot(1))%token, 'no array')
     end if
+    call check_values(number, slot)
     call set_intrinsic_result(n, s, number, slot)
   end subroutine find_intrinsic
 
