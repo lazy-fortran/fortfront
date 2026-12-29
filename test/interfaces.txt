@@ -63,20 +63,23 @@ module procedure add
 end interface
 dimension second(4)
 interface
-module pure function add(x, y) result(z)
-type(shape), intent(in) :: x, y
-type(shape) :: z
-end function
 module real(real64) function area(s, work, n)
 type(shape), intent(in) :: s
 integer, intent(in) :: n
 real(real64) :: work(n)
 !$fo require(n>0)
 end function
-module subroutine grow(this)
-class(shape), intent(inout) :: this
-end subroutine
 end interface
+contains
+pure function add(x, y) result(z)
+type(shape), intent(in) :: x, y
+type(shape) :: z
+integer :: i, j(limit)
+z%a=x%a+y%a
+end function add
+subroutine grow(this)
+class(shape), intent(inout) :: this
+end subroutine grow
 end module shapes
 --- kinds of constants, bits, continued text
 MODULE k
@@ -300,15 +303,20 @@ integer, parameter :: rooms=7
 interface make
 module procedure make_one
 end interface
-interface
-module function make_one(n) result(p)
+contains
+function make_one(n) result(p)
 parameter(twice=2*rooms)
 type(t) :: p(twice)
-end function
-module subroutine show(self)
+dimension :: other(3)
+p%n=n
+end function make_one
+subroutine show(self)
 class(t), intent(in) :: self
-end subroutine
-end interface
+print*, helper(self%n)
+end subroutine show
+integer function helper(n)
+helper=n
+end function helper
 end module points
 module with_submodule
 integer, private :: seen_by_the_submodule
@@ -316,8 +324,7 @@ interface
 module subroutine later()
 end subroutine later
 end interface
-interface
-module subroutine inner
-end subroutine
-end interface
+contains
+subroutine inner
+end subroutine inner
 end module with_submodule

@@ -13,7 +13,7 @@ program write_module_interfaces
   call open_front_end()
   call read_program()
   call find_directives()
-  call open_module_interfaces()
+  call open_module_interfaces(.true.)
   call open_buffer(output, 100000)
   n = node(1)%child
   do while (n > 0)
