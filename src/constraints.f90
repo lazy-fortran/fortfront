@@ -2,7 +2,7 @@
 ! fit, generic names that mean two procedures at once.
 module constraints
   use fortran_tokens, only: is_lost, token
-  use messages, only: complain, keeps_locals, last_own_place
+  use messages, only: complain, keeps_locals, has_rule, rule_locals
   use tree, only: node, e_name
   use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, b_character, &
                any_rank, &
@@ -52,7 +52,7 @@ contains
     owner = scope(place)%owner
     if (owner == 0) return
     if (.not. is_procedure_kind(owner) .or. symbol(owner)%is_recursive) return
-    if (token(symbol(owner)%token)%place <= last_own_place) scope(current_scope)%saves_all = .true.
+    if (has_rule((token(symbol(owner)%token)%place), rule_locals)) scope(current_scope)%saves_all = .true.
   end subroutine keep_locals
 
   subroutine save_variable(s)                        ! unless its size changes with each call

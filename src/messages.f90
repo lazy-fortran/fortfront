@@ -9,7 +9,9 @@ module messages
   public :: packs_commons
   public :: keeps_locals, unset_integer, unset_real, unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   public :: forget_places, find_file, is_same_file, note, advise
-  public :: default_integer, default_real, default_double, real_of_4, real_of_8, last_own_place, wraps_numbers
+  public :: default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers
+  public :: add_file, has_rule, file_limit, rule_shapes, rule_bounds, rule_loops, rule_pointers, rule_recursion, rule_locals, &
+               rule_unset, rule_kinds
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -24,7 +26,11 @@ module messages
   integer :: default_real = 4
   integer :: default_double = 8                      ! of double precision and 1.0d0
   integer :: real_of_4 = 4, real_of_8 = 8            ! what the kinds 4 and 8 of real and complex numbers mean
-  integer :: last_own_place = 0                      ! kinds and checks count up to here in the source. The library stands behind it
+  ! Which of the options below count in which file: those that its first line names. The library has none
+  integer, parameter :: rule_shapes = 1, rule_bounds = 2, rule_loops = 4, rule_pointers = 8, rule_recursion = 16, rule_locals = 32
+  integer, parameter :: rule_unset = 64, rule_kinds = 128
+  integer, parameter :: file_limit = 20000
+  integer :: files = 0, file_end(file_limit), file_rules(file_limit)         ! file_end: last place in source_text
   logical :: keeps_shapes = .false.                  ! allocatable arrays never get another shape by an assignment
   logical :: packs_commons = .false.                 ! no space between the variables of a common block
   logical :: keeps_locals = .false.                  ! as if each procedure had the statement save
@@ -51,6 +57,31 @@ module messages
   integer :: counted_marker = 0                      ! the last line # 12 "file" in front of it
 
 contains
+
+  subroutine add_file(last, rules)
+    integer, intent(in) :: last, rules               ! rules: sum of the numbers above
+    files = files + 1
+    file_end(files) = last
+    file_rules(files) = rules
+  end subroutine add_file
+
+  function has_rule(place, rule) result(answer)
+    integer, intent(in) :: place, rule
+    logical :: answer
+    integer :: low, high, middle
+    low = 1
+    high = files
+    do while (low < high)
+      middle = (low + high)/2
+      if (file_end(middle) < place) then
+        low = middle + 1
+      else
+        high = middle
+      end if
+    end do
+    answer = files > 0
+    if (answer) answer = iand(file_rules(low), rule) /= 0
+  end function has_rule
 
   subroutine reject(t, reason)                       ! ends the program
     integer, intent(in) :: t
