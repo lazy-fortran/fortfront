@@ -23,6 +23,7 @@ module constant_values
                         i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix
   implicit none
   private
+  public :: read_escape
   public :: find_start, filled_length, is_control, find_range, find_element, get_long_bits, get_integer, get_character, &
                next_character, &
                text_length, &
