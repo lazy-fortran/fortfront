@@ -525,6 +525,7 @@ contains
     if (attributes%is_automatic) symbol(s)%is_automatic = .true.
     if (attributes%is_pointer) symbol(s)%is_pointer = .true.
     if (attributes%is_target) symbol(s)%is_target = .true.
+    if (attributes%is_volatile) symbol(s)%is_volatile = .true.
     if (attributes%is_optional) symbol(s)%is_optional = .true.
     if (attributes%is_value) symbol(s)%is_value = .true.
     if (attributes%is_contiguous) symbol(s)%is_contiguous = .true.
@@ -611,6 +612,7 @@ contains
           shape = 0
         else if ((node(n)%kind == r_volatile_stmt .or. node(n)%kind == r_asynchronous_stmt) .and. find(word_of(name)) > 0) then
           shape = 0                                  ! also for a variable of a module or the host
+          if (node(n)%kind == r_volatile_stmt) symbol(find(word_of(name)))%is_volatile = .true.
         else
           call get_name(name, s)
           call add_attributes(s, attributes)
