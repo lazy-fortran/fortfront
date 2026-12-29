@@ -5,8 +5,9 @@ module messages
   use fortran_tokens, only: source_text, token, statement, statement_of, is_gap, gap_name, gap_checked
   implicit none
   private
+  public :: keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, put_origin
   public :: forget_places, find_file, is_same_file, note, advise
-  public :: default_integer, default_real, default_double, real_of_4, real_of_8, last_other_kind, wraps_numbers
+  public :: default_integer, default_real, default_double, real_of_4, real_of_8, last_own_place, wraps_numbers
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -21,7 +22,10 @@ module messages
   integer :: default_real = 4
   integer :: default_double = 8                      ! of double precision and 1.0d0
   integer :: real_of_4 = 4, real_of_8 = 8            ! what the kinds 4 and 8 of real and complex numbers mean
-  integer :: last_other_kind = 0                     ! up to this place in the source. The library behind it keeps its kinds
+  integer :: last_own_place = 0                      ! kinds and checks count up to here in the source. The library stands behind it
+  logical :: keeps_shapes = .false.                  ! allocatable arrays never get another shape by an assignment
+  logical :: checks_bounds = .false.                 ! the running program looks for mistakes as with -fcheck=bounds of gfortran
+  logical :: checks_loops = .false., checks_pointers = .false., checks_recursion = .false.
   logical :: wraps_numbers = .false.                 ! integer constants that are too large lose their upper bits
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 
@@ -161,7 +165,51 @@ contains
 
   subroutine put_line(place)
     integer, intent(in) :: place
-    integer :: i, line, start, marker
+    integer :: line, start, marker
+    call count_lines(place, line, start, marker)
+    if (marker == 0) then
+      call put_text(message, 'line ')
+    else
+      call put_file(message, marker)
+      call put_text(message, ':')
+    end if
+    call put_decimal(message, int(line, int64))
+    if (marker == 0) return
+    call put_text(message, ':')
+    call put_decimal(message, int(max(place - start, 0) + 1, int64))
+  end subroutine put_line
+
+  subroutine put_origin(b, place)                    ! At line 12 of file x.f90, for a message of the running program
+    type(buffer), intent(inout) :: b
+    integer, intent(in) :: place
+    integer :: line, start, marker
+    call count_lines(place, line, start, marker)
+    call put_text(b, 'At line ')
+    call put_decimal(b, int(line, int64))
+    if (marker == 0) return
+    call put_text(b, ' of file ')
+    call put_file(b, marker)
+  end subroutine put_origin
+
+  subroutine put_file(b, marker)
+    type(buffer), intent(inout) :: b
+    integer, intent(in) :: marker
+    integer :: i
+    i = marker
+    do while (source_text%c(i) /= '"')
+      i = i + 1
+    end do
+    i = i + 1
+    do while (source_text%c(i) /= '"' .and. source_text%c(i) /= achar(10))
+      call put_byte_to(b, ichar(source_text%c(i)))
+      i = i + 1
+    end do
+  end subroutine put_file
+
+  subroutine count_lines(place, line, start, marker) ! start: of the line. marker: of the line # 12 "file" before it, 0: none
+    integer, intent(in) :: place
+    integer, intent(out) :: line, start, marker
+    integer :: i
     if (place < counted_start) call forget_places()
     line = counted_line
     start = counted_start
@@ -179,25 +227,7 @@ contains
     counted_line = line
     counted_start = start
     counted_marker = marker
-    if (marker == 0) then
-      call put_text(message, 'line ')
-    else
-      i = marker
-      do while (source_text%c(i) /= '"')
-        i = i + 1
-      end do
-      i = i + 1
-      do while (source_text%c(i) /= '"' .and. source_text%c(i) /= achar(10))
-        call put_byte_to(message, ichar(source_text%c(i)))
-        i = i + 1
-      end do
-      call put_text(message, ':')
-    end if
-    call put_decimal(message, int(line, int64))
-    if (marker == 0) return
-    call put_text(message, ':')
-    call put_decimal(message, int(max(place - start, 0) + 1, int64))
-  end subroutine put_line
+  end subroutine count_lines
 
   ! The last line # 12 "file" between two places, 0: none
   subroutine find_file(first, last, mark)

@@ -9,7 +9,7 @@ module expression_types
                k_hollerith, gap_name, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
   use messages, only: reject, is_extended, reject_name, default_integer, default_real, default_double, real_of_4, real_of_8, &
-    last_other_kind, has_old_formats
+    last_own_place, has_old_formats
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_passed_value, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
                       e_parentheses, &
@@ -461,7 +461,7 @@ contains
     integer, intent(in) :: t, kind
     integer :: answer
     answer = kind
-    if (token(t)%place > last_other_kind) return
+    if (token(t)%place > last_own_place) return
     if (kind == 4) answer = real_of_4
     if (kind == 8) answer = real_of_8
   end function meant_kind
