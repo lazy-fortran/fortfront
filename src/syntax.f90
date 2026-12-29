@@ -4,6 +4,7 @@
 ! Several ways to read something are tried in turn and the longest wins. A rule whose name ends in -stmt takes a whole statement, so the same
 ! procedure reads statements and constructs. Expressions and variables are read by expressions.f90.
 module syntax
+  use, intrinsic :: iso_fortran_env, only: int64
   use names, only: enter_name, enter_text
   use fortran_tokens, only: token, statement, statement_of, spelling, symbol_code, &
                             k_name, k_integer, k_symbol, k_dotted, k_format, k_end
@@ -40,11 +41,13 @@ module syntax
   integer, allocatable :: rule_of(:)                 ! rule with a name
   integer :: way(element_limit), next_way(element_limit), ways   ! first elements of the ways of a rule
 
-  ! Words with which a rule can begin: bit 1 of can_begin((rule - 1)*start_words + word). Word 1 stands for everything that is no word
-  integer, allocatable :: start_word(:)              ! of a name, 1 if it begins no statement
-  logical, allocatable :: can_begin(:)
+  ! Words with which a rule can begin, as bits from 0: start_groups numbers for each rule, each with group_bits of them. Word 0 stands for
+  ! everything that is no word
+  integer, parameter :: group_bits = 62
+  integer, allocatable :: start_word(:)              ! of a name, 0 if it begins no statement
+  integer(int64), allocatable :: can_begin(:)
   logical :: can_be_empty(rule_limit), is_new
-  integer :: start_words
+  integer :: start_groups
 
   integer :: chosen                                  ! language, as in syntax_rules.f90
   character(len=600) :: line                         ! a rule that takes several calls
@@ -230,25 +233,26 @@ contains
   ! ------ What a rule can begin with
 
   subroutine close_syntax()
-    integer :: e, r, i
+    integer :: e, r, i, words
     call use_rule(program_rule)
     call use_rule(end_do_stmt)                       ! read_labelled reads it
     allocate (start_word(spelling%count + 100))
     do i = 1, size(start_word)
-      start_word(i) = 1
+      start_word(i) = 0
     end do
-    start_words = 1
+    words = 0
     do e = 1, elements
       if (element(e)%kind == g_word) then
-        if (start_word(element(e)%value) == 1) then
-          start_words = start_words + 1
-          start_word(element(e)%value) = start_words
+        if (start_word(element(e)%value) == 0) then
+          words = words + 1
+          start_word(element(e)%value) = words
         end if
       end if
     end do
-    allocate (can_begin(rule_limit*start_words))
+    start_groups = words/group_bits + 1
+    allocate (can_begin(rule_limit*start_groups))
     do i = 1, size(can_begin)
-      can_begin(i) = .false.
+      can_begin(i) = 0
     end do
     do r = 1, rule_limit
       can_be_empty(r) = .false.
@@ -345,8 +349,8 @@ contains
           rule(r)%has_statements = .true.
           is_new = .true.
         end if
-        do i = 1, start_words
-          if (can_begin((other - 1)*start_words + i)) call add_beginning(r, i)
+        do i = 1, start_groups
+          call add_group(r, i, can_begin((other - 1)*start_groups + i))
         end do
         inner = can_be_empty(other)
       case (g_optional, g_repeated)
@@ -355,7 +359,7 @@ contains
       case (g_list)
         call add_beginnings(r, element(e)%value, inner)
       case default
-        call add_beginning(r, 1)
+        call add_beginning(r, 0)
       end select
       if (.not. inner) return
       e = element(e)%next
@@ -365,9 +369,25 @@ contains
 
   subroutine add_beginning(r, word)
     integer, intent(in) :: r, word
-    if (.not. can_begin((r - 1)*start_words + word)) is_new = .true.
-    can_begin((r - 1)*start_words + word) = .true.
+    call add_group(r, word/group_bits + 1, ishft(1_int64, mod(word, group_bits)))
   end subroutine add_beginning
+
+  subroutine add_group(r, group, bits)
+    integer, intent(in) :: r, group
+    integer(int64), intent(in) :: bits
+    integer :: place
+    integer(int64) :: old
+    place = (r - 1)*start_groups + group
+    old = can_begin(place)
+    can_begin(place) = ior(old, bits)
+    if (can_begin(place) /= old) is_new = .true.
+  end subroutine add_group
+
+  function begins_with(r, word) result(answer)
+    integer, intent(in) :: r, word
+    logical :: answer
+    answer = iand(ishft(can_begin((r - 1)*start_groups + word/group_bits + 1), -mod(word, group_bits)), 1_int64) /= 0
+  end function begins_with
 
   function is_construct_name(first) result(r)
     integer, intent(in) :: first
@@ -382,16 +402,16 @@ contains
     integer, intent(in) :: r, at
     logical :: answer
     integer :: t, n
-    answer = can_begin((r - 1)*start_words + 1) .or. can_be_empty(r)
+    answer = begins_with(r, 0) .or. can_be_empty(r)
     if (answer) return
     t = at
     if (token(t)%kind /= k_name) return
     n = token(t)%value
-    if (n < size(start_word)) answer = can_begin((r - 1)*start_words + start_word(n))
+    if (n < size(start_word)) answer = begins_with(r, start_word(n))
     if (answer) return
     if (token(t + 1)%kind == k_symbol .and. token(t + 1)%value == symbol_code(':', ' ') .and. token(t + 2)%kind == k_name) then
       n = token(t + 2)%value
-      if (n < size(start_word)) answer = can_begin((r - 1)*start_words + start_word(n))
+      if (n < size(start_word)) answer = begins_with(r, start_word(n))
     end if
   end function may_begin
 
