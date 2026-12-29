@@ -1,8 +1,8 @@
 ! What the standard forbids although every single name and type is right: attributes that exclude each other, types whose procedures do not
 ! fit, generic names that mean two procedures at once.
 module constraints
-  use fortran_tokens, only: is_lost
-  use messages, only: complain
+  use fortran_tokens, only: is_lost, token
+  use messages, only: complain, keeps_locals, last_own_place
   use tree, only: node, e_name
   use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, b_character, &
                any_rank, &
@@ -22,6 +22,7 @@ contains
     owner = scope(current_scope)%owner
     result = 0
     if (owner > 0) result = symbol(owner)%result
+    if (keeps_locals) call keep_locals()
     e = scope(current_scope)%first
     do while (e > 0)
       s = entry(e)%symbol
@@ -41,6 +42,18 @@ contains
       e = entry(e)%next
     end do
   end subroutine check_symbols
+
+  subroutine keep_locals()                           ! of a procedure that is not recursive
+    integer :: place, owner
+    place = current_scope
+    do while (scope(place)%is_block)
+      place = scope(place)%outer
+    end do
+    owner = scope(place)%owner
+    if (owner == 0) return
+    if (.not. is_procedure_kind(owner) .or. symbol(owner)%is_recursive) return
+    if (token(symbol(owner)%token)%place <= last_own_place) scope(current_scope)%saves_all = .true.
+  end subroutine keep_locals
 
   subroutine save_variable(s)                        ! unless its size changes with each call
     integer, intent(in) :: s

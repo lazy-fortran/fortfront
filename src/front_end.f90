@@ -7,7 +7,8 @@ module front_end
   use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
                       is_linked, add_detail, detail, &
     default_integer, default_real, default_double, real_of_4, real_of_8, last_own_place, wraps_numbers, &
-    keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion
+    keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, keeps_locals, unset_integer, unset_real, &
+    unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -209,6 +210,8 @@ contains
   ! With kind4(8) and kind8(10) real numbers of these kinds are others, with overflow(wrap) constants can be too large.
   ! With checks(bounds), checks(do), checks(pointer) and checks(recursion) the running program looks for these mistakes.
   ! With shapes(kept) assignments do not allocate arrays again.
+  ! With locals(saved) variables of procedures keep their values, with unset_integers(5), unset_reals(nan), unset_logicals(true),
+  ! unset_texts(32) and unset_types(filled) they begin with these values. With zeros(unsigned) the sign of zero does not count.
   ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
@@ -249,10 +252,56 @@ contains
     if (line_has(first, 'checks(do)')) checks_loops = .true.
     if (line_has(first, 'checks(pointer)')) checks_pointers = .true.
     if (line_has(first, 'checks(recursion)')) checks_recursion = .true.
+    call find_unset_values(first)
     if (language > 0) return
     call read_tokens(source_text)
     call reject(1, 'unknown language in the first line')
   end subroutine find_language
+
+  subroutine find_unset_values(first)
+    integer, intent(in) :: first
+    if (line_has(first, 'locals(saved)')) keeps_locals = .true.
+    if (line_has(first, 'zeros(unsigned)')) has_unsigned_zeros = .true.
+    if (line_has(first, 'unset_types(filled)')) fills_types = .true.
+    if (line_has(first, 'unset_integers(')) then
+      fills_integers = .true.
+      call read_number_behind(first, 'unset_integers(', unset_integer)
+    end if
+    if (line_has(first, 'unset_texts(')) call read_number_behind(first, 'unset_texts(', unset_text)
+    if (line_has(first, 'unset_logicals(false)')) unset_logical = 1
+    if (line_has(first, 'unset_logicals(true)')) unset_logical = 2
+    if (line_has(first, 'unset_reals(zero)')) unset_real = 1
+    if (line_has(first, 'unset_reals(inf)')) unset_real = 2
+    if (line_has(first, 'unset_reals(-inf)')) unset_real = 3
+    if (line_has(first, 'unset_reals(nan)')) unset_real = 4
+    if (line_has(first, 'unset_reals(snan)')) unset_real = 5
+  end subroutine find_unset_values
+
+  subroutine read_number_behind(first, text, value)
+    integer, intent(in) :: first
+    character(len=*), intent(in) :: text
+    integer, intent(out) :: value
+    integer :: i, k
+    logical :: is_negative
+    value = 0
+    i = first
+    k = 0
+    do while (k < len(text))
+      if (source_text%c(i) == text(k + 1:k + 1)) then
+        k = k + 1
+      else
+        k = 0
+      end if
+      i = i + 1
+    end do
+    is_negative = source_text%c(i) == '-'
+    if (is_negative) i = i + 1
+    do while (source_text%c(i) >= '0' .and. source_text%c(i) <= '9')
+      value = 10*value + ichar(source_text%c(i)) - ichar('0')
+      i = i + 1
+    end do
+    if (is_negative) value = -value
+  end subroutine read_number_behind
 
   subroutine find_real_kinds(first)                  ! what a program calls kind 4 can be kind 8
     integer, intent(in) :: first
@@ -270,7 +319,8 @@ contains
     integer, intent(in) :: first
     logical :: r
     r = names_language(first)
-    if (r) r = line_has(first, 'kind4(') .or. line_has(first, 'kind8(') .or. line_has(first, 'checks(')
+    if (r) r = line_has(first, 'kind4(') .or. line_has(first, 'kind8(') .or. line_has(first, 'checks(') .or. &
+               line_has(first, 'unset_') .or. line_has(first, 'locals(')
   end function has_own_rules
 
   function names_language(first) result(r)           ! the line that begins there

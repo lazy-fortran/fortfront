@@ -6,6 +6,7 @@ module messages
   implicit none
   private
   public :: keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, put_origin
+  public :: keeps_locals, unset_integer, unset_real, unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   public :: forget_places, find_file, is_same_file, note, advise
   public :: default_integer, default_real, default_double, real_of_4, real_of_8, last_own_place, wraps_numbers
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
@@ -24,6 +25,11 @@ module messages
   integer :: real_of_4 = 4, real_of_8 = 8            ! what the kinds 4 and 8 of real and complex numbers mean
   integer :: last_own_place = 0                      ! kinds and checks count up to here in the source. The library stands behind it
   logical :: keeps_shapes = .false.                  ! allocatable arrays never get another shape by an assignment
+  logical :: keeps_locals = .false.                  ! as if each procedure had the statement save
+  logical :: has_unsigned_zeros = .false.            ! sign(1.0, -0.0) is 1.0
+  ! Values of variables that the program does not give any. 0 or -1: none
+  logical :: fills_integers = .false., fills_types = .false.                 ! fills_types: their components too
+  integer :: unset_integer = 0, unset_real = 0, unset_logical = 0, unset_text = -1     ! unset_real: 0, inf, -inf, nan, snan. logical: f, t
   logical :: checks_bounds = .false.                 ! the running program looks for mistakes as with -fcheck=bounds of gfortran
   logical :: checks_loops = .false., checks_pointers = .false., checks_recursion = .false.
   logical :: wraps_numbers = .false.                 ! integer constants that are too large lose their upper bits

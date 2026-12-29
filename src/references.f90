@@ -273,9 +273,16 @@ contains
     integer, intent(in) :: object                    ! of a%b(...), 0: none
     integer, intent(in) :: type                      ! of the object
     integer, intent(out) :: s                        ! 0: none fits
+    is_choice = .true.
+    call try_specific(generic, n, object, type, s)
+    is_choice = .false.
+  end subroutine choose_specific
+
+  recursive subroutine try_specific(generic, n, object, type, s)
+    integer, intent(in) :: generic, n, object, type
+    integer, intent(out) :: s
     integer :: i, candidate, procedure, round
     logical :: fits
-    is_choice = .true.
     do round = 1, 2
       i = symbol(generic)%first_specific
       do while (i > 0)
@@ -286,14 +293,12 @@ contains
           if (symbol(candidate)%kind == s_unknown) then
             if (round == 2) then
               s = candidate
-              is_choice = .false.
               return
             end if
           else if (symbol(candidate)%kind == s_generic) then
             if (round == 2) then
               call choose_specific(candidate, n, object, type, s)
               if (s > 0) return
-              is_choice = .true.
             end if
           else
             procedure = interface_of(candidate)
@@ -303,7 +308,6 @@ contains
             end if
             if (fits) then
               s = candidate
-              is_choice = .false.
               return
             end if
           end if
@@ -311,9 +315,12 @@ contains
         i = specific(i)%next
       end do
     end do
-    is_choice = .false.
     s = 0
-  end subroutine choose_specific
+    if (is_choice) then                              ! a dummy procedure can be known only by its use in the text to come
+      is_choice = .false.
+      call try_specific(generic, n, object, type, s)
+    end if
+  end subroutine try_specific
 
   ! The arguments behind the first part of n. Without is_silent a mistake ends the program
   subroutine check_arguments(n, s, object, is_silent, fits)
