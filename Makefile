@@ -1,4 +1,12 @@
 # Builds the front end with F1 and with gfortran, and tests it. ffc, which has F1, stands beside FortFront or is given.
+
+# gfortran takes a module file of this folder before those of -J, also an old one
+STRAY := $(wildcard *.mod *.smod)
+ifneq ($(STRAY),)
+$(info removed module files of other builds: $(STRAY))
+$(shell rm -f $(STRAY))
+endif
+
 FFC := ../ffc
 F1 := $(FFC)/build/compiler/f1
 FORTSEED := $(FFC)/build/fortseed-$(shell sed -n 's/^FORTSEED_COMMIT := //p' $(FFC)/Makefile)
