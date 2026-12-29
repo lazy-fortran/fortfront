@@ -39,6 +39,17 @@ associate (s => a + b)
     stop s
 end associate
 end program main
+--- program: associate with sections of a matrix
+program main
+real :: x(3, 4)
+real :: f(3)
+x = 1
+x(2, 2) = 5
+associate (a => x)
+    f = 2*a(:, 2) + a(:, 3)
+    print *, size(a(:, 2)), f
+end associate
+end program main
 --- program: associate 6
 program main
 integer :: p
