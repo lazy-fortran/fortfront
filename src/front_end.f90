@@ -7,7 +7,8 @@ module front_end
   use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
                       is_linked, add_detail, detail, &
     default_integer, default_real, default_double, real_of_4, real_of_8, last_own_place, wraps_numbers, &
-    keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, keeps_locals, unset_integer, unset_real, &
+    keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
+    keeps_locals, unset_integer, unset_real, &
     unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
@@ -261,6 +262,7 @@ contains
   subroutine find_unset_values(first)
     integer, intent(in) :: first
     if (line_has(first, 'locals(saved)')) keeps_locals = .true.
+    if (line_has(first, 'commons(packed)')) packs_commons = .true.
     if (line_has(first, 'zeros(unsigned)')) has_unsigned_zeros = .true.
     if (line_has(first, 'unset_types(filled)')) fills_types = .true.
     if (line_has(first, 'unset_integers(')) then

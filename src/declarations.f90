@@ -517,7 +517,7 @@ contains
     if (attributes%is_volatile .and. attributes%intent == intent_in) &
       call reject(node(this_statement)%token, 'intent (in) cannot be volatile')
     if (attributes%pass > 0) symbol(s)%pass = attributes%pass
-    if (attributes%coshape > 0) call find_coshape(s, attributes%coshape)
+    if (attributes%coshape > 0 .and. symbol(s)%corank == 0) call find_coshape(s, attributes%coshape)
     if (symbol(s)%argument == 0) then
       if (attributes%intent /= intent_none .or. attributes%is_optional .or. attributes%is_value) then
         if (.not. can_become_dummy()) call reject(symbol(s)%token, 'no dummy argument')

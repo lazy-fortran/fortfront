@@ -291,8 +291,8 @@ contains
     n = renames
     do while (n > 0 .and. .not. answer)
       if (node(n)%kind == r_rename) then
-        original = node(node(n)%child)%next
-        answer = word_of(original) == name .and. token(node(original)%token)%kind == k_name
+        call generic_name(node(node(n)%child)%next, original)
+        answer = original == name
       end if
       n = node(n)%next
     end do

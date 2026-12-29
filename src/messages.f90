@@ -6,6 +6,7 @@ module messages
   implicit none
   private
   public :: keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, put_origin
+  public :: packs_commons
   public :: keeps_locals, unset_integer, unset_real, unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   public :: forget_places, find_file, is_same_file, note, advise
   public :: default_integer, default_real, default_double, real_of_4, real_of_8, last_own_place, wraps_numbers
@@ -25,6 +26,7 @@ module messages
   integer :: real_of_4 = 4, real_of_8 = 8            ! what the kinds 4 and 8 of real and complex numbers mean
   integer :: last_own_place = 0                      ! kinds and checks count up to here in the source. The library stands behind it
   logical :: keeps_shapes = .false.                  ! allocatable arrays never get another shape by an assignment
+  logical :: packs_commons = .false.                 ! no space between the variables of a common block
   logical :: keeps_locals = .false.                  ! as if each procedure had the statement save
   logical :: has_unsigned_zeros = .false.            ! sign(1.0, -0.0) is 1.0
   ! Values of variables that the program does not give any. 0 or -1: none
