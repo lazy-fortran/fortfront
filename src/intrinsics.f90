@@ -651,7 +651,7 @@ contains
     call add_kind('c_intmax_t', 8)
     call add_kind('c_intptr_t', 8)
     call add_kind('c_ptrdiff_t', 8)
-    if (is_extended) call enter_unsigned_kinds()
+    if (is_extended) call enter_gnu_kinds()
     call add_kind('c_float', 4)
     call add_kind('c_double', 8)
     call add_kind('c_long_double', 10)
@@ -685,7 +685,10 @@ contains
     call leave_scope()
   end subroutine enter_c_binding
 
-  subroutine enter_unsigned_kinds()
+  subroutine enter_gnu_kinds()
+    call add_kind('c_int128_t', 16)
+    call add_kind('c_int_least128_t', 16)
+    call add_kind('c_int_fast128_t', 16)
     call add_kind('c_unsigned', 4)
     call add_kind('c_unsigned_short', 2)
     call add_kind('c_unsigned_char', 1)
@@ -707,7 +710,7 @@ contains
     call add_kind('c_uint_fast32_t', 8)
     call add_kind('c_uint_fast64_t', 8)
     call add_kind('c_uint_fast128_t', 16)
-  end subroutine enter_unsigned_kinds
+  end subroutine enter_gnu_kinds
 
   subroutine add_character(name, value)
     character(len=*), intent(in) :: name

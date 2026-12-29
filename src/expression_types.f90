@@ -8,13 +8,15 @@ module expression_types
   use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
                k_hollerith, gap_name, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
-  use messages, only: reject, is_extended, reject_name, default_integer, default_real, default_double
+  use messages, only: reject, is_extended, reject_name, default_integer, default_real, default_double, real_of_4, real_of_8, &
+    last_other_kind, has_old_formats
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_passed_value, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
                       e_parentheses, &
                   e_element, e_part, e_substring, e_call, e_intrinsic, e_structure
   use expressions, only: read_expression, operator_at, w_not, op_power, op_add, op_subtract, op_join, op_equal, op_not_equal, &
-                         op_greater_equal, op_and, op_or, op_equivalent, op_different, op_divide
+                         op_greater_equal, op_and, op_or, op_equivalent, op_different, op_divide, &
+                         op_defined
   use rule_numbers, only: r_type_spec, r_integer_type_spec, r_kind_selector, r_intrinsic_type_spec, r_char_length, &
                           r_declaration_type_spec, r_derived_type_spec, r_enum_type_spec, r_enumeration_type_spec, &
                           r_type_param_spec, r_type_param_value, r_length_selector, r_char_selector, r_component_part, &
@@ -35,6 +37,7 @@ module expression_types
                      s_intrinsic, s_type, s_generic, s_operator, s_type_name, s_deferred, change_scope, s_binding, &
                          s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
                      sees_unknown, can_be_unknown, t_unknown, open_scope, find_in, specific, add_specific, a_explicit
+  use intrinsics, only: i_iand, i_ior, i_ieor
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, c_subroutine, want_scalar, want_array, want_vector, &
@@ -53,6 +56,7 @@ module expression_types
                         concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
   implicit none
   private
+  public :: fit_logical
   public :: fit_text, open_expression_types, find_types, find_actual, pend_target, find_call, find_object, get_constant, &
                need_type, &
                need_scalar, &
@@ -65,7 +69,7 @@ module expression_types
   integer, parameter :: parameter_limit = 100
   integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
 
-  integer :: n_dim, n_scalar, n_array
+  integer :: n_dim, n_scalar, n_array, w_xor
   ! Names of arguments in a second form of an intrinsic procedure, such as atan(x) and atan(y, x)
   integer, parameter :: other_limit = 20
   integer :: others
@@ -106,6 +110,7 @@ contains
     call add_other_name('bessel_yn', 'x', 3, 3)
     call add_other_name('tokenize', 'first', 3, 0)
     call add_other_name('tokenize', 'last', 4, 0)
+    call enter_text(spelling, '.xor.', w_xor)
     call enter_text(spelling, 'dim', n_dim)
     call enter_text(spelling, 'scalar', n_scalar)
     call enter_text(spelling, 'array', n_array)
@@ -449,7 +454,17 @@ contains
       end do
     end if
     if (.not. is_kind(base, kind)) call reject(t, 'unknown kind')
+    if (base == b_real) kind = meant_kind(t, kind)
   end subroutine find_suffix
+
+  function meant_kind(t, kind) result(answer)        ! of a real number. An option can change it
+    integer, intent(in) :: t, kind
+    integer :: answer
+    answer = kind
+    if (token(t)%place > last_other_kind) return
+    if (kind == 4) answer = real_of_4
+    if (kind == 8) answer = real_of_8
+  end function meant_kind
 
   function is_kind(base, kind) result(answer)
     integer, intent(in) :: base, kind
@@ -492,6 +507,16 @@ contains
     if (token(node(n)%token)%value == w_not .and. token(node(n)%token)%kind == k_dotted) then
       fits = base == b_logical
       if (fits) node(n)%symbol = op_different        ! from .true.
+      if (has_old_formats .and. base == b_integer) then        ! -fdec: not(i)
+        call new_node(e_name, (node(n)%token), s)
+        node(s)%next = a
+        node(n)%child = s
+        node(n)%kind = e_intrinsic
+        call enter_text(spelling, 'not', s)
+        node(n)%symbol = int(symbol(intrinsic_named(s))%value)
+        call set_type(n, node(a)%type, node(a)%rank)
+        return
+      end if
     else
       node(n)%symbol = operator_at(node(n)%token)
       if (is_of_argument(a)) then
@@ -537,9 +562,63 @@ contains
     call find_defined(n, a, s)
     if (s > 0) return
     if (type > 0) call reject(node(n)%token, 'the arrays do not fit together')
+    call operator_name(node(n)%token, s)
+    if (has_old_formats .and. (op == op_defined .and. s == w_xor .or. op >= op_and .and. op <= op_different)) then
+      if (is_number_or_logical(a) .and. is_number_or_logical(b)) then
+        call find_bitwise(n, op, a, b)
+        return
+      end if
+    end if
+    if (is_extended .and. op == op_defined) then     ! .xor. is .neqv.
+      if (s == w_xor) call find_operation(op_different, node(a)%type, node(b)%type, type)
+      if (type > 0) then
+        node(n)%symbol = op_different
+        call check_operands(n, a, b)
+        rank = max(node(a)%rank, node(b)%rank)
+        if (node(a)%rank /= node(b)%rank .and. min(node(a)%rank, node(b)%rank) > 0) &
+          call reject(node(n)%token, 'the arrays do not fit together')
+        call set_type(n, type, rank)
+        return
+      end if
+    end if
     call tell_types((node(a)%type), ' and ', (node(b)%type))
     call reject(node(n)%token, 'the types do not fit together')
   end subroutine find_binary
+
+  function is_number_or_logical(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    answer = types(node(n)%type)%base == b_integer .or. types(node(n)%type)%base == b_logical
+  end function is_number_or_logical
+
+  subroutine find_bitwise(n, op, a, b)               ! -fdec: i .and. j is iand(i, j). Not both of them are logical
+    integer, intent(in) :: n, op, a, b
+    integer :: name, inner, type, head
+    if (types(node(a)%type)%base == b_logical) call fit_logical(a, (node(b)%type))
+    if (types(node(b)%type)%base == b_logical) call fit_logical(b, (node(a)%type))
+    call join_types((node(a)%type), (node(b)%type), type)
+    call enter_text(spelling, 'ieor', name)
+    if (op == op_and) call enter_text(spelling, 'iand', name)
+    if (op == op_or) call enter_text(spelling, 'ior', name)
+    call new_node(e_name, (node(n)%token), head)
+    node(head)%next = a
+    node(n)%kind = e_intrinsic
+    node(n)%symbol = int(symbol(intrinsic_named(name))%value)
+    node(n)%child = head
+    call set_type(n, type, max(node(a)%rank, node(b)%rank))
+    if (op /= op_equivalent) return
+    call enter_text(spelling, 'not', name)
+    call new_node(e_empty, (node(n)%token), inner)
+    head = node(n)%next
+    node(inner) = node(n)
+    node(inner)%next = 0
+    node(n)%next = head
+    call new_node(e_name, (node(n)%token), head)
+    node(head)%next = inner
+    node(n)%child = head
+    node(n)%last = inner
+    node(n)%symbol = int(symbol(intrinsic_named(name))%value)
+  end subroutine find_bitwise
 
   ! Within a template an operator for a deferred type comes before that of the language, also if the type is one of the language
   recursive function is_of_argument(n) result(answer)
@@ -1026,6 +1105,30 @@ contains
     if (node(n)%kind == e_literal) node(n)%type = wanted
     if (node(n)%kind == e_parentheses) node(n)%type = node(node(n)%child)%type
   end subroutine fit_text
+
+  ! i = .true. and l = 2 in the dialect gnu: the value n becomes int(n) or logical(n)
+  subroutine fit_logical(n, wanted)
+    integer, intent(in) :: n, wanted
+    integer :: base, name, i, inner, head
+    if (.not. is_extended) return
+    base = types(wanted)%base
+    i = types(node(n)%type)%base
+    if (.not. (base == b_logical .and. i == b_integer .or. base == b_integer .and. i == b_logical)) return
+    call enter_text(spelling, 'int', name)
+    if (base == b_logical) call enter_text(spelling, 'logical', name)
+    call new_node(e_empty, (node(n)%token), inner)
+    i = node(n)%next
+    node(inner) = node(n)
+    node(inner)%next = 0
+    call new_node(e_name, (node(n)%token), head)
+    node(head)%next = inner
+    node(n)%kind = e_intrinsic
+    node(n)%child = head
+    node(n)%last = inner
+    node(n)%next = i
+    node(n)%type = wanted
+    node(n)%symbol = int(symbol(intrinsic_named(name))%value)
+  end subroutine fit_logical
 
   function can_convert(from, to) result(answer)      ! by an assignment that the language defines
     integer, intent(in) :: from, to
@@ -1661,6 +1764,22 @@ contains
     if (node(n)%type == 0) call reject(node(n)%token, 'has no value')
   end subroutine find_unknown_result
 
+  subroutine place_bits_last(n)                      ! iand(z'ff', k) has the type of k
+    integer, intent(in) :: n
+    integer :: head, a, b
+    head = node(n)%child
+    a = node(head)%next
+    if (a == 0) return
+    b = node(a)%next
+    if (b == 0) return
+    if (node(b)%next > 0 .or. node(a)%kind == e_named .or. node(b)%kind == e_named) return
+    if (types(node(a)%type)%base /= b_typeless .or. types(node(b)%type)%base == b_typeless) return
+    node(head)%next = b
+    node(b)%next = a
+    node(a)%next = 0
+    node(n)%last = a
+  end subroutine place_bits_last
+
   recursive subroutine find_actuals(n)
     integer, intent(in) :: n
     integer :: actual
@@ -1707,6 +1826,8 @@ contains
       if (intrinsic(number)%result == x_nothing) node(n)%type = 0
       return
     end if
+    if (intrinsic(number)%rule == i_iand .or. intrinsic(number)%rule == i_ior .or. &
+        intrinsic(number)%rule == i_ieor) call place_bits_last(n)
     first = node(node(n)%child)%next
     do i = 1, size(slot)
       slot(i) = 0
@@ -1834,6 +1955,9 @@ contains
       if (is_extended .and. base <= b_real .and. base == types(node(start)%type)%base .and. &
           (is_unsigned(node(a)%type) .eqv. is_unsigned(node(start)%type))) then
         ! kinds can differ
+      else if (base == b_typeless .and. (intrinsic(number)%rule == i_iand .or. intrinsic(number)%rule == i_ior .or. &
+               intrinsic(number)%rule == i_ieor)) then
+        ! and(k, z'ff')
       else if (.not. types_fit(node(a)%type, node(start)%type) .and. base /= b_nothing) then
         call reject(node(a)%token, 'other type than the first argument')
       end if
@@ -1911,7 +2035,7 @@ contains
         call get_type(b_integer, i, 0, 0, type)
       end if
     case (x_integer, x_kind)
-      call get_kind_of(b_integer, default_integer, kind, type)
+      call get_kind_of(node(n)%token, b_integer, default_integer, kind, type)
       if (number == i_c_sizeof) call get_type(b_integer, 8, 0, 0, type)
     case (x_unsigned)
       if (kind == 0) kind = default_integer
@@ -1921,20 +2045,20 @@ contains
     case (x_short)
       call get_type(b_integer, 2, 0, 0, type)
     case (x_real)
-      call get_kind_of(b_real, default_real, kind, type)
+      call get_kind_of(node(n)%token, b_real, default_real, kind, type)
     case (x_real_first)
       i = default_real
       if (types(type)%base == b_complex) i = types(type)%kind
-      call get_kind_of(b_real, i, kind, type)
+      call get_kind_of(node(n)%token, b_real, i, kind, type)
     case (x_round)
       i = types(type)%kind
-      call get_kind_of(b_real, i, kind, type)
+      call get_kind_of(node(n)%token, b_real, i, kind, type)
     case (x_double)
       call get_type(b_real, default_double, 0, 0, type)
     case (x_double_complex)
       call get_type(b_complex, default_double, 0, 0, type)
     case (x_complex)
-      call get_kind_of(b_complex, default_real, kind, type)
+      call get_kind_of(node(n)%token, b_complex, default_real, kind, type)
     case (x_part)
       call make_real(type)
     case (x_absolute)
@@ -1945,7 +2069,7 @@ contains
       if (kind > 0) call get_type(b_character, kind, 1, 0, type)
       if (kind <= 1 .and. first > 0) call check_code(first)
     case (x_logical)
-      call get_kind_of(b_logical, default_integer, kind, type)
+      call get_kind_of(node(n)%token, b_logical, default_integer, kind, type)
     case (x_text)
       kind = 1
       if (first > 0 .and. types(max(type, 1))%base == b_character) kind = types(type)%kind
@@ -2007,11 +2131,12 @@ contains
     end do
   end subroutine set_pattern_types
 
-  subroutine get_kind_of(base, usual, kind, type)
-    integer, intent(in) :: base, usual, kind
+  subroutine get_kind_of(t, base, usual, kind, type)
+    integer, intent(in) :: t, base, usual, kind
     integer, intent(out) :: type
     if (kind == 0) call get_type(base, usual, 0, 0, type)
-    if (kind > 0) call get_type(base, kind, 0, 0, type)
+    if (kind > 0 .and. (base == b_real .or. base == b_complex)) call get_type(base, meant_kind(t, kind), 0, 0, type)
+    if (kind > 0 .and. base /= b_real .and. base /= b_complex) call get_type(base, kind, 0, 0, type)
     if (kind < 0) call get_type(base, 0, 0, 0, type)
   end subroutine get_kind_of
 
@@ -2233,6 +2358,7 @@ contains
         if (node(child)%kind == r_kind_selector) child = node(child)%child
         call get_kind(child, base, kind)
         if (token(node(n)%token + 1)%value == symbol_code('*', ' ') .and. base == b_complex) kind = kind/2       ! complex*16
+        if (base == b_real .or. base == b_complex) kind = meant_kind(node(n)%token, kind)
       end if
       call get_type(base, kind, 0, 0, type)
       if (word == w_unsigned) call get_type(b_integer, kind, 1, 0, type)

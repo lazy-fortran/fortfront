@@ -54,7 +54,7 @@ module declarations
                enter_templates, is_templated, read_actuals, find_same_instance, add_instance, &
                        enter_actuals, name_of_template, instance, closing
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              pend_target, can_convert, fit_text, set_usual_type, is_declaring, sized, found_length, &
+                              pend_target, can_convert, fit_text, fit_logical, set_usual_type, is_declaring, sized, found_length, &
                                   found_argument, &
                                   keep_pattern, &
                                   copy_tree, find_pending, &
@@ -991,6 +991,7 @@ contains
     end if
     call find_types(n)
     call fit_text(n, (symbol(s)%type))
+    call fit_logical(n, (symbol(s)%type))
     symbol(s)%start = n
     type = symbol(s)%type
     if (types(type)%length == l_assumed .and. symbol(s)%kind == s_constant) symbol(s)%type = node(n)%type

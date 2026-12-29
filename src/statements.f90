@@ -31,7 +31,7 @@ module statements_meaning
   use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, n_assignment, need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
-                              find_items, find_pending, can_convert, fit_text, set_index, check_counts, found_length
+                              find_items, find_pending, can_convert, fit_text, fit_logical, set_index, check_counts, found_length
   use array_sizes, only: count_elements
   use labels, only: use_label, assign_label, wait_for_labels
   use transfers, only: find_transfer
@@ -334,6 +334,7 @@ contains
       end if
     end if
     call fit_text(b, (node(a)%type))
+    call fit_logical(b, (node(a)%type))
     if (sees_unknown() .and. (types(node(a)%type)%base == b_derived .or. types(node(b)%type)%base == b_derived)) return
     if (.not. can_convert(node(b)%type, node(a)%type)) then
       call tell_types((node(b)%type), ' to ', (node(a)%type))

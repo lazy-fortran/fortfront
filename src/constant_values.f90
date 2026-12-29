@@ -3,7 +3,7 @@ module constant_values
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: source_text, spelling, token, skip_continuation, symbol_code, k_symbol, k_text, k_boz, k_hollerith
   use names, only: enter_text
-  use messages, only: reject, has_escapes, is_extended
+  use messages, only: reject, has_escapes, is_extended, wraps_numbers
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
@@ -72,10 +72,15 @@ contains
       if (value > (largest - digit)/10) then
         is_known = .false.
         if (types(node(n)%type)%kind == 16) return
-        call reject(t, 'number too large')
+        if (.not. wraps_numbers) call reject(t, 'number too large')
+        is_known = .true.
+        value = product_of_bits(value, 10_int64)
+        value = sum_of_bits(value, digit)
+      else
+        value = 10*value + digit
       end if
-      value = 10*value + digit
     end do
+    if (wraps_numbers) call cut(value, 8*min(types(node(n)%type)%kind, 8))
     if (types(node(n)%type)%kind == 4 .and. value > 2147483647) call reject(t, 'number too large')
   end subroutine get_integer
 
@@ -135,7 +140,10 @@ contains
       return
     end if
     byte = ichar(source_text%c(at))
-    if (source_text%c(at) == source_text%c(first)) at = at + 1             ! 'it''s'
+    if (source_text%c(at) == source_text%c(first)) then                    ! 'it''s'
+      at = at + 1
+      if (source_text%c(at) == '&') call skip_continuation(source_text, at)
+    end if
     if (has_escapes .and. byte == 92) call read_escape(at, byte)
   end subroutine get_character
 
@@ -335,6 +343,7 @@ contains
         value = sum_of_bits(ieor(value, -1_int64), 1_int64)
       else if (node(n)%symbol == op_subtract) then
         value = -value
+        if (wraps_numbers) call cut(value, 8*min(types(node(n)%type)%kind, 8))
       end if
       if (node(n)%symbol == op_different) value = 1 - value
     case (e_binary)
@@ -823,7 +832,9 @@ contains
     end if
     if (.not. is_known) return
     select case (number)
-    case (i_int, i_logical)
+    case (i_int)
+    case (i_logical)
+      if (value /= 0) value = 1
     case (i_abs)
       if (.not. is_unsigned(node(a)%type)) value = abs(value)
     case (i_not)
@@ -1244,6 +1255,12 @@ contains
     integer(int64) :: i, base
     logical :: is_true
     is_true = .false.
+    if (wraps_numbers .and. types(node(n)%type)%base == b_integer .and. types(node(n)%type)%kind <= 8 .and. (right >= 0 .or. &
+        node(n)%symbol /= op_power) .and. node(n)%symbol /= op_divide) then
+      call calculate_bits(n, value, right, is_known)
+      call cut(value, 8*types(node(n)%type)%kind)
+      return
+    end if
     select case (node(n)%symbol)
     case (op_add)
       if (.not. fits_sum(value, right)) call give_up(n, is_known)
