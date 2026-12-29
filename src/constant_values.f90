@@ -16,7 +16,8 @@ module constant_values
   use intrinsics, only: intrinsic, argument, c_elemental, c_inquiry, c_reduction, i_maxval, i_minval, i_sum, i_product, &
                i_count, i_any, i_all, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
                i_int, i_ichar, i_len, &
-                        i_size, i_kind, i_selected_int, i_selected_unsigned, i_selected_real, i_bit_size, i_huge, i_not, &
+                        i_size, i_kind, i_selected_int, i_selected_logical, i_selected_unsigned, &
+                        i_selected_real, i_bit_size, i_huge, i_not, &
                             i_shiftl, i_shiftr, &
                         i_shifta, i_modulo, i_range, i_precision, i_digits, i_rank, i_storage, i_selected_char, i_popcnt, &
                         i_leadz, i_trailz, i_sign, i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_iachar, i_dim, i_c_sizeof, &
@@ -354,6 +355,7 @@ contains
     case (e_intrinsic)
       call find_intrinsic_value(intrinsic(node(n)%symbol)%rule, node(node(n)%child)%next, value, is_known)
       if (is_known) call shorten(n, value, is_known)
+      if (intrinsic(node(n)%symbol)%rule == i_iachar .and. base == b_integer) call cut(value, 8*min(types(node(n)%type)%kind, 8))
     end select
     if (is_known .and. base == b_integer) then
       if (is_unsigned(node(n)%type)) then
@@ -819,7 +821,7 @@ contains
     call find_property(number, a, value, is_known)
     if (is_known) return
     if (intrinsic(number)%class == c_inquiry .and. number /= i_selected_int .and. &
-        number /= i_selected_unsigned) return
+        number /= i_selected_unsigned .and. number /= i_selected_logical) return
     call find_value(a, value, is_known)
     b = 0
     c = 0
@@ -848,6 +850,8 @@ contains
       if (is_known) call count_bits(number, types(node(a)%type)%kind, value)
     case (i_selected_int)
       call select_integer(value)
+    case (i_selected_logical)
+      call select_logical(value)
     case (i_selected_unsigned)
       if (value == 19) value = 18                    ! 2**64 > 10**19
       call select_integer(value)
@@ -1103,6 +1107,18 @@ contains
     if (digits <= 4) value = 2
     if (digits <= 2) value = 1
   end subroutine select_integer
+
+  subroutine select_logical(value)                   ! value: bits
+    integer(int64), intent(inout) :: value
+    integer(int64) :: bits
+    bits = value
+    value = -1
+    if (bits <= 128) value = 16
+    if (bits <= 64) value = 8
+    if (bits <= 32) value = 4
+    if (bits <= 16) value = 2
+    if (bits <= 8) value = 1
+  end subroutine select_logical
 
   subroutine select_real(value, range)               ! value: decimal digits
     integer(int64), intent(inout) :: value

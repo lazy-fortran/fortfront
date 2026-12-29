@@ -21,7 +21,7 @@ module statements_meaning
                           r_block_construct, r_select_type_construct, r_select_rank_construct, r_critical_construct, &
                           r_change_team_construct, r_change_team_stmt, r_team_value, r_data_stmt, r_equivalence_stmt, &
                           r_namelist_stmt, r_include_stmt, r_arithmetic_if_stmt, r_format_stmt, r_entry_stmt, r_elsewhere_stmt, &
-                          r_end_where_stmt, r_end_forall_stmt, r_end_critical_stmt, r_end_change_team_stmt, r_read_stmt, &
+                          r_end_where_stmt, r_end_forall_stmt, r_end_critical_stmt, r_sync_stat, r_read_stmt, &
                           r_write_stmt, r_print_stmt, r_open_stmt, r_close_stmt, r_inquire_stmt, r_backspace_stmt, &
                           r_endfile_stmt, r_rewind_stmt, r_flush_stmt, r_wait_stmt, r_error_stop_stmt, r_stop_code, &
                           r_concurrent_header, r_concurrent_control, r_integer_type_spec, r_concurrent_locality, r_case_value, &
@@ -211,6 +211,10 @@ contains
       call find_directive_declaration(n)
     case (r_change_team_stmt)
       call find_parts(child_of_kind(n, r_team_value))
+      do while (child > 0)
+        if (node(child)%kind == r_sync_stat) call find_parts(child)
+        child = node(child)%next
+      end do
     case (r_data_stmt, r_equivalence_stmt, r_namelist_stmt)
       call find_late_statement(n)
     case (r_include_stmt)
@@ -243,8 +247,7 @@ contains
         child = node(child)%next
       end do
       call find_condition_number(child)
-    case (r_format_stmt, r_entry_stmt, r_elsewhere_stmt, r_end_where_stmt, r_end_forall_stmt, r_end_critical_stmt, &
-          r_end_change_team_stmt)
+    case (r_format_stmt, r_entry_stmt, r_elsewhere_stmt, r_end_where_stmt, r_end_forall_stmt, r_end_critical_stmt)
     case (r_read_stmt, r_write_stmt, r_print_stmt, r_open_stmt, r_close_stmt, r_inquire_stmt, r_backspace_stmt, r_endfile_stmt, &
           r_rewind_stmt, r_flush_stmt, r_wait_stmt)
       call find_transfer(n)

@@ -491,3 +491,25 @@ contains
     print *, f(3.0)
   end subroutine apply
 end program p
+--- valid: an operator with another name at its use, bounds of images of one name
+module m
+  type :: t
+    integer :: k = 2
+  end type t
+  interface operator(.with.)
+    module procedure add
+  end interface
+contains
+  integer function add(a, b)
+    type(t), intent(in) :: a, b
+    add = a%k + b%k
+  end function add
+end module m
+program p
+  use m, only: t, operator(.plus.) => operator(.with.)
+  implicit none
+  integer, codimension[*] :: a, b[2:4, *]
+  integer, parameter :: right = 1/merge(1, 0, iachar(achar(163), kind=1) == -93 .and. selected_logical_kind(9) == 2)
+  type(t) :: x, y
+  print *, x .plus. y, a[1], b[2, 1], right
+end program p
