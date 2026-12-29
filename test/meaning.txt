@@ -474,3 +474,20 @@ program p
   integer, parameter :: right = 1/merge(1, 0, i == 4660)
   print *, i, right
 end program p
+--- valid: a dummy argument that only its call later in the text shows to be a procedure
+program p
+  implicit none
+  interface g
+    procedure :: apply
+  end interface g
+  call g(square)
+contains
+  real function square(x)
+    real, intent(in) :: x
+    square = x*x
+  end function square
+  subroutine apply(f)
+    real :: f
+    print *, f(3.0)
+  end subroutine apply
+end program p
