@@ -709,6 +709,10 @@ contains
     call open_block()
     node(n)%symbol = current_scope
     specification = child_of_kind(n, r_block_specification_part)
+    if (specification == 0) then                     ! its name in Fortran 2008
+      specification = child_of_kind(n, r_specification_part)
+      if (specification > 0) node(specification)%kind = r_block_specification_part
+    end if
     if (specification > 0) then
       last = last_action
       last_action = 0                                ! these are no actions
