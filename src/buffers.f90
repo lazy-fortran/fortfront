@@ -36,7 +36,7 @@ contains
   subroutine put_byte_to(b, byte)
     type(buffer), intent(inout) :: b
     integer, intent(in) :: byte
-    call need_room(b, 1)
+    if (b%length >= size(b%c)) call need_room(b, 1)
     b%length = b%length + 1
     b%c(b%length) = achar(byte)
   end subroutine put_byte_to
