@@ -1391,7 +1391,7 @@ contains
   recursive subroutine find_call(n, is_statement)
     integer, intent(in) :: n
     logical, intent(in) :: is_statement
-    integer :: a, s, object, type, name, generic
+    integer :: a, e, s, object, type, name, generic
     logical :: is_misused
     a = node(n)%child
     object = 0
@@ -1436,7 +1436,11 @@ contains
         call find_intrinsic(n, s)
         return
       end if
-      call use_undeclared((symbol(s)%name), node(a)%token, s_subroutine, s)          ! call real(): a subroutine of the program
+      name = symbol(s)%name                          ! call real(): a subroutine of the program
+      e = find_in(global_scope, name)
+      s = 0
+      if (e > 0) s = entry(e)%symbol
+      if (s == 0) call use_undeclared(name, node(a)%token, s_subroutine, s)
       node(a)%symbol = s
     end if
     if (symbol(s)%kind == s_generic) then
