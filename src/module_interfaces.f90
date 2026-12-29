@@ -1,7 +1,7 @@
 ! The interface of a module as text: the module without what its users cannot see. It is Fortran again, with every procedure as an interface body
 ! (module subroutine s), so whatever reads Fortran reads it too. If the text stays the same after a change, no user of the module has to be
 ! translated again. Order and names are those of the source. Comments, layout, bodies, local names, initial values and private names that
-! nothing public needs are left out.
+! nothing public needs are left out. Short procedures keep their bodies, so that they can be read in place of a call.
 !
 ! Names are compared, not their meanings. So a name that is needed in one place is kept everywhere, which can keep too much but never too little.
 module module_interfaces
@@ -19,7 +19,8 @@ module module_interfaces
                           r_entry_stmt, r_equivalence_stmt, r_external_stmt, r_format_stmt, r_function_subprogram, &
                           r_defined_io_generic_spec, r_generic_spec, r_implicit_part, r_initialization, r_integer_type_spec, &
                               r_intent_spec, &
-                          r_intent_stmt, r_interface_block, r_interface_body, r_interface_stmt, r_intrinsic_stmt, &
+                          r_intent_stmt, r_interface_block, r_interface_body, r_interface_stmt, &
+                          r_internal_subprogram_part, r_intrinsic_stmt, &
                           r_intrinsic_type_spec, r_language_binding_spec, r_module, r_module_subprogram_part, r_namelist_stmt, &
                           r_optional_stmt, r_parameter_stmt, r_pointer_stmt, r_prefix_spec, r_proc_attr_spec, &
                           r_proc_interface, r_procedure_declaration_stmt, r_procedure_stmt, r_protected_stmt, r_rename, &
@@ -39,7 +40,7 @@ module module_interfaces
   end type note
   type(note), allocatable :: notes(:)
   integer :: note_count
-  integer :: w_only, w_public, w_private, w_module, w_parameter, w_abstract, w_use, w_require, w_ensure, w_must_use
+  integer :: w_only, w_public, w_private, w_module, w_parameter, w_abstract, w_save, w_use, w_require, w_ensure, w_must_use
   integer :: w_declare, w_routine
   integer, allocatable :: needed(:)                  ! by name: 1 in the module, 0 not
   integer, allocatable :: local(:)                   ! by name: the last visit of a procedure in which it was needed
@@ -47,19 +48,24 @@ module module_interfaces
   integer :: visit                                   ! of a procedure, 0: outside
   integer :: visits
   integer :: marks, local_marks                      ! names that were found to be needed
+  logical :: has_bodies                              ! short procedures keep them
   logical :: is_writing                              ! otherwise names are marked
   integer :: line_length, last_token                 ! of the output, last_token: 0 at the start of a line
   integer, parameter :: line_limit = 100
+  integer, parameter :: body_limit = 300            ! tokens of a procedure that keeps its body
 
 contains
 
-  subroutine open_module_interfaces()                ! after read_program and find_directives
+  subroutine open_module_interfaces(with_bodies)     ! after read_program and find_directives
+    logical, intent(in) :: with_bodies               ! those of short procedures
     integer :: own_tokens, d, w_threadprivate, word
+    has_bodies = with_bodies
     call enter_text(spelling, 'only', w_only)
     call enter_text(spelling, 'public', w_public)
     call enter_text(spelling, 'private', w_private)
     call enter_text(spelling, 'module', w_module)
     call enter_text(spelling, 'parameter', w_parameter)
+    call enter_text(spelling, 'save', w_save)
     call enter_text(spelling, 'abstract', w_abstract)
     call enter_text(spelling, 'use', w_use)
     call enter_text(spelling, 'require', w_require)
@@ -621,7 +627,8 @@ contains
     child = node(part)%child
     do while (child > 0)
       if (is_procedure(child)) then
-        if (is_needed(name_of_procedure(child)) .and. .not. has_separate_procedure(node(child)%child)) then
+        if (is_needed(name_of_procedure(child)) .and. .not. has_separate_procedure(node(child)%child) .and. &
+            .not. keeps_body(child)) then
           if (.not. is_open) then
             call put_word(b, 'interface')
             call end_line(b)
@@ -632,10 +639,64 @@ contains
       end if
       child = node(child)%next
     end do
-    if (.not. is_open) return
-    call put_word(b, 'end interface')
-    call end_line(b)
+    if (is_open) then
+      call put_word(b, 'end interface')
+      call end_line(b)
+    end if
+    is_open = .false.
+    child = node(part)%child
+    do while (child > 0)
+      if (is_procedure(child)) then
+        if (is_needed(name_of_procedure(child)) .and. keeps_body(child)) then
+          if (.not. is_open) then
+            call put_word(b, 'contains')
+            call end_line(b)
+          end if
+          is_open = .true.
+          call put_statement(b, child)
+        end if
+      end if
+      child = node(child)%next
+    end do
   end subroutine put_procedures
+
+  ! It is short and nothing in it belongs to its file alone: no saved variable, no procedure inside, no directive
+  function keeps_body(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: i
+    answer = .false.
+    if (.not. has_bodies .or. node(n)%behind - node(n)%token > body_limit) return
+    if (has_separate_procedure(node(n)%child)) return
+    do i = 1, note_count
+      if (notes(i)%unit == n) return
+    end do
+    do i = 1, directive_count
+      if (directive(i)%behind > node(n)%token .and. directive(i)%behind < node(n)%behind) return
+    end do
+    answer = .not. has_own_state(n)
+  end function keeps_body
+
+  recursive function has_own_state(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: child
+    select case (node(n)%kind)
+    case (r_data_stmt, r_save_stmt, r_format_stmt, r_stmt_function_stmt, r_entry_stmt, r_internal_subprogram_part, &
+          r_initialization, r_language_binding_spec, r_common_stmt, r_equivalence_stmt, r_interface_block, r_use_stmt, &
+          r_derived_type_def, r_namelist_stmt)
+      answer = .true.
+    case (r_attr_spec)
+      answer = token(node(n)%token)%value == w_save
+    case default
+      answer = .false.
+    end select
+    child = node(n)%child
+    do while (child > 0 .and. .not. answer)
+      answer = has_own_state(child)
+      child = node(child)%next
+    end do
+  end function has_own_state
 
   subroutine put_procedure(b, n)
     type(buffer), intent(inout) :: b
