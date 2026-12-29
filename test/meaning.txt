@@ -364,14 +364,14 @@ contains
     integer, intent(in), volatile :: n
   end subroutine s
 end module m
---- invalid 2: a label where the procedure expects a value
+--- invalid 5: a label where the procedure expects a value
+subroutine second(n)
+  integer :: n
+end subroutine second
 subroutine first()
   call second(*10)
 10 continue
 end subroutine first
-subroutine second(n)
-  integer :: n
-end subroutine second
 --- invalid 2: a value where the procedure expects a label
 program p
   call back(1)
