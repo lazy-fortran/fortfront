@@ -6,7 +6,9 @@ module front_end
                             read_part, k_end, reads_openmp, reads_openacc
   use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
                       is_linked, add_detail, detail, &
-    default_integer, default_real, default_double, real_of_4, real_of_8, last_own_place, wraps_numbers, &
+    default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers, add_file, file_limit, &
+    rule_shapes, rule_bounds, &
+    rule_loops, rule_pointers, rule_recursion, rule_locals, rule_unset, rule_kinds, &
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
     unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
@@ -23,9 +25,8 @@ module front_end
   private
   public :: open_front_end, read_program
 
-  integer, parameter :: part_limit = 20000
-  integer :: parts, part_language(part_limit), part_end(part_limit)            ! last place in source_text
-  logical :: part_openmp(part_limit), part_openacc(part_limit)
+  integer :: parts, part_language(file_limit), part_end(file_limit)            ! last place in source_text
+  logical :: part_openmp(file_limit), part_openacc(file_limit)
   type(buffer) :: part, whole
 
 contains
@@ -103,7 +104,7 @@ contains
       end do
       call find_language(first, language)
       is_fixed = is_fixed_form(first, language)
-      if (parts == part_limit) then
+      if (parts == file_limit) then
         call read_tokens(source_text)
         call reject(1, 'too many files')
       end if
@@ -123,7 +124,7 @@ contains
       if (parts == 1 .and. last == source_text%length) then
         if (is_fixed) call make_free_form(source_text)
         part_end(1) = source_text%length
-        last_own_place = source_text%length
+        call add_file(source_text%length, rules_of(first))
         return
       end if
       if (parts == 1) call open_buffer(whole, source_text%length + 1000)
@@ -139,7 +140,7 @@ contains
         call put_byte_to(whole, ichar(part%c(i)))
       end do
       part_end(parts) = whole%length
-      if (has_own_rules(first)) last_own_place = whole%length
+      call add_file(whole%length, rules_of(first))
       first = last + 1
     end do
     source_text%length = 0
@@ -317,13 +318,20 @@ contains
     if (real_of_8 /= 8) default_double = real_of_8
   end subroutine find_real_kinds
 
-  function has_own_rules(first) result(r)
+  function rules_of(first) result(rules)             ! of a file, as add_file needs them
     integer, intent(in) :: first
-    logical :: r
-    r = names_language(first)
-    if (r) r = line_has(first, 'kind4(') .or. line_has(first, 'kind8(') .or. line_has(first, 'checks(') .or. &
-               line_has(first, 'unset_') .or. line_has(first, 'locals(')
-  end function has_own_rules
+    integer :: rules
+    rules = 0
+    if (.not. names_language(first)) return
+    if (line_has(first, 'shapes(kept)')) rules = rules + rule_shapes
+    if (line_has(first, 'checks(bounds)')) rules = rules + rule_bounds
+    if (line_has(first, 'checks(do)')) rules = rules + rule_loops
+    if (line_has(first, 'checks(pointer)')) rules = rules + rule_pointers
+    if (line_has(first, 'checks(recursion)')) rules = rules + rule_recursion
+    if (line_has(first, 'locals(')) rules = rules + rule_locals
+    if (line_has(first, 'unset_')) rules = rules + rule_unset
+    if (line_has(first, 'kind4(') .or. line_has(first, 'kind8(')) rules = rules + rule_kinds
+  end function rules_of
 
   function names_language(first) result(r)           ! the line that begins there
     integer, intent(in) :: first

@@ -46,6 +46,26 @@ program write_syntax_rules
     !> Rules that are not in Fortran 2023 have numbers from here on.
     integer, parameter :: FIRST_OTHER_RULE = 1650
 
+    !> Directives of OpenMP and OpenACC can stand in each of the languages, all bits of LANGUAGES. fortran_tokens makes
+    !> the words with $ of them. directive_constructs makes constructs, clauses and private variables, which nothing reads.
+    integer, parameter :: DIRECTIVES = 1901
+    character(len=*), parameter :: DIRECTIVE_NAMES(5) = [character(len=26) :: 'directive-stmt', 'directive-declaration-stmt', &
+        'directive-construct', 'directive-clause', 'directive-private']
+    integer, parameter :: DIRECTIVE_NUMBERS(10) = [1901, 1901, 1902, 1902, 1903, 1904, 1905, 507, 510, 514]
+    character(len=*), parameter :: DIRECTIVE_RULES(10) = [character(len=W) :: &
+        'directive-stmt = OMP$DIRECTIVE rest-of-statement', &
+        'directive-stmt = ACC$DIRECTIVE rest-of-statement', &
+        'directive-declaration-stmt = OMP$DECLARATION rest-of-statement', &
+        'directive-declaration-stmt = ACC$DECLARATION rest-of-statement', &
+        'directive-construct = block', &
+        'directive-clause = name', &
+        'directive-private = name', &
+        'declaration-construct = directive-declaration-stmt', &
+        'execution-part-construct = directive-declaration-stmt', &
+        'executable-construct = directive-stmt']
+    !> They also stand in front of USE and IMPLICIT.
+    character(len=*), parameter :: DECLARATIONS = 'specification-part = [ use-stmt ] ... [ import-stmt ] ... [ implicit-part'
+
     type(grammar) :: table                       ! with the set of languages in `since`
     type(grammar) :: standard                    ! Fortran 2023, whose numbers the rules have
     character(len=:), allocatable :: others      ! names of the other rules, in the order of their numbers
@@ -429,6 +449,9 @@ contains
             if (i > table%count) cycle
             print '(3a,i0)', '  integer, parameter :: r_', with_underscores(table%ways(i)%rule), ' = ', n
         end do
+        do i = 1, size(DIRECTIVE_NAMES)
+            print '(3a,i0)', '  integer, parameter :: r_', with_underscores(trim(DIRECTIVE_NAMES(i))), ' = ', DIRECTIVES + i - 1
+        end do
         print '(a)', 'end module rule_numbers'
         print '(a)', ''
         print '(a)', 'module syntax_rules'
@@ -445,6 +468,10 @@ contains
                 if (table%ways(j)%number == n) call write_way(j)
             end do
         end do
+        do i = 1, size(DIRECTIVE_RULES)
+            print '(a,i0,a,i0,3a)', '    call add_rule(', DIRECTIVE_NUMBERS(i), ', ', 2**size(LANGUAGES) - 1, ", '", &
+                trim(DIRECTIVE_RULES(i)), "')"
+        end do
         print '(a)', '  end subroutine add_all_rules'
         print '(a)', ''
         print '(a)', 'end module syntax_rules'
@@ -455,6 +482,8 @@ contains
         character(len=:), allocatable :: text
         integer :: first, last
         text = table%ways(i)%rule//' = '//table%ways(i)%text
+        if (index(text, DECLARATIONS) == 1) text = 'specification-part = [ directive-declaration-stmt ] ... '// &
+            '[ use-stmt ] ... [ import-stmt ] ... [ directive-declaration-stmt ] ... '//text(index(text, '[ implicit-part'):)
         first = 1
         do while (len(text) - first >= LINE)
             last = first + index(text(first:first + LINE - 1), ' ', back=.true.) - 1

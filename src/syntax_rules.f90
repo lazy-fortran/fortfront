@@ -421,10 +421,11 @@ module rule_numbers
   integer, parameter :: r_old_initialization = 1740
   integer, parameter :: r_cray_pointer_stmt = 1741
   integer, parameter :: r_cray_pointer = 1742
-  integer, parameter :: r_directive_stmt = 1901      ! of OpenMP or OpenACC
+  integer, parameter :: r_directive_stmt = 1901
   integer, parameter :: r_directive_declaration_stmt = 1902
-  ! What directive_constructs makes of them
-  integer, parameter :: r_directive_construct = 1903, r_directive_clause = 1904, r_directive_private = 1905
+  integer, parameter :: r_directive_construct = 1903
+  integer, parameter :: r_directive_clause = 1904
+  integer, parameter :: r_directive_private = 1905
 end module rule_numbers
 
 module syntax_rules
@@ -449,8 +450,7 @@ contains
     call add_rule(503, 6143, 'external-subprogram = function-subprogram')
     call add_rule(503, 6143, 'external-subprogram = subroutine-subprogram')
     call add_part('specification-part = [ directive-declaration-stmt ] ... [ use-stmt ] ... [ import-stmt ] ... [ ')
-    call add_part('directive-declaration-stmt ] ... [ implicit-part ] [ ')
-    call add_rule(504, 4125, 'declaration-construct ] ...')
+    call add_rule(504, 4125, 'directive-declaration-stmt ] ... [ implicit-part ] [ declaration-construct ] ...')
     call add_part('specification-part = [ use-stmt ] ... [ import-stmt ] ... [ default-kind-stmt ] ... [ ')
     call add_rule(504, 130, 'implicit-part ] [ declaration-construct ] ...')
     call add_rule(504, 96, 'specification-part = [ use-stmt ] ... [ implicit-part ] [ declaration-construct ] ...')
@@ -1177,6 +1177,7 @@ contains
     call add_rule(1210, 3072, 'read-stmt = READ INPUT TAPE do-limit , label [ , input-item-list ]')
     call add_rule(1210, 3072, 'read-stmt = READ TAPE do-limit , input-item-list')
     call add_rule(1210, 3072, 'read-stmt = READ DRUM do-limit , do-limit , input-item-list')
+    call add_rule(1210, 4096, 'read-stmt = READ ( io-control-spec-list ) , input-item-list')
     call add_rule(1211, 4607, 'write-stmt = WRITE ( io-control-spec-list ) [ output-item-list ]')
     call add_rule(1211, 512, 'write-stmt = WRITE ( external-file-unit , format ) [ output-item-list ]')
     call add_rule(1211, 512, 'write-stmt = WRITE ( external-file-unit ) output-item-list')
@@ -1690,7 +1691,7 @@ contains
     call add_rule(1901, 8191, 'directive-stmt = ACC$DIRECTIVE rest-of-statement')
     call add_rule(1902, 8191, 'directive-declaration-stmt = OMP$DECLARATION rest-of-statement')
     call add_rule(1902, 8191, 'directive-declaration-stmt = ACC$DECLARATION rest-of-statement')
-    call add_rule(1903, 8191, 'directive-construct = block')           ! only for the names, nothing uses these rules
+    call add_rule(1903, 8191, 'directive-construct = block')
     call add_rule(1904, 8191, 'directive-clause = name')
     call add_rule(1905, 8191, 'directive-private = name')
     call add_rule(507, 8191, 'declaration-construct = directive-declaration-stmt')

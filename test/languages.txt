@@ -351,3 +351,10 @@ program p
 30 write(*,*), x
   pause
 end program p
+--- gnu: a comma behind the brackets of read
+program p
+  character(5) :: line = '12'
+  integer :: i
+  read (line, *), i
+  print *, i
+end program p
