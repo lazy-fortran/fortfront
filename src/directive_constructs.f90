@@ -17,7 +17,8 @@ module directive_constructs
             d_taskyield, d_flush, d_cancel, d_error, d_other, d_assume, d_tile
   public :: k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, k_copyprivate, k_threads, k_if, &
             k_schedule, k_collapse, k_ordered, k_nowait, k_linear, k_filter, k_depend, k_map, k_expression, k_word, k_update, &
-            k_read, k_write, k_capture, k_in_reduction, k_variables, k_teams, k_limit, k_final, k_detach
+            k_read, k_write, k_capture, k_in_reduction, k_variables, k_teams, k_limit, k_final, k_detach, &
+            k_grain, k_tasks, k_at, k_severity, k_message
 
   ! Constructs with statements
   integer, parameter :: d_parallel = 1, d_do = 2, d_sections = 3, d_section = 4, d_single = 5, d_master = 6, d_critical = 7, &
@@ -37,7 +38,7 @@ module directive_constructs
                         k_nowait = 14, k_linear = 15, k_filter = 16, k_depend = 17, k_map = 18, k_expression = 19, k_word = 20, &
                         k_update = 21, k_read = 22, k_write = 23, k_capture = 24, k_in_reduction = 25, k_variables = 26, &
                                                 k_teams = 27, k_limit = 28, k_final = 29, &
-                        k_detach = 30
+                        k_detach = 30, k_grain = 31, k_tasks = 32, k_at = 33, k_severity = 34, k_message = 35
 
   integer, parameter :: word_limit = 60, clause_limit = 160, part_limit = 10
   integer :: word(word_limit), word_code(word_limit), words = 0
@@ -146,8 +147,8 @@ contains
     call add_clause('thread_limit', k_limit)
     call add_clause('priority', k_expression)
     call add_clause('final', k_final)
-    call add_clause('grainsize', k_word)
-    call add_clause('num_tasks', k_word)
+    call add_clause('grainsize', k_grain)
+    call add_clause('num_tasks', k_tasks)
     call add_clause('hint', k_expression)
     call add_clause('safelen', k_expression)
     call add_clause('simdlen', k_expression)
@@ -183,9 +184,9 @@ contains
     call add_clause('compare', k_word)
     call add_clause('fail', k_word)
     call add_clause('weak', k_word)
-    call add_clause('at', k_word)
-    call add_clause('severity', k_word)
-    call add_clause('message', k_word)
+    call add_clause('at', k_at)
+    call add_clause('severity', k_severity)
+    call add_clause('message', k_message)
     call add_clause('sizes', k_word)
     call add_clause('partial', k_word)
     call add_clause('full', k_word)
@@ -492,8 +493,17 @@ contains
       colon = colon_in(first, last)
       if (colon == 0) colon = last
       call read_value(c, at, colon)
-    case (k_threads, k_collapse, k_ordered, k_filter, k_expression, k_limit, k_final)
+    case (k_threads, k_collapse, k_ordered, k_filter, k_expression, k_limit, k_final, k_message)
       call read_value(c, at, last)
+    case (k_grain, k_tasks)                          ! 10 or strict: 10
+      colon = colon_in(first, last)
+      if (colon > 0) then
+        at = colon + 1
+        node(c)%rank = 1
+      end if
+      call read_value(c, at, last)
+    case (k_at, k_severity)
+      node(c)%rank = first
     case (k_schedule)
       colon = colon_in(first, last)
       if (colon > 0) at = colon + 1

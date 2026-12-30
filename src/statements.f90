@@ -45,8 +45,9 @@ module statements_meaning
                      b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
   use constraints, only: check_symbols
   use rule_numbers, only: r_directive_construct, r_directive_private, r_directive_declaration_stmt
-  use directive_constructs, only: d_barrier
-  use directive_meaning, only: open_region, next_private, open_statement_of, set_statement_of, find_directive_declaration
+  use directive_constructs, only: d_barrier, d_error
+  use directive_meaning, only: open_region, find_clauses, next_private, open_statement_of, set_statement_of, &
+                               find_directive_declaration
   implicit none
   private
   public :: open_statements, find_statements, find_late, check_names
@@ -981,6 +982,7 @@ contains
   recursive subroutine find_directive(n)
     integer, intent(in) :: n
     integer :: p, part, statement, here
+    if (node(n)%type == d_error) call find_clauses(n)
     if (node(n)%type >= d_barrier) return
     call open_region(n)
     p = node(n)%child
