@@ -11,7 +11,7 @@ module front_end
     default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers, add_file, file_limit, &
     rule_shapes, rule_bounds, &
     rule_loops, rule_pointers, rule_recursion, rule_locals, rule_unset, rule_kinds, &
-    rule_elsewhere, makes_objects, makes_functions, &
+    rule_elsewhere, makes_objects, makes_functions, runs_on_avx2, runs_on_fma, &
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
     unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros
@@ -253,6 +253,8 @@ contains
     if (line_has(first, 'links(c)')) is_linked = .true.
     if (line_has(first, 'output(object)')) makes_objects = .true.
     if (line_has(first, 'output(functions)')) makes_functions = .true.
+    if (line_has(first, 'has(avx2)')) runs_on_avx2 = .true.
+    if (line_has(first, 'has(fma)')) runs_on_fma = .true.
     if (line_has(first, 'integers(8)')) default_integer = 8
     if (line_has(first, 'reals(8)')) default_real = 8
     if (line_has(first, 'reals(10)')) default_real = 10
