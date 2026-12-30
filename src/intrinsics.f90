@@ -9,6 +9,7 @@ module intrinsics
                      access_private, s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
   implicit none
   private
+  public :: kinds_default, kinds_double, kinds_same
   public :: t_team, intrinsic, enter_intrinsics, argument_record, argument
   public :: i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, i_int, i_ichar, i_achar, i_index, i_len, i_len_trim, &
             i_size, i_allocated, i_move_alloc
@@ -21,7 +22,7 @@ module intrinsics
             i_dim, &
             i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function, &
             i_minexponent, i_maxexponent, i_radix, i_lcobound, i_ucobound, i_coshape, i_this_image, i_no_images, i_image_index, &
-            i_selected_unsigned
+            i_selected_unsigned, i_is_end, i_is_eor
   public :: add, add_statement, enter_dec_names, other, x_double_complex, x_long, x_short, x_unsigned
   public :: x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, x_double, x_complex, x_part, x_absolute, &
             x_special, x_derived, x_round, x_text, x_real_first
@@ -45,7 +46,7 @@ module intrinsics
                         i_maxexponent = 86, i_radix = 87, i_lcobound = 88, i_ucobound = 89, i_coshape = 90, &
                         i_this_image = 91, i_no_images = 92, i_image_index = 93, i_selected_unsigned = 94, &
                         i_selected_logical = 95, &
-                        i_compiler_options = 96, i_compiler_version = 97
+                        i_compiler_options = 96, i_compiler_version = 97, i_is_end = 98, i_is_eor = 99
   integer, parameter :: other = 0                    ! gets the next number
   integer, parameter :: intrinsic_limit = 500
 
@@ -78,17 +79,22 @@ module intrinsics
     integer :: class
     integer :: first                                 ! argument
     integer :: count                                 ! of arguments in the table. The last one can stand for several: most > count
+    integer :: kinds                                 ! that the arguments need, 0: any
+    logical :: has_loose_kinds                       ! but not in the dialect gnu
   end type intrinsic_record
   type(intrinsic_record) :: intrinsic(intrinsic_limit)
   logical :: is_taken(intrinsic_limit)
   integer :: last_number
 
+  integer, parameter :: kinds_default = 1, kinds_double = 2, kinds_same = 3
   integer, parameter :: want_any = 0, want_scalar = 1, want_array = 2, want_vector = 3
   type :: argument_record
     integer :: name
     integer :: bases                                 ! sum of 2**base. 0: the type of the first argument
     integer :: want
     logical :: is_optional
+    logical :: is_given                              ! the procedure gives it a value
+    integer :: elements                              ! that it needs at least
   end type argument_record
   type(argument_record) :: argument(1500)
   integer :: arguments
@@ -127,7 +133,7 @@ contains
 
   !> The names of DEC for integers of 1, 2, 4 and 8 bytes. * is b, i, j and k in turn
   subroutine enter_dec_names()
-    call enter_dec('babs iabs,*iabs iabs,*iand iand,*ior ior,*ieor ieor,*mod mod,*not not,b*test btest,float* float,')
+    call enter_dec('babs abs,*iabs abs,*iand iand,*ior ior,*ieor ieor,*mod mod,*not not,b*test btest,float* float,')
     call enter_dec('bbclr ibclr,*ibclr ibclr,bbits ibits,*ibits ibits,bbset ibset,*ibset ibset,bshft ishft,*ishft ishft,')
     call enter_dec('bshftc ishftc,*ishftc ishftc,*mvbits mvbits,')
   end subroutine enter_dec_names
@@ -269,6 +275,8 @@ contains
     intrinsic(n)%first = arguments + 1
     intrinsic(n)%count = 0
     intrinsic(n)%base = 0
+    intrinsic(n)%kinds = 0
+    intrinsic(n)%has_loose_kinds = .false.
   end subroutine add_row
 
   subroutine read_arguments(list, n)
@@ -285,6 +293,8 @@ contains
           arguments = arguments + 1
           argument(arguments)%is_optional = list(i:i) == '?'
           argument(arguments)%bases = 0
+          argument(arguments)%is_given = .false.
+          argument(arguments)%elements = 0
           argument(arguments)%want = want_any
           call enter_name(spelling, word(1:length), argument(arguments)%name)
           intrinsic(n)%count = intrinsic(n)%count + 1
@@ -487,8 +497,8 @@ contains
     call add('extends_type_of', other, c_inquiry, x_logical, 'a:e mold:e')
     call add('huge', i_huge, c_inquiry, x_first, 'x:ire')
     call add('is_contiguous', other, c_inquiry, x_logical, 'array:.')
-    call add('is_iostat_end', other, c_elemental, x_logical, 'i:i')
-    call add('is_iostat_eor', other, c_elemental, x_logical, 'i:i')
+    call add('is_iostat_end', i_is_end, c_elemental, x_logical, 'i:i')
+    call add('is_iostat_eor', i_is_eor, c_elemental, x_logical, 'i:i')
     call add('kind', i_kind, c_inquiry, x_integer, 'x:.')
     call add('lbound', i_lbound, c_special, x_integer, 'array:. dim?i= kind?i=')
     call add('maxexponent', i_maxexponent, c_inquiry, x_integer, 'x:r')

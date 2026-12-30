@@ -175,7 +175,7 @@ contains
                     place = folder // '/' // number(item)
                     call make_folder(place)
                     call write_file(place // '/program.f90', source // LINE_END)
-                    if (is_valid_by_gfortran(place // '/program.f90', place, 'gnu') .neqv. kind /= 'invalid') &
+                    if (is_valid_by_gfortran(place // '/program.f90', place, standard_of(source)) .neqv. kind /= 'invalid') &
                         call fail('gfortran disagrees: ' // title)
                 end if
                 call read_source(reader, first_line // source // LINE_END, accepted, text)
@@ -187,6 +187,19 @@ contains
             if (.not. is_right) call fail(title // ': ' // beginning(text))
         end associate
     end subroutine test_program
+
+    recursive function standard_of(source) result(standard)
+        !! As gfortran names the language of the first line.
+        character(*), intent(in) :: source
+        character(len=:), allocatable :: standard
+        character(4), parameter :: YEARS(*) = [character(4) :: '2003', '2008', '2018', '2023']
+        integer :: i
+        standard = 'gnu'
+        if (starts_with(source, '!$fo language(1995)')) standard = 'f95'
+        do i = 1, size(YEARS)
+            if (starts_with(source, '!$fo language(' // YEARS(i) // ')')) standard = 'f' // YEARS(i)
+        end do
+    end function standard_of
 
     recursive logical function is_valid_by_gfortran(path, modules, standard) result(answer)
         character(*), intent(in) :: path, modules, standard

@@ -9,6 +9,7 @@ module transfers
                           r_write_stmt
   use symbols, only: symbol, types, entry, scope, find, s_group, s_component, b_integer, b_character, b_logical, b_derived, &
                      get_type, b_any, b_nothing, b_procedure, b_typeless, sees_unknown
+  use part_checks, only: check_whole
   use references, only: is_variable, is_in_pure, find_component, is_hidden, is_unknown
   use expression_types, only: find_types, find_items
   use labels, only: use_label, wait_for_labels
@@ -280,6 +281,7 @@ contains
     end if
     call find_types(n)
     if (is_input .and. .not. is_variable(n)) call reject(node(n)%token, 'cannot be changed')
+    call check_whole(n)
     type = node(n)%type
     if (types(type)%base == b_procedure .or. types(type)%base == b_nothing) call reject(node(n)%token, 'no value')
     if (types(type)%base == b_typeless) then

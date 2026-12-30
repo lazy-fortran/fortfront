@@ -941,3 +941,449 @@ contains
     end block b
   end subroutine
 end module
+--- invalid 4: an element more than the array has in one dimension
+program p
+  integer :: a(2, 3)
+  a = 1
+  print *, any(sum(a, dim=1) == [1, 2])
+end program p
+--- valid: sums along a dimension with the shape of what they are compared with
+program p
+  integer :: a(2, 3)
+  a = 1
+  print *, any(sum(a, dim=1) == [1, 2, 3]), any(sum(a, 2) == [1, 2])
+  print *, any(maxloc(a) == [1, 2]), any(maxloc(a, 1) == [1, 2, 3])
+end program p
+--- invalid 2: a source with too few elements for its new shape
+program p
+  print *, reshape([1, 2, 3], [2, 2])
+end program p
+--- invalid 2: a dimension given twice in the order
+program p
+  print *, reshape([1, 2, 3, 4], [2, 2], order=[1, 1])
+end program p
+--- valid: new shapes with more elements than the source, padded, and with fewer
+program p
+  print *, reshape([1, 2, 3], [2, 2], [0]), reshape([1, 2, 3, 4, 5], [2, 2], order=[2, 1])
+end program p
+--- invalid 3: a field with another shape than the mask
+program p
+  logical :: m(2, 2)
+  print *, unpack([1, 2, 3, 4], m, reshape([1, 2, 3], [1, 3]))
+end program p
+--- invalid 3: a vector with too few elements for a constant mask
+program p
+  logical, parameter :: m(2, 2) = reshape([.true., .true., .false., .true.], shape(m))
+  print *, unpack([1, 2], m, 0)
+end program p
+--- valid: a vector with an element for each .true. of the mask
+program p
+  logical, parameter :: m(2, 2) = reshape([.true., .true., .false., .true.], shape(m))
+  print *, unpack([1, 2, 3], m, 0), pack([1, 2], [.true., .false.], [5, 6])
+end program p
+--- invalid 3: the boundary of a shift has another type
+program p
+  integer :: a(3)
+  print *, eoshift(a, 1, 1.0)
+end program p
+--- valid: a boundary for each row
+program p
+  integer :: a(2, 3)
+  a = 1
+  print *, eoshift(a, 1, [7, 8, 9]), eoshift(a, 1, dim=2)
+end program p
+--- invalid 2: bits that end behind the last one
+program p
+  print *, ibits(1, 30, 3)
+end program p
+--- invalid 2: a bit in front of the first one in the round i = 1
+program p
+  integer, parameter :: a(2) = [(ibset(0, 1 - i), i = 1, 2)]
+  integer :: i
+  print *, a
+end program p
+--- valid: the last bit, and all bits
+program p
+  integer, parameter :: a(2) = [(ibset(0, i - 1), i = 1, 2)]
+  integer :: i
+  print *, a, btest(1, 31), ibits(5, 0, 32), ishft(1, -32), maskl(32)
+end program p
+--- invalid 4: put is too small for the state of the random numbers
+program p
+  integer :: a(8), b(7)
+  call random_seed(put=a)
+  call random_seed(put=b)
+end program p
+--- invalid 3: two arguments, both there
+subroutine s(n, a)
+  integer :: n, a(8)
+  call random_seed(n, a)
+end subroutine s
+--- valid: two arguments, of which one can be missing
+subroutine s(n, a)
+  integer, optional :: n, a(8)
+  call random_seed(n, a)
+end subroutine s
+--- invalid 3: the procedure puts a value into a constant
+program p
+  integer, parameter :: n = 1
+  call system_clock(n)
+end program p
+--- valid: a variable for the count and an expression for the seed
+program p
+  integer :: n
+  call system_clock(n)
+  call random_seed(put=[1, 2, 3, 4, 5, 6, 7, n])
+end program p
+--- invalid 3: present asks for a variable of the procedure
+subroutine s(a)
+  integer :: a, b
+  if (present(b)) a = 1
+end subroutine s
+--- invalid 4: neither a target nor a pointer
+program p
+  integer, pointer :: q
+  integer :: i
+  print *, associated(q, i)
+end program p
+--- valid: present of an optional argument, associated with a target
+subroutine s(a)
+  integer, optional :: a
+  integer, pointer :: q
+  integer, target :: i
+  nullify (q)
+  if (present(a)) print *, associated(q), associated(q, i)
+end subroutine s
+--- invalid 4: an array cannot move into another rank
+program p
+  integer, allocatable :: a(:), b(:, :)
+  allocate (a(1))
+  call move_alloc(a, b)
+end program p
+--- valid: an array moves
+program p
+  integer, allocatable :: a(:), b(:)
+  allocate (a(1))
+  call move_alloc(a, b)
+end program p
+--- invalid 3: dmod needs double precision
+program p
+  double precision :: d
+  print *, dmod(1.0, d)
+end program p
+--- valid: former names with the types that they had
+program p
+  print *, dmod(1.0d0, 2.0d0), iabs(1), alog(1.0), idim(1, 2)
+end program p
+--- invalid 2: the letter x for hexadecimal digits
+program p
+  print *, int(x'ff')
+end program p
+--- invalid 2: a constant without a type as an operand
+program p
+  print *, 1 + z'ff'
+end program p
+--- valid: a constant without a type where it is known what the bits are for
+program p
+  integer :: i, k(2)
+  data i /z'1b'/, k /o'17', b'101'/
+  print *, int(z'ff'), iand(i, z'0f'), real(z'3f800000'), k
+end program p
+--- invalid 4: a statement function as an argument
+subroutine s(g)
+  integer :: f, i, g
+  f(i) = i + 1
+  print *, g(f)
+end subroutine s
+--- valid: a statement function that is called
+subroutine s(g)
+  integer :: f, i, g
+  external :: g
+  f(i) = i + 1
+  print *, g(f(1))
+end subroutine s
+--- invalid 3: a step of zero
+program p
+  integer :: a(4)
+  a(1:3:0) = 1
+end program p
+--- invalid 3: the last dimension of an array without a size needs an upper bound
+subroutine s(a)
+  integer :: a(2, *)
+  a(:, 2:) = 1
+end subroutine s
+--- invalid 3: the value of an array without a size
+subroutine s(a)
+  integer :: a(*)
+  print *, sum(a + 1)
+end subroutine s
+--- invalid 3: an array without a size changes as a whole
+subroutine s(a)
+  integer :: a(*)
+  a = 1
+end subroutine s
+--- valid: an array without a size with bounds, as an argument and in functions about it
+subroutine s(a, b)
+  integer :: a(*), b(2, *)
+  a(:4) = 1
+  a(4:1:-1) = b(1, :4)
+  b(:, 1) = [1, 2]
+  call t(a, b)
+  print *, lbound(a), size(b, 1), kind(a), loc(a), rank(b)
+end subroutine s
+--- invalid 3: an element that a constant has not
+program p
+  integer, parameter :: c(4) = [1, 2, 3, 4]
+  print *, c(5) + 1
+end program p
+--- invalid 4: an element that a constant has not, in the last round
+program p
+  integer, parameter :: c(4) = [1, 2, 3, 4]
+  integer :: i
+  integer :: a(4) = [(c(i + 1), i = 1, 4)]
+  print *, a
+end program p
+--- invalid 3: a part that a constant has not
+program p
+  integer, parameter :: c(4) = [1, 2, 3, 4]
+  integer, parameter :: d(2) = c(4:5)
+  print *, d
+end program p
+--- valid: parts of a constant, no elements behind its end, and an element where the program never comes
+program p
+  integer, parameter :: c(4) = [1, 2, 3, 4], d(2) = c(3:4), e(0) = c(6:5)
+  integer :: i
+  print *, sum(c(2:3)), [(c(i + 1), i = 1, 3)], d, e
+  if (size(c) > 4) i = c(5)
+end program p
+--- invalid 3: the first character is number 1
+program p
+  character(4) :: t = 'abcd'
+  print *, t(0:2)
+end program p
+--- invalid 3: a text that is not so long
+program p
+  character(4) :: t = 'abcd'
+  print *, t(2:5)
+end program p
+--- valid: parts without characters
+program p
+  character(4) :: t = 'abcd'
+  print *, t(5:4), t(9:8), t(2:4), t(3:)
+end program p
+--- invalid 5: a length that the kind of the result cannot hold
+subroutine s(n)
+  integer(8) :: k
+  character(*) :: n
+  k = len(n(:5000000000_8), 8)
+  k = len(n(1:5000000000_8))
+end subroutine s
+--- invalid 5: a size that the kind of the result cannot hold
+subroutine s(a)
+  integer(8) :: k
+  integer :: a(5000000000_8, 2)
+  k = size(a, 1, 8) + size(a, 2)
+  k = size(a, 1)
+end subroutine s
+--- invalid 2: sixteen dimensions
+program p
+  integer :: a(1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+end program p
+--- valid: fifteen dimensions
+program p
+  integer :: a(1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+  a = 1
+  print *, sum(a)
+end program p
+--- invalid 2: * in a dimension that is not the last
+subroutine s(a)
+  integer :: a(*, *)
+end subroutine s
+--- invalid 2: a constant with * only in its last dimension
+program p
+  integer, parameter :: a(2, *) = reshape([1, 2], [2, 1])
+end program p
+--- valid: a constant whose size comes from its value
+program p
+  integer, parameter :: a(*, *) = reshape([1, 2], [2, 1]), b(0:*) = [1, 2]
+  print *, a, ubound(b)
+end program p
+--- invalid 3: more elements than the first line allows for a constant
+!$fo language(gnu) elements(100)
+program p
+  integer, parameter :: a(65536) = [spread(1, 1, 65536)]
+  print *, a(1)
+end program p
+--- valid: a constant with one value for all elements
+!$fo language(gnu) elements(100)
+program p
+  integer, parameter :: a(65536) = 0
+  print *, a(1)
+end program p
+--- invalid 3: more values than variables
+program p
+  integer :: a(2)
+  data a /1, 2, 3/
+  print *, a
+end program p
+--- invalid 3: more variables than values
+program p
+  integer :: a(3)
+  data a(1:2) /1/
+  a(3) = 1
+end program p
+--- valid: values for names, parts, components and loops
+program p
+  type :: t
+    integer :: a, b(2)
+  end type t
+  type(t) :: v(2), w
+  integer :: i, k, x(3, 3), y(200000)
+  character(5) :: c, d(2)
+  double precision :: r
+  complex :: z(2)
+  data v /t(1, [2, 3]), t(1, 2)/, w%a, w%b /1, 2*3/, c /'ab'/, d /2*'abcde'/, z /(1, 2), 3/, r /1/
+  data ((x(i, k), k = i, 3), i = 1, 3) /6*7/, x(2, 1), x(3, 1:2) /3*0/, (y(i), i = 1, 200000) /200000*1/
+  print *, v(2)%b, w%b, c, d, z, r, x, y(200000)
+end program p
+--- invalid 4: an element behind the array
+program p
+  integer :: a(4), i
+  data a(1) /0/
+  data (a(i), i = 4, 5) /1, 2/
+  print *, a
+end program p
+--- valid: an index outside of its dimension, but not of the array, which is an extension
+!$fo language(gnu)
+program p
+  integer :: a(2, 2)
+  data a(3, 1) /1/
+  print *, a(1, 2)
+end program p
+--- invalid 4: the same without the extension
+!$fo language(2018)
+program p
+  integer :: a(2, 2)
+  data a(3, 1) /1/
+  print *, a(1, 2)
+end program p
+--- invalid 3: a step of zero in the second round
+program p
+  integer :: i, j, x(2, 2)
+  data ((x(i, j), i = 1, 2, j - 1), j = 1, 2) /3*7/
+  print *, x
+end program p
+--- invalid 3: a logical value for an integer
+program p
+  integer :: i
+  data i /.true./
+  print *, i
+end program p
+--- invalid 5: the value of a variable
+program p
+  integer :: i, k
+  k = 1
+  print *, k, i
+  data i /k/
+end program p
+--- valid: a pointer and its target
+program p
+  integer, target, save :: i
+  integer, pointer :: a, b
+  data a /i/, b /null()/
+  i = 3
+  print *, a, associated(b)
+end program p
+--- invalid 6: a type with first values
+program p
+  type :: t
+    integer :: a = 1
+  end type t
+  type(t) :: v
+  data v /t(2)/
+end program p
+--- invalid 2: a variable of block data outside of common blocks
+block data d
+  integer :: i
+  data i /1/
+end block data d
+--- invalid 4: a list of names in block data
+block data d
+  common /c/ a
+  data a /1.0/
+  namelist /l/ a
+end block data d
+--- valid: block data
+block data d
+  integer :: i, k = 2
+  common /c/ i, k
+  data i /1/
+end block data d
+--- invalid 5: a variable of a common block with a value outside of block data
+!$fo language(1995)
+program p
+  integer :: i
+  common /c/ i
+  data i /1/
+  print *, i
+end program p
+--- invalid 5: a value given twice
+!$fo language(1995)
+program p
+  integer :: i
+  data i /1/
+  data i /1/
+  print *, i
+end program p
+--- invalid 3: different values for the same memory
+program p
+  integer :: i = 1, k = 2
+  equivalence (i, k)
+  print *, i
+end program p
+--- valid: a value for one of two names for the same memory, and equal ones
+program p
+  integer :: i = 1, k, m, n
+  equivalence (i, k), (m, n)
+  data m /3/, n /3/
+  print *, k, n
+end program p
+--- invalid 6: a variable of a module with first values, which Fortran 2008 saves
+!$fo language(2003)
+module m
+  type :: t
+    integer :: a = 1
+  end type t
+  type(t) :: v
+end module m
+--- valid: the same with save
+!$fo language(2003)
+module m
+  type :: t
+    integer :: a = 1
+  end type t
+  type(t), save :: v
+end module m
+--- invalid 2: the size of the array follows its values
+subroutine s
+  data a /1, 2/
+  dimension a(2)
+end subroutine s
+--- valid: values for a variable that shares the memory of a common block, and for sections with a step
+block data
+  integer :: a(4), b, i, c(3)
+  common /block/ a, d
+  integer :: d(3)
+  equivalence (b, a(3))
+  equivalence (c, d)
+  data b /1/
+  data (c(i:i + 2:i + 1), i = 1, 2) /1, 2, 3/
+end block data
+--- invalid 5: a section with a step behind its array
+program steps
+  implicit none
+  integer :: a(4), i
+  data (a(i:i + 2:i + 1), i = 1, 2) /1, 2, 3/
+  data (a(i + 1:i + 3:2), i = 2, 2) /4, 5/
+  print *, a
+end program steps

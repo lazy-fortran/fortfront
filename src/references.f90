@@ -29,7 +29,7 @@ module references
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
   public :: fits_procedure, dummy_number
   public :: note_variant, chosen_variant, dispatching
-  public :: is_unknown, result_of
+  public :: is_unknown, result_of, is_target
   public :: checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
   public :: compare_interfaces, tell_difference, found_difference, found_dummy, note_functions, is_for_procedure, dummy_at
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
@@ -1447,5 +1447,25 @@ contains
       if (answer) answer = source_text%c(token(t)%place + i) == text(i:i)
     end do
   end function says
+
+  recursive function is_target(n) result(answer)     ! something that a pointer can point to
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    answer = is_unknown(n)
+    if (answer) return
+    s = node(n)%symbol
+    select case (node(n)%kind)
+    case (e_name)
+      answer = symbol(s)%is_target .or. symbol(s)%is_pointer
+    case (e_member)
+      if (s > 0) answer = symbol(s)%is_pointer
+      if (.not. answer) answer = is_target(node(n)%child)
+    case (e_element, e_part, e_substring, e_images)
+      answer = is_target(node(n)%child)
+    case (e_call)
+      answer = has_attribute(n, .true.)
+    end select
+  end function is_target
 
 end module references

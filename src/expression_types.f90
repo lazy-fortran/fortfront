@@ -10,7 +10,8 @@ module expression_types
   use fortran_tokens, only: add_text, source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
                k_hollerith, gap_name, takes_any_boz, converts_texts, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
-  use messages, only: reject, is_extended, reject_name, default_integer, default_real, default_double, real_of_4, real_of_8, &
+  use messages, only: need_standard, need_extension, reject, is_extended, reject_name, default_integer, default_real, &
+      default_double, real_of_4, real_of_8, &
     has_rule, rule_kinds, has_old_formats
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_passed_value, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
@@ -40,7 +41,9 @@ module expression_types
                          s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
                      sees_unknown, can_be_unknown, t_unknown, open_scope, find_in, specific, add_specific, a_explicit
   use intrinsics, only: c_inquiry, i_iand, i_ior, i_ieor
-  use value_checks, only: check_values, check_shapes
+  use value_checks, only: check_loops, check_values, check_shapes, is_function_statement
+  use argument_rules, only: check_argument_rules
+  use part_checks, only: check_part, check_value, check_range, check_whole, check_sizes
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, c_subroutine, want_scalar, want_array, want_vector, &
@@ -53,8 +56,8 @@ module expression_types
                         i_bessel, i_c_sizeof, i_new_line, i_int, x_double_complex, x_long, x_short, x_unsigned, i_bit_size, &
                             i_min, i_max, i_mod, i_modulo, i_dim
   use constant_values, only: is_control, get_integer, text_length, find_value, filled_length, is_constant_expression
-  use array_sizes, only: count_elements, part
   use references, only: chosen_variant
+  use array_sizes, only: count_elements, part, same_values, find_extent
   use references, only: is_variable, operator_name, find_component, interface_of, result_of, choose_specific, check_arguments, &
                types_fit, takes_any, same_types, has_attribute, &
                         intrinsic_named, intrinsic_behind, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, &
@@ -63,7 +66,7 @@ module expression_types
   implicit none
   private
   logical, public :: is_in_statement_function = .false.
-  public :: fit_logical
+  public :: fit_logical, fit_value, is_in_data
   public :: fit_text, open_expression_types, find_types, find_actual, pend_target, find_call, find_object, get_constant, &
                need_type, &
                need_scalar, &
@@ -74,9 +77,10 @@ module expression_types
                 list_parameters
 
   integer, parameter :: parameter_limit = 100
+  integer(int64), parameter :: length_limit = 2147483647       ! of texts whose length the types know
   integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
 
-  integer :: n_dim, n_scalar, n_array, n_tokens, w_xor
+  integer :: n_dim, n_scalar, n_array, n_tokens, w_xor, w_short, w_long
   ! Names of arguments in a second form of an intrinsic procedure, such as atan(x) and atan(y, x)
   integer, parameter :: other_limit = 20
   integer :: others
@@ -93,6 +97,7 @@ module expression_types
   integer :: sized = 0                               ! symbol whose bounds are read, 0: none
   logical :: is_declaring = .false.                  ! names can follow that are not known yet
   logical :: found_argument = .false.                ! the last type is a deferred argument of a template
+  logical :: is_in_data = .false.                    ! the values are those of a data statement
   logical :: is_actual = .false.                     ! the next value is an argument
   integer :: found_length = 0                        ! node of the length of the last type, if it is not constant
 
@@ -119,6 +124,8 @@ contains
     call add_other_name('tokenize', 'first', 3, 0)
     call add_other_name('tokenize', 'last', 4, 0)
     call enter_text(spelling, '.xor.', w_xor)
+    call enter_text(spelling, 'short', w_short)
+    call enter_text(spelling, 'long', w_long)
     call enter_text(spelling, 'dim', n_dim)
     call enter_text(spelling, 'scalar', n_scalar)
     call enter_text(spelling, 'tokens', n_tokens)
@@ -167,10 +174,13 @@ contains
       call find_literal(n)
     case (e_unary)
       call find_types(a)
+      call check_value(a)
       call find_unary(n, a)
     case (e_binary)
       call find_types(a)
       call find_types((node(a)%next))
+      call check_value(a)
+      call check_value((node(a)%next))
       call find_binary(n, a, (node(a)%next))
     case (e_member)
       call find_types(a)
@@ -178,7 +188,11 @@ contains
     case (e_arguments)
       call find_arguments(n)
     case (e_parentheses, e_passed_value)
-      call find_types(a)
+      if (node(n)%kind == e_passed_value) call find_actual(a)
+      if (node(n)%kind == e_parentheses) then
+        call find_types(a)
+        call check_whole(a)
+      end if
       call set_type(n, node(a)%type, node(a)%rank)
     case (e_constructor)
       call find_constructor(n)
@@ -449,6 +463,8 @@ contains
       call find_suffix(t, b_real, usual, kind)
       call get_type(b_real, kind, 0, 0, type)
     case (k_boz)
+      if (index('xX', achar(token(t)%value)) > 0 .and. .not. takes_any_boz) call reject(t, 'z is the letter for hexadecimal digits')
+      if (.not. is_in_data) call need_standard(t, 2003, 'only in a data statement')
     case (k_hollerith)
       call get_type(b_character, 1, text_length(t, 1), 0, type)
     case default
@@ -819,6 +835,11 @@ contains
     end if
     call find_values(a, type, has_type)
     call set_type(n, type, 1)
+    a = node(n)%child
+    do while (a > 0)
+      if (node(a)%kind == e_implied_do) call check_loops(a, .false.)
+      a = node(a)%next
+    end do
   end subroutine find_constructor
 
   subroutine find_typed(n, type)                     ! the type in front of ::
@@ -852,6 +873,7 @@ contains
         node(a)%rank = 1
       else
         call find_types(a)
+        call check_value(a)
         if (type == 0) type = node(a)%type
         if (is_extended .and. .not. has_type .and. .not. same_types(node(a)%type, type)) then
           if (is_empty_list(a)) then
@@ -864,7 +886,7 @@ contains
         if (types(type)%is_class .and. types(type)%base == b_derived) &    ! the declared type (7.8)
           call get_type(b_derived, 0, 0, (types(type)%symbol), type)
         if (has_type) then
-          call fit_text(a, type)
+          call fit_value(a, type)
           if (.not. can_convert(node(a)%type, type)) call reject(node(a)%token, 'other type than the array')
         else
           if (.not. same_types(node(a)%type, type)) call reject(node(a)%token, 'other type than the first value')
@@ -873,7 +895,7 @@ contains
             if (length < 0 .or. types(node(a)%type)%length < 0) then
               call change_length(type, l_unknown)
             else if (is_extended .and. node(first)%kind /= e_literal) then             ! gfortran takes that of the first one
-              call fit_text(a, type)
+              call fit_value(a, type)
             else
               call reject(node(a)%token, 'other length than the first text')
             end if
@@ -1153,7 +1175,8 @@ contains
       if (.not. (symbol(s)%is_pointer .or. symbol(s)%is_allocatable)) call reject(node(n)%token, 'no pointer')
       return
     end if
-    call fit_text(n, (symbol(s)%type))
+    if (is_boz(n) .and. .not. takes_any_boz) call reject(node(n)%token, 'a constant without a type is not possible here')
+    call fit_value(n, (symbol(s)%type))
     if (.not. can_convert(node(n)%type, symbol(s)%type) .and. &
         .not. (symbol(s)%is_pointer .and. takes_any(node(n)%type, symbol(s)%type))) then
       call tell_types((node(n)%type), ' instead of ', (symbol(s)%type))
@@ -1162,6 +1185,22 @@ contains
     if (node(n)%rank /= symbol(s)%rank .and. (node(n)%rank > 0 .or. symbol(s)%is_pointer .or. symbol(s)%is_allocatable)) &
       call reject(node(n)%token, 'the component has another rank')
   end subroutine find_component_value
+
+  function is_boz(n) result(answer)                  ! z'ff'
+    integer, intent(in) :: n
+    logical :: answer
+    answer = node(n)%kind == e_literal
+    if (answer) answer = token(node(n)%token)%kind == k_boz
+  end function is_boz
+
+  subroutine fit_value(n, wanted)                    ! as fit_text, where z'ff' came with Fortran 2023
+    integer, intent(in) :: n, wanted
+    if (n == 0) return
+    if (node(n)%kind == e_literal .and. .not. takes_any_boz) then
+      if (token(node(n)%token)%kind == k_boz) call need_standard(node(n)%token, 2023, 'a constant without a type')
+    end if
+    call fit_text(n, wanted)
+  end subroutine fit_value
 
   ! In the dialect gnu a constant text where a number or logical value is expected gives its bytes
   recursive subroutine fit_text(n, wanted)
@@ -1377,7 +1416,11 @@ contains
     end if
     if (node(a)%kind == e_name) then
       s = find(token(node(a)%token)%value)
-      if (s == 0) call use_undeclared(token(node(a)%token)%value, node(a)%token, s_function, s)
+      if (s == 0) then
+        if (is_extended .and. (token(node(a)%token)%value == w_short .or. token(node(a)%token)%value == w_long)) &
+          call reject(node(a)%token, 'a procedure of former compilers, int is the one to use')
+        call use_undeclared(token(node(a)%token)%value, node(a)%token, s_function, s)
+      end if
       if (symbol(s)%kind == s_type) then
         call find_instance(0, s)
         call find_structure(n, s)
@@ -1540,6 +1583,7 @@ contains
     end if
     call set_type(n, node(a)%type, rank)
     if (has_unknown_index) call set_type(n, t_unknown, 0)      ! perhaps an array
+    if (.not. has_unknown_index) call check_part(n)
   end subroutine find_index
 
   recursive subroutine find_bounds(n, takes_reals)   ! as gfortran for indices
@@ -1580,37 +1624,15 @@ contains
       both = high >= 0
       if (node(first)%kind /= e_empty) call find_value(first, low, is_known)
       if (node(last)%kind /= e_empty) call find_value(last, high, both)
-      if (is_known .and. both) then
+      if (is_known .and. both .and. high - low < length_limit) then
         call get_type(b_character, types(node(a)%type)%kind, int(max(high - low + 1, 0_int64)), 0, type)
       else
         call get_type(b_character, types(node(a)%type)%kind, l_unknown, 0, type)
       end if
     end if
     call set_type(n, type, node(a)%rank)
+    call check_range(n, int(types(node(a)%type)%length, int64))
   end subroutine find_substring
-
-  recursive function same_values(a, b) result(answer)            ! written in the same way, without calls
-    integer, intent(in) :: a, b
-    logical :: answer
-    integer :: i, k
-    answer = .false.
-    if (node(a)%kind /= node(b)%kind .or. node(a)%symbol /= node(b)%symbol .or. node(a)%type /= node(b)%type) return
-    if (node(a)%kind == e_call .or. node(a)%kind == e_intrinsic) return
-    if (node(a)%kind == e_literal .or. node(a)%child == 0) then
-      if (token(node(a)%token)%length /= token(node(b)%token)%length) return
-      do i = 0, token(node(a)%token)%length - 1
-        if (source_text%c(token(node(a)%token)%place + i) /= source_text%c(token(node(b)%token)%place + i)) return
-      end do
-    end if
-    i = node(a)%child
-    k = node(b)%child
-    do while (i > 0 .and. k > 0)
-      if (.not. same_values(i, k)) return
-      i = node(i)%next
-      k = node(k)%next
-    end do
-    answer = i == 0 .and. k == 0
-  end function same_values
 
   recursive subroutine find_images(n, a)             ! a[2], a[2, team = t]
     integer, intent(in) :: n, a
@@ -1976,6 +1998,7 @@ contains
         if (is_procedure_value(n) .and. .not. is_only_generic(s)) then
           if (symbol(s)%is_elemental .and. symbol(s)%kind /= s_intrinsic) &
             call reject(node(n)%token, 'an elemental procedure is not possible here')
+          if (is_function_statement(s)) call reject(node(n)%token, 'a statement function can only be called')
           call set_type(n, t_procedure, 0)
           return
         end if
@@ -2088,7 +2111,9 @@ contains
     if (intrinsic(number)%count == 4) then
       if (argument(intrinsic(number)%first + 2)%name == n_tokens) call check_tokens(slot(3), slot(4))
     end if
-    call check_values(number, slot)
+    call check_values(n, number, symbol(s)%name, slot)
+    call check_argument_rules(number, slot)
+    call check_sizes(n, number, slot)
     call set_intrinsic_result(n, s, number, slot)
   end subroutine find_intrinsic
 
@@ -2189,6 +2214,8 @@ contains
       call set_type_of_boz(a)
       base = types(node(a)%type)%base
     end if
+    if (argument(row)%bases == 2047 .and. base == b_typeless) call reject(node(a)%token, &
+        'a constant without a type is not possible here')
     if (argument(row)%bases > 0) then
       if (iand(ishft(argument(row)%bases, -base), 1) == 0) then
         if (argument(row)%bases == 2) call reject(node(a)%token, 'needs an integer')

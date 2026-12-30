@@ -118,6 +118,9 @@ module symbols
     logical :: is_of_argument                        ! its type is a deferred argument of a template
     logical :: is_threadprivate                      ! each thread has its own one
     integer :: common                                ! name of its common block, -1: without a name, 0: none
+    integer :: common_token                          ! where the common statement names it
+    logical :: is_shared                             ! an equivalence statement names it
+    logical :: is_kept                               ! saved without a word about it, as in a main program or a module
     logical :: is_automatic                          ! not saved by a save statement without names
     integer :: pass                                  ! name of the argument that gets the object, 0: the first
     integer :: target                                ! name of the interface or of the procedure of a binding, 0: none
@@ -127,6 +130,7 @@ module symbols
   end type symbol_record
   type(symbol_record), allocatable :: symbol(:)
   integer :: symbols_used
+  logical, public :: is_block_data = .false.         ! the present unit is one
 
   ! The procedures of a generic name. They can stand behind it in the text and are looked for when the name is used
   type :: specific_record
@@ -484,6 +488,9 @@ contains
     symbol(s)%is_automatic = .false.
     symbol(s)%is_threadprivate = .false.
     symbol(s)%common = 0
+    symbol(s)%common_token = 0
+    symbol(s)%is_shared = .false.
+    symbol(s)%is_kept = .false.
     symbol(s)%is_of_argument = .false.
     symbol(s)%has_no_pass = .false.
     symbol(s)%is_undeclared = .false.

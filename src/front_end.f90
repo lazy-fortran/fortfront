@@ -1,5 +1,6 @@
 ! From the bytes of the input to the tree of the program. Node 1 is the program.
 module front_end
+  use, intrinsic :: iso_fortran_env, only: int64
   use buffers, only: buffer, open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
@@ -8,7 +9,7 @@ module front_end
   use old_structures, only: rewrite_structures
   use chosen_directives, only: choose_directives
   use construct_ends, only: find_wrong_end
-  use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
+  use messages, only: most_elements, reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
                       is_linked, is_repeated, add_detail, detail, &
     default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers, add_file, file_limit, &
     rule_shapes, rule_bounds, &
@@ -139,7 +140,7 @@ contains
       if (parts == 1 .and. last == source_text%length) then
         if (is_fixed) call make_free_form(source_text)
         part_end(1) = source_text%length
-        call add_file(source_text%length, rules_of(first))
+        call add_file(source_text%length, rules_of(first), year_of(language))
         return
       end if
       if (parts == 1) call open_buffer(whole, source_text%length + 1000)
@@ -155,7 +156,7 @@ contains
         call put_byte_to(whole, ichar(part%c(i)))
       end do
       part_end(parts) = whole%length
-      call add_file(whole%length, rules_of(first))
+      call add_file(whole%length, rules_of(first), year_of(language))
       first = last + 1
     end do
     source_text%length = 0
@@ -319,6 +320,7 @@ contains
     if (line_has(first, 'checks(pointer)')) checks_pointers = .true.
     if (line_has(first, 'checks(recursion)')) checks_recursion = .true.
     call find_unset_values(first)
+    if (line_has(first, 'elements(')) call find_number(first, 'elements(', most_elements)
     if (language > 0) return
     call read_tokens(source_text)
     call reject(1, 'unknown language in the first line')
@@ -427,6 +429,17 @@ contains
     if (line_has(first, 'modules(elsewhere)')) rules = rules + rule_elsewhere
   end function rules_of
 
+  function year_of(language) result(year)            ! 9999: more than one standard
+    integer, intent(in) :: language
+    integer :: year
+    year = 9999
+    if (language == fortran_2023) year = 2023
+    if (language == fortran_2018) year = 2018
+    if (language == fortran_2008) year = 2008
+    if (language == fortran_2003) year = 2003
+    if (language == fortran_1995 .or. language == fortran_1990) year = 1995
+  end function year_of
+
   function names_language(first) result(r)           ! the line that begins there
     integer, intent(in) :: first
     logical :: r
@@ -444,8 +457,28 @@ contains
     integer, intent(in) :: first
     character(len=*), intent(in) :: text
     logical :: r
+    r = end_of(first, text) > 0
+  end function line_has
+
+  subroutine find_number(first, text, value)         ! elements(65535)
+    integer, intent(in) :: first
+    character(len=*), intent(in) :: text
+    integer(int64), intent(out) :: value
+    integer :: i, digit
+    value = 0
+    i = end_of(first, text)
+    do
+      i = i + 1
+      digit = index('0123456789', source_text%c(i)) - 1
+      if (digit < 0 .or. value > 1000000000000_int64) return
+      value = 10*value + digit
+    end do
+  end subroutine find_number
+
+  function end_of(first, text) result(i)             ! place of its last character in the first line, 0: not there
+    integer, intent(in) :: first
+    character(len=*), intent(in) :: text
     integer :: i, n
-    r = .false.
     i = first
     n = 0                                            ! characters of text that fit
     do while (source_text%c(i) /= achar(10))
@@ -455,10 +488,10 @@ contains
         n = 0
         if (source_text%c(i) == text(1:1)) n = 1
       end if
-      r = n == len(text)
-      if (r) return
+      if (n == len(text)) return
       i = i + 1
     end do
-  end function line_has
+    i = 0
+  end function end_of
 
 end module front_end

@@ -9,6 +9,7 @@ module program_units
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
                           r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix, r_contains_stmt
   use symbols, only: forget_names, hides_procedures, forget_procedure, last_entry, find_module_in
+  use symbols, only: is_block_data
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
                change_scope, enter_alias, is_procedure_kind, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
@@ -21,6 +22,8 @@ module program_units
   use labels, only: check_labels, open_labels
   use transfers, only: open_transfers
   use value_checks, only: open_value_checks
+  use array_sizes, only: open_array_sizes
+  use argument_rules, only: enter_argument_rules
   use storage_checks, only: open_storage_checks
   use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module, &
                           is_library_module, is_library_part, is_runtime_module, is_omp_include
@@ -49,6 +52,7 @@ contains
     call open_expression_types()
     call open_shared_names()
     call open_value_checks()
+    call open_array_sizes()
     call open_storage_checks()
     call open_labels()
     call open_transfers()
@@ -73,6 +77,7 @@ contains
     call open_scope(0)
     call enter_intrinsics()
     if (is_extended .or. newest_standard > 9999) call enter_gnu_procedures()
+    call enter_argument_rules()
     if (reads_structures) call enter_dec_names()
     call open_scope(0)                               ! names of the program can be those of intrinsic procedures
     global_scope = current_scope
@@ -305,11 +310,13 @@ contains
     call enter_at(global_scope, 0, s_program, node(n)%token, s)
     node(n)%symbol = s
     call open_scope(s)
+    is_block_data = .true.
     call declare_all(specification)
     call complete_names()
     call find_pending()
     call check_symbols()
     call find_late(specification)
+    is_block_data = .false.
     call leave_scope()
   end subroutine find_block_data
 

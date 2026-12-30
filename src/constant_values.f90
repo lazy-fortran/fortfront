@@ -17,7 +17,7 @@ module constant_values
   use intrinsics, only: intrinsic, argument, c_elemental, c_inquiry, c_reduction, i_maxval, i_minval, i_sum, i_product, &
                i_count, i_any, i_all, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
                i_int, i_ichar, i_len, i_trim, i_transfer, &
-                        i_size, i_kind, i_selected_int, i_selected_logical, i_selected_unsigned, &
+                        i_size, i_kind, i_selected_int, i_selected_logical, i_selected_unsigned, i_is_end, i_is_eor, &
                         i_selected_real, i_bit_size, i_huge, i_not, &
                             i_shiftl, i_shiftr, &
                         i_shifta, i_modulo, i_range, i_precision, i_digits, i_rank, i_storage, i_selected_char, i_popcnt, &
@@ -583,6 +583,12 @@ contains
         call find_reshaped(a, behind, value, is_known)
         return
       end if
+      element = node(node(a)%child)%next
+      if (intrinsic(node(a)%symbol)%rule == i_shape .and. node(element)%kind == e_name .and. node(element)%rank > 0) then
+        if (behind < node(element)%rank) call find_extent(element, behind + 1, value, is_known)
+        behind = behind - node(element)%rank
+        return
+      end if
     end if
     if (is_calculated_by_element(a)) then
       call calculate_element(a, behind, value, is_known)
@@ -849,6 +855,10 @@ contains
     if (.not. is_known) return
     select case (number)
     case (i_int)
+    case (i_is_end, i_is_eor)
+      b = -1
+      if (number == i_is_eor) b = -2
+      value = 1 - min(abs(value - b), 1_int64)
     case (i_logical)
       if (value /= 0) value = 1
     case (i_abs)
@@ -978,6 +988,7 @@ contains
     integer(int64), intent(inout) :: value
     logical, intent(inout) :: is_known
     integer :: at, byte, base, kind, text
+    integer(int64) :: dim
     base = types(node(a)%type)%base
     kind = types(node(a)%type)%kind
     text = a
@@ -997,7 +1008,12 @@ contains
       is_known = value >= 0
     case (i_size)
       if (node(a)%next > 0) then
-        call find_extent(a, node(a)%next, value, is_known)
+        text = node(a)%next
+        if (node(text)%kind == e_named) text = node(text)%child
+        call find_value(text, dim, is_known)
+        if (.not. is_known) return
+        is_known = .false.
+        call find_extent(a, dim, value, is_known)
         return
       end if
       if (node(a)%kind /= e_name .and. node(a)%kind /= e_member) return
@@ -1048,19 +1064,15 @@ contains
     end select
   end subroutine find_property
 
-  recursive subroutine find_extent(a, dim, value, is_known)      ! of an array with constant bounds
-    integer, intent(in) :: a, dim
+  recursive subroutine find_extent(a, k, value, is_known)        ! of dimension k of an array with constant bounds
+    integer, intent(in) :: a
+    integer(int64), intent(in) :: k
     integer(int64), intent(inout) :: value
     logical, intent(inout) :: is_known
-    integer(int64) :: k, lower
+    integer(int64) :: lower
     integer :: n, i
     if (node(a)%kind /= e_name) return
     if (symbol(node(a)%symbol)%shape /= a_explicit .or. symbol(node(a)%symbol)%bounds == 0) return
-    n = dim
-    if (node(n)%kind == e_named) n = node(n)%child
-    call find_value(n, k, is_known)
-    if (.not. is_known) return
-    is_known = .false.
     n = node(symbol(node(a)%symbol)%bounds)%child
     i = 0
     do while (n > 0)

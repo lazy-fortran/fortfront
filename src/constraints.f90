@@ -5,8 +5,9 @@ module constraints
                             k_end
   use names, only: put_name, enter_text
   use buffers, only: open_buffer
-  use messages, only: detail, add_detail, complain, keeps_locals, has_rule, rule_locals
+  use messages, only: need_standard, need_extension, detail, add_detail, complain, keeps_locals, has_rule, rule_locals
   use tree, only: node, e_name
+  use symbols, only: is_block_data
   use symbols, only: symbol, types, entry, scope, specific, current_scope, place_of, place_of_result, &
                      is_procedure_kind, b_derived, b_any, b_character, &
                      any_rank, l_assumed, l_deferred, symbols_used, global_scope, find_in, &
@@ -94,6 +95,10 @@ contains
       return
     end if
     call check_storage(s)
+    if (symbol(s)%is_allocatable .and. (symbol(s)%rank == 0 .or. is_dummy)) &
+      call need_standard(t, 2003, 'only a local array was allocatable')
+    if (symbol(s)%start > 0 .and. symbol(s)%kind == s_variable) call check_value_place(s, t)
+    if (owner > 0) call check_module_variable(s, owner)
     if (is_dummy) call check_dummy(s, owner)
     if (symbol(s)%is_bound .and. .not. is_dummy .and. symbol(s)%kind == s_variable) call check_bound_variable(s, owner)
     if (symbol(s)%kind == s_constant) then
@@ -214,6 +219,25 @@ contains
     call add_detail(reason)
     call complain(t, 'an explicit interface is needed for this procedure')
   end subroutine need_interface
+
+  subroutine check_module_variable(s, owner)         ! Fortran 2008 saves all of them
+    integer, intent(in) :: s, owner
+    if (symbol(owner)%kind /= s_module .or. symbol(s)%kind /= s_variable .or. symbol(s)%type == 0) return
+    if (.not. symbol(s)%is_kept .or. scope(symbol(s)%scope)%saves_all) return
+    if (symbol(s)%is_pointer .or. symbol(s)%is_allocatable) return
+    if (types(symbol(s)%type)%base /= b_derived) return
+    if (has_first_value(types(symbol(s)%type)%symbol)) &
+      call need_standard(symbol(s)%token, 2008, 'a type with first values needs save here')
+  end subroutine check_module_variable
+
+  subroutine check_value_place(s, t)                 ! of a variable with a value in its declaration
+    integer, intent(in) :: s, t
+    if (symbol(s)%common == 0) then
+      if (is_block_data .and. .not. symbol(s)%is_shared) call complain(t, 'has to be in a common block')
+    else if (.not. is_block_data .or. symbol(s)%common < 0) then
+      call need_extension(max(t, symbol(s)%common_token), 'a variable of a common block gets its value in block data')
+    end if
+  end subroutine check_value_place
 
   subroutine check_common(s, is_result)              ! all units have to find the same memory
     integer, intent(in) :: s

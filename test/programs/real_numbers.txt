@@ -1218,6 +1218,7 @@ program main
   print *, scale(2.0d0**(-1074), 1074), 2.0d0**(-1074), 2.0**(-149)
 end program main
 --- program: arc tangent of two numbers and short clocks
+!$fo language(gnu)
 program main
   implicit none
   real(16) :: a = 1, b = -1
