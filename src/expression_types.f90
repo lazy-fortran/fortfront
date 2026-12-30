@@ -7,7 +7,8 @@ module expression_types
   use constraints, only: check_outer_call
   use outer_calls, only: note_call
   use names, only: enter_text
-  use fortran_tokens, only: add_text, source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
+  use fortran_tokens, only: k_name, k_symbol, reads_structures, add_text, source_text, spelling, token, symbol_code, &
+               k_integer, k_real, k_text, k_dotted, k_boz, &
                k_hollerith, gap_name, takes_any_boz, converts_texts, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
   use messages, only: need_standard, need_extension, reject, is_extended, reject_name, default_integer, default_real, &
@@ -178,6 +179,8 @@ contains
       call find_unary(n, a)
     case (e_binary)
       call find_types(a)
+      if (reads_structures) call find_dotted_member(n, a, (node(a)%next))
+      if (node(n)%kind /= e_binary) return
       call find_types((node(a)%next))
       call check_value(a)
       call check_value((node(a)%next))
@@ -585,6 +588,28 @@ contains
     call find_defined(n, a, s)
     if (s == 0) call reject(node(n)%token, 'no such operation for this type')
   end subroutine find_unary
+
+  !> a .and. b is a%and%b for DEC if and is a record in the structure a. Operators of the program come first
+  recursive subroutine find_dotted_member(n, a, b)
+    integer, intent(in) :: n, a, b
+    integer :: s, inner, name
+    if (operator_at(node(n)%token) == op_defined .or. token(node(n)%token)%kind /= k_dotted) return
+    if (node(a)%kind /= e_name .and. node(a)%kind /= e_member .and. node(a)%kind /= e_element) return
+    if (node(b)%kind /= e_name .or. node(a)%rank /= 0 .or. types(node(a)%type)%base /= b_derived) return
+    s = find_component(types(node(a)%type)%symbol, token(node(n)%token)%value)
+    if (s == 0) return
+    if (types(symbol(s)%type)%base /= b_derived .or. symbol(s)%rank /= 0) return
+    if (find_component(types(symbol(s)%type)%symbol, token(node(b)%token)%value) == 0) return
+    call new_node(e_name, (node(n)%token), name)
+    call new_node(e_member, (node(n)%token), inner)
+    node(inner)%child = a
+    node(a)%next = name
+    node(inner)%next = b
+    node(n)%child = inner
+    node(n)%kind = e_member
+    call find_member(inner, a, .false.)
+    call find_member(n, inner, .false.)
+  end subroutine find_dotted_member
 
   subroutine find_binary(n, a, b)
     integer, intent(in) :: n, a, b
@@ -2777,8 +2802,9 @@ contains
     integer, intent(in) :: type
     integer, intent(inout) :: list(:)
     integer, intent(inout) :: count
-    integer :: e, s
+    integer :: e, s, first, t, i, place
     if (symbol(type)%parent > 0) call list_parameters(symbol(type)%parent, list, count)
+    first = count + 1
     e = scope(symbol(type)%inner)%first
     do while (e > 0)
       s = entry(e)%symbol
@@ -2789,7 +2815,32 @@ contains
       end if
       e = entry(e)%next
     end do
+    ! type t(a, b) gives the order, not the declarations of a and b (F2023, 7.5.3.2)
+    t = symbol(type)%token
+    if (count <= first .or. t == 0) return
+    if (.not. is_symbol_at(t + 1, '(')) return
+    place = first
+    t = t + 2
+    do while (place < count .and. token(t)%kind == k_name)
+      do i = place + 1, count
+        if (symbol(list(i))%name /= token(t)%value) cycle
+        s = list(place)
+        list(place) = list(i)
+        list(i) = s
+        exit
+      end do
+      place = place + 1
+      t = t + 2
+    end do
   end subroutine list_parameters
+
+  function is_symbol_at(t, c) result(answer)
+    integer, intent(in) :: t
+    character(len=1), intent(in) :: c
+    logical :: answer
+    answer = token(t)%kind == k_symbol
+    if (answer) answer = token(t)%value == symbol_code(c, ' ')
+  end function is_symbol_at
 
   ! The type with these parameters. It stays the pattern while a kind is not known, as in the declaration of the pattern itself
   recursive subroutine find_instance(first, type)

@@ -1,14 +1,15 @@
 ! Constants: digits and characters in the source, values of integer and logical expressions, and what counts as constant (10.1.12).
 module constant_values
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: source_text, spelling, token, skip_continuation, symbol_code, k_symbol, k_text, k_boz, k_hollerith
+  use fortran_tokens, only: source_text, spelling, token, skip_continuation, symbol_code, k_symbol, k_text, k_boz, k_hollerith, &
+                            reads_structures
   use names, only: enter_text
   use messages, only: reject, has_escapes, is_extended, wraps_numbers
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different
-  use symbols, only: b_derived, &
+  use symbols, only: b_derived, b_character, &
                      symbol, types, scope, entry, is_unsigned, b_integer, b_real, b_complex, b_logical, b_typeless, b_nothing, &
                      s_constant, &
                s_variable, s_component, &
@@ -987,6 +988,7 @@ contains
     integer, intent(in) :: number, a
     integer(int64), intent(inout) :: value
     logical, intent(inout) :: is_known
+    integer(int64) :: alignment
     integer :: at, byte, base, kind, text
     integer(int64) :: dim
     base = types(node(a)%type)%base
@@ -1041,6 +1043,10 @@ contains
       value = kind
       if (kind == 10) value = 16                     ! as in memory
       if (base == b_complex) value = 2*value
+      if (base == b_derived .or. base == b_character) then
+        call find_storage((node(a)%type), value, alignment, is_known)
+        if (number /= i_storage .and. node(a)%rank /= 0) is_known = .false.
+      end if
       if (number == i_storage) value = 8*value
     case (i_huge)
       is_known = base == b_integer .and. kind > 0 .and. kind <= 8
@@ -1063,6 +1069,58 @@ contains
       if (is_word(node(text)%token, 'iso_10646')) value = 4
     end select
   end subroutine find_property
+
+  !> The bytes of a value and its alignment, unless a part is somewhere else or the size is not constant
+  recursive subroutine find_storage(type, bytes, alignment, is_known)
+    integer, intent(in) :: type
+    integer(int64), intent(out) :: bytes, alignment
+    logical, intent(out) :: is_known
+    integer(int64) :: part, step
+    integer :: e, s, base, kind
+    base = types(type)%base
+    kind = types(type)%kind
+    bytes = 0
+    alignment = 1
+    is_known = .false.
+    if (types(type)%is_class) return
+    if (base == b_character) then
+      is_known = types(type)%length >= 0
+      alignment = kind
+      bytes = max(types(type)%length, 0)*alignment
+      return
+    end if
+    if (base <= b_logical .and. kind > 0) then
+      is_known = .true.
+      bytes = kind
+      if (kind == 10) bytes = 16                     ! as in memory
+      alignment = bytes
+      if (base == b_complex) then
+        if (kind <= 8) alignment = kind
+        bytes = 2*bytes
+      end if
+      return
+    end if
+    if (base /= b_derived .or. reads_structures) return              ! a union has the size of its largest map
+    s = types(type)%symbol
+    if (symbol(s)%inner == 0 .or. symbol(s)%token == 0 .or. symbol(s)%is_fixed .or. symbol(s)%is_incomplete) return
+    e = scope(symbol(s)%inner)%first
+    do while (e > 0)
+      s = entry(e)%symbol
+      e = entry(e)%next
+      if (symbol(s)%kind == s_parameter .or. symbol(s)%is_fixed) return
+      if (symbol(s)%kind /= s_component) cycle
+      if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%is_procedure .or. symbol(s)%elements < 0) return
+      if (symbol(s)%rank /= 0 .and. symbol(s)%shape /= a_explicit) return
+      if (symbol(s)%type <= 0) return
+      call find_storage((symbol(s)%type), part, step, is_known)
+      if (.not. is_known) return
+      is_known = .false.
+      alignment = max(alignment, step)
+      bytes = step*((bytes + step - 1)/step) + symbol(s)%elements*part
+    end do
+    bytes = alignment*((bytes + alignment - 1)/alignment)
+    is_known = .true.
+  end subroutine find_storage
 
   recursive subroutine find_extent(a, k, value, is_known)        ! of dimension k of an array with constant bounds
     integer, intent(in) :: a
