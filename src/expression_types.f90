@@ -801,6 +801,8 @@ contains
     integer, intent(inout) :: type
     logical, intent(in) :: has_type
     integer :: a, length
+    logical :: is_only_empty                         ! so far no value, which gfortran accepts with other types
+    is_only_empty = is_extended
     a = first
     do while (a > 0)
       if (node(a)%kind == e_typed) then              ! of the index
@@ -814,6 +816,14 @@ contains
       else
         call find_types(a)
         if (type == 0) type = node(a)%type
+        if (is_extended .and. .not. has_type .and. .not. same_types(node(a)%type, type)) then
+          if (is_empty_list(a)) then
+            a = node(a)%next
+            cycle
+          end if
+          if (is_only_empty) type = node(a)%type
+        end if
+        if (.not. is_empty_list(a)) is_only_empty = .false.
         if (types(type)%is_class .and. types(type)%base == b_derived) &    ! the declared type (7.8)
           call get_type(b_derived, 0, 0, (types(type)%symbol), type)
         if (has_type) then
@@ -836,6 +846,15 @@ contains
       a = node(a)%next
     end do
   end subroutine find_values
+
+  function is_empty_list(n) result(answer)           ! [real ::]
+    integer, intent(in) :: n
+    logical :: answer
+    answer = node(n)%kind == e_constructor
+    if (.not. answer) return
+    answer = node(n)%child > 0
+    if (answer) answer = node(node(n)%child)%kind == e_typed .and. node(node(n)%child)%next == 0
+  end function is_empty_list
 
   ! (values, i = first, last, step). The index has the type of the variable with this name, but is another one except in input
   ! and output
