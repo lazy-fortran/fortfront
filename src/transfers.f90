@@ -1,10 +1,11 @@
 ! The statements for input and output: the types of their specifiers, and what can be read or written.
 module transfers
-  use fortran_tokens, only: spelling, token, k_integer
+  use fortran_tokens, only: spelling, token, k_integer, k_symbol, symbol_code, reads_structures
   use names, only: enter_text
   use messages, only: reject, is_extended
   use tree, only: node, e_name, e_literal, e_implied_do
   use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
+                          r_open_stmt, &
                           r_write_stmt
   use symbols, only: symbol, types, entry, scope, find, s_group, s_component, b_integer, b_character, b_logical, b_derived, &
                      b_any, b_nothing, b_procedure, b_typeless, sees_unknown
@@ -19,7 +20,7 @@ module transfers
   integer :: word(specifiers), base(specifiers), defined
   logical :: is_result(specifiers)                   ! it is given a value
   integer :: defined_transfer(4)
-  integer :: w_id
+  integer :: w_id, w_carriagecontrol, w_share, w_shared, w_noshared, w_readonly
 
 contains
 
@@ -66,6 +67,14 @@ contains
     call add('stream', b_character, .false.)
     call add('unformatted', b_character, .false.)
     call add('write', b_character, .false.)
+    call add('convert', b_character, .false.)
+    call add('carriagecontrol', b_character, .false.)
+    w_carriagecontrol = word(defined)
+    call add('share', b_character, .false.)
+    w_share = word(defined)
+    call enter_text(spelling, 'shared', w_shared)
+    call enter_text(spelling, 'noshared', w_noshared)
+    call enter_text(spelling, 'readonly', w_readonly)
     call enter_text(spelling, 'read(formatted)', defined_transfer(1))
     call enter_text(spelling, 'read(unformatted)', defined_transfer(2))
     call enter_text(spelling, 'write(formatted)', defined_transfer(3))
@@ -89,6 +98,7 @@ contains
     is_internal = .false.
     has_unit = .false.
     child = node(n)%child
+    if (child > 0) call check_specifiers(n)
     do while (child > 0)
       if (node(child)%kind == r_input_item .or. node(child)%kind == r_output_item) then
         call find_item((node(child)%child), node(child)%kind == r_input_item)
@@ -112,6 +122,43 @@ contains
     end do
     if (is_in_pure(0) .and. .not. is_internal) call reject(node(n)%token, 'no input and output in a pure procedure')
   end subroutine find_transfer
+
+  !> No specifier twice. readonly, shared and noshared of DEC stand alone, and look like the number of a file
+  subroutine check_specifiers(n)
+    integer, intent(in) :: n
+    integer :: child, other, name
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_input_item .or. node(child)%kind == r_output_item) return
+      name = specifier_name(child, node(n)%kind == r_open_stmt)
+      if (name == w_share .or. name == w_carriagecontrol .or. name == w_readonly) then
+        if (.not. reads_structures) call reject(node(child)%token, 'an extension of DEC')
+        if (.not. is_named(node(child)%token)) node(child)%child = 0
+      end if
+      other = node(n)%child
+      do while (other /= child .and. name > 0)
+        if (specifier_name(other, node(n)%kind == r_open_stmt) == name) call reject(node(child)%token, 'given twice')
+        other = node(other)%next
+      end do
+      child = node(child)%next
+    end do
+  end subroutine check_specifiers
+
+  function specifier_name(n, is_open) result(name)   ! 0: a value without a name
+    integer, intent(in) :: n
+    logical, intent(in) :: is_open
+    integer :: name
+    name = token(node(n)%token)%value
+    if (is_named(node(n)%token)) return
+    if (is_open .and. (name == w_shared .or. name == w_noshared)) name = w_share
+    if (.not. is_open .or. (name /= w_share .and. name /= w_readonly)) name = 0
+  end function specifier_name
+
+  function is_named(t) result(answer)
+    integer, intent(in) :: t
+    logical :: answer
+    answer = token(t + 1)%value == symbol_code('=', ' ') .and. token(t + 1)%kind == k_symbol
+  end function is_named
 
   subroutine need(n, wanted)                         ! one value of a type
     integer, intent(in) :: n, wanted

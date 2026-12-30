@@ -1,7 +1,7 @@
 ! Modules, programs and procedures. After find_meaning every name in the tree has its symbol, every expression its type, and node%symbol of
 ! a module, program or procedure is its symbol.
 module program_units
-  use fortran_tokens, only: spelling, token, tokens, k_name, add_name
+  use fortran_tokens, only: spelling, token, tokens, k_name, add_name, reads_structures
   use names, only: enter_text, enter_name
   use messages, only: find_file, is_same_file, reject, complain, is_extended, first_action, last_action
   use tree, only: node, nodes, new_node, child_of_kind, e_name, e_instance
@@ -13,7 +13,7 @@ module program_units
                change_scope, enter_alias, is_procedure_kind, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
   use gnu_procedures, only: enter_gnu_procedures
-  use intrinsics, only: enter_intrinsics
+  use intrinsics, only: enter_intrinsics, enter_dec_names
   use references, only: open_references
   use expression_types, only: open_expression_types, find_pending
   use constraints, only: check_symbols
@@ -71,6 +71,7 @@ contains
     call open_scope(0)
     call enter_intrinsics()
     if (is_extended) call enter_gnu_procedures()
+    if (reads_structures) call enter_dec_names()
     call open_scope(0)                               ! names of the program can be those of intrinsic procedures
     global_scope = current_scope
     call find_library_modules(program)

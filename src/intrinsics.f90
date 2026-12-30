@@ -22,7 +22,7 @@ module intrinsics
             i_new_line, i_iachar, i_maxval, i_minval, i_sum, i_product, i_count, i_any, i_all, i_max_real, i_c_function, &
             i_minexponent, i_maxexponent, i_radix, i_lcobound, i_ucobound, i_coshape, i_this_image, i_no_images, i_image_index, &
             i_selected_unsigned
-  public :: add, add_statement, other, x_double_complex, x_long, x_short, x_unsigned
+  public :: add, add_statement, enter_dec_names, other, x_double_complex, x_long, x_short, x_unsigned
   public :: x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, x_double, x_complex, x_part, x_absolute, &
             x_special, x_derived, x_round, x_text, x_real_first
   public :: c_elemental, c_inquiry, c_reduction, c_special, c_subroutine, c_impure
@@ -118,6 +118,37 @@ contains
     call enter_c_binding()
     call enter_ieee()
   end subroutine enter_intrinsics
+
+  !> The names of DEC for integers of 1, 2, 4 and 8 bytes. * is b, i, j and k in turn
+  subroutine enter_dec_names()
+    call enter_dec('babs iabs,*iabs iabs,*iand iand,*ior ior,*ieor ieor,*mod mod,*not not,b*test btest,float* float,')
+    call enter_dec('bbclr ibclr,*ibclr ibclr,bbits ibits,*ibits ibits,bbset ibset,*ibset ibset,bshft ishft,*ishft ishft,')
+    call enter_dec('bshftc ishftc,*ishftc ishftc,*mvbits mvbits,')
+  end subroutine enter_dec_names
+
+  subroutine enter_dec(text)                         ! the name of DEC, a blank, the usual name, a comma
+    character(len=*), intent(in) :: text
+    character(len=4), parameter :: letters = 'bijk'
+    character(len=8) :: name
+    integer :: first, blank, star, i, k, n, s
+    first = 1
+    blank = 1
+    do i = 1, len(text)
+      if (text(i:i) == ' ') blank = i
+      if (text(i:i) == ',') then
+        call enter_text(spelling, text(blank + 1:i - 1), n)
+        s = entry(find_in(current_scope, n))%symbol
+        name = text(first:blank - 1)
+        star = index(name, '*')
+        do k = 1, 4
+          if (star > 0) name(star:star) = letters(k:k)
+          call enter_text(spelling, name(1:blank - first), n)
+          if (find_in(current_scope, n) == 0) call enter_alias(n, s, 0)
+        end do
+        first = i + 1
+      end if
+    end do
+  end subroutine enter_dec
 
   ! A procedure of the dialect gnu that is called with call. A function with the same name is another one: it is found by the
   ! name, and its result is this one, which gets a name of its own

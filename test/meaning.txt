@@ -552,3 +552,17 @@ contains
     r = "ab"
   end function f
 end module m
+--- invalid 4: a specifier twice
+subroutine s(n)
+  integer :: n
+  open (n, file="a", status="old", &
+        file="b")
+end subroutine s
+--- valid: a unit with the name of its specifier
+subroutine s(unit, share)
+  integer :: unit, share
+  open (unit, file="a", err=10)
+  close (unit=unit)
+  open (unit=share, file="a")
+10 rewind share
+end subroutine s
