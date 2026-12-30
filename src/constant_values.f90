@@ -1,6 +1,8 @@
 ! Constants: digits and characters in the source, values of integer and logical expressions, and what counts as constant (10.1.12).
 module constant_values
   use, intrinsic :: iso_fortran_env, only: int64
+  use intrinsics, only: c_impure
+  use symbols, only: a_assumed, l_assumed
   use fortran_tokens, only: source_text, spelling, token, skip_continuation, symbol_code, k_symbol, k_text, k_boz, k_hollerith, &
                             reads_structures
   use names, only: enter_text
@@ -1777,16 +1779,34 @@ contains
     case (e_intrinsic)
       number = intrinsic(node(n)%symbol)%rule
       if (intrinsic(number)%class == c_inquiry .or. number == i_shape .or. number == i_lbound .or. number == i_ubound) then
-        answer = number /= i_allocated .and. number /= i_associated .and. number /= i_present
+        answer = number /= i_allocated .and. number /= i_associated .and. number /= i_present .and. .not. takes_size(n)
       else if (types(node(n)%type)%base == b_nothing) then       ! null(p)
         answer = .true.
       else
-        answer = are_constant(node(node(n)%child)%next)
+        answer = intrinsic(node(n)%symbol)%class /= c_impure
+        if (answer) answer = are_constant(node(node(n)%child)%next)
       end if
     case default
       answer = types(node(n)%type)%base == b_unknown
     end select
   end function is_constant_expression
+
+  function takes_size(n) result(answer)              ! size(a) or len(a) of an argument that gets them from the caller
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a, s, number
+    answer = .false.
+    a = node(node(n)%child)%next
+    if (a == 0) return
+    if (node(a)%kind /= e_name) return
+    s = node(a)%symbol
+    if (s == 0) return
+    if (symbol(s)%kind /= s_variable .or. symbol(s)%argument == 0) return
+    number = intrinsic(node(n)%symbol)%rule
+    if (number == i_len) answer = types(symbol(s)%type)%length == l_assumed
+    if (number == i_size .or. number == i_shape .or. number == i_ubound) &
+      answer = symbol(s)%rank /= 0 .and. symbol(s)%shape == a_assumed
+  end function takes_size
 
   recursive function are_constant(first) result(answer)
     integer, intent(in) :: first

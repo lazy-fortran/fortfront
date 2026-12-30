@@ -161,6 +161,10 @@ contains
     t = symbol(s)%token
     type = symbol(s)%type
     if (type == 0 .or. owner == 0) return
+    if (symbol(s)%is_pointer .and. symbol(s)%intent /= intent_none) &
+      call need_standard(t, 2003, 'a pointer had no intent')
+    if (symbol(s)%is_value .and. types(type)%base == b_character .and. types(type)%length < 0) &
+      call complain(t, 'a text with value needs a constant length')
     if (types(type)%base == b_derived .and. symbol(s)%shape == a_assumed_size .and. symbol(s)%intent == intent_out) then
       if (has_first_value(types(type)%symbol)) call complain(t, 'intent(out) and first values need a known size')
     end if
@@ -307,9 +311,34 @@ contains
     end do
   end function has_first_value
 
+  subroutine check_interface_name(s)                 ! procedure(x) :: s, where x can be generic if it is a procedure, too
+    integer, intent(in) :: s
+    if (symbol(s)%target == 0) return
+    if (procedure_named((symbol(s)%scope), (symbol(s)%target)) == 0 .and. is_name_of_generic(s)) &
+      call complain(symbol(s)%token, 'a generic name is no interface')
+  end subroutine check_interface_name
+
+  function is_name_of_generic(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: place, e
+    answer = .false.
+    place = symbol(s)%scope
+    do while (place > 0)
+      e = find_in(place, symbol(s)%target)
+      if (e > 0) then
+        answer = symbol(entry(e)%symbol)%kind == s_generic
+        return
+      end if
+      if (place == global_scope) return
+      place = scope(place)%outer
+    end do
+  end function is_name_of_generic
+
   subroutine check_pointer(s)                        ! to a procedure
     integer, intent(in) :: s
     integer :: procedure
+    call check_interface_name(s)
     procedure = interface_of(s)
     if (procedure == 0 .or. .not. symbol(s)%is_pointer) return
     if (symbol(procedure)%is_elemental .and. symbol(procedure)%kind /= s_intrinsic) &
@@ -323,6 +352,7 @@ contains
     if (symbol(s)%is_allocatable .and. symbol(s)%is_pointer) call complain(t, 'allocatable or pointer, not both')
     if (symbol(s)%is_allocatable .and. symbol(s)%start > 0) call complain(t, 'an allocatable variable cannot start with a value')
     if (symbol(s)%is_target .and. symbol(s)%is_pointer) call complain(t, 'target or pointer, not both')
+    if (symbol(s)%corank > 0 .and. symbol(s)%is_pointer) call complain(t, 'a coarray is no pointer')
     if (symbol(s)%is_contiguous) then
       if (symbol(s)%rank == 0 .or. .not. (symbol(s)%is_pointer .or. symbol(s)%shape == a_assumed .or. &
                                           symbol(s)%rank == any_rank)) call complain(t, &
@@ -346,6 +376,18 @@ contains
         call complain(place_of_result(s, result), 'the result of an elemental function is one value')
       if (symbol(result)%rank /= 0) call complain(symbol(result)%token, 'the result of an elemental function is one value')
     end if
+    if (symbol(s)%is_pure .and. result > 0) then
+      if (symbol(result)%is_allocatable .and. symbol(result)%type > 0) then
+        if (types(symbol(result)%type)%is_class) &
+      call complain(place_of_result(s, result), 'a pure function gives no polymorphic value')
+      end if
+    end if
+    if (result > 0) then
+      if (symbol(result)%corank > 0) then
+        if (symbol(result)%name == symbol(s)%name) call complain(symbol(s)%token, 'the result cannot be a coarray')
+        call complain(place_of(result), 'the result cannot be a coarray')
+      end if
+    end if
     if (symbol(s)%is_elemental .and. symbol(s)%is_recursive) return
     e = scope(symbol(s)%inner)%first
     do i = 1, symbol(s)%arguments
@@ -359,14 +401,36 @@ contains
       end if
       if (symbol(s)%is_pure .and. symbol(dummy)%kind == s_variable .and. &
           .not. symbol(dummy)%is_procedure .and. .not. is_lost(symbol(dummy)%name)) then
+        if (symbol(dummy)%intent == intent_none .and. symbol(dummy)%is_value) &
+          call need_standard(symbol(s)%token, 2008, 'an argument of a pure procedure needs an intent, also with value')
         if (symbol(dummy)%intent == intent_none .and. .not. symbol(dummy)%is_value .and. .not. symbol(dummy)%is_pointer) &
           call complain(symbol(dummy)%token, 'an argument of a pure procedure needs an intent')
         if (result > 0 .and. symbol(dummy)%intent > intent_in) &
           call complain(symbol(dummy)%token, 'a pure function cannot change its arguments')
       end if
+      if (symbol(s)%is_bound .and. symbol(dummy)%kind == s_variable) call check_bound_dummy(s, dummy)
+      if (symbol(s)%is_pure .and. is_procedure_kind(dummy) .and. .not. symbol(dummy)%is_pure .and. symbol(dummy)%inner > 0) &
+        call complain(symbol(dummy)%token, 'a procedure as argument of a pure one has to be pure')
       e = entry(e)%next
     end do
   end subroutine check_procedure
+
+  subroutine check_bound_dummy(s, dummy)             ! what C can give to the procedure s
+    integer, intent(in) :: s, dummy
+    integer :: t, type
+    t = symbol(s)%token
+    type = symbol(dummy)%type
+    if (symbol(dummy)%corank > 0) call complain(t, 'a coarray is not possible for C')
+    if (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable) &
+      call need_standard(t, 2018, 'an argument for C was no pointer and not allocatable')
+    if (type == 0 .or. symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable) return
+    if (symbol(dummy)%rank /= 0 .and. symbol(dummy)%shape == a_assumed .or. symbol(dummy)%rank == any_rank) &
+      call need_standard(t, 2018, 'an argument for C did not take its shape')
+    if (types(type)%base /= b_character .or. symbol(dummy)%rank == any_rank) return
+    if (types(type)%length == l_assumed) call need_standard(t, 2018, 'a text for C had length 1')
+    if (types(type)%length /= 1 .and. types(type)%length /= l_assumed .and. &
+        (symbol(dummy)%rank == 0 .or. symbol(dummy)%shape /= a_assumed)) call complain(t, 'needs length 1 or * for C')
+  end subroutine check_bound_dummy
 
   ! ------ Types
 
@@ -397,6 +461,7 @@ contains
     integer, intent(in) :: c, type
     integer :: s, t
     t = symbol(c)%token
+    if (symbol(c)%is_procedure) call check_interface_name(c)
     if (symbol(type)%is_bound .and. (symbol(c)%is_pointer .or. symbol(c)%is_allocatable .or. symbol(c)%is_procedure)) &
       call complain(t, 'bind(c) excludes pointer and allocatable')
     if (symbol(type)%is_bound .and. symbol(c)%type > 0 .and. .not. symbol(c)%is_procedure) then

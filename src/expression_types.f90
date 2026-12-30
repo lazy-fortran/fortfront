@@ -67,6 +67,7 @@ module expression_types
                         is_extension, &
                         concurrent_loops, is_hidden, is_hidden_parent, is_in_pure, need_pure, is_unknown, procedure_named
   use type_checks, only: note_host_type
+  use references, only: is_internal
   implicit none
   private
   logical, public :: is_in_statement_function = .false.
@@ -1373,8 +1374,11 @@ contains
       type = 0
       if (name == n_kind) type = t_integer
       if (name == n_len .and. base == b_character) type = t_integer
+      if (type > 0) call need_standard(node(node(a)%next)%token, 2003, 'the kind or the length of a value in this form')
       if ((name == n_re .or. name == n_im) .and. base == b_complex) call get_type(b_real, types(node(a)%type)%kind, 0, 0, type)
       if (type > 0) then
+        if (name == n_re .or. name == n_im) &
+          call need_standard(node(node(a)%next)%token, 2008, 'the parts of a complex number in this form')
         call set_type(n, type, 0)
         if (name == n_re .or. name == n_im) node(n)%rank = node(a)%rank
         return
@@ -2049,6 +2053,7 @@ contains
           if (symbol(s)%is_elemental .and. symbol(s)%kind /= s_intrinsic) &
             call reject(node(n)%token, 'an elemental procedure is not possible here')
           if (is_function_statement(s)) call reject(node(n)%token, 'a statement function can only be called')
+          if (is_internal(s)) call need_standard(node(n)%token, 2008, 'an internal procedure was no argument')
           call set_type(n, t_procedure, 0)
           return
         end if
