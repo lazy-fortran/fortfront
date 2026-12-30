@@ -39,6 +39,7 @@ contains
         call test_programs('types.txt', 'check_fortran')
         call test_programs('contracts.txt', 'check_fortran')
         call test_programs('openmp.txt', 'check_fortran', '!$fo directives(openmp) language(gnu)' // LINE_END, '-fopenmp -fopenmp-allocators ')
+        call test_programs('openacc.txt', 'check_fortran', '!$fo directives(openacc) language(gnu)' // LINE_END, '-fopenacc ')
         call test_languages()
         call test_places()
         call test_many_names()

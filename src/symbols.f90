@@ -112,6 +112,7 @@ module symbols
     integer :: cobounds                              ! node explicit-coshape-spec, 0: none or deferred
     integer :: address                               ! symbol of the number with the address in the dialect gnu, 0: none
     logical :: is_address                            ! such a number
+    logical :: is_associated                         ! a name for an expression or a variable in associate or select type
     logical :: is_of_argument                        ! its type is a deferred argument of a template
     logical :: is_threadprivate                      ! each thread has its own one
     integer :: common                                ! name of its common block, -1: without a name, 0: none
@@ -474,6 +475,7 @@ contains
     symbol(s)%is_deferred = .false.
     symbol(s)%address = 0
     symbol(s)%is_address = .false.
+    symbol(s)%is_associated = .false.
     symbol(s)%is_automatic = .false.
     symbol(s)%is_threadprivate = .false.
     symbol(s)%common = 0

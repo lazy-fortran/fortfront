@@ -5,12 +5,14 @@ module directive_constructs
   use fortran_tokens, only: token, spelling, symbol_code, k_name, k_symbol, k_end
   use names, only: enter_text
   use messages, only: reject
+  use clause_rules, only: is_word, check_clauses, check_end
   use tree, only: node, new_node, set_end, child_of_kind
   use expressions, only: read_expression, is_symbol
   use rule_numbers, only: r_directive_stmt, r_directive_construct, r_directive_clause, r_block, r_block_construct, r_do_construct, &
                           r_assignment_stmt, r_if_stmt, r_pointer_assignment_stmt
   implicit none
   private
+  public :: read_name, name_word, name_words, part_limit
   public :: read_node, open_directives, group_directives, has_directives, read_items, clause_of
   public :: d_parallel, d_do, d_sections, d_section, d_single, d_master, d_critical, d_atomic, d_ordered, d_workshare, d_task, &
             d_taskgroup, d_taskloop, d_simd, d_target, d_teams, d_distribute, d_loop, d_scope, d_data, d_barrier, d_taskwait, &
@@ -18,7 +20,7 @@ module directive_constructs
   public :: k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, k_copyprivate, k_threads, k_if, &
             k_schedule, k_collapse, k_ordered, k_nowait, k_linear, k_filter, k_depend, k_map, k_expression, k_word, k_update, &
             k_read, k_write, k_capture, k_in_reduction, k_variables, k_teams, k_limit, k_final, k_detach, &
-            k_grain, k_tasks, k_at, k_severity, k_message
+            k_grain, k_tasks, k_at, k_severity, k_message, k_numbers
 
   ! Constructs with statements
   integer, parameter :: d_parallel = 1, d_do = 2, d_sections = 3, d_section = 4, d_single = 5, d_master = 6, d_critical = 7, &
@@ -38,11 +40,14 @@ module directive_constructs
                         k_nowait = 14, k_linear = 15, k_filter = 16, k_depend = 17, k_map = 18, k_expression = 19, k_word = 20, &
                         k_update = 21, k_read = 22, k_write = 23, k_capture = 24, k_in_reduction = 25, k_variables = 26, &
                                                 k_teams = 27, k_limit = 28, k_final = 29, &
-                        k_detach = 30, k_grain = 31, k_tasks = 32, k_at = 33, k_severity = 34, k_message = 35
+                        k_detach = 30, k_grain = 31, k_tasks = 32, k_at = 33, k_severity = 34, k_message = 35, &
+                        k_numbers = 36               ! any number of integers in OpenACC, also none
 
   integer, parameter :: word_limit = 60, clause_limit = 160, part_limit = 10
   integer :: word(word_limit), word_code(word_limit), words = 0
-  integer :: clause(clause_limit), clause_kind(clause_limit), clauses = 0
+  integer :: clause(clause_limit), clause_kind(clause_limit), clauses = 0, openmp_clauses
+  integer :: name_word(part_limit), name_words       ! those of the directive whose name was read last, without end
+  logical :: is_openacc = .false., is_update = .false.          ! the directive that is being read
   integer :: w_omp_directive, w_acc_directive, w_inscan, w_scan, w_inclusive, w_exclusive
   integer :: scans = -1                              ! in the loop that is being read. -1: none can stand here
 
@@ -142,7 +147,6 @@ contains
     call add_clause('use_device_ptr', k_variables)
     call add_clause('use_device_addr', k_variables)
     call add_clause('has_device_addr', k_variables)
-    call add_clause('use_device', k_variables)
     call add_clause('num_teams', k_teams)
     call add_clause('thread_limit', k_limit)
     call add_clause('priority', k_expression)
@@ -152,9 +156,6 @@ contains
     call add_clause('hint', k_expression)
     call add_clause('safelen', k_expression)
     call add_clause('simdlen', k_expression)
-    call add_clause('num_gangs', k_word)
-    call add_clause('num_workers', k_expression)
-    call add_clause('vector_length', k_expression)
     call add_clause('update', k_update)
     call add_clause('read', k_read)
     call add_clause('write', k_write)
@@ -167,6 +168,8 @@ contains
     call add_clause('uses_allocators', k_word)
     call add_clause('defaultmap', k_word)
     call add_clause('dist_schedule', k_word)
+    call add_clause('interop', k_variables)
+    call add_clause('dyn_groupprivate', k_word)
     call add_clause('order', k_word)
     call add_clause('bind', k_word)
     call add_clause('mergeable', k_word)
@@ -212,37 +215,57 @@ contains
     call add_clause('device_type', k_word)
     call add_clause('memscope', k_word)
     call add_clause('no', k_word)
-    call add_clause('async', k_word)                 ! OpenACC from here on
-    call add_clause('wait', k_word)
-    call add_clause('gang', k_word)
-    call add_clause('worker', k_word)
-    call add_clause('vector', k_word)
+    openmp_clauses = clauses                         ! OpenACC from here on, where some have another meaning
+    call add_clause('private', k_private)
+    call add_clause('firstprivate', k_firstprivate)
+    call add_clause('reduction', k_reduction)
+    call add_clause('default', k_default)
+    call add_clause('if', k_if)
+    call add_clause('collapse', k_collapse)
+    call add_clause('num_gangs', k_numbers)
+    call add_clause('num_workers', k_numbers)
+    call add_clause('vector_length', k_numbers)
+    call add_clause('read', k_read)
+    call add_clause('write', k_write)
+    call add_clause('update', k_update)
+    call add_clause('capture', k_capture)
+    call add_clause('async', k_numbers)
+    call add_clause('wait', k_numbers)
+    call add_clause('gang', k_numbers)
+    call add_clause('worker', k_numbers)
+    call add_clause('vector', k_numbers)
     call add_clause('seq', k_word)
     call add_clause('auto', k_word)
     call add_clause('independent', k_word)
-    call add_clause('tile', k_word)
-    call add_clause('copy', k_word)
-    call add_clause('copyout', k_word)
-    call add_clause('create', k_word)
-    call add_clause('no_create', k_word)
-    call add_clause('present', k_word)
-    call add_clause('deviceptr', k_word)
-    call add_clause('attach', k_word)
-    call add_clause('delete', k_word)
+    call add_clause('tile', k_numbers)
+    call add_clause('copy', k_map)
+    call add_clause('copyout', k_map)
+    call add_clause('create', k_map)
+    call add_clause('no_create', k_map)
+    call add_clause('present', k_map)
+    call add_clause('deviceptr', k_map)
+    call add_clause('attach', k_map)
+    call add_clause('delete', k_map)
     call add_clause('finalize', k_word)
     call add_clause('if_present', k_word)
     call add_clause('self', k_word)
-    call add_clause('host', k_word)
+    call add_clause('host', k_map)
     call add_clause('default_async', k_word)
     call add_clause('device_num', k_word)
-    call add_clause('pcopy', k_word)
-    call add_clause('pcopyin', k_word)
-    call add_clause('pcopyout', k_word)
-    call add_clause('pcreate', k_word)
-    call add_clause('present_or_copy', k_word)
-    call add_clause('present_or_copyin', k_word)
-    call add_clause('present_or_copyout', k_word)
-    call add_clause('present_or_create', k_word)
+    call add_clause('pcopy', k_map)
+    call add_clause('pcopyin', k_map)
+    call add_clause('pcopyout', k_map)
+    call add_clause('pcreate', k_map)
+    call add_clause('present_or_copy', k_map)
+    call add_clause('present_or_copyin', k_map)
+    call add_clause('present_or_copyout', k_map)
+    call add_clause('present_or_create', k_map)
+    call add_clause('copyin', k_map)
+    call add_clause('detach', k_map)
+    call add_clause('device', k_map)
+    call add_clause('use_device', k_map)
+    call add_clause('device_type', k_word)
+    call add_clause('dtype', k_word)
   end subroutine add_all_clauses
 
   subroutine add_word(text, code)
@@ -285,6 +308,7 @@ contains
       end if
       count = count + 1
       codes(count) = word_code(found)
+      name_word(count) = word(found)
       at = at + spelling%first(word(found) + 1) - spelling%first(word(found))
     end do
   end subroutine split_name
@@ -338,14 +362,17 @@ contains
     logical, intent(out) :: is_end
     integer :: before, i
     count = 0
+    name_words = 0
     t = node(n)%token + 1
     do while (token(t)%kind == k_name)
       before = count
       call split_name(token(t)%value, codes, count)
       if (count == before) exit
+      name_words = count
       if (before > 0) then
         if (.not. can_follow(codes(before), codes(before + 1))) then
           count = before
+          name_words = before
           exit
         end if
       end if
@@ -362,7 +389,9 @@ contains
       if (count == 0) call reject(t, 'unknown directive')
       do i = 1, count
         codes(i) = codes(i + 1)
+        name_word(i) = name_word(i + 1)
       end do
+      name_words = count
     end if
     if (codes(1) == d_cancel .or. codes(1) == d_cancellation) then
       count = 1
@@ -420,16 +449,25 @@ contains
 
   subroutine read_clauses(first, list)               ! from the token first to the end of the statement, as children of list
     integer, intent(in) :: first, list
-    integer :: t, i, c, kind, last
+    integer :: t, i, c, kind, last, first_clause, last_clause
     t = first
     do while (token(t)%kind /= k_end)
       if (is_symbol(t, ',', ' ')) t = t + 1
       if (token(t)%kind /= k_name) call reject(t, 'needs a clause')
       kind = 0
-      do i = 1, clauses
+      first_clause = 1
+      last_clause = openmp_clauses
+      if (is_openacc) first_clause = openmp_clauses + 1
+      if (is_openacc) last_clause = clauses
+      do i = first_clause, last_clause
         if (clause(i) == token(t)%value) kind = clause_kind(i)
       end do
       if (kind == 0) call reject(t, 'unknown clause')
+      if (is_openacc .and. is_word(t, 'self')) then     ! a list at update, a condition elsewhere
+        kind = k_word
+        if (is_symbol(t + 1, '(', ' ')) kind = k_if
+        if (is_update) kind = k_map
+      end if
       call new_node(r_directive_clause, t, c)
       node(c)%type = kind
       if (is_symbol(t + 1, '(', ' ')) then
@@ -449,7 +487,7 @@ contains
     integer, intent(in) :: kind
     logical :: answer
     answer = kind /= k_ordered .and. kind /= k_nowait .and. kind /= k_word .and. kind /= k_update .and. kind /= k_read .and. &
-             kind /= k_write .and. kind /= k_capture
+             kind /= k_write .and. kind /= k_capture .and. kind /= k_numbers
   end function needs_text
 
   function colon_in(first, last) result(t)           ! the first : outside of (), 0: none
@@ -512,12 +550,69 @@ contains
       if (at + 1 < last) call read_value(c, at + 2, last)
     case (k_default)
       node(c)%rank = first
+      if (is_openacc .and. .not. is_word(first, 'none') .and. .not. is_word(first, 'present')) &
+        call reject(first, 'needs none or present')
+      if (first + 1 /= last) call reject(first + 1, 'needs )')
+    case (k_numbers)
+      call read_numbers(c, first, last)
     case (k_depend)
       call read_iteration(c, first, last)
     case (k_map)
       call read_names(c, first, last)
     end select
   end subroutine read_clause
+
+  !> 1, 2 or gang (num: 2, static: *), worker (num: 2), vector (length: 8), wait (devnum: 1: queues: 2, 3), tile (2, *)
+  subroutine read_numbers(c, first, last)
+    integer, intent(in) :: c, first, last
+    integer :: name, t, e, behind, count, others
+    logical :: is_gang, is_other
+    name = node(c)%token
+    is_gang = is_word(name, 'gang')
+    t = first
+    count = 0
+    others = 0                                       ! static
+    do
+      is_other = is_gang .and. is_word(t, 'static') .and. is_symbol(t + 1, ':', ' ')
+      if (is_other .or. (is_gang .or. is_word(name, 'worker')) .and. is_word(t, 'num') .and. is_symbol(t + 1, ':', ' ') .or. &
+          is_word(name, 'vector') .and. is_word(t, 'length') .and. is_symbol(t + 1, ':', ' ')) t = t + 2
+      if (is_word(name, 'wait') .and. t == first .and. is_symbol(t + 1, ':', ' ')) then
+        if (is_word(t, 'queues')) t = t + 2
+        if (is_word(t, 'devnum') .and. is_symbol(t + 1, ':', ' ')) then
+          call read_node(t + 2, e, behind)
+          call add_child(c, e)
+          if (.not. is_symbol(behind, ':', ' ')) call reject(behind, 'needs :')
+          t = behind + 1
+          if (is_word(t, 'queues') .and. is_symbol(t + 1, ':', ' ')) t = t + 2
+        end if
+      end if
+      if (is_symbol(t, '*', ' ') .and. (is_other .or. is_word(name, 'tile'))) then
+        behind = t + 1
+      else
+        call read_node(t, e, behind)
+        call add_child(c, e)
+      end if
+      if (is_other) others = others + 1
+      if (.not. is_other) count = count + 1
+      if (behind == last) exit
+      if (.not. is_symbol(behind, ',', ' ')) call reject(behind, 'needs a comma')
+      t = behind + 1
+    end do
+    if (others > 1 .or. count > 1 .and. .not. is_word(name, 'wait') .and. .not. is_word(name, 'tile') .and. &
+        .not. is_word(name, 'num_gangs')) call reject(first, 'only one number')
+  end subroutine read_numbers
+
+  subroutine read_queues(n, list)                    ! wait (1, 2) as a clause of the directive wait
+    integer, intent(in) :: n, list
+    integer :: t, c
+    t = node(n)%token + 1
+    if (.not. is_word(t, 'wait') .or. .not. is_symbol(t + 1, '(', ' ')) return
+    call new_node(r_directive_clause, t, c)
+    node(c)%type = k_numbers
+    call read_clause(c, k_numbers, t + 2, closing(t + 1))
+    call set_end(c, closing(t + 1) + 1)
+    call add_child(list, c)
+  end subroutine read_queues
 
   ! The variables in map (always, to: a, b%c, d(1:2)): nodes 0 with node%rank = -1
   subroutine read_names(c, first, last)
@@ -700,7 +795,11 @@ contains
       return
     end if
     if (is_symbol(t, '(', ' ') .and. count == 1) t = closing(t) + 1   ! critical (name), flush (a), allocate (a)
-    if (codes(1) == d_atomic .or. codes(1) /= d_other) call read_clauses(t, list)
+    is_openacc = token(node(n)%token)%value == w_acc_directive
+    is_update = is_word(node(n)%token + 1, 'update')
+    call check_clauses(name_word, name_words, t, is_openacc)
+    call read_clauses(t, list)
+    if (is_openacc .and. codes(1) == d_other) call read_queues(n, list)
     first = 0
     outer_scans = scans
     scans = -1
@@ -915,6 +1014,8 @@ contains
       if (own(i) /= codes(i)) return
     end do
     if (is_symbol(t, '(', ' ') .and. count == 1) t = closing(t) + 1
+    is_openacc = token(node(n)%token)%value == w_acc_directive
+    call check_end(name_word, name_words, t, is_openacc, clause_of(list, k_nowait) > 0)
     call read_clauses(t, list)
     answer = .true.
   end function ends_with
