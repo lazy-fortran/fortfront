@@ -2010,6 +2010,9 @@ contains
       if (is_extended .and. base <= b_real .and. base == types(node(start)%type)%base .and. &
           (is_unsigned(node(a)%type) .eqv. is_unsigned(node(start)%type))) then
         ! kinds can differ
+      else if (is_extended .and. base == b_logical .and. intrinsic(number)%class == c_subroutine .and. &
+               types(node(start)%type)%base == b_logical) then
+        ! atomic_ref
       else if (base == b_typeless .and. (intrinsic(number)%rule == i_iand .or. intrinsic(number)%rule == i_ior .or. &
                intrinsic(number)%rule == i_ieor)) then
         ! and(k, z'ff')

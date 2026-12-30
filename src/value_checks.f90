@@ -13,7 +13,8 @@ module value_checks
   private
   public :: open_value_checks, check_values, check_shapes
 
-  integer :: n_dim, n_pos, n_len, n_shift, n_size, n_array, n_source, n_p, n_c, n_fsource, n_mask, n_vector_b, n_matrix_b, n_i
+  integer :: n_dim, n_pos, n_len, n_shift, n_size, n_array, n_source, n_p, n_c, n_fsource, n_mask, n_vector_b, n_matrix_b, n_i, &
+             n_fptr
 
 contains
 
@@ -32,6 +33,7 @@ contains
     call enter_text(spelling, 'vector_b', n_vector_b)
     call enter_text(spelling, 'matrix_b', n_matrix_b)
     call enter_text(spelling, 'i', n_i)
+    call enter_text(spelling, 'fptr', n_fptr)
   end subroutine open_value_checks
 
   subroutine check_values(number, slot)              ! slot: the arguments of this intrinsic procedure, 0: missing
@@ -46,6 +48,9 @@ contains
       if (a == 0) cycle
       name = argument(intrinsic(number)%first + i - 1)%name
       if (i > 1) then
+        if (name == n_fptr .and. i < intrinsic(number)%count) then
+          if (node(a)%rank > 0 .and. slot(i + 1) == 0) call reject(node(a)%token, 'the shape of this array is missing')
+        end if
         if (name == n_dim) call check_dimension(number, first, a, class == c_reduction)
         if (class == c_elemental) then
           call check_bits(number, i, name, slot)

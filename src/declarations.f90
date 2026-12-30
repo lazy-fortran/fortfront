@@ -836,7 +836,18 @@ contains
     if (shape > 0) call find_shape(shape, s)
     if (start > 0) call find_start(s, (node(start)%child), token(node(start)%token)%value == symbol_code('=', '>'))
     if (attributes%is_parameter .and. start == 0) call reject(node(n)%token, 'needs a value')
+    if (symbol(s)%kind == s_component) call check_component(s, this_statement)
   end subroutine declare_variable
+
+  subroutine check_component(s, n)                   ! a type cannot be a part of itself
+    integer, intent(in) :: s, n
+    integer :: type
+    if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%type <= 0) return
+    if (types(symbol(s)%type)%base /= b_derived) return
+    type = types(symbol(s)%type)%symbol
+    if (type == 0) return
+    if (symbol(type)%is_known .or. type == scope(current_scope)%owner) call reject(node(n)%token, 'the type is not defined yet')
+  end subroutine check_component
 
   subroutine move_values(n, values)                  ! integer :: a(2) /1, 2/ becomes a data statement behind this one
     integer, intent(in) :: n, values

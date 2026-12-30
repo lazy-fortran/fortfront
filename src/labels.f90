@@ -1,6 +1,7 @@
 ! The labels of a procedure: each is given once, and those that are used exist.
 module labels
-  use fortran_tokens, only: statement, statement_of, token, gaps, k_format
+  use fortran_tokens, only: statement, statement_of, token, gaps, k_format, spelling, symbol_code
+  use names, only: enter_text
   use messages, only: reject
   use tree, only: node, new_node
   use rule_numbers, only: r_format
@@ -14,6 +15,7 @@ module labels
   integer :: statement_with(99999)                 ! and its statement there
   integer, allocatable :: labelled_statement(:)      ! for the token of a label in use, 0: none
   integer :: units
+  integer :: w_type, w_end, w_end_type, w_integer, w_real, w_character, w_logical
 
   ! assign 10 to i, and the statements that go to i or have it as their format
   integer, parameter :: assigned_limit = 1000
@@ -24,6 +26,13 @@ contains
 
   subroutine open_labels()
     integer :: i
+    call enter_text(spelling, 'type', w_type)
+    call enter_text(spelling, 'end', w_end)
+    call enter_text(spelling, 'endtype', w_end_type)
+    call enter_text(spelling, 'integer', w_integer)
+    call enter_text(spelling, 'real', w_real)
+    call enter_text(spelling, 'character', w_character)
+    call enter_text(spelling, 'logical', w_logical)
     allocate (used(100))
     uses = 0
     units = 0
@@ -96,7 +105,7 @@ contains
     call give_labels(first, last)
     do i = first, last
       label = statement(i)%label
-      if (label > 0 .and. label <= 99999) then
+      if (label > 0 .and. label <= 99999 .and. .not. stands_in_type(i, first)) then
         if (unit_with(label) == units) call reject(statement(i)%first, 'this label is given twice')
         unit_with(label) = units
         statement_with(label) = i
@@ -115,6 +124,25 @@ contains
     end do
     uses = 0
   end subroutine check_labels
+
+  function stands_in_type(i, first) result(answer)   ! the labels of components are not those of the procedure
+    integer, intent(in) :: i, first
+    logical :: answer
+    integer :: k, t
+    answer = .false.
+    k = i
+    do while (k >= first)
+      t = statement(k)%first
+      if (token(t)%value == w_type) then             ! type (t) :: a or the beginning of a definition
+        answer = token(t + 1)%value /= symbol_code('(', ' ')
+        return
+      end if
+      if (token(t)%value == w_end .or. token(t)%value == w_end_type) return
+      if (token(t)%value /= w_integer .and. token(t)%value /= w_real .and. token(t)%value /= w_character .and. &
+          token(t)%value /= w_logical) return
+      k = k - 1
+    end do
+  end function stands_in_type
 
   subroutine make_room()
     integer :: i, before
