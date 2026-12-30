@@ -572,6 +572,9 @@ contains
     end if
     tokens = tokens - 1
     i = i - length
+    if (tokens == 0) return
+    if (token(tokens)%value /= w_omp_directive .or. token(tokens)%kind /= k_name) return
+    if (is_declaration(source, i)) token(tokens)%value = w_omp_declaration       ! threadpri&, and vate in the next line
   end subroutine join_word
 
   function is_letter(c) result(r)

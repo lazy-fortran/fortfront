@@ -26,8 +26,8 @@ module references
   public :: is_unknown, result_of
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
             first_binding, replaced_binding, find_replacement, find_bound_specific, &
-            choose_specific, check_arguments, types_fit, takes_any, same_types, is_variable, intrinsic_named, is_procedure_value, &
-            can_be_allocated, has_attribute, next_choice, n_kind, n_len, n_re, n_im
+            choose_specific, check_arguments, types_fit, takes_any, same_types, is_variable, intrinsic_named, intrinsic_behind, &
+            is_procedure_value, can_be_allocated, has_attribute, next_choice, n_kind, n_len, n_re, n_im
 
   integer :: operator_names(20), n_assignment
   integer :: n_kind, n_len, n_re, n_im
@@ -238,6 +238,14 @@ contains
     if (e == 0) return
     if (symbol(entry(e)%symbol)%kind == s_intrinsic) s = entry(e)%symbol
   end function intrinsic_named
+
+  function intrinsic_behind(generic) result(s)       ! that a generic name extends. 0: none
+    integer, intent(in) :: generic
+    integer :: s
+    s = 0
+    if (symbol(generic)%kind == s_generic) s = int(symbol(generic)%value)      ! of an intrinsic module
+    if (s == 0) s = intrinsic_named(symbol(generic)%name)
+  end function intrinsic_behind
 
   function procedure_named(place, name) result(s)    ! seen from a scope. 0: none
     integer, intent(in) :: place, name

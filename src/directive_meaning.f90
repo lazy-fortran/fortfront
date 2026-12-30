@@ -182,9 +182,6 @@ contains
       call find_types(e)
       if (types(node(e)%type)%base == b_logical .and. node(c)%type == k_expression) return
       call need_scalar(e, b_integer)
-      call find_value(e, value, is_known)
-      if (is_known .and. value <= 0 .and. node(c)%type /= k_expression .and. node(c)%type /= k_filter) &
-        call reject(node(e)%token, 'has to be positive')
     case (k_message)
       call find_types(e)
       call need_scalar(e, b_character)
@@ -722,23 +719,7 @@ contains
 
   subroutine find_others(n, code, outside)
     integer, intent(in) :: n, code, outside
-    integer :: i, s, ways, w_none, w_private, w_firstprivate, clause, given, w_defaultmap, w_usual
-    logical :: has_default_map, is_all_first
-    call enter_text(spelling, 'defaultmap', w_defaultmap)
-    call enter_text(spelling, 'default', w_usual)
-    call enter_text(spelling, 'none', w_none)
-    call enter_text(spelling, 'firstprivate', w_firstprivate)
-    has_default_map = .false.
-    is_all_first = .false.
-    clause = node(n)%child
-    do while (clause > 0)
-      if (node(clause)%kind == r_directive_clause .and. token(node(clause)%token)%value == w_defaultmap) then
-        i = token(node(clause)%token + 2)%value      ! defaultmap (tofrom: scalar)
-        if (i == w_firstprivate) is_all_first = is_symbol(node(clause)%token + 3, ')', ' ')
-        if (i /= w_firstprivate .and. i /= w_usual .and. i /= w_none) has_default_map = .true.
-      end if
-      clause = node(clause)%next
-    end do
+    integer :: i, s, ways, w_none, w_private, w_firstprivate, clause, given
     seen_count = 0
     call collect_names(node(n)%last, .false.)
     clause = clause_of(n, k_default)
@@ -755,7 +736,10 @@ contains
         call declare_usual(seen_token(i), outside, s)
         if (s == 0) cycle
       end if
-      if (symbol(s)%address > 0) s = symbol(s)%address
+      if (symbol(s)%address > 0) then
+        s = symbol(s)%address
+        if (is_own_within(symbol(s)%name)) cycle
+      end if
       if (symbol(s)%kind /= s_variable .or. symbol(s)%is_threadprivate) cycle
       if (symbol(s)%is_procedure .and. .not. symbol(s)%is_pointer) cycle
       if (private_of(n, s) > 0) cycle
@@ -766,15 +750,56 @@ contains
       if (ways == 0 .and. given == w_firstprivate) ways = f_first
       if (ways == 0 .and. given == w_none .and. code /= d_target) call check_listed(seen_token(i), s)
       if (ways == 0 .and. code == d_task .and. is_private_there(s)) ways = f_first
-      if (ways == 0 .and. code == d_target .and. is_all_first) ways = f_first
-      if (ways == 0 .and. code == d_target .and. .not. has_default_map .and. is_plain_scalar(s)) ways = f_first
-      if (ways == f_first .and. symbol(s)%is_optional) ways = 0
+      if (ways == 0 .and. code == d_target .and. is_copied_there(n, s)) ways = f_first
+      if (ways == f_first .and. symbol(s)%is_optional .and. .not. (code == d_target .and. symbol(s)%is_pointer)) ways = 0
       if (ways == f_private .and. symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) ways = 0
       if (ways == f_first .and. (symbol(s)%rank < 0 .or. types(symbol(s)%type)%is_class .or. symbol(s)%shape == a_assumed_size &
                                  .and. symbol(s)%rank > 0)) ways = 0
       if (ways > 0) call add_private(n, 0, seen_token(i), s, 0, ways)
     end do
   end subroutine find_others
+
+  function is_own_within(name) result(answer)        ! a construct within this one has a variable of its own with the name
+    integer, intent(in) :: name
+    logical :: answer
+    integer :: i
+    answer = .false.
+    do i = 1, seen_count
+      if (token(seen_token(i))%value == name) answer = seen_excluded(i)
+    end do
+  end function is_own_within
+
+  function is_copied_there(n, s) result(answer)      ! to the device: defaultmap (firstprivate: pointer), or what is usual
+    integer, intent(in) :: n, s
+    logical :: answer
+    integer :: c, t, category, w_defaultmap, w_usual, w_firstprivate, w_all, w_category
+    call enter_text(spelling, 'defaultmap', w_defaultmap)
+    call enter_text(spelling, 'default', w_usual)
+    call enter_text(spelling, 'firstprivate', w_firstprivate)
+    call enter_text(spelling, 'all', w_all)
+    category = 0
+    if (symbol(s)%is_pointer) then
+      call enter_text(spelling, 'pointer', category)
+    else if (symbol(s)%is_allocatable) then
+      call enter_text(spelling, 'allocatable', category)
+    else if (symbol(s)%rank /= 0 .or. types(symbol(s)%type)%base == b_derived) then
+      call enter_text(spelling, 'aggregate', category)
+    else
+      call enter_text(spelling, 'scalar', category)
+    end if
+    answer = is_plain_scalar(s)
+    c = node(n)%child
+    do while (c > 0)
+      if (node(c)%kind == r_directive_clause .and. token(node(c)%token)%value == w_defaultmap) then
+        t = node(c)%token + 2
+        w_category = w_all
+        if (is_symbol(t + 1, ':', ' ')) w_category = token(t + 2)%value
+        if ((w_category == w_all .or. w_category == category) .and. token(t)%value /= w_usual) &
+          answer = token(t)%value == w_firstprivate
+      end if
+      c = node(c)%next
+    end do
+  end function is_copied_there
 
   function is_plain_scalar(s) result(answer)         ! what a device gets as a copy
     integer, intent(in) :: s

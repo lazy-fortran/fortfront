@@ -8,7 +8,7 @@ module constraints
   use messages, only: detail, add_detail, complain, keeps_locals, has_rule, rule_locals
   use tree, only: node, e_name
   use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, b_character, &
-               any_rank, &
+               any_rank, symbols_used, global_scope, find_in, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
                      s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown, &
                      s_function, s_subroutine
@@ -16,7 +16,7 @@ module constraints
   use references, only: interface_of, result_of, find_component, same_types, is_extension, procedure_named, is_protected
   implicit none
   private
-  public :: check_symbols, has_first_value
+  public :: check_symbols, check_external_types, has_first_value
 
 contains
 
@@ -46,6 +46,23 @@ contains
       e = entry(e)%next
     end do
   end subroutine check_symbols
+
+  !> A function outside of modules has one type in the whole file, also where it is only called
+  subroutine check_external_types()
+    integer :: s, e, f, result
+    do s = 1, symbols_used
+      if (symbol(s)%kind /= s_function .or. .not. symbol(s)%is_external .or. symbol(s)%scope == global_scope) cycle
+      if (symbol(s)%argument > 0 .or. symbol(s)%inner > 0 .or. symbol(s)%type == 0 .or. symbol(s)%token == 0) cycle
+      e = find_in(global_scope, symbol(s)%name)
+      if (e == 0) cycle
+      f = entry(e)%symbol
+      if (symbol(f)%kind /= s_function .or. symbol(f)%inner == 0) cycle
+      result = result_of(f)
+      if (symbol(result)%type == 0) cycle
+      if (.not. same_types(symbol(s)%type, symbol(result)%type)) &
+        call complain(symbol(s)%token, 'the function has another type')
+    end do
+  end subroutine check_external_types
 
   subroutine keep_locals()                           ! of a procedure that is not recursive
     integer :: place, owner

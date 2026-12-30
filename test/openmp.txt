@@ -85,3 +85,26 @@ subroutine s(a)
     k = k + 1
   end do
 end subroutine s
+--- valid: declare simd in front of IMPORT and IMPLICIT
+subroutine s
+  type t
+    integer :: i
+  end type t
+  interface
+    integer function f(a, b)
+      use, intrinsic :: iso_fortran_env
+      !$omp declare simd (f) uniform(a)
+      import :: t
+      implicit none
+      type(t) :: a
+      integer :: b
+    end function f
+  end interface
+end subroutine s
+--- valid: a directive whose word goes on in the next line
+subroutine s
+  integer, save :: a
+  !$omp threadpri&
+  !$omp&vate (a)
+  a = 1
+end subroutine s

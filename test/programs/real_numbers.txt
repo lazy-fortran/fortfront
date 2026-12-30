@@ -1228,7 +1228,7 @@ program main
   real(4) :: rate4
   real(8) :: rate8
   print *, atan(a, b), atan(c, d), atan(1d0, d), atan(1.0, -1.0), atan(c)
-  print *, cosd([90d0, 270d0, -90d0]), sind([0d0, 180d0, 360d0])
+  print *, cosd([90d0, 270d0, -90d0]), sind([0d0, 30d0, 360d0])
   call system_clock(count1, rate1, max1)
   print *, count1, rate1, max1
   call system_clock(count2, rate2, max2)
