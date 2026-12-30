@@ -75,3 +75,13 @@ subroutine s
   !$omp allocate(a, a) align(64)
   a = 1
 end subroutine s
+--- invalid 4: a linear clause with ref at a loop
+subroutine s(a)
+  integer :: a(64), i, k
+  k = 0
+  !$omp do linear(ref(k): 1)
+  do i = 1, 64
+    a(i) = i
+    k = k + 1
+  end do
+end subroutine s

@@ -376,6 +376,7 @@ contains
         symbol(own)%is_allocatable = .true.
       end if
       node(p)%symbol = own
+      if (symbol(s)%is_address) call add_pointees(s, own)
       outer = s
       if (section > 0) then
         call make_section(own)
@@ -389,6 +390,20 @@ contains
     node(p)%next = node(n)%child                     ! the block stays the last part
     node(n)%child = p
   end subroutine add_private
+
+  subroutine add_pointees(p, own)                    ! pointer (p, a): in the construct a stands at the address in the own p
+    integer, intent(in) :: p, own
+    integer :: s, last, new, place
+    last = symbols_used
+    do s = 1, last
+      if (symbol(s)%address /= p) cycle
+      call enter((symbol(s)%name), s_variable, (symbol(s)%token), new)
+      place = symbol(new)%scope
+      symbol(new) = symbol(s)
+      symbol(new)%scope = place
+      symbol(new)%address = own
+    end do
+  end subroutine add_pointees
 
   subroutine make_section(own)                       ! an array whose bounds only the run knows
     integer, intent(in) :: own
@@ -728,6 +743,7 @@ contains
         call declare_usual(seen_token(i), outside, s)
         if (s == 0) cycle
       end if
+      if (symbol(s)%address > 0) s = symbol(s)%address
       if (symbol(s)%kind /= s_variable .or. symbol(s)%is_threadprivate) cycle
       if (symbol(s)%is_procedure .and. .not. symbol(s)%is_pointer) cycle
       if (private_of(n, s) > 0) cycle

@@ -47,6 +47,8 @@ module declarations
                           r_deferred_const_entity_decl, r_require_stmt, r_call_stmt
   use constant_values, only: find_value, is_constant_expression, filled_length
   use tree, only: e_literal
+  use symbols, only: l_unknown
+  use expressions, only: is_symbol
   use references, only: find_component, intrinsic_named, types_fit, is_protected, is_unknown
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
@@ -1379,6 +1381,13 @@ contains
     end do
   end subroutine declare_enumeration
 
+  subroutine check_operator(s)                       ! the caller has no declaration with the length
+    integer, intent(in) :: s
+    if (symbol(s)%kind /= s_function .or. symbol(s)%type <= 0) return
+    if (types(symbol(s)%type)%base /= b_character) return
+    if (types(symbol(s)%type)%length == l_assumed) call reject(symbol(s)%token, 'an operator needs a known length')
+  end subroutine check_operator
+
   ! ------ Procedures without their text
 
   subroutine declare_external(n)
@@ -1506,6 +1515,9 @@ contains
         if (.not. symbol(s)%is_module_procedure) symbol(s)%is_external = .true.
         if (is_abstract) symbol(s)%is_abstract = .true.
         if (symbol(s)%is_pointer .and. symbol(s)%scope == current_scope) symbol(s)%is_procedure = .true.
+        if (spec > 0) then
+          if (is_symbol(node(spec)%token + 1, '(', ' ')) call check_operator(s)
+        end if
         if (generic > 0) call add_specific(generic, symbol(s)%name, current_scope, s)
       else
         call reject(node(child)%token, 'not supported')
@@ -1570,8 +1582,39 @@ contains
     call complete_names()
     if (hints > 0) call follow_hints(s, (node(n)%token), (node(n)%behind))
     call check_interface(s)
+    if (kind == s_function) call check_result(s, is_interface, has_binding(node(child)%next))
     call leave_scope()
   end subroutine declare_procedure
+
+  subroutine check_result(s, is_interface, is_for_c)            ! of the type character
+    integer, intent(in) :: s
+    logical, intent(in) :: is_interface, is_for_c
+    integer :: r, length
+    r = symbol(s)%result
+    if (symbol(r)%is_procedure .or. symbol(r)%type <= 0) return
+    if (types(symbol(r)%type)%base /= b_character) return
+    length = types(symbol(r)%type)%length
+    if (is_for_c .and. length /= 1 .and. length /= l_unknown) call reject(symbol(s)%token, 'needs length 1 for C')
+    if (length /= l_assumed) return
+    if (symbol(r)%rank /= 0) call reject(symbol(s)%token, 'character(*) gives no array')
+    if (symbol(r)%is_pointer) call reject(symbol(s)%token, 'character(*) gives no pointer')
+    if (symbol(s)%is_pure) call reject(symbol(s)%token, 'character(*) cannot be pure')
+    if (symbol(s)%is_recursive) call reject(symbol(s)%token, 'character(*) cannot be recursive')
+    if (.not. is_interface .and. scope(symbol(s)%scope)%owner > 0) call reject(symbol(s)%token, 'length unknown')
+  end subroutine check_result
+
+  recursive function has_binding(first) result(answer)          ! bind(c) among these nodes and in a suffix
+    integer, intent(in) :: first
+    logical :: answer
+    integer :: n
+    answer = .false.
+    n = first
+    do while (n > 0 .and. .not. answer)
+      answer = node(n)%kind == r_language_binding_spec
+      if (node(n)%kind == r_suffix) answer = has_binding((node(n)%child))
+      n = node(n)%next
+    end do
+  end function has_binding
 
   recursive subroutine find_binding_names(first)     ! bind(c, name = 'a'//b) among these nodes and in a suffix
     integer, intent(in) :: first
@@ -2140,12 +2183,51 @@ contains
     do while (e /= 0)
       s = entry(e)%symbol
       if (.not. entry(e)%is_used .and. symbol(s)%scope == current_scope) then
+        if (has_interface_body(s)) call part_from_interface(e, s)
         if (symbol(s)%kind == s_type .and. symbol(s)%is_known) call reject_name(symbol(s)%token, 'type not declared')
         if (symbol(s)%kind == s_variable .or. symbol(s)%kind == s_constant) call complete_variable(s, s == result)
       end if
       e = entry(e)%next
     end do
   end subroutine complete_names
+
+  function has_interface_body(s) result(answer)      ! interface; subroutine p(); end subroutine; end interface; pointer p
+    integer, intent(in) :: s
+    logical :: answer
+    answer = is_procedure_kind(s) .and. symbol(s)%is_external .and. symbol(s)%argument == 0
+    if (answer) answer = symbol(s)%is_pointer .and. symbol(s)%inner > 0 .or. symbol(s)%address > 0
+  end function has_interface_body
+
+  subroutine part_from_interface(e, s)               ! the name becomes a variable, no program can use that of the interface
+    integer, intent(in) :: e
+    integer, intent(inout) :: s
+    character(len=1) :: word(20)
+    integer :: old, name, count, number
+    old = s
+    count = 1
+    word(1) = '.'
+    number = old
+    do while (number > 0)
+      count = count + 1
+      word(count) = achar(48 + mod(number, 10))
+      number = number/10
+    end do
+    call enter_name(spelling, word(1:count), name)
+    call enter(name, s_variable, symbol(old)%token, s)
+    entry(scope(current_scope)%last)%symbol = old
+    entry(e)%symbol = s
+    symbol(s)%name = symbol(old)%name
+    symbol(old)%name = name
+    symbol(s)%type = symbol(old)%type
+    symbol(s)%target = name
+    symbol(s)%is_procedure = .true.
+    symbol(s)%is_pointer = symbol(old)%is_pointer
+    symbol(s)%is_saved = symbol(old)%is_saved .or. is_saved_unit() .and. symbol(old)%address == 0
+    symbol(s)%address = symbol(old)%address
+    symbol(old)%is_pointer = .false.
+    symbol(old)%is_procedure = .false.
+    symbol(old)%address = 0
+  end subroutine part_from_interface
 
   subroutine set_address_type(s)
     integer, intent(in) :: s
@@ -2171,9 +2253,10 @@ contains
     integer, intent(in) :: s
     logical, intent(in) :: is_result
     integer :: length
+    if (symbol(s)%address > 0) symbol(s)%is_saved = .false.
     if (symbol(s)%name <= 0 .or. symbol(s)%is_procedure) return
     if (symbol(s)%is_address .and. symbol(s)%type == 0) call set_address_type(s)
-    if (symbol(s)%address > 0) symbol(s)%is_saved = .false.
+    if (symbol(s)%is_address .and. symbol(s)%argument == 0 .and. is_saved_unit()) symbol(s)%is_saved = .true.
     if (symbol(s)%type == 0) then
       symbol(s)%is_undeclared = symbol(s)%argument > 0 .and. symbol(s)%rank == 0
       if (symbol(s)%is_undeclared .and. usual_type(current_scope, symbol(s)%name) == 0 .and. .not. is_lost(symbol(s)%name)) &
