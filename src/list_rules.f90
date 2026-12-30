@@ -15,7 +15,7 @@ module list_rules
   use directive_constructs, only: read_node, read_name, name_words, part_limit
   implicit none
   private
-  public :: check_lists
+  public :: check_lists, clause_with_name
 
   integer, parameter :: item_limit = 1000
   integer :: item_clause(item_limit)                 ! token with the name of the clause
@@ -55,6 +55,18 @@ contains
       call compare_item(i)
     end do
   end subroutine check_lists
+
+  !> The clause of the last directive with the whole variable of a name, if it is one of the list. 0: none
+  function clause_with_name(name, list) result(c)
+    integer, intent(in) :: name
+    character(len=*), intent(in) :: list
+    integer :: c, i
+    c = 0
+    do i = 1, items
+      if (token(item_first(i))%value /= name .or. item_first(i) /= item_last(i)) cycle
+      if (is_one_of(item_clause(i), list)) c = item_clause(i)
+    end do
+  end function clause_with_name
 
   function has_list(c) result(answer)                ! the clause at token c
     integer, intent(in) :: c

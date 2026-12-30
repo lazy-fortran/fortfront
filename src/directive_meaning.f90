@@ -32,8 +32,14 @@ module directive_meaning
                                   k_expression, k_in_reduction, k_depend, d_simd, k_teams, k_limit, k_final, k_detach, &
                                   k_grain, k_tasks, k_message, k_numbers, k_placement
   use symbols, only: s_module, s_program, s_constant
-  use directive_constructs, only: read_node
+  use directive_constructs, only: read_node, is_loop
   use list_rules, only: check_lists
+  use value_rules, only: check_values
+  use loop_rules, only: check_loops
+  use branch_rules, only: note_block
+  use clause_rules, only: is_word
+  use declared_directives, only: check_declared
+  use region_rules, only: check_region, enter_region, leave_region
   implicit none
   private
   public :: open_directive_meaning, open_region, close_region, find_clauses, find_placements, next_private, &
@@ -160,6 +166,11 @@ contains
     call find_clauses(n)
     arounds = min(arounds + 1, around_limit)
     around(arounds) = n
+    call enter_region(n)
+    if (combined_part(n) == 0) then
+      if (is_loop(code)) call check_loops(n, is_openacc(n))
+      if (code /= d_tile .and. code /= d_assume) call note_block(n)
+    end if
     outside = current_scope
     call open_block()
     node(n)%symbol = current_scope
@@ -179,6 +190,10 @@ contains
   end subroutine open_region
 
   subroutine close_region()                          ! behind its statements
+    integer :: around_it
+    around_it = 0
+    if (arounds > 1) around_it = around(arounds - 1)
+    call leave_region((around(arounds)), around_it)
     arounds = arounds - 1
   end subroutine close_region
 
@@ -195,12 +210,16 @@ contains
     integer :: c, around_it
     around_it = 0
     if (arounds > 0) around_it = node(around(arounds))%token
-    if (around_it /= node(n)%token) call check_lists(n, is_openacc(n))         ! once for a combined directive
+    if (around_it /= node(n)%token) then             ! once for a combined directive
+      call check_region(n)
+      call check_lists(n, is_openacc(n))
+    end if
     c = node(n)%child
     do while (c > 0)
       if (node(c)%kind == r_directive_clause) call find_values(c)
       c = node(c)%next
     end do
+    if (around_it /= node(n)%token) call check_values(n)
   end subroutine find_clauses
 
   subroutine find_values(c)                          ! outside of the construct. node%rank of collapse and ordered: the number
@@ -1185,6 +1204,8 @@ contains
     call enter_text(spelling, 'declare', w_declare)
     call enter_text(spelling, 'reduction', w_reduction)
     call enter_text(spelling, 'allocate', w_allocate)
+    call check_declared(n, .false.)
+    if (is_word(node(n)%token, 'acc$declaration')) return
     t = node(n)%token + 1
     if (token(t)%value == w_declare .and. token(t + 1)%value == w_reduction .and. token(t)%kind == k_name) then
       call declare_reduction(t + 2)

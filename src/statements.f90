@@ -45,6 +45,8 @@ module statements_meaning
   use array_sizes, only: count_elements
   use labels, only: use_label, assign_label, wait_for_labels
   use transfers, only: find_transfer
+  use branch_rules, only: check_return
+  use body_rules, only: check_atomic, check_workshare, check_teams
   use declarations, only: declare_all, complete_names
   use symbols, only: tell_types
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
@@ -52,10 +54,12 @@ module statements_meaning
                      b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
   use constraints, only: check_symbols
   use rule_numbers, only: r_directive_construct, r_directive_private, r_directive_declaration_stmt
-  use directive_constructs, only: d_barrier, d_error, d_other
+  use directive_constructs, only: d_barrier, d_error, d_other, d_atomic, d_workshare, d_target
   use directive_meaning, only: open_region, close_region, find_clauses, find_placements, next_private, &
                                open_statement_of, set_statement_of, &
                                find_directive_declaration
+  use region_rules, only: check_critical, loops, region_clauses, regions
+  use declared_directives, only: check_late_directive
   implicit none
   private
   public :: open_statements, find_statements, find_late, check_names
@@ -165,6 +169,7 @@ contains
     case (r_stop_stmt)
       if (child > 0) call find_stop(child)
     case (r_return_stmt)
+      call check_return(node(n)%token)
       call find_parts(n)
       if (child > 0) call need_scalar(child, b_integer)
     case (r_case_stmt)                               ! read with select case
@@ -221,10 +226,12 @@ contains
       call check_names(n, .false.)
       call find_select_type(n)
     case (r_critical_construct, r_change_team_construct)
+      if (node(n)%kind == r_critical_construct) call check_critical(node(n)%token)
       call find_children(n)
     case (r_directive_construct)
       call find_directive(n)
     case (r_directive_declaration_stmt)
+      call check_late_directive(n)
       call find_directive_declaration(n)
     case (r_change_team_stmt)
       call find_parts(child_of_kind(n, r_team_value))
@@ -488,9 +495,11 @@ contains
     integer :: control, header
     control = child_of_kind(node(n)%child, r_loop_control)
     header = 0
+    loops = loops + 1
     if (control > 0) header = child_of_kind(control, r_concurrent_header)
     if (header == 0) then
       call find_counted(n)
+      loops = loops - 1
       return
     end if
     call find_header(header)
@@ -499,6 +508,7 @@ contains
     call find_statement_list((node(node(n)%child)%next))
     concurrent_loops = concurrent_loops - 1
     call leave_scope()
+    loops = loops - 1
   end subroutine find_do_construct
 
   recursive subroutine find_counted(n)               ! the variable of the loop cannot be changed in it
@@ -1039,6 +1049,9 @@ contains
     end do
     call find_statements(child_of_kind(n, r_block))
     call leave_scope()
+    if (node(n)%type == d_atomic) call check_atomic(n, region_clauses(regions))
+    if (node(n)%type == d_target) call check_teams(n)
+    if (node(n)%type == d_workshare) call check_workshare(child_of_kind(n, r_block))
     call close_region()
   end subroutine find_directive
 

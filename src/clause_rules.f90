@@ -5,7 +5,8 @@ module clause_rules
   use messages, only: reject
   implicit none
   private
-  public :: is_word, is_mark, is_one_of, behind_brackets, colon_before, check_clauses, check_end, find_clause
+  public :: is_word, is_mark, is_one_of, is_name_in, behind_brackets, colon_before, check_clauses, check_end, find_clause, &
+            find_clause_from
 
   ! The clauses of the directive that was checked last
   integer, parameter :: clause_limit = 200
@@ -91,12 +92,34 @@ contains
     integer, intent(in) :: t
     character(len=*), intent(in) :: list
     logical :: answer
-    character(len=24) :: text
     answer = .false.
-    if (token(t)%kind /= k_name) return
-    call set_text((token(t)%value), text)
-    answer = has_text(list, text)
+    if (token(t)%kind == k_name) answer = is_name_in((token(t)%value), list)
   end function is_one_of
+
+  function is_name_in(name, list) result(answer)
+    integer, intent(in) :: name
+    character(len=*), intent(in) :: list
+    logical :: answer
+    character(len=24) :: text
+    call set_text(name, text)
+    answer = has_text(list, text)
+  end function is_name_in
+
+  function find_clause_from(first, text) result(t)   ! of a directive whose first clause stands at first. 0: not there
+    integer, intent(in) :: first
+    character(len=*), intent(in) :: text
+    integer :: t
+    t = first
+    do while (token(t)%kind /= k_end)
+      if (is_word(t, text)) return
+      if (is_mark(t, '(')) then
+        t = behind_brackets(t)
+      else
+        t = t + 1
+      end if
+    end do
+    t = 0
+  end function find_clause_from
 
   function has_text(list, text) result(answer)
     character(len=*), intent(in) :: list, text
@@ -176,6 +199,9 @@ contains
     call row('wait', 'async if ')
     call row('atomic', 'capture if read update write ')
     call row('cache', ' ')
+    call row('routine', 'bind device_type dtype gang nohost seq vector worker ')
+    call row('declare', 'copy copyin copyout create device_resident deviceptr link pcopy pcopyin pcopyout pcreate present ')
+    call row('declare', 'present_or_copy present_or_copyin present_or_copyout present_or_create ')
   end subroutine openacc_clauses
 
   subroutine data_row(name)
@@ -194,7 +220,7 @@ contains
       if (answer) return
       answer = stands_in('present_or_copyin present_or_copyout present_or_create use_device device host delete detach wait ')
       if (answer) return
-      answer = stands_in('device_type dtype self ')
+      answer = stands_in('device_type dtype self device_resident link ')
     else
       answer = stands_in('aligned nontemporal map to from depend doacross affinity allocate uses_allocators defaultmap ')
       if (answer) return
@@ -353,6 +379,7 @@ contains
     call exclude('auto', 'vector')
     call exclude('seq', 'auto')
     call allow_one('read write update capture ', first)
+    if (is_text(words(1), 'routine')) call allow_one('gang worker vector seq ', first)
     if (is_text(words(1), 'update') .and. find_clause('device') == 0 .and. find_clause('host') == 0 .and. &
         find_clause('self') == 0) call reject(first - 1, 'needs the clause device, host or self')
     if (is_text(words(1), 'host_data') .and. find_clause('use_device') == 0) call reject(first - 1, 'needs the clause use_device')

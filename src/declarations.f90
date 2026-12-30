@@ -76,6 +76,7 @@ module declarations
                      s_binding, s_component, s_constant, s_function, s_generic, s_group, s_intrinsic, s_module, s_parameter, &
                      s_program, s_subroutine, s_type, s_variable, scope, set_usual_types, symbol, t_integer, t_procedure, types, &
                      unit_scope, s_unknown, sees_unknown, s_template, change_scope, open_block, resume_scope
+  use declared_directives, only: check_described
   implicit none
   private
   public :: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, declare_contained, &
@@ -1699,6 +1700,7 @@ contains
     call complete_names()
     if (hints > 0) call follow_hints(s, (node(n)%token), (node(n)%behind))
     call check_interface(s)
+    if (is_interface) call check_described(child_of_kind(n, r_specification_part))
     if (kind == s_function) call check_result(s, is_interface, has_binding(node(child)%next))
     call leave_scope()
   end subroutine declare_procedure

@@ -24,6 +24,7 @@ module references
                      b_nothing, b_procedure, any_rank, s_variable, &
                      s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, &
                      a_assumed_size, a_assumed, a_deferred, a_implied, l_unknown, s_function, s_subroutine
+  use region_rules, only: check_call_in_region, has_regions
   implicit none
   private
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
@@ -1162,6 +1163,7 @@ contains
     integer, intent(in) :: s, t
     integer :: p
     if (s == 0) return
+    if (has_regions()) call check_call_in_region(t, s, interface_of(s))
     if (concurrent_loops == 0 .and. .not. is_in_pure(0)) return
     p = interface_of(s)
     if (p == 0) return

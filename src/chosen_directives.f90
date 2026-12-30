@@ -431,6 +431,22 @@ contains
     end do
   end function is_label
 
+  subroutine find_other_end(k, to)                   ! end parallel instead of end metadirective
+    integer, intent(in) :: k, to
+    integer :: e, level, t
+    level = 0
+    do e = k + 1, to
+      if (.not. is_directive(e)) cycle
+      t = first(e) + 1
+      if (is_word(t, w_end)) then
+        if (level == 0) call reject_old(t, 'needs end metadirective')
+        level = level - 1
+      else if (is_part(old(t)%value) .and. .not. has_loop(t)) then
+        level = level + 1
+      end if
+    end do
+  end subroutine find_other_end
+
   function end_of(k, to) result(e)                   ! the statement end metadirective
     integer, intent(in) :: k, to
     integer :: e, level
@@ -438,7 +454,10 @@ contains
     e = k
     do while (level > 0)
       e = e + 1
-      if (e > to) call reject_old(first(k), 'no end of the directive')
+      if (e > to) then
+        call find_other_end(k, to)
+        call reject_old(first(k), 'no end of the directive')
+      end if
       if (.not. is_directive(e)) cycle
       if (.not. is_word(first(e) + 2, w_metadirective)) cycle
       if (is_word(first(e) + 1, w_begin)) level = level + 1
@@ -567,7 +586,7 @@ contains
         end if
         call write_statements(body, last)
         if (best > 1) copies = copies - 1
-        if (body_end >= body) call write_end(k, list(i))
+        if (body_end >= body) call write_end(body_end + 1, list(i))
       end if
       depth = before
     end do
@@ -670,7 +689,7 @@ contains
     call note_construct(one%first)
   end subroutine write_directive
 
-  subroutine write_end(k, one)                       ! end parallel
+  subroutine write_end(k, one)                       ! end parallel in the place of end metadirective, the statement k
     integer, intent(in) :: k
     type(candidate_record), intent(in) :: one
     integer :: t
@@ -760,6 +779,7 @@ contains
       set = old(t)%value
       if (.not. is_symbol(t + 1, equals) .or. .not. is_symbol(t + 2, open_brace)) call reject_old(t, 'needs = and { }')
       behind = behind_bracket(t + 2)
+      if (set /= w_implementation .and. set /= w_user) call check_no_score(t + 3, behind - 2)
       if (set == w_construct) then
         call match_constructs(t + 3, behind - 2, one, fits)
       else if (set == w_user) then
@@ -772,6 +792,14 @@ contains
       t = behind
     end do
   end subroutine read_selector
+
+  subroutine check_no_score(from, to)
+    integer, intent(in) :: from, to
+    integer :: t
+    do t = from, to
+      if (is_word(t, w_score) .and. is_symbol(t + 1, open_paren)) call reject_old(t, 'only possible for implementation and user')
+    end do
+  end subroutine check_no_score
 
   function weight(place) result(w)                   ! a power of two
     integer, intent(in) :: place

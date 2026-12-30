@@ -48,6 +48,12 @@ It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md),
 | `construct_ends.f90` | the first END statement that does not fit to its beginning, for the message |
 | `chosen_directives.f90` | metadirectives of OpenMP become one of their directives, and those without an effect are left out |
 | `list_rules.f90` | which variables can stand in the list of a clause, and in which clauses of a directive together |
+| `value_rules.f90` | what stands in the brackets of a clause: words, modifiers, values, and copies of copies |
+| `region_rules.f90` | which constructs of OpenMP and OpenACC can stand in which, and the levels of the loops and procedures of OpenACC |
+| `loop_rules.f90` | the loops of a directive: how many, their bounds, and what can stand between them |
+| `branch_rules.f90` | branches into and out of the constructs of directives |
+| `body_rules.f90` | the statements in atomic, workshare and target |
+| `declared_directives.f90` | the directives routine and declare of OpenACC |
 | `directive_meaning.f90` | the variables that a construct has for itself, with the statements for their first and last values |
 | `comments.f90` | the comments between the tokens, for formatters and other tools. The compiler does not use it |
 | `contracts.f90` | conditions in comments, such as `!$fo require(n > 0)`, with names and types, for checking tools. The compiler does not use it |
