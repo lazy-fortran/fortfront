@@ -11,7 +11,7 @@ module directive_constructs
                           r_assignment_stmt, r_if_stmt, r_pointer_assignment_stmt
   implicit none
   private
-  public :: open_directives, group_directives, has_directives, read_items, clause_of
+  public :: read_node, open_directives, group_directives, has_directives, read_items, clause_of
   public :: d_parallel, d_do, d_sections, d_section, d_single, d_master, d_critical, d_atomic, d_ordered, d_workshare, d_task, &
             d_taskgroup, d_taskloop, d_simd, d_target, d_teams, d_distribute, d_loop, d_scope, d_data, d_barrier, d_taskwait, &
             d_taskyield, d_flush, d_cancel, d_error, d_other, d_assume, d_tile
@@ -42,7 +42,8 @@ module directive_constructs
   integer, parameter :: word_limit = 60, clause_limit = 160, part_limit = 10
   integer :: word(word_limit), word_code(word_limit), words = 0
   integer :: clause(clause_limit), clause_kind(clause_limit), clauses = 0
-  integer :: w_omp_directive, w_acc_directive, w_inscan
+  integer :: w_omp_directive, w_acc_directive, w_inscan, w_scan, w_inclusive, w_exclusive
+  integer :: scans = -1                              ! in the loop that is being read. -1: none can stand here
 
 contains
 
@@ -78,6 +79,9 @@ contains
     call add_word('loop', d_loop)
     call add_word('scope', d_scope)
     call add_word('scan', d_other)                   ! the loop around it runs in order
+    call enter_text(spelling, 'scan', w_scan)
+    call enter_text(spelling, 'inclusive', w_inclusive)
+    call enter_text(spelling, 'exclusive', w_exclusive)
     call add_word('data', d_data)
     call add_word('barrier', d_barrier)
     call add_word('flush', d_flush)
@@ -596,7 +600,7 @@ contains
 
   subroutine read_linear(c, first, last)             ! linear(a, b: 2), linear(ref(a): 2), linear(a: step(2))
     integer, intent(in) :: c, first, last
-    integer :: colon, at, behind
+    integer :: colon, step, at, behind
     integer :: w_step, w_val, w_ref, w_uval
     call enter_text(spelling, 'step', w_step)
     call enter_text(spelling, 'val', w_val)
@@ -605,6 +609,11 @@ contains
     colon = colon_in(first, last)
     behind = last
     if (colon > 0) behind = colon
+    step = colon                                     ! val, step (2)
+    if (colon > 0) then
+      if ((token(colon + 1)%value == w_val .or. token(colon + 1)%value == w_ref .or. token(colon + 1)%value == w_uval) .and. &
+          is_symbol(colon + 2, ',', ' ')) step = colon + 2
+    end if
     at = first
     if ((token(at)%value == w_val .or. token(at)%value == w_ref .or. token(at)%value == w_uval) .and. &
         is_symbol(at + 1, '(', ' ')) then
@@ -613,9 +622,9 @@ contains
     end if
     call read_items(c, at, behind)
     if (colon == 0) return
-    if (token(colon + 1)%kind == k_name .and. is_symbol(colon + 2, '(', ' ')) then
-      if (token(colon + 1)%value == w_step) then
-        call read_node(colon + 3, at, behind)
+    if (token(step + 1)%kind == k_name .and. is_symbol(step + 2, '(', ' ')) then
+      if (token(step + 1)%value == w_step) then
+        call read_node(step + 3, at, behind)
         node(c)%rank = at
         return
       end if
@@ -659,7 +668,7 @@ contains
 
   recursive subroutine build(n)                      ! node%next then is the statement behind the construct
     integer, intent(in) :: n
-    integer :: codes(part_limit), count, t, list, first, inner, i, c, following, place
+    integer :: codes(part_limit), count, t, list, first, inner, i, c, following, place, outer_scans
     logical :: is_end
     call read_name(n, codes, count, is_end, t)
     call new_node(0, (node(n)%token), list)
@@ -668,6 +677,7 @@ contains
       return
     end if
     if (is_end) call reject(node(n)%token + 1, 'an end without its beginning')
+    if (token(node(n)%token + 1)%value == w_scan .and. token(node(n)%token)%value == w_omp_directive) call check_scan(n)
     if (count == 0) then
       call set_construct(n, d_other)
       return
@@ -675,6 +685,12 @@ contains
     if (is_symbol(t, '(', ' ') .and. count == 1) t = closing(t) + 1   ! critical (name), flush (a), allocate (a)
     if (codes(1) == d_atomic .or. codes(1) /= d_other) call read_clauses(t, list)
     first = 0
+    outer_scans = scans
+    scans = -1
+    if (has_scan(list)) then
+      call check_scan_clauses(codes, count, list)
+      scans = 0
+    end if
     if (codes(1) < 30) then
       if (is_loop(codes(count))) then
         call take_loop(n, codes, count, list, first)
@@ -684,7 +700,9 @@ contains
         call take_block(n, codes, count, list, first)
       end if
     end if
-    if (is_loop(codes(count))) call run_in_order(codes, count, list)
+    if (scans == 0) call reject(node(n)%token, 'needs scan in the loop')
+    if (scans > 0) call run_in_order(codes, count, list)
+    scans = outer_scans
     following = node(n)%next
     node(n)%child = 0
     node(n)%last = 0
@@ -725,19 +743,54 @@ contains
     if (answer) answer = token(node(clause)%token + 2)%value == none
   end function is_none
 
+  function has_scan(list) result(answer)             ! reduction (inscan, +: a)
+    integer, intent(in) :: list
+    logical :: answer
+    integer :: c
+    answer = .false.
+    c = node(list)%child
+    do while (c > 0 .and. .not. answer)
+      if (node(c)%type == k_reduction) answer = token(node(c)%token + 2)%value == w_inscan
+      c = node(c)%next
+    end do
+  end function has_scan
+
+  subroutine check_scan_clauses(codes, count, list)
+    integer, intent(in) :: codes(:), count, list
+    integer :: i, c
+    do i = 1, count
+      if (codes(i) /= d_parallel .and. codes(i) /= d_do .and. codes(i) /= d_simd .or. .not. is_loop(codes(count))) &
+        call reject(node(list)%token, 'inscan needs one of the loops do and simd')
+    end do
+    c = node(list)%child
+    do while (c > 0)
+      if (node(c)%type == k_ordered .or. node(c)%type == k_schedule) &
+        call reject(node(c)%token, 'not together with inscan')
+      if (node(c)%type == k_reduction) then
+        if (token(node(c)%token + 2)%value /= w_inscan) call reject(node(c)%token, 'the other reduction has inscan')
+      end if
+      c = node(c)%next
+    end do
+  end subroutine check_scan_clauses
+
+  subroutine check_scan(n)                           ! scan inclusive (a, b)
+    integer, intent(in) :: n
+    integer :: t
+    if (scans < 0) call reject(node(n)%token, 'scan stands in no loop with inscan')
+    if (scans > 0) call reject(node(n)%token, 'a second scan in the loop')
+    scans = 1
+    t = node(n)%token + 2
+    if (token(t)%value /= w_inclusive .and. token(t)%value /= w_exclusive .or. .not. is_symbol(t + 1, '(', ' ')) &
+      call reject(t, 'needs inclusive (...) or exclusive (...)')
+    if (token(closing(t + 1) + 1)%kind /= k_end) call reject(closing(t + 1) + 1, 'text behind the end of the directive')
+  end subroutine check_scan
+
   !> A loop with scan: one thread runs it, and the variable of the reduction is the shared one
   subroutine run_in_order(codes, count, list)
     integer, intent(inout) :: codes(:), count
     integer, intent(in) :: list
     integer :: c, before, i, kept
-    logical :: has_scan, has_parallel
-    has_scan = .false.
-    c = node(list)%child
-    do while (c > 0)
-      if (node(c)%type == k_reduction .and. token(node(c)%token + 2)%value == w_inscan) has_scan = .true.
-      c = node(c)%next
-    end do
-    if (.not. has_scan) return
+    logical :: has_parallel
     has_parallel = .false.
     kept = 0
     do i = 1, count

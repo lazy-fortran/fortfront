@@ -1,0 +1,77 @@
+--- valid: running sums of a loop, of a combined construct and of two reductions
+subroutine sums(c, d, n)
+  integer :: n, c(n), d(n), i, a, b
+  a = 0
+  b = 0
+  !$omp do reduction(inscan, +: a)
+  do i = 1, n
+    a = a + c(i)
+    !$omp scan inclusive(a)
+    d(i) = a
+  end do
+  !$omp parallel do simd reduction(inscan, +: a, b)
+  do i = 1, n
+    d(i) = a + b
+    !$omp scan exclusive(a, b)
+    a = a + c(i)
+    b = b + 1
+  end do
+end subroutine sums
+--- invalid 4: scan outside a loop
+subroutine s
+  integer :: a
+  a = 1
+  !$omp scan inclusive(a)
+end subroutine s
+--- invalid 3: a reduction with inscan and one without
+subroutine s(c, d)
+  integer :: c(64), d(64), a, b, i
+  !$omp do reduction(inscan, +: a) reduction(+: b)
+  do i = 1, 64
+    b = b + 1
+    a = a + c(i)
+    !$omp scan inclusive(a)
+    d(i) = a
+  end do
+end subroutine s
+--- valid: variables with an allocator, among the declarations and before ALLOCATE
+subroutine s(n)
+  use omp_lib
+  integer :: n, a, b(n), c(4)
+  integer, allocatable :: d(:)
+  !$omp allocate(a, b) allocator(omp_low_lat_mem_alloc)
+  !$omp allocate(c) align(64)
+  a = 1
+  b = a
+  c = 2
+  !$omp allocate(d) allocator(omp_default_mem_alloc)
+  allocate(d(n))
+  d = b
+end subroutine s
+--- invalid 3: an allocator for a dummy argument
+subroutine s(n)
+  integer :: n
+  !$omp allocate(n) align(64)
+  n = 1
+end subroutine s
+--- invalid 5: an allocator for a variable of the host
+subroutine s
+  integer :: a
+contains
+  subroutine t
+    !$omp allocate(a) align(64)
+    a = 1
+  end subroutine t
+end subroutine s
+--- invalid 4: an allocator for a member of a common block
+subroutine s
+  integer :: a
+  common /c/ a
+  !$omp allocate(a) align(64)
+end subroutine s
+--- invalid 3: a variable twice in one ALLOCATE
+subroutine s
+  integer :: a
+  !$omp allocate(a, a) align(64)
+  a = 1
+end subroutine s
