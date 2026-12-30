@@ -90,6 +90,7 @@ module symbols
     logical :: is_allocatable, is_recursive, is_external, is_saved
     logical :: is_pointer, is_target, is_optional, is_value, is_elemental, is_pure, is_protected, is_contiguous
     logical :: is_volatile
+    logical :: is_asynchronous                     ! a pending transfer can change it at any call
     logical :: is_sequence                           ! a type that is the same as another one with the same name and parts
     logical :: is_incomplete                         ! extends something unknown, or a generic name with unknown procedures
     logical :: is_abstract                           ! type or interface
@@ -452,6 +453,7 @@ contains
     symbol(s)%is_pointer = .false.
     symbol(s)%is_target = .false.
     symbol(s)%is_volatile = .false.
+    symbol(s)%is_asynchronous = .false.
     symbol(s)%is_optional = .false.
     symbol(s)%is_value = .false.
     symbol(s)%is_elemental = .false.
