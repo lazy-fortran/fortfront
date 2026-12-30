@@ -727,3 +727,27 @@ subroutine use_both(a, b, c)
   b = u("abc")
   c = u(n=4_8)
 end subroutine use_both
+--- valid: transfer of one number or logical value is a constant
+program p
+  implicit none
+  integer, parameter :: n = 4
+  integer :: a(transfer(n, n)), i
+  a = 1
+  i = transfer(.false., n)
+  select case (i)
+  case (transfer(.true., n))
+    stop 1
+  case (transfer(.false., n))
+    i = 2
+  end select
+  if (i /= 2 .or. size(a) /= 4) stop 2
+end program p
+--- invalid 5: a text whose length is not constant cannot have a value from DATA
+subroutine s(n)
+  integer, intent(in) :: n
+  character(len=n) :: x
+  integer :: i
+  data x(1:1) /'a'/
+  x = 'b'
+  i = 1
+end subroutine s

@@ -1085,6 +1085,9 @@ contains
     a = node(a)%symbol
     if (symbol(a)%start > 0) call reject(node(n)%token, 'has a value already')
     if (symbol(a)%argument > 0) call reject(node(n)%token, 'an argument cannot have a value here')
+    if (symbol(a)%length > 0 .and. symbol(a)%type > 0) then
+      if (types(symbol(a)%type)%length < 0) call reject(node(n)%token, 'the length has to be constant here')
+    end if
     symbol(a)%is_saved = .true.
   end subroutine check_data_object
 
