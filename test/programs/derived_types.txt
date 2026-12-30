@@ -2115,3 +2115,23 @@ program main
   if (pe%d1 /= 3) print *, 'bad 2'
   if (pe%e1 /= 34) print *, 'bad 3'
 end program main
+--- program: storage size of a type as a constant
+program main
+  implicit none
+  type :: inner
+    character :: c
+    real(8) :: r
+    integer(2) :: i(3)
+  end type inner
+  type, extends(inner) :: outer
+    complex :: z
+    type(inner) :: a(2)
+    logical(1) :: l
+  end type outer
+  type(outer) :: o
+  type(inner), parameter :: list(2) = inner('a', 1.0d0, [1_2, 2_2, 3_2])
+  integer, parameter :: bits = storage_size(o)
+  character(storage_size(list)/8), parameter :: blank = ''
+  integer :: field(storage_size(o)/64)
+  print *, bits, storage_size(list), storage_size('abcd'), size(field), len(blank)
+end program main

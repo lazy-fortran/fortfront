@@ -32,3 +32,15 @@ program main
   if (abs(a%value - 0.5) > 1.0e-6) error stop 3
   if (abs(b%value - 0.25d0) > 1.0d-12) error stop 4
 end program main
+--- program: order of the parameters in the type statement
+program main
+  implicit none
+  type :: t(a, b)
+    integer, len :: b
+    integer, kind :: a
+    real(a) :: r(b)
+  end type t
+  type(t(8, 3)) :: x
+  type(t(b=2, a=4)) :: y
+  print *, kind(x%r), size(x%r), kind(y%r), size(y%r)
+end program main
