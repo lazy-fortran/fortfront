@@ -531,3 +531,24 @@ character(*) function first()
   entry second()
   second = "b"
 end function first
+--- invalid 6: an operator with a character result of assumed length
+module m
+  interface operator(.add.)
+    module procedure add
+  end interface
+contains
+  function add(a, b) result(c)
+    character(len=*), intent(in) :: a, b
+    character(len=*) :: c
+    c = a
+  end function add
+end module m
+--- invalid 3: a text longer than one character as result for C
+module m
+contains
+  function f() bind(c) result(r)
+    use iso_c_binding, only: c_char
+    character(len=2, kind=c_char) :: r
+    r = "ab"
+  end function f
+end module m

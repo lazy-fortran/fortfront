@@ -606,6 +606,13 @@ contains
     call enter_text(spelling, 'val', w_val)
     call enter_text(spelling, 'ref', w_ref)
     call enter_text(spelling, 'uval', w_uval)
+    do at = first, last - 1
+      if (token(at)%value == w_ref .or. token(at)%value == w_uval) then
+        if (at == first .and. is_symbol(at + 1, '(', ' ') .or. at > colon_in(first, last) .and. colon_in(first, last) > 0 .and. &
+            (is_symbol(at + 1, ',', ' ') .or. is_symbol(at - 1, ',', ' ') .and. at + 1 == last)) &
+          call reject(first, 'only val at a loop')
+      end if
+    end do
     colon = colon_in(first, last)
     behind = last
     if (colon > 0) behind = colon
