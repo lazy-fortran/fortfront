@@ -13,7 +13,7 @@ module messages
   public :: default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers
   public :: add_file, has_rule, file_limit, rule_shapes, rule_bounds, rule_loops, rule_pointers, rule_recursion, rule_locals, &
                rule_unset, rule_kinds, rule_elsewhere
-  public :: makes_objects, makes_functions, runs_on_avx2, runs_on_fma, keeps_sums
+  public :: makes_objects, makes_functions, runs_on_avx2, runs_on_fma, keeps_sums, has_wide_functions
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -28,6 +28,7 @@ module messages
   logical :: makes_objects = .false.                 ! each file becomes an object file of its own
   logical :: runs_on_avx2 = .false., runs_on_fma = .false.      ! what the processor of the program has besides that of every PC
   logical :: keeps_sums = .false.                    ! sum, dot_product and matmul add from the first element to the last
+  logical :: has_wide_functions = .false.            ! C has sin, exp and others for 32 bytes of numbers at once, in libmvec
   integer :: default_integer = 4                     ! kind of numbers and logical values without a kind
   integer :: default_real = 4
   integer :: default_double = 8                      ! of double precision and 1.0d0
