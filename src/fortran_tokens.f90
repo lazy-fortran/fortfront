@@ -286,7 +286,12 @@ contains
       if (pair(i) == token(tokens)%value) p = i
     end do
     if (p == 0) return
-    if (p <= start_pairs .and. statement(statements)%first /= tokens) return
+    if (statement(statements)%first /= tokens) then
+      if (p <= start_pairs) return
+      if (p == start_pairs + 1) then                 ! blockdata is a name, but not in: end blockdata
+        if (token(tokens - 1)%value /= first_word(2)) return
+      end if
+    end if
     i = behind
     do while (source%c(i) == ' ')
       i = i + 1

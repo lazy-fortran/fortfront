@@ -556,10 +556,12 @@ contains
     do while (e > 0)
       e = beside_module(e)
       s = entry(e)%symbol
-      if (hides_procedures .and. entry(e)%scope == global_scope .and. symbol(s)%is_external) then
-        e = entry(e)%hidden
-        s = 0
-        cycle
+      if (entry(e)%scope == global_scope .and. symbol(s)%is_external) then
+        if (hides_procedures .or. gives_way(e)) then
+          e = entry(e)%hidden
+          s = 0
+          cycle
+        end if
       end if
       if (.not. is_part_of_type(s)) exit             ! these are only found behind %
       e = entry(e)%hidden
@@ -568,10 +570,40 @@ contains
     if (is_extended .and. s > 0) then                ! only use means a module, see can_share
       if (symbol(s)%kind == s_module .and. entry(e)%scope == global_scope) s = 0
     end if
+    if (s > 0) then                                  ! the main program is only known within itself
+      if (symbol(s)%kind == s_program .and. entry(e)%scope == global_scope) then
+        if (.not. is_owner(s)) s = 0
+      end if
+    end if
     if (has_lost_names .and. s > 0) then             ! the declaration hid an intrinsic procedure
       if (symbol(s)%kind == s_intrinsic .and. entry(e)%scope == 1 .and. is_lost(name)) s = 0
     end if
   end function find
+
+  !> An external procedure of the file with the name of an intrinsic one, which only EXTERNAL or an interface puts in its place
+  !> (F2023 19.5.1.4). Inside the procedure its name means itself
+  function gives_way(e) result(answer)
+    integer, intent(in) :: e
+    logical :: answer
+    integer :: h
+    h = entry(e)%hidden
+    answer = .false.
+    if (h == 0) return
+    answer = symbol(entry(h)%symbol)%kind == s_intrinsic
+    if (answer) answer = .not. is_owner(entry(e)%symbol)
+  end function gives_way
+
+  function is_owner(s) result(answer)                ! of the current scope or one around it
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: place
+    answer = .false.
+    place = current_scope
+    do while (place > global_scope)
+      if (scope(place)%owner == s) answer = .true.
+      place = scope(place)%outer
+    end do
+  end function is_owner
 
   function find_behind(name, before) result(s)       ! what the name means around the scope of the symbol before. 0: nothing
     integer, intent(in) :: name, before

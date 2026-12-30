@@ -51,7 +51,7 @@ module expression_types
                             i_min, i_max, i_mod, i_modulo, i_dim
   use constant_values, only: is_control, get_integer, text_length, find_value, filled_length, is_constant_expression
   use array_sizes, only: count_elements, part
-  use references, only: is_variable, operator_name, find_component, interface_of, choose_specific, check_arguments, &
+  use references, only: is_variable, operator_name, find_component, interface_of, result_of, choose_specific, check_arguments, &
                types_fit, same_types, &
                         intrinsic_named, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, is_extension, &
                         concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
@@ -920,7 +920,7 @@ contains
     if (generic == 0 .and. symbol(type)%result > 0) generic = symbol(symbol(type)%result)%generic
     if (generic > 0) then
       call find_actuals(n)
-      call choose_specific(generic, n, 0, 0, s)
+      call choose_visible(generic, n, 0, 0, s)
       if (s > 0) then
         node(n)%kind = e_call
         node(n)%symbol = s
@@ -967,6 +967,7 @@ contains
         if (number == 1) call find_parent_value(value, symbol(type)%parent, s)
         if (s > 0) then                              ! t(parent(1, 2), 3)
           call find_types(value)
+          number = 0
           do i = 1, count
             if (is_component_of(component(i), s)) then
               is_given(i) = .true.
@@ -995,6 +996,7 @@ contains
     integer, intent(in) :: s
     logical :: answer
     integer :: e, type
+    logical :: has_some                              ! enough for gfortran and ifx
     answer = symbol(s)%start > 0 .or. symbol(s)%is_allocatable
     if (answer .or. symbol(s)%is_procedure .or. symbol(s)%is_pointer) return
     if (types(symbol(s)%type)%base == b_unknown) answer = .true.
@@ -1002,10 +1004,18 @@ contains
     type = types(symbol(s)%type)%symbol
     e = scope(symbol(type)%inner)%first
     answer = .true.
-    do while (e > 0 .and. answer)
-      if (symbol(entry(e)%symbol)%kind == s_component) answer = has_start(entry(e)%symbol)
+    has_some = .false.
+    do while (e > 0)
+      if (symbol(entry(e)%symbol)%kind == s_component) then
+        if (has_start(entry(e)%symbol)) then
+          has_some = is_extended
+        else
+          answer = .false.
+        end if
+      end if
       e = entry(e)%next
     end do
+    answer = answer .or. has_some
   end function has_start
 
   function is_component_of(s, type) result(answer)   ! or of one that it extends
@@ -1030,8 +1040,12 @@ contains
     if (node(name)%kind /= e_name) return
     s = find(token(node(name)%token)%value)
     if (s == 0) return
-    if (node(n)%kind == e_arguments) type = s
-    if (node(n)%kind == e_name .and. symbol(s)%type > 0) type = types(symbol(s)%type)%symbol
+    if (symbol(s)%kind == s_type) then
+      if (node(n)%kind == e_arguments) type = s
+    else if (symbol(s)%kind /= s_generic) then
+      s = result_of(s)
+      if (symbol(s)%type > 0) type = types(symbol(s)%type)%symbol
+    end if
     if (type == 0) return
     if (.not. is_extension(parent, type)) type = 0
   end subroutine find_parent_value
@@ -1579,15 +1593,24 @@ contains
   subroutine choose_visible(generic, n, object, type, s)         ! also among the procedures with this name around the scope
     integer, intent(in) :: generic, n, object, type
     integer, intent(out) :: s
-    integer :: g
+    integer :: g, before
     g = generic
+    before = generic
+    if (find(symbol(generic)%name) > 0) then         ! a type can stand in front of its generic name
+      if (symbol(find(symbol(generic)%name))%generic == generic) before = find(symbol(generic)%name)
+    end if
     s = 0
     do while (g > 0 .and. s == 0)
       call choose_specific(g, n, object, type, s)
       if (type > 0) return
-      g = find_behind(symbol(generic)%name, g)
+      before = find_behind(symbol(generic)%name, before)
+      g = before
       if (g > 0) then
-        if (symbol(g)%kind /= s_generic) g = 0
+        if (symbol(g)%kind == s_type) then
+          g = symbol(g)%generic
+        else if (symbol(g)%kind /= s_generic) then
+          g = 0
+        end if
       end if
     end do
   end subroutine choose_visible

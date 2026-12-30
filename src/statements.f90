@@ -327,6 +327,7 @@ contains
     if (is_unknown(a) .or. is_unknown(b)) return
     if (types(node(b)%type)%base /= b_character) call fit_text(b, (node(a)%type))
     if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type) .or. &
+        (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) .or. &
         (types(node(b)%type)%base == b_character .and. types(node(a)%type)%base /= b_character)) then
       here = current_scope
       call change_scope(place)
