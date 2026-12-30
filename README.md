@@ -43,6 +43,8 @@ It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md),
 | `statements.f90` | statements and the names that constructs add |
 | `program_units.f90` | modules, programs and procedures |
 | `directive_constructs.f90` | the constructs and clauses of OpenMP, if the first line has `directives(openmp)`: `!$omp parallel do` becomes two constructs in each other |
+| `old_structures.f90` | structures, unions, records and TYPE as PRINT of DEC Fortran, if the first line has `structures(dec)`: they become derived types before the syntax is read |
+| `chosen_directives.f90` | metadirectives of OpenMP become one of their directives, and those without an effect are left out |
 | `directive_meaning.f90` | the variables that a construct has for itself, with the statements for their first and last values |
 | `comments.f90` | the comments between the tokens, for formatters and other tools. The compiler does not use it |
 | `contracts.f90` | conditions in comments, such as `!$fo require(n > 0)`, with names and types, for checking tools. The compiler does not use it |

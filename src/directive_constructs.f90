@@ -42,7 +42,7 @@ module directive_constructs
   integer, parameter :: word_limit = 60, clause_limit = 160, part_limit = 10
   integer :: word(word_limit), word_code(word_limit), words = 0
   integer :: clause(clause_limit), clause_kind(clause_limit), clauses = 0
-  integer :: w_omp_directive, w_acc_directive
+  integer :: w_omp_directive, w_acc_directive, w_inscan
 
 contains
 
@@ -51,6 +51,7 @@ contains
     clauses = 0
     call enter_text(spelling, 'omp$directive', w_omp_directive)
     call enter_text(spelling, 'acc$directive', w_acc_directive)
+    call enter_text(spelling, 'inscan', w_inscan)
     ! A word that begins like another one stands in front of it
     call add_word('parallel', d_parallel)
     call add_word('distribute', d_distribute)
@@ -76,6 +77,7 @@ contains
     call add_word('teams', d_teams)
     call add_word('loop', d_loop)
     call add_word('scope', d_scope)
+    call add_word('scan', d_other)                   ! the loop around it runs in order
     call add_word('data', d_data)
     call add_word('barrier', d_barrier)
     call add_word('flush', d_flush)
@@ -682,6 +684,7 @@ contains
         call take_block(n, codes, count, list, first)
       end if
     end if
+    if (is_loop(codes(count))) call run_in_order(codes, count, list)
     following = node(n)%next
     node(n)%child = 0
     node(n)%last = 0
@@ -712,6 +715,59 @@ contains
     node(n)%next = following
     if (codes(count) == d_sections) call divide_sections(inner)
   end subroutine build
+
+  function is_none(clause) result(answer)            ! default (none): the limits of the loop need not be listed
+    integer, intent(in) :: clause
+    logical :: answer
+    integer :: none
+    call enter_text(spelling, 'none', none)
+    answer = node(clause)%type == k_default
+    if (answer) answer = token(node(clause)%token + 2)%value == none
+  end function is_none
+
+  !> A loop with scan: one thread runs it, and the variable of the reduction is the shared one
+  subroutine run_in_order(codes, count, list)
+    integer, intent(inout) :: codes(:), count
+    integer, intent(in) :: list
+    integer :: c, before, i, kept
+    logical :: has_scan, has_parallel
+    has_scan = .false.
+    c = node(list)%child
+    do while (c > 0)
+      if (node(c)%type == k_reduction .and. token(node(c)%token + 2)%value == w_inscan) has_scan = .true.
+      c = node(c)%next
+    end do
+    if (.not. has_scan) return
+    has_parallel = .false.
+    kept = 0
+    do i = 1, count
+      if (codes(i) == d_parallel) has_parallel = .true.
+      if (codes(i) == d_simd .and. (kept > 0 .or. i < count)) cycle
+      kept = kept + 1
+      codes(kept) = codes(i)
+      if (codes(kept) == d_do) codes(kept) = d_single
+      if (codes(kept) == d_simd) codes(kept) = d_assume
+    end do
+    count = kept
+    before = 0
+    c = node(list)%child
+    do while (c > 0)                                 ! without what only loops have
+      if (node(c)%type == k_reduction .and. has_parallel) then
+        node(c)%type = k_shared
+        node(c)%rank = 0
+      end if
+      if (node(c)%type == k_reduction .or. node(c)%type == k_schedule .or. node(c)%type == k_collapse .or. &
+          node(c)%type == k_ordered .or. is_none(c) .or. node(c)%type == k_linear .or. node(c)%type == k_lastprivate .or. &
+          node(c)%type == k_nowait .and. has_parallel) then
+        if (before == 0) node(list)%child = node(c)%next
+        if (before > 0) node(before)%next = node(c)%next
+      else
+        before = c
+      end if
+      c = node(c)%next
+    end do
+    node(list)%last = before
+  end subroutine run_in_order
 
   subroutine set_construct(n, code)
     integer, intent(in) :: n, code

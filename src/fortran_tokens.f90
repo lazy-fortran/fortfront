@@ -46,6 +46,7 @@ module fortran_tokens
   integer, parameter :: operator_limit = 200
   integer :: own_operator(operator_limit), own_operators = 0
   character(len=5) :: sentinel = ' '                 ! of the directive that is being read, blank: none
+  logical :: is_joined = .false.                     ! the text goes on at once behind it, in the middle of a word
   integer :: w_omp_directive, w_omp_declaration, w_acc_directive, w_acc_declaration
   integer, parameter :: hint_limit = 20000
   integer :: hint(hint_limit), hints = 0             ! places behind !gcc$ and the like
@@ -462,8 +463,7 @@ contains
     end do
     answer = begins_with(source, i, 'declare') .or. begins_with(source, i, 'threadprivate') .or. &
              begins_with(source, i, 'requires') .or. begins_with(source, i, 'routine') .or. &
-             begins_with(source, i, 'groupprivate') .or. begins_with(source, i, 'assumes') .or. &
-             begins_with(source, i, 'nothing')
+             begins_with(source, i, 'groupprivate') .or. begins_with(source, i, 'assumes')
     if (answer) return
     if (begins_with(source, i, 'begin') .or. begins_with(source, i, 'end')) then
       do while (source%c(i) /= ' ' .and. source%c(i) /= achar(10))
@@ -487,10 +487,14 @@ contains
   subroutine skip_continuation(source, i)            ! from & to the text of the next line that is not empty or a comment
     type(buffer), intent(in) :: source
     integer, intent(inout) :: i
+    logical :: goes_on
+    is_joined = .false.
     call skip_line(source, i)
     do while (i <= source%length)
       if (source%c(i) == '!' .and. sentinel /= ' ') then
-        if (begins_with(source, i, sentinel)) then   ! the next line of the directive
+        is_joined = begins_joined(source, i)         ! !$ompprivate behind first&
+        goes_on = is_joined .or. begins_with(source, i, sentinel)
+        if (goes_on) then                            ! the next line of the directive
           i = i + 5
           do while (source%c(i) == ' ' .or. source%c(i) == achar(9))
             i = i + 1
@@ -508,13 +512,26 @@ contains
     end if
   end subroutine skip_continuation
 
+  function begins_joined(source, i) result(answer)   ! the sentinel in small letters, and a letter follows at once
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i
+    logical :: answer
+    integer :: k
+    answer = .false.
+    if (i + 5 > source%length) return
+    do k = 1, 5
+      if (source%c(i + k - 1) /= sentinel(k:k)) return
+    end do
+    answer = is_letter(source%c(i + 5))
+  end function begins_joined
+
   ! A word can go on behind the & of the next line. Its first part is copied there and read again
   subroutine join_word(source, i)
     type(buffer), intent(inout) :: source
     integer, intent(inout) :: i
     integer :: n, first, length
     if (i > source%length) return
-    if (source%c(i - 1) /= '&' .or. .not. (is_letter(source%c(i)) .or. is_digit(source%c(i)))) return
+    if (source%c(i - 1) /= '&' .and. .not. is_joined .or. .not. (is_letter(source%c(i)) .or. is_digit(source%c(i)))) return
     first = token(tokens)%place
     length = token(tokens)%length
     if (token(tokens)%kind /= k_name .and. token(tokens)%kind /= k_integer .and. token(tokens)%kind /= k_real) return
