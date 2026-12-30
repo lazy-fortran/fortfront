@@ -12,11 +12,11 @@ module constraints
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
                      s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown, &
                      s_function, s_subroutine, intent_out
-  use references, only: replaced_binding, find_replacement, find_bound_specific
+  use references, only: replaced_binding, find_replacement, find_bound_specific, note_functions, is_for_procedure, dummy_at
   use references, only: interface_of, result_of, find_component, same_types, is_extension, procedure_named, is_protected
   implicit none
   private
-  public :: check_symbols, check_external_types, check_outer_call, has_first_value
+  public :: check_symbols, check_following_calls, check_outer_call, has_first_value
 
 contains
 
@@ -47,24 +47,14 @@ contains
     end do
   end subroutine check_symbols
 
-  !> A function outside of modules has one type in the whole file, also where it is only called. Calls of procedures that follow
-  subroutine check_external_types()
-    integer :: s, e, f, result
+  !> Calls of procedures that follow in the file, see also outer_calls
+  subroutine check_following_calls()
+    integer :: s
     do s = 1, symbols_used
       if (symbol(s)%called > 0 .and. symbol(s)%scope /= global_scope) &
         call check_outer_call(s, symbol(s)%called, symbol(s)%scope)
-      if (symbol(s)%kind /= s_function .or. .not. symbol(s)%is_external .or. symbol(s)%scope == global_scope) cycle
-      if (symbol(s)%argument > 0 .or. symbol(s)%inner > 0 .or. symbol(s)%type == 0 .or. symbol(s)%token == 0) cycle
-      e = find_in(global_scope, symbol(s)%name)
-      if (e == 0) cycle
-      f = entry(e)%symbol
-      if (symbol(f)%kind /= s_function .or. symbol(f)%inner == 0) cycle
-      result = result_of(f)
-      if (symbol(result)%type == 0) cycle
-      if (.not. same_types(symbol(s)%type, symbol(result)%type)) &
-        call complain(symbol(s)%token, 'the function has another type')
     end do
-  end subroutine check_external_types
+  end subroutine check_following_calls
 
   subroutine keep_locals()                           ! of a procedure that is not recursive
     integer :: place, owner
@@ -480,16 +470,6 @@ contains
     end do
   end subroutine check_deferred
 
-  function dummy_at(procedure, number) result(s)
-    integer, intent(in) :: procedure, number
-    integer :: s, e, i
-    e = scope(symbol(procedure)%inner)%first
-    do i = 2, number
-      e = entry(e)%next
-    end do
-    s = entry(e)%symbol
-  end function dummy_at
-
   function number_of_dummy(procedure, name) result(number)       ! 0: none
     integer, intent(in) :: procedure, name
     integer :: number, i, e
@@ -615,66 +595,6 @@ contains
     answer = .true.
   end function is_same_for_calls
 
-  !> real :: f and further below f(x): f is a function. This changes what fits long before the text of the procedure is read
-  subroutine note_functions(procedure)
-    integer, intent(in) :: procedure
-    integer :: i, s, kind
-    do i = 1, symbol(procedure)%arguments
-      s = dummy_at(procedure, i)
-      if (symbol(s)%kind /= s_variable .or. symbol(s)%rank /= 0 .or. symbol(s)%type == 0 .or. symbol(s)%is_procedure) cycle
-      if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%intent /= intent_none) cycle
-      if (types(symbol(s)%type)%base > b_character) cycle
-      kind = kind_by_use(symbol(s)%name, symbol(procedure)%token)
-      if (kind == 0 .or. (kind == s_subroutine .and. .not. symbol(s)%is_undeclared)) cycle
-      symbol(s)%kind = kind
-      symbol(s)%is_external = .true.
-      if (kind == s_subroutine) symbol(s)%type = 0
-    end do
-  end subroutine note_functions
-
-  !> A function or subroutine if the name stands in front of ( or behind CALL, outside BLOCK and INTERFACE. Otherwise 0
-  function kind_by_use(name, first) result(kind)
-    integer, intent(in) :: name, first               ! first: a token of the first statement of the procedure
-    integer :: kind
-    integer :: k, t, depth, w_call, w_end, w_block, w_interface, w_function, w_subroutine, w_procedure, w_contains
-    kind = 0
-    if (first == 0) return
-    call enter_text(spelling, 'call', w_call)
-    call enter_text(spelling, 'end', w_end)
-    call enter_text(spelling, 'block', w_block)
-    call enter_text(spelling, 'interface', w_interface)
-    call enter_text(spelling, 'function', w_function)
-    call enter_text(spelling, 'subroutine', w_subroutine)
-    call enter_text(spelling, 'procedure', w_procedure)
-    call enter_text(spelling, 'contains', w_contains)
-    depth = 0
-    do k = statement_of(first) + 1, statements - 1
-      t = statement(k)%first
-      if (token(t)%value == w_end .and. token(t)%kind == k_name) then
-        t = t + 1
-        if (token(t)%kind == k_end .and. depth == 0) return
-        if (token(t)%value == w_block .or. token(t)%value == w_interface) depth = depth - 1
-        if (depth > 0) cycle
-        if (token(t)%value == w_function .or. token(t)%value == w_subroutine .or. token(t)%value == w_procedure) return
-        cycle
-      end if
-      if (token(t)%value == w_interface .or. (token(t)%value == w_block .and. token(t + 1)%kind == k_end)) depth = depth + 1
-      if (token(t)%value == w_contains .and. depth == 0) return
-      if (depth > 0) cycle
-      if (token(t)%value == w_call .and. token(t)%kind == k_name .and. token(t + 1)%value == name) then
-        kind = s_subroutine
-        return
-      end if
-      do t = t + 1, statement(k + 1)%first - 2
-        if (token(t)%value /= name .or. token(t)%kind /= k_name) cycle
-        if (token(t + 1)%value /= symbol_code('(', ' ') .or. token(t + 1)%kind /= k_symbol) cycle
-        if (token(t - 1)%value == symbol_code('%', ' ') .and. token(t - 1)%kind == k_symbol) cycle
-        kind = s_function
-        return
-      end do
-    end do
-  end function kind_by_use
-
   function has_more(a, b, object_a, object_b) result(answer)   ! a needs more arguments of some type than b can get
     integer, intent(in) :: a, b, object_a, object_b
     logical :: answer
@@ -726,12 +646,6 @@ contains
       if (answer) return
     end do
   end function is_told_by_place_and_name
-
-  function is_for_procedure(s) result(answer)
-    integer, intent(in) :: s
-    logical :: answer
-    answer = symbol(s)%is_procedure .or. is_procedure_kind(s)
-  end function is_for_procedure
 
   function sort_of_procedure(s) result(kind)         ! function or subroutine
     integer, intent(in) :: s

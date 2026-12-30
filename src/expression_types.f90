@@ -5,6 +5,7 @@
 module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
   use constraints, only: check_outer_call
+  use outer_calls, only: note_call
   use names, only: enter_text
   use fortran_tokens, only: add_text, source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
                k_hollerith, gap_name, takes_any_boz, &
@@ -29,7 +30,7 @@ module expression_types
   use symbols, only: find_outward, is_unsigned, usual_type, symbol, types, get_type, get_class, change_length, make_real, &
                make_class, &
                entry_behind, find, &
-                     entry, scope, enter, enter_at, open_block, leave_scope, resume_scope, current_scope, unit_scope, &
+                     entry, scope, enter, enter_at, open_block, leave_scope, resume_scope, current_scope, unit_scope, s_module, &
                      s_program, is_procedure_kind, t_integer, t_logical, t_character, t_real, t_double, t_complex, &
                          t_typeless, t_nothing, &
                          t_procedure, &
@@ -60,6 +61,7 @@ module expression_types
                         concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
   implicit none
   private
+  logical, public :: is_in_statement_function = .false.
   public :: fit_logical
   public :: fit_text, open_expression_types, find_types, find_actual, pend_target, find_call, find_object, get_constant, &
                need_type, &
@@ -1443,9 +1445,22 @@ contains
       s = intrinsic_named(symbol(s)%name)
       return
     end if
+    if (is_variable_of_host(s)) call reject(node(n)%token, 'a variable of the host is no function')
     symbol(s)%kind = s_function
     symbol(s)%is_external = .true.
   end subroutine make_function
+
+  !> The statements of the host stand in front of its procedures. So f is a variable if they do not call it, and a module has none
+  function is_variable_of_host(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: owner
+    answer = .false.
+    if (symbol(s)%argument > 0 .or. unit_scope(symbol(s)%scope) == unit_scope(current_scope)) return
+    if (is_in_statement_function) return             ! only its arguments have a scope of their own
+    owner = scope(unit_scope(symbol(s)%scope))%owner
+    if (owner > 0) answer = symbol(owner)%kind == s_module .or. .not. (is_declaring .or. is_after_names)
+  end function is_variable_of_host
 
   function is_result(s) result(answer)               ! the variable of a function
     integer, intent(in) :: s
@@ -1678,6 +1693,7 @@ contains
         if (symbol(s)%called == 0) symbol(s)%called = node(a)%token
       end if
     end if
+    if (object == 0) call note_call(n, s)
     node(n)%kind = e_call
     node(n)%symbol = s
     call set_result(n, s)

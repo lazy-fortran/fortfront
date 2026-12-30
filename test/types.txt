@@ -1100,3 +1100,202 @@ subroutine s(a)
   integer, asynchronous :: a
   a = 1
 end subroutine s
+--- invalid 3: an integer for a real argument of a procedure that follows
+program p
+  call s(1.0)
+  call s(1)
+end program p
+subroutine s(a)
+  real :: a
+  a = a + 1
+end subroutine s
+--- valid: an element, an array and a part of it for an array argument
+program p
+  real :: x(3), y(2,2)
+  x = 1
+  y = 1
+  call s(x(1))
+  call s(x)
+  call s(y)
+  call s(y(:,1))
+end program p
+subroutine s(a)
+  real :: a(2)
+  a = a + 1
+end subroutine s
+--- invalid 7: a subroutine in another file gets two types
+subroutine a
+  call s(1)
+  call s(2)
+end subroutine a
+subroutine b
+  external :: s
+  call s(1.0)
+end subroutine b
+--- invalid 4: a subroutine in another file gets one and two arguments
+subroutine a
+  integer :: i(3)
+  call s(i(1))
+  call s(i(1), 2)
+end subroutine a
+--- valid: an element and the whole array for a subroutine in another file
+subroutine a
+  integer :: i(3)
+  call s(i(1))
+  call s(i)
+end subroutine a
+--- invalid 2: a function that is a subroutine
+program p
+  print *, f(1)
+end program p
+subroutine f(i)
+  integer :: i
+  i = 1
+end subroutine f
+--- invalid 3: a declared function with another type
+program p
+  implicit none
+  integer, external :: f
+  print *, f()
+end program p
+real function f()
+  f = 1
+end function f
+--- invalid 3: a declared function with a shorter text
+program p
+  implicit none
+  external :: f
+  character(3) :: f
+  print *, f()
+end program p
+character(5) function f()
+  f = 'abcde'
+end function f
+--- invalid 4: an interface with another result than the function
+program p
+  implicit none
+  interface
+    integer function f()
+    end function f
+  end interface
+  print *, f()
+end program p
+real function f()
+  f = 1
+end function f
+--- valid: an interface with other names and an explicit size
+program p
+  implicit none
+  interface
+    integer function f(x, n)
+      integer, intent(in) :: n
+      integer, intent(in) :: x(n)
+    end function f
+  end interface
+  print *, f([1, 2], 2)
+end program p
+integer function f(a, m)
+  integer, intent(in) :: m
+  integer, intent(in) :: a(m)
+  f = sum(a)
+end function f
+--- invalid 5: a procedure pointer to a function with a result of another rank
+program p
+  implicit none
+  procedure(f), pointer :: a
+  a => f
+  a => g
+contains
+  function f() result(r)
+    integer :: r(2)
+    r = 1
+  end function f
+  function g() result(r)
+    integer :: r(2,2)
+    r = 1
+  end function g
+end program p
+--- invalid 5: a dummy procedure whose argument has another shape
+program p
+  implicit none
+  call s(one)
+  call s(two)
+  call s(three)
+contains
+  subroutine s(f)
+    interface
+      subroutine f(x)
+        integer, intent(in) :: x(2)
+      end subroutine f
+    end interface
+    call f([1, 2])
+  end subroutine s
+  subroutine one(x)
+    integer, intent(in) :: x(2)
+    print *, x
+  end subroutine one
+  subroutine two(y)
+    integer, intent(in) :: y(1:2)
+    print *, y
+  end subroutine two
+  subroutine three(x)
+    integer, intent(in) :: x(3)
+    print *, x
+  end subroutine three
+end program p
+--- invalid 4: a dummy procedure whose argument is a target
+program p
+  implicit none
+  call s(one)
+  call s(two)
+contains
+  subroutine s(f)
+    interface
+      subroutine f(x)
+        integer, intent(in) :: x
+      end subroutine f
+    end interface
+    call f(1)
+  end subroutine s
+  subroutine one(x)
+    integer, intent(in) :: x
+    print *, x
+  end subroutine one
+  subroutine two(x)
+    integer, intent(in), target :: x
+    print *, x
+  end subroutine two
+end program p
+--- invalid 9: a variable of the module as a function
+module m
+  implicit none
+  integer :: f
+contains
+  subroutine s
+    integer, external :: g
+    integer :: i
+    i = g(1)
+    i = f(1)
+  end subroutine s
+end module m
+--- valid: a function in a statement function
+subroutine s(x)
+  implicit none
+  real :: x, a, f, g
+  f(a) = g(x) + a
+  x = f(1.0)
+end subroutine s
+--- newer 4: an interface with another intent of an argument
+program p
+  implicit none
+  interface
+    subroutine s(a)
+      integer, intent(in) :: a(3)
+    end subroutine s
+  end interface
+  call s([1, 2, 3])
+end program p
+subroutine s(a)
+  integer, intent(inout) :: a(3)
+  a = 1
+end subroutine s

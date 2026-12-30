@@ -16,7 +16,8 @@ module program_units
   use intrinsics, only: enter_intrinsics, enter_dec_names
   use references, only: open_references
   use expression_types, only: open_expression_types, find_pending
-  use constraints, only: check_symbols, check_external_types
+  use constraints, only: check_symbols, check_following_calls
+  use outer_calls, only: open_outer_calls, check_outer_calls
   use labels, only: check_labels, open_labels
   use transfers, only: open_transfers
   use value_checks, only: open_value_checks
@@ -66,6 +67,7 @@ contains
     file_searched = 1
     file_has_program = .false.
     call open_symbols()
+    call open_outer_calls()
     first_action = 1
     last_action = 0
     call open_scope(0)
@@ -106,7 +108,8 @@ contains
       n = node(n)%next
     end do
     call check_symbols()                             ! the procedures outside a module
-    call check_external_types()
+    call check_following_calls()
+    call check_outer_calls()
   end subroutine find_meaning
 
   ! Several programs can be read at once, each from a file of its own. Its external procedures belong to it, so that
