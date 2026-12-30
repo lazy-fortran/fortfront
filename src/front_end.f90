@@ -15,7 +15,7 @@ module front_end
     default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers, add_file, file_limit, &
     rule_shapes, rule_bounds, &
     rule_loops, rule_pointers, rule_recursion, rule_locals, rule_unset, rule_kinds, &
-    rule_elsewhere, makes_objects, makes_functions, runs_on_avx2, runs_on_fma, runs_on_arm64, runs_on_macos, &
+    rule_elsewhere, makes_objects, makes_functions, runs_on_avx2, runs_on_fma, runs_on_arm64, runs_on_macos, lacks_real_10, &
     keeps_sums, has_wide_functions, &
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
@@ -314,6 +314,7 @@ contains
     if (line_has(first, 'has(fma)')) runs_on_fma = .true.
     if (line_has(first, 'processor(aarch64)')) runs_on_arm64 = .true.
     if (line_has(first, 'system(macos)')) runs_on_macos = .true.
+    if (line_has(first, 'lacks(real10)')) lacks_real_10 = .true.
     if (line_has(first, 'sums(ordered)')) keeps_sums = .true.
     if (line_has(first, 'functions(lanes)')) has_wide_functions = .true.
     if (line_has(first, 'integers(8)')) default_integer = 8
