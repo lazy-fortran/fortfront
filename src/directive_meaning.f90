@@ -29,12 +29,14 @@ module directive_meaning
                                   d_distribute, d_loop, d_assume, d_tile, d_error, d_other, &
                                   k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, &
                                   k_copyprivate, k_threads, k_if, k_schedule, k_collapse, k_ordered, k_linear, k_filter, &
-                                  k_expression, k_in_reduction, k_depend, d_simd, k_teams, k_limit, k_final, k_detach
+                                  k_expression, k_in_reduction, k_depend, d_simd, k_teams, k_limit, k_final, k_detach, &
+                                  k_grain, k_tasks, k_message
   use symbols, only: s_module, s_program
   use directive_constructs, only: read_node
   implicit none
   private
-  public :: open_directive_meaning, open_region, next_private, open_statement_of, set_statement_of, find_directive_declaration
+  public :: open_directive_meaning, open_region, find_clauses, next_private, open_statement_of, set_statement_of, &
+            find_directive_declaration
   public :: f_private, f_first, f_last, f_reduction, f_copyin, f_copyprivate, f_loop, f_linear
 
   integer, parameter :: placed_limit = 200
@@ -144,11 +146,7 @@ contains
     if (code /= d_simd .and. code /= d_assume .and. code /= d_tile .and. code /= d_error .and. code /= d_other) then
       if (is_in_pure(0)) call reject(node(n)%token, 'not possible in a pure procedure')
     end if
-    c = node(n)%child
-    do while (c > 0)
-      if (node(c)%kind == r_directive_clause) call find_values(c)
-      c = node(c)%next
-    end do
+    call find_clauses(n)
     outside = current_scope
     call open_block()
     node(n)%symbol = current_scope
@@ -162,6 +160,16 @@ contains
     if (code == d_parallel .or. code == d_task .or. code == d_target .or. code == d_teams) call find_others(n, code, outside)
   end subroutine open_region
 
+  subroutine find_clauses(n)
+    integer, intent(in) :: n
+    integer :: c
+    c = node(n)%child
+    do while (c > 0)
+      if (node(c)%kind == r_directive_clause) call find_values(c)
+      c = node(c)%next
+    end do
+  end subroutine find_clauses
+
   subroutine find_values(c)                          ! outside of the construct. node%rank of collapse and ordered: the number
     integer, intent(in) :: c
     integer(int64) :: value
@@ -169,7 +177,7 @@ contains
     integer :: e
     e = node(c)%child
     select case (node(c)%type)
-    case (k_threads, k_schedule, k_filter, k_expression, k_teams, k_limit)
+    case (k_threads, k_schedule, k_filter, k_expression, k_teams, k_limit, k_grain, k_tasks)
       if (e == 0) return
       call find_types(e)
       if (types(node(e)%type)%base == b_logical .and. node(c)%type == k_expression) return
@@ -177,6 +185,9 @@ contains
       call find_value(e, value, is_known)
       if (is_known .and. value <= 0 .and. node(c)%type /= k_expression .and. node(c)%type /= k_filter) &
         call reject(node(e)%token, 'has to be positive')
+    case (k_message)
+      call find_types(e)
+      call need_scalar(e, b_character)
     case (k_if, k_final)
       call find_types(e)
       call need_scalar(e, b_logical)
@@ -209,6 +220,7 @@ contains
       ways = f_first
     case (k_lastprivate)
       ways = f_last
+      if (node(n)%type == d_simd) ways = f_first + f_last            ! it stays if the loop does nothing
     case (k_reduction)
       ways = f_reduction
     case (k_linear)
