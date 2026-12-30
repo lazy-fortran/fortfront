@@ -2210,7 +2210,7 @@ contains
     integer, intent(in) :: e
     integer, intent(inout) :: s
     character(len=1) :: word(20)
-    integer :: old, name, count, number
+    integer :: old, name, count, number, owner
     old = s
     count = 1
     word(1) = '.'
@@ -2235,6 +2235,9 @@ contains
     symbol(old)%is_pointer = .false.
     symbol(old)%is_procedure = .false.
     symbol(old)%address = 0
+    owner = scope(current_scope)%owner
+    if (owner == 0) return
+    if (is_procedure_kind(owner) .and. symbol(owner)%result == old) symbol(owner)%result = s
   end subroutine part_from_interface
 
   subroutine set_address_type(s)

@@ -5,7 +5,7 @@ module references
   use fortran_tokens, only: spelling, token, is_lost
   use buffers, only: open_buffer, put_decimal
   use names, only: enter_name, enter_text, put_name
-  use messages, only: reject, is_linked, is_extended, add_detail, detail
+  use messages, only: reject, is_linked, is_extended, add_detail, detail, default_integer, default_real, default_double
   use tree, only: e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images, &
                   e_section
   use expressions, only: operator_at, op_defined
@@ -15,7 +15,8 @@ module references
   use symbols, only: global_scope, is_unsigned, b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, &
                find_outward, &
                scope, entry, &
-                     specific, is_procedure_kind, b_character, b_derived, b_any, b_nothing, b_procedure, any_rank, s_variable, &
+                     specific, is_procedure_kind, b_character, b_integer, b_real, b_complex, b_derived, b_any, &
+                     b_nothing, b_procedure, any_rank, s_variable, &
                      s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, &
                      a_assumed_size, a_assumed
   implicit none
@@ -343,6 +344,7 @@ contains
     fits = .true.
     procedure = interface_of(s)
     if (procedure == 0) return
+    if (is_choice .and. symbol(procedure)%kind == s_intrinsic) fits = fits_specific(n, procedure)
     if (symbol(procedure)%arguments < 0) return
     count = symbol(procedure)%arguments
     do i = 1, count
@@ -383,6 +385,66 @@ contains
     fits = misfit == 0
     if (.not. fits .and. .not. is_silent) call reject_misfit()
   end subroutine check_arguments
+
+  ! A specific intrinsic function in a generic interface takes one type only (16.8), which its name tells
+  function fits_specific(n, s) result(answer)
+    integer, intent(in) :: n, s
+    logical :: answer
+    integer :: a, first, base, kind
+    character(len=1) :: c1, c2
+    answer = .true.
+    a = node(node(n)%child)%next
+    if (a == 0) return
+    if (node(a)%kind == e_named) a = node(a)%child
+    if (node(a)%type <= 0) return
+    if (types(node(a)%type)%base == b_unknown) return
+    first = spelling%first(symbol(s)%name)
+    if (spelling%first(symbol(s)%name + 1) - first < 3) return
+    c1 = spelling%text%c(first)
+    c2 = spelling%text%c(first + 1)
+    base = b_real
+    kind = default_real
+    select case (c1)
+    case ('i')                                       ! iabs, idim, isign, but idint, idnint, ifix, int
+      base = b_integer
+      kind = default_integer
+      if (c2 == 'd' .and. spelling%text%c(first + 3) /= 'm') then
+        base = b_real
+        kind = default_double
+      end if
+      if (c2 == 'f' .or. c2 == 'n') then
+        base = b_real
+        kind = default_real
+      end if
+      if (c2 == 'c') return
+    case ('m', 'f')                                  ! mod, max0, min1, float
+      if (c1 == 'f' .or. c2 == 'o' .or. spelling%text%c(first + 3) == '0') then
+        base = b_integer
+        kind = default_integer
+      end if
+    case ('l')
+      return
+    case ('a')                                       ! amax0, amin0 and aimag, all others are real
+      if (c2 == 'i' .and. spelling%text%c(first + 2) == 'm') base = b_complex
+      if (c2 == 'm' .and. spelling%text%c(first + 4) == '0') then
+        base = b_integer
+        kind = default_integer
+      end if
+    case ('d')                                       ! all but dim, dprod
+      if (c2 /= 'p' .and. spelling%text%c(first + 2) /= 'm') kind = default_double
+      if (c2 == 'c' .and. spelling%text%c(first + 3) == 'n') base = b_complex
+    case ('c')                                       ! cabs, ccos, conjg, cdabs, but cos and cosh
+      if (c2 == 'h') return
+      if (c2 /= 'o' .or. spelling%text%c(first + 2) == 'n') base = b_complex
+      if (c2 == 'd') kind = default_double
+    case ('s')
+      if (c2 == 'n') kind = default_double           ! sngl
+    case ('z')
+      base = b_complex
+      kind = default_double
+    end select
+    answer = types(node(a)%type)%base == base .and. types(node(a)%type)%kind == kind
+  end function fits_specific
 
   subroutine miss(reason, t)
     integer, intent(in) :: reason, t

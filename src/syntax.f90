@@ -8,7 +8,7 @@ module syntax
   use names, only: enter_name, enter_text
   use fortran_tokens, only: token, statement, statement_of, spelling, symbol_code, &
                             k_name, k_integer, k_symbol, k_dotted, k_format, k_end
-  use tree, only: node, nodes, new_node, set_end
+  use tree, only: node, nodes, new_node, set_end, e_complex
   use expressions, only: read_expression, read_primary
   implicit none
   private
@@ -22,6 +22,7 @@ module syntax
   integer, parameter :: g_optional = 9, g_repeated = 10          ! value = first element inside
   integer, parameter :: g_list = 11                  ! value = the element
 
+  integer, parameter :: r_format = 1215              ! as in syntax_rules, which uses this module
   integer, parameter :: rule_limit = 2000, element_limit = 12000
   type :: grammar_element
     integer :: kind, value
@@ -585,6 +586,12 @@ contains
       call read_primary(at, behind)
     case (g_rule)
       call read_rule(element(e)%value, at, behind)
+      if (element(e)%value == r_format .and. behind > 0) then    ! read (5, 'x'), a: these are no complex number
+        if (node(child)%kind == e_complex) behind = 0
+        if (node(child)%child > 0) then
+          if (node(node(child)%child)%kind == e_complex) behind = 0
+        end if
+      end if
     end select
     if (behind == 0) then
       call miss(at, e)

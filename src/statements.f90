@@ -23,7 +23,7 @@ module statements_meaning
                           r_namelist_stmt, r_include_stmt, r_arithmetic_if_stmt, r_format_stmt, r_entry_stmt, r_elsewhere_stmt, &
                           r_end_where_stmt, r_end_forall_stmt, r_end_critical_stmt, r_sync_stat, r_read_stmt, &
                           r_write_stmt, r_print_stmt, r_open_stmt, r_close_stmt, r_inquire_stmt, r_backspace_stmt, &
-                          r_endfile_stmt, r_rewind_stmt, r_flush_stmt, r_wait_stmt, r_error_stop_stmt, r_stop_code, &
+                          r_endfile_stmt, r_rewind_stmt, r_flush_stmt, r_wait_stmt, r_error_stop_stmt, r_stop_code, r_pause_stmt, &
                           r_concurrent_header, r_concurrent_control, r_integer_type_spec, r_concurrent_locality, r_case_value, &
                           r_association, r_selector, r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, &
                           r_implicit_part, r_namelist_group_object, r_stmt_function_stmt, r_data_stmt_object
@@ -194,7 +194,7 @@ contains
       call find_mask(child)
     case (r_forall_construct)
       call check_names(n, .false.)
-      call find_forall((node(child)%child), (node(child)%next))
+      call find_forall(child_of_kind(child, r_concurrent_header), (node(child)%next))
     case (r_forall_stmt)
       call find_forall(child, (node(child)%next))
     case (r_associate_construct)
@@ -254,7 +254,7 @@ contains
     case (r_read_stmt, r_write_stmt, r_print_stmt, r_open_stmt, r_close_stmt, r_inquire_stmt, r_backspace_stmt, r_endfile_stmt, &
           r_rewind_stmt, r_flush_stmt, r_wait_stmt)
       call find_transfer(n)
-    case (r_error_stop_stmt)
+    case (r_error_stop_stmt, r_pause_stmt)
       if (child > 0) call find_stop(child)
     case default
       call find_parts(n)
