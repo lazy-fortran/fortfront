@@ -17,7 +17,8 @@ module front_end
     rule_elsewhere, makes_objects, makes_functions, runs_on_avx2, runs_on_fma, keeps_sums, has_wide_functions, &
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
-    unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros, newest_standard, takes_mismatches
+    unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros, newest_standard, hides_names, &
+        takes_mismatches
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -262,6 +263,7 @@ contains
   ! known, too.
   ! With arguments(any) external procedures of the same file can be called with other arguments than they have.
   ! With mistakes(...) a message says where it is and what the next run has to leave out, see is_repeated in messages.f90.
+  ! With names(private) the names of a module are private unless it says public.
   ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
@@ -297,6 +299,7 @@ contains
     if (line_has(first, 'boz(any)')) takes_any_boz = .true.
     if (line_has(first, 'arguments(any)')) takes_mismatches = .true.
     if (line_has(first, 'texts(numbers)')) converts_texts = .true.
+    if (line_has(first, 'names(private)')) hides_names = .true.
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
     if (line_has(first, 'formats(old)')) has_old_formats = .true.
     if (line_has(first, 'structures(dec)')) reads_structures = .true.

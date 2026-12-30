@@ -9,7 +9,7 @@ module messages
   private
   public :: keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, put_origin
   public :: packs_commons, newest_standard, takes_mismatches
-  public :: turns_bytes
+  public :: turns_bytes, hides_names
   public :: keeps_locals, unset_integer, unset_real, unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   public :: forget_places, find_file, is_same_file, note, advise
   public :: most_elements
@@ -57,6 +57,7 @@ module messages
   logical :: checks_loops = .false., checks_pointers = .false., checks_recursion = .false.
   logical :: wraps_numbers = .false.                 ! integer constants that are too large lose their upper bits
   integer :: newest_standard = 9999                  ! its year: intrinsic procedures of later ones have no meaning
+  logical :: hides_names = .false.                   ! names of a module are private if it does not say anything else
   logical :: takes_mismatches = .false.              ! calls of external procedures with other arguments than these have
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 

@@ -33,7 +33,7 @@ module constant_values
   implicit none
   private
   public :: read_escape
-  public :: find_character, find_number, find_known_number, can_be_number, forget_numbers
+  public :: find_character, find_number, find_number_behind, find_known_number, can_be_number, forget_numbers
   public :: find_start, filled_length, is_control, find_range, find_element, get_long_bits, get_integer, get_character, &
                next_character, &
                text_length, &

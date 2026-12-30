@@ -5,14 +5,14 @@ module constraints
                             k_end
   use names, only: put_name, enter_text
   use buffers, only: open_buffer
-  use messages, only: need_standard, need_extension, detail, add_detail, complain, keeps_locals, has_rule, rule_locals
+  use messages, only: need_standard, need_extension, detail, add_detail, complain, keeps_locals, has_rule, rule_locals, year_at
   use tree, only: node, e_name
   use symbols, only: is_block_data
   use symbols, only: symbol, types, entry, scope, specific, current_scope, place_of, place_of_result, &
                      is_procedure_kind, b_derived, b_any, b_character, &
                      any_rank, l_assumed, l_deferred, symbols_used, global_scope, find_in, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
-                     s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown, &
+                     s_module, s_program, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown, &
                      s_function, s_subroutine, intent_out
   use references, only: replaced_binding, find_replacement, find_bound_specific, note_functions, is_for_procedure, dummy_at
   use references, only: is_unknown, interface_of, result_of, find_component, same_types, is_extension, procedure_named, &
@@ -22,6 +22,7 @@ module constraints
   use specification_checks, only: check_specification, check_body_specifications
   use generic_names, only: check_generic, check_bound_operators, number_of_dummy
   use constant_values, only: is_constant_expression
+  use type_checks, only: check_finals, check_host_types
   implicit none
   private
   public :: check_symbols, check_following_calls, check_outer_call, has_first_value
@@ -30,14 +31,20 @@ contains
 
   ! All names that the current scope declares, when the procedures of the unit are known
   subroutine check_symbols()
-    integer :: e, s, owner, result
+    integer :: e, s, owner, result, name
     owner = scope(current_scope)%owner
     result = 0
-    if (owner > 0) result = symbol(owner)%result
+    name = 0
+    if (owner > 0) then
+      result = symbol(owner)%result
+      if (.not. scope(current_scope)%is_block) name = symbol(owner)%name
+      if (symbol(owner)%kind == s_type .or. symbol(owner)%kind == s_module .and. symbol(owner)%parent > 0) name = 0
+    end if
     if (keeps_locals) call keep_locals()
     e = scope(current_scope)%first
     do while (e > 0)
       s = entry(e)%symbol
+      if (name > 0 .and. entry(e)%name == name) call check_own_name(s, owner)
       if (entry(e)%is_used) then
         if (symbol(s)%kind == s_generic .and. symbol(s)%scope == current_scope) call check_generic(s, 0)     ! joined here
       else if (symbol(s)%scope == current_scope) then
@@ -48,7 +55,10 @@ contains
           if (symbol(s)%kind == s_variable) call check_specification(s)
         case (s_type)
           call check_type(s)
-          if (symbol(s)%generic > 0) call check_generic(symbol(s)%generic, 0)
+          if (symbol(s)%generic > 0) then
+            if (year_at(symbol(s)%token) < 2003) call complain(symbol(s)%token, 'a generic name has the name of this type')
+            call check_generic(symbol(s)%generic, 0)
+          end if
         case (s_generic)
           call check_generic(s, 0)
         end select
@@ -58,7 +68,19 @@ contains
       e = entry(e)%next
     end do
     call check_bound_operators()
+    call check_host_types(0)
   end subroutine check_symbols
+
+  !> In a program unit or procedure its name means nothing else (F2023 19.3.1)
+  subroutine check_own_name(s, owner)
+    integer, intent(in) :: s, owner
+    integer :: t
+    if (s == symbol(owner)%result .or. s == owner .or. symbol(s)%kind == s_generic) return
+    if (symbol(owner)%result > 0 .and. symbol(s)%kind == s_type) return
+    t = symbol(s)%token
+    if (symbol(s)%scope == current_scope .and. t > symbol(owner)%token) &
+      call complain(t, 'the program unit or procedure has this name')
+  end subroutine check_own_name
 
   !> Calls of procedures that follow in the file, see also outer_calls
   subroutine check_following_calls()
@@ -113,7 +135,7 @@ contains
     if (is_dummy) call check_dummy(s, owner)
     if (symbol(s)%is_bound .and. .not. is_dummy .and. symbol(s)%kind == s_variable) call check_bound_variable(s, owner)
     if (symbol(s)%kind == s_constant) then
-      if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%is_target .or. is_dummy) &
+      if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%is_target .or. is_dummy .or. symbol(s)%is_bound) &
         call complain(t, 'a constant cannot have this attribute')
       if (symbol(s)%rank /= 0 .and. symbol(s)%shape == a_assumed) call complain(t, 'a constant needs a size')
       return
@@ -328,6 +350,8 @@ contains
     e = scope(symbol(s)%inner)%first
     do i = 1, symbol(s)%arguments
       dummy = entry(e)%symbol
+      if (symbol(s)%is_bound .and. symbol(dummy)%is_star) &
+        call complain(symbol(s)%token, 'an alternate return is not possible with bind(c)')
       if (symbol(s)%is_elemental) then
         if (symbol(dummy)%rank /= 0 .or. symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable .or. &
             symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) &
@@ -349,6 +373,12 @@ contains
   subroutine check_type(s)
     integer, intent(in) :: s
     integer :: e, c
+    if (symbol(s)%is_bound) then
+      if (symbol(s)%parent > 0) call complain(symbol(symbol(s)%parent)%token, &
+        'a type with bind(c) extends this one')
+      if (symbol(s)%is_abstract) call complain(symbol(s)%token, 'a type with bind(c) cannot be abstract')
+    end if
+    if (symbol(s)%first_specific > 0) call check_finals(s)
     if (symbol(s)%inner == 0) return
     e = scope(symbol(s)%inner)%first
     do while (e > 0)
@@ -365,10 +395,17 @@ contains
 
   subroutine check_component(c, type)
     integer, intent(in) :: c, type
-    integer :: t
+    integer :: s, t
     t = symbol(c)%token
     if (symbol(type)%is_bound .and. (symbol(c)%is_pointer .or. symbol(c)%is_allocatable .or. symbol(c)%is_procedure)) &
       call complain(t, 'bind(c) excludes pointer and allocatable')
+    if (symbol(type)%is_bound .and. symbol(c)%type > 0 .and. .not. symbol(c)%is_procedure) then
+      if (types(symbol(c)%type)%base == b_derived) then
+        s = types(symbol(c)%type)%symbol             ! without a place it is c_ptr or c_funptr
+        if (.not. symbol(s)%is_bound .and. symbol(s)%token > 0) &
+          call complain(symbol(s)%token, 'a type with bind(c) has this one as a part')
+      end if
+    end if
     if (symbol(type)%is_sequence .and. symbol(c)%type > 0 .and. .not. symbol(c)%is_procedure) then
       if (types(symbol(c)%type)%is_class) call complain(t, 'a type with sequence or bind(c) has no polymorphic component')
       if (symbol(type)%is_bound .and. types(symbol(c)%type)%base == b_character .and. types(symbol(c)%type)%length /= 1) &
@@ -446,6 +483,14 @@ contains
     end if
     if (.not. is_procedure_kind(procedure)) call complain(t, 'no procedure')
     if (symbol(procedure)%arguments < 0) call complain(t, 'the interface is not known')
+    if (symbol(procedure)%is_abstract .and. .not. symbol(b)%is_deferred) call complain(t, &
+        'needs a procedure, not only an interface')
+    if (.not. symbol(procedure)%is_external .and. scope(symbol(procedure)%scope)%owner > 0 .and. &
+        symbol(procedure)%argument == 0 .and. .not. symbol(b)%is_deferred) then
+      if (is_procedure_kind(scope(symbol(procedure)%scope)%owner) .or. &
+          symbol(scope(symbol(procedure)%scope)%owner)%kind == s_program) &
+        call complain(t, 'an internal procedure cannot belong to a type')
+    end if
     if (.not. symbol(b)%has_no_pass) call check_object(b, procedure, type)
     if (symbol(type)%parent == 0) return
     inherited = replaced_binding(b)

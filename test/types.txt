@@ -1712,3 +1712,125 @@ use m
 use n
 call s(4)
 end
+--- invalid 5: a common block with the name of a module
+module b
+end module b
+subroutine s
+  integer i
+  common /b/ i
+end subroutine s
+--- invalid 8: two procedures with one name for C
+module m
+contains
+  subroutine a() bind(c, name='both')
+  end subroutine a
+end module m
+module k
+contains
+  subroutine b() bind(c, name='both')
+  end subroutine b
+end module k
+--- valid: an interface with the name for C of a function in the same file
+function f(x) bind(c, name='five')
+  use iso_c_binding, only: c_double
+  real(c_double), value :: x
+  real(c_double) :: f
+  f = 5*x
+end function f
+program p
+  use iso_c_binding, only: c_double
+  abstract interface
+    function g(x) bind(c)
+      import :: c_double
+      real(c_double), value :: x
+      real(c_double) :: g
+    end function g
+  end interface
+  procedure(g), bind(c, name='five') :: h
+  if (h(1.0_c_double) /= 5) stop 1
+end program p
+--- invalid 3: an internal procedure with a name for C
+program p
+contains
+  subroutine s() bind(c, name='x')
+  end subroutine s
+end program p
+--- valid: internal procedures for C without a name of their own, and one name with capitals
+program p
+contains
+  subroutine s() bind(c)
+  end subroutine s
+end program p
+subroutine q() bind(c, name='Other')
+end subroutine q
+--- invalid 2: public in a program
+program p
+  public :: i
+  integer :: i
+end program p
+--- invalid 5: private and public for the same name
+module m
+  integer :: i
+  private
+  public :: i
+  private :: i
+end module m
+--- invalid 3: a variable with the name of its program
+program p
+  implicit none
+  integer :: p
+end program p
+--- invalid 8: a final procedure with an optional argument
+module m
+  type t
+    integer :: i
+  contains
+    final :: end_t
+  end type t
+contains
+  subroutine end_t(x)
+    type(t), intent(inout), optional :: x
+  end subroutine end_t
+end module m
+--- valid: final procedures for different ranks
+module m
+  type t
+    integer :: i
+  contains
+    final :: end_one, end_some
+  end type t
+contains
+  subroutine end_one(x)
+    type(t), intent(inout) :: x
+    x%i = 0
+  end subroutine end_one
+  subroutine end_some(x)
+    type(t), intent(inout) :: x(:)
+    x%i = 0
+  end subroutine end_some
+end module m
+--- invalid 7: an object of the abstract type that its own type extends
+program p
+  type, abstract :: a
+  end type a
+  type, extends(a) :: b
+  end type b
+  class(b), allocatable :: x
+  print *, same_type_as(x%a, x)
+end program p
+--- invalid 2: a part of a type for C without bind(c)
+program p
+  type a
+    integer :: i
+  end type a
+  type, bind(c) :: b
+    type(a) :: x
+  end type b
+end program p
+--- valid: a part of a type for C that the language has
+program p
+  use iso_c_binding
+  type, bind(c) :: b
+    type(c_ptr) :: x
+  end type b
+end program p

@@ -35,6 +35,9 @@ module program_units
   use statements_meaning, only: open_statements, find_statements, find_late, check_names
   use directive_meaning, only: open_directive_meaning
   use templates, only: open_templates, enter_templates, instance, instances, is_templated
+  use global_names, only: check_global_names
+  use type_checks, only: check_exposed_types, open_type_checks
+  use finished_tree, only: check_tree
   implicit none
   private
   public :: open_meaning, find_meaning
@@ -78,6 +81,7 @@ contains
     call open_outer_calls()
     call open_generic_names()
     call forget_numbers()
+    call open_type_checks()
     first_action = 1
     last_action = 0
     call open_scope(0)
@@ -123,6 +127,8 @@ contains
     call check_following_calls()
     call check_generic_calls()
     call check_outer_calls()
+    call check_global_names(program)
+    call check_tree()
   end subroutine find_meaning
 
   ! Several programs can be read at once, each from a file of its own. Its external procedures belong to it, so that
@@ -228,6 +234,7 @@ contains
     call find_pending()
     call check_symbols()
     call set_access(specification)
+    call check_exposed_types()
     call find_late(specification)
     call find_bodies(procedures)
   end subroutine find_module_parts
