@@ -286,6 +286,7 @@ contains
       if (is_symbol(t - 1, open_paren) .and. is_word(t - 2, w_type)) then
         do i = structures, 1, -1
           if (structure(i) == old(t)%value) then
+            if (defines_type(old(t)%value)) exit
             call put_name(structure_type(i), t)
             return
           end if
@@ -294,6 +295,23 @@ contains
     end if
     call put_token(old(t))
   end subroutine copy_token
+
+  function defines_type(name) result(answer)         ! as another file can, where a structure of this name is not meant
+    integer, intent(in) :: name
+    logical :: answer
+    integer :: k, t
+    answer = .false.
+    do k = 1, old_statements
+      if (.not. is_word(first(k), w_type)) cycle
+      t = first(k) + 1
+      if (is_symbol(t, open_paren)) cycle
+      do while (.not. (is_last(t) .or. is_symbol(t, colons)))
+        t = t + 1
+      end do
+      if (is_last(t)) t = first(k)
+      if (is_word(t + 1, name)) answer = .true.
+    end do
+  end function defines_type
 
   subroutine type_name(k, name)                      ! of STRUCTURE
     integer, intent(in) :: k

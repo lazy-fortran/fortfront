@@ -8,7 +8,7 @@ module expression_types
   use outer_calls, only: note_call
   use names, only: enter_text
   use fortran_tokens, only: add_text, source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
-               k_hollerith, gap_name, takes_any_boz, &
+               k_hollerith, gap_name, takes_any_boz, converts_texts, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
   use messages, only: reject, is_extended, reject_name, default_integer, default_real, default_double, real_of_4, real_of_8, &
     has_rule, rule_kinds, has_old_formats
@@ -584,8 +584,8 @@ contains
       if (s > 0) return
     end if
     if (op /= op_join) then
-      call fit_text(a, (node(b)%type))
-      call fit_text(b, (node(a)%type))
+      if (can_become_number(op, a)) call fit_text(a, (node(b)%type))
+      if (can_become_number(op, b)) call fit_text(b, (node(a)%type))
     end if
     call find_operation(op, node(a)%type, node(b)%type, type)
     if (type > 0) then
@@ -1175,6 +1175,7 @@ contains
     end if
     if (.not. is_extended) return
     if (types(node(n)%type)%base /= b_character .or. types(node(n)%type)%kind /= 1) return
+    if (base /= b_character .and. .not. converts_texts .and. is_quoted(n)) return
     if (node(n)%kind == e_name) then
       if (symbol(node(n)%symbol)%kind /= s_constant .or. symbol(node(n)%symbol)%start == 0 .or. node(n)%rank > 0) return
       a = symbol(node(n)%symbol)%start
@@ -1186,6 +1187,34 @@ contains
     if (node(n)%kind == e_literal) node(n)%type = wanted
     if (node(n)%kind == e_parentheses) node(n)%type = node(node(n)%child)%type
   end subroutine fit_text
+
+  function can_become_number(op, n) result(answer)   ! i == 4habcd and i == z'ff', with options only
+    integer, intent(in) :: op, n
+    logical :: answer
+    answer = types(node(n)%type)%base /= b_character .and. .not. is_without_type(n)
+    if (answer .or. op < op_equal .or. op > op_greater_equal) return
+    answer = converts_texts
+    if (is_without_type(n)) answer = takes_any_boz
+  end function can_become_number
+
+  recursive function is_without_type(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    answer = .false.
+    if (node(n)%kind == e_literal) answer = token(node(n)%token)%kind == k_boz
+    if (node(n)%kind == e_parentheses) answer = is_without_type((node(n)%child))
+  end function is_without_type
+
+  recursive function is_quoted(n) result(answer)     ! a text such as 'abcd' and no 4habcd
+    integer, intent(in) :: n
+    logical :: answer
+    answer = types(node(n)%type)%base == b_character
+    if (node(n)%kind == e_parentheses) then
+      answer = is_quoted((node(n)%child))
+    else if (node(n)%kind == e_literal) then
+      answer = token(node(n)%token)%kind /= k_hollerith .and. token(node(n)%token)%kind /= k_boz
+    end if
+  end function is_quoted
 
   ! i = .true. and l = 2 in the dialect gnu: the value n becomes int(n) or logical(n)
   subroutine fit_logical(n, wanted)

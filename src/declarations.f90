@@ -6,7 +6,7 @@ module declarations
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: hints, k_name, add_name, spelling, token, symbol_code, is_lost, statement, statements, statement_of
   use names, only: enter_text, enter_name
-  use messages, only: reject, reject_name
+  use messages, only: complain, reject, reject_name
   use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
   use rule_numbers, only: r_directive_declaration_stmt
   use shared_names, only: is_omp_include, read_text_statement
@@ -67,7 +67,8 @@ module declarations
   use argument_hints, only: follow_hints
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
-                     change_length, current_scope, enter, enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
+                     place_of_result, specific, specifics, change_length, current_scope, enter, &
+                     enter_alias, enter_at, entry, find, find_in, get_type, intent_in, &
                      intent_inout, intent_none, intent_out, is_procedure_kind, l_assumed, l_deferred, leave_scope, open_scope, &
                      s_binding, s_component, s_constant, s_function, s_generic, s_group, s_intrinsic, s_module, s_parameter, &
                      s_program, s_subroutine, s_type, s_variable, scope, set_usual_types, symbol, t_integer, t_procedure, types, &
@@ -539,6 +540,9 @@ contains
     call refuse_twice(s, attributes)
     if (attributes%is_bound) symbol(s)%is_bound = .true.
     if (attributes%is_allocatable) symbol(s)%is_allocatable = .true.
+    if (attributes%is_saved .and. symbol(s)%argument > 0) then
+      if (this_statement > 0) call complain(node(this_statement)%token, 'a dummy argument cannot be saved')
+    end if
     if (attributes%is_saved) symbol(s)%is_saved = .true.
     if (attributes%is_automatic) symbol(s)%is_automatic = .true.
     if (attributes%is_pointer) symbol(s)%is_pointer = .true.
@@ -561,6 +565,7 @@ contains
         if (.not. can_become_dummy()) call reject(symbol(s)%token, 'no dummy argument')
       end if
     end if
+    if (this_statement > 0) symbol(s)%declared = node(this_statement)%token
     call find_procedure_pointer(s)
   end subroutine add_attributes
 
@@ -847,6 +852,7 @@ contains
     symbol(s)%type = type
     symbol(s)%length = found_length
     call add_attributes(s, attributes)
+    symbol(s)%declared = node(node(n)%child)%token
     if (start > 0 .and. .not. attributes%is_parameter .and. symbol(s)%kind == s_variable) symbol(s)%is_saved = .true.
     if (symbol(s)%kind == s_variable .and. is_saved_unit()) symbol(s)%is_saved = .true.
     if (attributes%is_external) then
@@ -1309,6 +1315,7 @@ contains
     child = node(n)%child
     do while (child > 0)
       call add_specific(type, word_of(child), current_scope, 0)
+      specific(specifics)%token = node(child)%token
       child = node(child)%next
     end do
   end subroutine declare_finals
@@ -1362,6 +1369,7 @@ contains
     child = node(child)%next
     do while (child > 0)
       call add_specific(s, word_of(child), current_scope, 0)
+      specific(specifics)%token = node(child)%token
       child = node(child)%next
     end do
   end subroutine declare_bound_generic
@@ -1553,6 +1561,7 @@ contains
         procedure = node(child)%child
         do while (procedure > 0)
           call add_specific(generic, word_of(procedure), current_scope, 0)
+          specific(specifics)%token = node(procedure)%token
           procedure = node(procedure)%next
         end do
       else if (node(child)%kind == r_interface_body .and. is_argument_name(child)) then
@@ -1589,6 +1598,7 @@ contains
     child = node(child)%next
     do while (child > 0)
       call add_specific(generic, word_of(child), current_scope, 0)
+      specific(specifics)%token = node(child)%token
       child = node(child)%next
     end do
   end subroutine declare_generic
@@ -1627,7 +1637,7 @@ contains
     call move_declarations(n)
     call declare_all(child_of_kind(n, r_specification_part))
     call declare_late_entries(n)
-    if (type_node > 0) call set_result_type(type_node, (symbol(s)%result))
+    if (type_node > 0) call set_result_type(type_node, s, (symbol(s)%result))
     call complete_names()
     if (hints > 0) call follow_hints(s, (node(n)%token), (node(n)%behind))
     call check_interface(s)
@@ -1737,10 +1747,11 @@ contains
     n = name
   end subroutine find_result_name
 
-  subroutine set_result_type(n, result)
-    integer, intent(in) :: n, result
+  subroutine set_result_type(n, f, result)
+    integer, intent(in) :: n, f, result
     integer :: type
-    if (symbol(result)%type /= 0 .or. symbol(result)%is_procedure) call reject(symbol(result)%token, 'its type is declared twice')
+    if (symbol(result)%type /= 0 .or. symbol(result)%is_procedure) &
+      call reject(place_of_result(f, result), 'its type is declared twice')
     call find_type(n, type)
     symbol(result)%type = type
     symbol(result)%length = found_length

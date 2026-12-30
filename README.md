@@ -45,6 +45,7 @@ It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md),
 | `clause_rules.f90` | tables with the clauses that each directive of OpenMP and OpenACC takes |
 | `directive_constructs.f90` | the constructs and clauses of OpenMP and OpenACC, if the first line has `directives(openmp,openacc)`: `!$omp parallel do` becomes two constructs in each other |
 | `old_structures.f90` | structures, unions, records and TYPE as PRINT of DEC Fortran, if the first line has `structures(dec)`: they become derived types before the syntax is read |
+| `construct_ends.f90` | the first END statement that does not fit to its beginning, for the message |
 | `chosen_directives.f90` | metadirectives of OpenMP become one of their directives, and those without an effect are left out |
 | `list_rules.f90` | which variables can stand in the list of a clause, and in which clauses of a directive together |
 | `directive_meaning.f90` | the variables that a construct has for itself, with the statements for their first and last values |

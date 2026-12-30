@@ -26,7 +26,7 @@ module symbols
   public :: access_usual, access_public, access_private, intent_none, intent_in, intent_out, intent_inout
   public :: a_explicit, a_assumed, a_deferred, a_assumed_size, a_implied, any_rank
   public :: specific_record, specific, add_specific
-  public :: is_procedure_kind, set_usual_types, usual_type
+  public :: specifics, place_of, place_of_result, is_procedure_kind, set_usual_types, usual_type
 
   ! ------ Types
   integer, parameter :: b_integer = 1, b_real = 2, b_complex = 3, b_logical = 4, b_character = 5, b_derived = 6
@@ -76,6 +76,7 @@ module symbols
   type :: symbol_record
     integer :: name, kind
     integer :: token                                 ! where it was declared, 0: known to the compiler
+    integer :: declared                              ! where a statement behind the header gives its type or attributes, 0: nowhere
     integer :: type, rank                            ! for functions: of the result
     integer :: scope                                 ! where it was declared
     integer :: inner                                 ! scope of a module, procedure or derived type, 0: none
@@ -132,6 +133,7 @@ module symbols
     integer :: name
     integer :: scope                                 ! where the name is looked for
     integer :: symbol                                ! 0: not looked for yet
+    integer :: token                                 ! where the program names it, 0: nowhere
     integer :: next
   end type specific_record
   type(specific_record), allocatable :: specific(:)
@@ -500,6 +502,7 @@ contains
     symbol(s)%parent = 0
     symbol(s)%generic = 0
     symbol(s)%first_specific = 0
+    symbol(s)%declared = 0
     symbol(s)%last_specific = 0
     if (name > 0) call enter_name_at(place, name, s, t)
   end subroutine enter_at
@@ -779,6 +782,7 @@ contains
     specific(specifics)%name = name
     specific(specifics)%scope = place
     specific(specifics)%symbol = s
+    specific(specifics)%token = 0
     specific(specifics)%next = 0
     if (symbol(generic)%first_specific == 0) then
       symbol(generic)%first_specific = specifics
@@ -787,6 +791,20 @@ contains
     end if
     symbol(generic)%last_specific = specifics
   end subroutine add_specific
+
+  function place_of(s) result(t)                     ! of its attributes
+    integer, intent(in) :: s
+    integer :: t
+    t = symbol(s)%declared
+    if (t == 0) t = symbol(s)%token
+  end function place_of
+
+  function place_of_result(f, r) result(t)           ! RESULT(r) stands behind the attributes, so it is the one that is too much
+    integer, intent(in) :: f, r
+    integer :: t
+    t = symbol(r)%token
+    if (symbol(f)%name == symbol(r)%name) t = place_of(r)
+  end function place_of_result
 
   function is_procedure_kind(s) result(answer)
     integer, intent(in) :: s

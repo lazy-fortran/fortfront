@@ -106,7 +106,8 @@ contains
     do i = first, last
       label = statement(i)%label
       if (label > 0 .and. label <= 99999 .and. .not. stands_in_type(i, first)) then
-        if (unit_with(label) == units) call reject(statement(i)%first, 'this label is given twice')
+        if (unit_with(label) == units) &
+          call reject(statement(statement_with(label))%first, 'this label is given twice')
         unit_with(label) = units
         statement_with(label) = i
       end if
