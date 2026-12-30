@@ -48,7 +48,7 @@ module statements_meaning
   use branch_rules, only: check_return
   use body_rules, only: check_atomic, check_workshare, check_teams
   use declarations, only: declare_all, complete_names
-  use symbols, only: tell_types
+  use symbols, only: is_procedure_kind, tell_types
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
                      b_procedure, enter, find, leave_scope, make_class, open_block, resume_scope, s_variable, symbol, types, &
                      b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
@@ -380,6 +380,14 @@ contains
     if (.not. has_attribute(a, .false.)) call check_shapes(a, b, node(n)%token)
   end subroutine find_assignment_in
 
+  function is_abstract_interface(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    answer = .false.
+    if (node(n)%kind /= e_name .or. node(n)%symbol == 0) return
+    answer = symbol(node(n)%symbol)%is_abstract .and. is_procedure_kind(node(n)%symbol)
+  end function is_abstract_interface
+
   subroutine find_pointer_assignment(n)
     integer, intent(in) :: n
     integer :: a, b, rank
@@ -402,6 +410,7 @@ contains
       if (types(node(b)%type)%base /= b_procedure .and. types(node(b)%type)%base /= b_nothing) &
         call reject(node(b)%token, 'needs a procedure')
       if (types(node(b)%type)%base == b_procedure) then
+        if (is_abstract_interface(b)) call reject(node(b)%token, 'only an interface')
         if (.not. fits_procedure(b, node(a)%symbol)) then
           call tell_difference(found_difference, found_dummy)
           call reject(node(b)%token, 'a procedure with other arguments or another result is expected')

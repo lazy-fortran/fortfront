@@ -38,7 +38,7 @@ module expression_types
                          t_procedure, &
                      b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, &
                      l_unknown, l_assumed, l_deferred, s_variable, s_constant, s_component, s_subroutine, s_function, &
-                     s_intrinsic, s_type, s_generic, s_operator, s_type_name, s_deferred, change_scope, s_binding, &
+                     s_intrinsic, s_type, s_generic, s_operator, s_type_name, s_deferred, change_scope, s_binding, is_ambiguous, &
                          s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
                      sees_unknown, can_be_unknown, t_unknown, open_scope, find_in, specific, add_specific, a_explicit
   use intrinsics, only: c_inquiry, i_iand, i_ior, i_ieor
@@ -59,6 +59,8 @@ module expression_types
   use constant_values, only: is_control, get_integer, text_length, find_value, filled_length, is_constant_expression
   use references, only: chosen_variant
   use array_sizes, only: count_elements, part, same_values, find_extent
+  use generic_names, only: note_generic_call
+  use specification_checks, only: check_entry_order
   use references, only: is_variable, operator_name, find_component, interface_of, result_of, choose_specific, check_arguments, &
                types_fit, takes_any, same_types, has_attribute, &
                         intrinsic_named, intrinsic_behind, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, &
@@ -242,6 +244,7 @@ contains
     integer, intent(in) :: n
     integer :: s, name, a
     name = token(node(n)%token)%value
+    call check_ambiguity(name, node(n)%token)
     s = find(name)
     if (s > 0 .and. s == sized) then                 ! n(n): the size comes from outside
       a = find_outward(scope(current_scope)%outer, name)
@@ -258,8 +261,14 @@ contains
     if (symbol(s)%kind == s_variable .and. symbol(s)%type == 0 .and. .not. symbol(s)%is_procedure) call set_usual_type(s, &
       node(n)%token)
     node(n)%symbol = s
+    if (scope(symbol(s)%scope)%entry > node(n)%token) call check_entry_order(s, node(n)%token)
     call set_type(n, symbol(s)%type, symbol(s)%rank)
   end subroutine find_name
+
+  subroutine check_ambiguity(name, t)
+    integer, intent(in) :: name, t
+    if (is_ambiguous(name)) call reject_name(t, 'two modules have different things with this name')
+  end subroutine check_ambiguity
 
   ! A function of the same file that the unit does not declare. The unit knows only its first letter
   subroutine check_outer_function(s, t)
@@ -308,7 +317,7 @@ contains
     integer :: owner, host
     answer = .false.
     owner = scope(place)%owner
-    if (owner == 0 .or. scope(place)%outer == 0) return
+    if (owner == 0 .or. scope(place)%outer == 0 .or. scope(place)%body == place) return
     host = scope(unit_scope((scope(place)%outer)))%owner
     if (host == 0) return
     if (symbol(host)%kind /= s_program .and. .not. is_procedure_kind(host)) return
@@ -1702,6 +1711,7 @@ contains
       call reject(node(a)%token, 'no procedure')
     else
       name = token(node(a)%token)%value
+      call check_ambiguity(name, node(a)%token)
       if (node(a)%symbol == 0) node(a)%symbol = find(name)
       if (node(a)%symbol == 0) call use_undeclared(name, node(a)%token, s_subroutine, node(a)%symbol)
     end if
@@ -1763,6 +1773,7 @@ contains
     else
       if (.not. is_procedure_kind(s) .and. .not. symbol(s)%is_procedure .and. symbol(s)%kind /= s_binding) &
         call reject(node(a)%token, 'no procedure')
+      if (symbol(s)%is_abstract .and. is_procedure_kind(s)) call reject(node(a)%token, 'only an interface')
       call find_actuals(n)
       call check_call(n, s, object)
       if (object == 0) then
@@ -1802,6 +1813,7 @@ contains
     s = 0
     do while (g > 0 .and. s == 0)
       call choose_specific(g, n, object, type, s)
+      call note_generic_call(g, (node(n)%token))
       if (type > 0) return
       g = 0
       if (e > 0) e = entry_behind(name, e)
@@ -2711,6 +2723,7 @@ contains
     integer, intent(in) :: n
     integer, intent(out) :: type
     integer :: s, place, first
+    call check_ambiguity(token(node(n)%token)%value, node(n)%token)
     s = find(token(node(n)%token)%value)
     if (s == 0) then
       if (is_gap(gap_name, token(node(n)%token)%place)) call lose_name(token(node(n)%token)%value)       ! one message is enough

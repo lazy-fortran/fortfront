@@ -6,6 +6,7 @@ module shared_names
   use tree, only: node, child_of_kind
   use rule_numbers, only: r_directive_declaration_stmt, r_module_nature, r_module_options, r_rename, r_use_stmt, r_access_stmt
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
+      specific, &
                      find_module_in, &
                      is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
                      access_private, s_intrinsic, open_scope, s_unknown, sees_unknown, t_unknown, enter_module, hides_procedures
@@ -16,7 +17,7 @@ module shared_names
   use tree, only: new_node
   implicit none
   private
-  public :: open_shared_names, use_module, use_instance, set_access, set_entry_access, generic_name, enter_procedure, &
+  public :: has_body, open_shared_names, use_module, use_instance, set_access, set_entry_access, generic_name, enter_procedure, &
                enter_generic, word_of, &
             enter_unknown_module, is_library_module, is_library_part, is_runtime_module, is_omp_include, read_text_statement
 
@@ -223,6 +224,7 @@ contains
         if (entry(e)%access == access_private .and. .not. takes_all) call reject(node(n)%token, 'private in this module')
         call generic_name(local, name)
         call enter_used(name, (entry(e)%symbol), node(local)%token)
+        if (entry(e)%is_ambiguous) call spread_ambiguity(name)
       else
         if (.not. scope(module)%has_unknown) call reject(node(n)%token, 'not in this module')
         call generic_name(local, name)
@@ -242,8 +244,10 @@ contains
     e = scope(module)%first
     do while (e /= 0)
       if (entry(e)%access /= access_private) then
-        if (.not. is_renamed_somewhere(entry(e)%name, module_name, first_use)) &
+        if (.not. is_renamed_somewhere(entry(e)%name, module_name, first_use)) then
           call enter_used((entry(e)%name), (entry(e)%symbol), t)
+          if (entry(e)%is_ambiguous) call spread_ambiguity(entry(e)%name)
+        end if
       end if
       e = entry(e)%next
     end do
@@ -341,10 +345,21 @@ contains
       return                                         ! the procedure that the generic name has itself
     else if (symbol(s)%kind == s_generic .and. procedure_named(symbol(s)%scope, name) == old) then
       entry(e)%symbol = s
+    else if (symbol(old)%kind == s_generic .and. is_procedure_kind(s)) then
+      return                                         ! gfortran takes the first one, too: omp_lib and an interface of the program
+    else if (symbol(s)%kind == s_generic .and. is_procedure_kind(old)) then
+      return
     else
       entry(e)%is_ambiguous = .true.
     end if
   end subroutine enter_used
+
+  subroutine spread_ambiguity(name)                  ! the module, which nobody asked for it, has two things with this name
+    integer, intent(in) :: name
+    integer :: e
+    e = find_in(current_scope, name)
+    if (e > 0) entry(e)%is_ambiguous = .true.
+  end subroutine spread_ambiguity
 
   subroutine set_access(specification)               ! of all names of a module, when they are known
     integer, intent(in) :: specification
@@ -367,6 +382,7 @@ contains
             e = find_in(current_scope, name)
             if (e > 0) entry(e)%access = access
           else
+            if (entry(e)%is_ambiguous) call reject(node(id)%token, 'two modules have different things with this name')
             entry(e)%access = access
           end if
           id = node(id)%next
@@ -431,7 +447,7 @@ contains
       call enter(name, s_generic, t, s)
       if (outside == 0) return
       if (symbol(outside)%kind == s_generic) then
-        call add_specific(s, name, current_scope, outside)
+        call add_specific(s, name, 0, outside)       ! place 0: the inner procedures come first
         symbol(s)%result = symbol(outside)%result
         symbol(s)%is_incomplete = symbol(outside)%is_incomplete
       end if
@@ -476,6 +492,24 @@ contains
     call add_specific(s, entry(e)%name, current_scope, old)
     entry(e)%symbol = s
   end subroutine own_generic
+
+  !> interface g with interface bodies. As with gfortran, a procedure with this name can only stand beside a list of procedures
+  recursive function has_body(generic) result(answer)
+    integer, intent(in) :: generic
+    logical :: answer
+    integer :: i, s
+    answer = .false.
+    if (symbol(generic)%result > 0) return
+    i = symbol(generic)%first_specific
+    do while (i > 0 .and. .not. answer)
+      s = specific(i)%symbol
+      if (s > 0) then
+        if (is_procedure_kind(s)) answer = symbol(s)%name /= symbol(generic)%name .and. symbol(s)%argument == 0
+        if (symbol(s)%kind == s_generic .and. specific(i)%scope > 0) answer = has_body(s)
+      end if
+      i = specific(i)%next
+    end do
+  end function has_body
 
   ! A procedure in the current scope. Its name can be known as a dummy argument, a generic name or module procedure of an interface
   subroutine enter_procedure(name, kind, t, s)

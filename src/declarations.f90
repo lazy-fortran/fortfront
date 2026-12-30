@@ -53,10 +53,12 @@ module declarations
   use symbols, only: global_scope, &
                      l_unknown
   use expressions, only: is_symbol
-  use references, only: note_variant, find_component, intrinsic_named, types_fit, is_protected, is_unknown
+  use references, only: note_variant, find_component, intrinsic_named, types_fit, is_protected, is_unknown, compare_interfaces, &
+      compare_values, same_types, &
+                        tell_difference, dummy_at
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
-                          use_instance, set_access
+                          use_instance, set_access, has_body
   use templates, only: is_argument_name, operator_argument, find_body_of, find_requirement_of, enter_template, &
                enter_templates, is_templated, read_actuals, find_same_instance, add_instance, &
                        enter_actuals, name_of_template, instance, closing
@@ -66,7 +68,7 @@ module declarations
                                   keep_pattern, &
                                   copy_tree, find_pending, &
                                   is_pattern
-  use symbols, only: tell_types
+  use symbols, only: tell_types, b_logical, b_real, b_complex, b_unknown, t_real, t_double
   use argument_hints, only: follow_hints
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
                      access_public, add_specific, any_rank, b_character, b_derived, b_integer, b_nothing, b_procedure, &
@@ -1411,9 +1413,13 @@ contains
 
   subroutine declare_bound_generic(n, type)          ! generic :: g => a, b
     integer, intent(in) :: n, type
-    integer :: child, name, s, e, inherited
+    integer :: child, name, s, e, inherited, access
     child = node(n)%child
-    if (node(child)%kind == r_access_spec) child = node(child)%next
+    access = 0
+    if (node(child)%kind == r_access_spec) then
+      access = child
+      child = node(child)%next
+    end if
     call generic_name(child, name)
     e = find_in(current_scope, name)
     if (e > 0) then
@@ -1425,6 +1431,7 @@ contains
       if (symbol(type)%parent > 0) inherited = find_component(symbol(type)%parent, name)
       if (inherited > 0) call add_specific(s, name, 0, inherited)
     end if
+    if (access > 0) call set_entry_access(name, access)
     child = node(child)%next
     do while (child > 0)
       call add_specific(s, word_of(child), current_scope, 0)
@@ -1640,6 +1647,14 @@ contains
       end if
       child = node(child)%next
     end do
+    child = node(child)%child
+    if (child == 0) return
+    if (spec == 0) then
+      call complain(node(child)%token, 'a name without one at the beginning')
+    else
+      call generic_name(child, s)
+      if (s /= name) call complain(node(child)%token, 'another name than at the beginning')
+    end if
   end subroutine declare_interfaces
 
   subroutine declare_generic(n)                      ! generic, public :: g => a, b
@@ -1668,7 +1683,7 @@ contains
   recursive subroutine declare_procedure(n, is_interface)
     integer, intent(in) :: n
     logical, intent(in) :: is_interface
-    integer :: child, prefix, s, type_node, last, result, variable, kind
+    integer :: child, prefix, s, type_node, last, result, variable, kind, pattern
     is_declaring = .true.
     child = node(node(n)%child)%child
     prefix = 0
@@ -1678,6 +1693,8 @@ contains
     end if
     kind = s_subroutine
     if (node(node(n)%child)%kind == r_function_stmt) kind = s_function
+    pattern = 0
+    if (.not. is_interface) call find_pattern(token(node(child)%token)%value, pattern)
     call enter_procedure(word_of(child), kind, node(child)%token, s)
     node(n)%symbol = s
     type_node = 0
@@ -1685,7 +1702,11 @@ contains
     symbol(s)%is_bound = has_binding(node(child)%next)
     if (prefix > 0) call read_prefix(prefix, s, type_node, is_interface)
     call open_scope(s)
-    if (is_interface .and. .not. symbol(s)%is_module_procedure) call set_usual_types(current_scope)
+    if (is_interface .and. .not. symbol(s)%is_module_procedure) then
+      call set_usual_types(current_scope)
+      scope(current_scope)%body = current_scope
+      scope(current_scope)%import = import_of(child_of_kind(n, r_specification_part))
+    end if
     call declare_dummies(node(child)%next, s, last)
     if (kind == s_function) then
       call find_result_name(last, child, result)
@@ -1703,7 +1724,86 @@ contains
     if (is_interface) call check_described(child_of_kind(n, r_specification_part))
     if (kind == s_function) call check_result(s, is_interface, has_binding(node(child)%next))
     call leave_scope()
+    if (pattern == 0) return
+    if (.not. has_word(prefix, w_module)) then
+      if (symbol(pattern)%scope == current_scope) call complain(symbol(s)%token, 'module is missing, as an interface has this name')
+    else
+      call compare_with_pattern(s, pattern)
+    end if
   end subroutine declare_procedure
+
+  function has_word(prefix, word) result(answer)
+    integer, intent(in) :: prefix, word
+    logical :: answer
+    integer :: child
+    answer = .false.
+    if (prefix == 0) return
+    child = node(prefix)%child
+    do while (child > 0)
+      if (word_of(child) == word) answer = .true.
+      child = node(child)%next
+    end do
+  end function has_word
+
+  !> The interface with MODULE of a procedure whose text comes now. In the same scope the text takes the place of its symbol, so a
+  !> copy of it stays
+  subroutine find_pattern(name, pattern)             ! 0: none
+    integer, intent(in) :: name
+    integer, intent(out) :: pattern
+    integer :: s
+    pattern = 0
+    s = find(name)
+    if (s == 0) return
+    if (symbol(s)%kind == s_generic) s = symbol(s)%result
+    if (s == 0) return
+    if (.not. symbol(s)%is_module_procedure .or. .not. is_procedure_kind(s)) return
+    pattern = s
+    if (symbol(s)%scope /= current_scope) return
+    call enter_at(current_scope, 0, (symbol(s)%kind), (symbol(s)%token), pattern)
+    symbol(pattern) = symbol(s)
+    symbol(s)%result = 0                             ! comes with the text
+    symbol(s)%is_pure = .false.
+    symbol(s)%is_elemental = .false.
+    symbol(s)%is_recursive = .false.
+  end subroutine find_pattern
+
+  subroutine compare_with_pattern(s, pattern)        ! F2023 15.6.2.5
+    integer, intent(in) :: s, pattern
+    integer :: difference, dummy, t, i, x, y
+    t = symbol(s)%token
+    dummy = 0
+    difference = 0
+    if ((symbol(s)%is_pure .neqv. symbol(pattern)%is_pure) .or. (symbol(s)%is_elemental .neqv. symbol(pattern)%is_elemental) .or. &
+        (symbol(s)%is_recursive .neqv. symbol(pattern)%is_recursive)) then
+      call complain(t, 'pure, elemental and recursive have to be as in the interface')
+      return
+    end if
+    call compare_interfaces(s, pattern, difference, dummy)
+    if (dummy == 0 .and. symbol(s)%result > 0 .and. symbol(pattern)%result > 0) then
+      if (symbol(symbol(s)%result)%rank == symbol(symbol(pattern)%result)%rank .and. symbol(symbol(s)%result)%rank > 0 .and. &
+          same_types(symbol(symbol(s)%result)%type, symbol(symbol(pattern)%result)%type)) difference = 0   ! gfortran takes other bounds
+    end if
+    call tell_difference(difference, dummy)
+    if (difference > 0) call complain(t, 'the interface of this procedure is another one')
+    if (difference > 0) return
+    do i = 1, symbol(s)%arguments
+      x = dummy_at(s, i)
+      y = dummy_at(pattern, i)
+      if (symbol(x)%name /= symbol(y)%name) call complain(symbol(x)%token, 'the interface has another name for this argument')
+    end do
+  end subroutine compare_with_pattern
+
+  function import_of(specification) result(t)        ! token of the first import statement, 0: none
+    integer, intent(in) :: specification
+    integer :: t, n
+    t = 0
+    if (specification == 0) return
+    n = node(specification)%child
+    do while (n > 0 .and. t == 0)
+      if (node(n)%kind == r_import_stmt) t = node(n)%token
+      n = node(n)%next
+    end do
+  end function import_of
 
   subroutine check_result(s, is_interface, is_for_c)            ! of the type character
     integer, intent(in) :: s
@@ -1878,6 +1978,7 @@ contains
     integer, intent(in) :: n
     integer :: child, s, count, result, name, owner
     name = node(n)%child
+    scope(current_scope)%entry = node(n)%token
     child = node(name)%next
     count = 0
     do while (child > 0)
@@ -1939,9 +2040,43 @@ contains
     if (result > 0) then
       symbol(s)%result = result
       call check_interface(s)
+      if (symbol(procedure)%result > 0) call check_entry_result(procedure, result)
     end if
     call leave_scope()
   end subroutine declare_entry
+
+  !> The results of a function and its entry statements are the same or can share their storage (F2023 15.6.2.6)
+  subroutine check_entry_result(procedure, result)
+    integer, intent(in) :: procedure, result
+    integer :: own, difference
+    own = symbol(procedure)%result
+    if (symbol(own)%type == 0 .or. symbol(result)%type == 0) return
+    if (symbol(own)%is_procedure .or. symbol(result)%is_procedure) return
+    difference = 0
+    call compare_values(own, result, difference)
+    if (difference == 0 .and. (symbol(own)%is_pointer .eqv. symbol(result)%is_pointer) .and. &
+        (symbol(own)%is_allocatable .eqv. symbol(result)%is_allocatable)) return
+    if (types(symbol(own)%type)%base == b_character .and. types(symbol(result)%type)%base == b_character) return
+    if (.not. can_share_storage(own)) then
+      call complain(symbol(procedure)%token, 'an entry statement needs a function with the same or a simple result')
+    else if (.not. can_share_storage(result)) then
+      call complain(symbol(result)%token, 'an entry statement needs the same result as the function or a simple one')
+    end if
+  end subroutine check_entry_result
+
+  function can_share_storage(s) result(answer)       ! one number of a default kind or double precision, or a logical value
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: base, kind
+    answer = .false.
+    if (symbol(s)%rank /= 0 .or. symbol(s)%is_pointer .or. symbol(s)%is_allocatable) return
+    base = types(symbol(s)%type)%base
+    kind = types(symbol(s)%type)%kind
+    if (base == b_integer .or. base == b_logical) answer = kind == types(t_integer)%kind
+    if (base == b_real) answer = kind == types(t_real)%kind .or. kind == types(t_double)%kind
+    if (base == b_complex) answer = kind == types(t_real)%kind
+    if (base == b_unknown) answer = .true.
+  end function can_share_storage
 
   subroutine copy_interface(from, s)                 ! module procedure s: arguments and result come from the interface
     integer, intent(in) :: from, s
@@ -1969,6 +2104,7 @@ contains
     if (part == 0) return
     n = node(node(part)%child)%next
     do while (n > 0)
+      if (node(n)%kind == r_function_subprogram .or. node(n)%kind == r_subroutine_subprogram) call check_host_names(n)
       if (node(n)%kind == r_separate_module_subprogram) then
         call declare_separate_procedure(n)
       else if (node(n)%kind == r_function_subprogram .or. node(n)%kind == r_subroutine_subprogram) then
@@ -1980,6 +2116,29 @@ contains
       n = node(n)%next
     end do
   end subroutine declare_contained
+
+  subroutine check_host_names(n)                     ! the host and its entry statements use these names already
+    integer, intent(in) :: n
+    integer :: owner, name, e, s, t
+    owner = scope(current_scope)%owner
+    if (owner == 0) return
+    t = node(name_of_template(n))%token
+    name = token(t)%value
+    if (symbol(owner)%name == name .and. symbol(owner)%parent == 0 .and. symbol(owner)%token > 0) &
+      call reject(t, 'the host has this name')
+    e = find_in(current_scope, name)
+    if (e > 0) then
+      if (symbol(entry(e)%symbol)%kind == s_generic) then
+        if (has_body(entry(e)%symbol)) call reject(t, 'a generic name for other procedures')
+      end if
+    end if
+    if (.not. is_procedure_kind(owner)) return
+    e = find_in(symbol(owner)%scope, name)
+    if (e == 0) return
+    s = entry(e)%symbol
+    if (is_procedure_kind(s) .and. symbol(s)%token > symbol(owner)%token .and. symbol(s)%token < t) &
+      call reject(t, 'the host has an entry with this name')
+  end subroutine check_host_names
 
   recursive subroutine declare_separate_procedure(n)           ! module procedure s, whose arguments are in an interface
     integer, intent(in) :: n
@@ -2058,6 +2217,7 @@ contains
     call change_scope((symbol(template)%scope))
     call open_block()
     place = current_scope
+    scope(place)%is_instance = .true.
     call add_instance(template, first, count, tree)
     call enter_actuals(first, count)
     call make_wrappers(tree, first, count)
@@ -2123,6 +2283,7 @@ contains
       call add_operation(tree, operation)
       home = current_scope
       call open_block()                              ! the name belongs to the operator in the scope around it
+      scope(current_scope)%is_instance = .true.
       call declare_procedure(tree, .false.)
       s = node(tree)%symbol
       call add_instance(0, 0, 0, tree)
