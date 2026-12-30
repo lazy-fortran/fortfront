@@ -2,7 +2,7 @@
 !> Fortran and in the languages derived from them, each with the set of languages that have it. With the
 !> argument `languages` it writes src/languages.f90, the numbers of the languages and what their
 !> expressions have, which expressions.f90 asks for, and with `gnu` src/gnu_procedures.f90, the intrinsic
-!> procedures of this dialect. `make syntax-rules` runs all three.
+!> procedures of this dialect. `rules/write_rules.sh` runs all three.
 program write_syntax_rules
     use fortgram, only: grammar, new_grammar, used, without_missing, next_part, base_rule, &
         operator(+), operator(-), operator(.only.)
