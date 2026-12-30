@@ -3,7 +3,7 @@ module intrinsics
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling
   use names, only: enter_name, enter_text
-  use messages, only: is_extended, newest_standard
+  use messages, only: is_extended, newest_standard, runs_on_arm64, runs_on_macos
   use symbols, only: b_derived, b_any, get_type, enter, symbol, s_intrinsic, s_module, s_constant, s_type, t_integer, &
                      t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, find_in, &
                      access_private, s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
@@ -739,6 +739,16 @@ contains
   end subroutine add_same
 
   subroutine enter_c_binding()                       ! 18.2
+    integer :: fast_2, fast_4, long_double
+    fast_2 = 8
+    fast_4 = 8
+    long_double = 10
+    if (runs_on_arm64) long_double = 16
+    if (runs_on_macos) then
+      fast_2 = 2
+      fast_4 = 4
+      long_double = 8
+    end if
     call open_module('iso_c_binding')
     call add_kind('c_int', 4)
     call add_kind('c_short', 2)
@@ -755,20 +765,20 @@ contains
     call add_kind('c_int_least32_t', 4)
     call add_kind('c_int_least64_t', 8)
     call add_kind('c_int_fast8_t', 1)
-    call add_kind('c_int_fast16_t', 8)
-    call add_kind('c_int_fast32_t', 8)
+    call add_kind('c_int_fast16_t', fast_2)
+    call add_kind('c_int_fast32_t', fast_4)
     call add_kind('c_int_fast64_t', 8)
     call add_kind('c_intmax_t', 8)
     call add_kind('c_intptr_t', 8)
     call add_kind('c_ptrdiff_t', 8)
-    if (is_extended) call enter_gnu_kinds()
+    if (is_extended) call enter_gnu_kinds(fast_2, fast_4)
     call add_kind('c_float', 4)
     call add_kind('c_double', 8)
-    call add_kind('c_long_double', 10)
+    call add_kind('c_long_double', long_double)
     call add_kind('c_float128', 16)
     call add_kind('c_float_complex', 4)
     call add_kind('c_double_complex', 8)
-    call add_kind('c_long_double_complex', 10)
+    call add_kind('c_long_double_complex', long_double)
     call add_kind('c_float128_complex', 16)
     call add_kind('c_bool', 1)
     call add_kind('c_char', 1)
@@ -795,7 +805,8 @@ contains
     call leave_scope()
   end subroutine enter_c_binding
 
-  subroutine enter_gnu_kinds()
+  subroutine enter_gnu_kinds(fast_2, fast_4)
+    integer, intent(in) :: fast_2, fast_4
     call add_kind('c_int128_t', 16)
     call add_kind('c_int_least128_t', 16)
     call add_kind('c_int_fast128_t', 16)
@@ -816,8 +827,8 @@ contains
     call add_kind('c_uint_least64_t', 8)
     call add_kind('c_uint_least128_t', 16)
     call add_kind('c_uint_fast8_t', 1)
-    call add_kind('c_uint_fast16_t', 8)
-    call add_kind('c_uint_fast32_t', 8)
+    call add_kind('c_uint_fast16_t', fast_2)
+    call add_kind('c_uint_fast32_t', fast_4)
     call add_kind('c_uint_fast64_t', 8)
     call add_kind('c_uint_fast128_t', 16)
   end subroutine enter_gnu_kinds
