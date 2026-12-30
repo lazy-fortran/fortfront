@@ -60,6 +60,7 @@ module statements_meaning
                                find_directive_declaration
   use region_rules, only: check_critical, loops, region_clauses, regions
   use declared_directives, only: check_late_directive
+  use type_checks, only: check_host_types
   implicit none
   private
   public :: open_statements, find_statements, find_late, check_names
@@ -89,6 +90,7 @@ contains
     child = node(n)%child
     name = child_of_kind(child, 0)
     if (node(child)%kind == r_select_type_stmt .or. node(child)%kind == r_select_rank_stmt) call find_construct_name(child, name)
+    if (is_construct .and. name > 0) call check_host_types(token(node(name)%token)%value)
     if (node(child)%kind == r_label_do_stmt) return
     do while (node(child)%next > 0)
       child = node(child)%next

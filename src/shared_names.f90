@@ -2,22 +2,25 @@
 module shared_names
   use fortran_tokens, only: spelling, token, symbol_code, k_name, k_dotted, k_symbol
   use names, only: enter_text
-  use messages, only: reject
+  use messages, only: reject, complain, hides_names
   use tree, only: node, child_of_kind
   use rule_numbers, only: r_directive_declaration_stmt, r_module_nature, r_module_options, r_rename, r_use_stmt, r_access_stmt
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
       specific, &
                      find_module_in, &
-                     is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
+                     is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, s_template, access_usual, &
+                         access_public, &
                      access_private, s_intrinsic, open_scope, s_unknown, sees_unknown, t_unknown, enter_module, hides_procedures
   use references, only: procedure_named, operator_name, n_assignment
   use buffers, only: put_text
   use fortran_tokens, only: source_text, read_more_tokens, tokens, k_text
   use syntax, only: read_rule
   use tree, only: new_node
+  use type_checks, only: note_module
   implicit none
   private
-  public :: has_body, open_shared_names, use_module, use_instance, set_access, set_entry_access, generic_name, enter_procedure, &
+  public :: need_module, has_body, open_shared_names, use_module, use_instance, set_access, set_entry_access, generic_name, &
+      enter_procedure, &
                enter_generic, word_of, &
             enter_unknown_module, is_library_module, is_library_part, is_runtime_module, is_omp_include, read_text_statement
 
@@ -96,6 +99,7 @@ contains
       call enter_unknown_module(word_of(child), node(child)%token, module)
     end if
     name = word_of(child)
+    call note_module(node(child)%token)
     module = symbol(module)%inner
     first = node(child)%next
     if (token(node(child)%behind)%value == symbol_code(',', ' ') .and. token(node(child)%behind + 1)%value == w_only .and. &
@@ -306,6 +310,11 @@ contains
   subroutine enter_used(name, s, t)
     integer, intent(in) :: name, s, t
     integer :: e, old, generic
+    e = scope(current_scope)%owner
+    if (e > 0 .and. symbol(s)%kind /= s_generic .and. symbol(s)%kind /= s_unknown) then
+      if (symbol(e)%name == name .and. symbol(e)%token > 0 .and. .not. (symbol(e)%kind == s_module .and. symbol(e)%parent > 0)) &
+        call complain(t, 'the program unit or procedure that uses it has this name')
+    end if
     e = find_in(current_scope, name)
     if (e == 0) then
       call enter_alias(name, s, t)
@@ -364,7 +373,10 @@ contains
   subroutine set_access(specification)               ! of all names of a module, when they are known
     integer, intent(in) :: specification
     integer :: n, id, usual, access, e, name
+    logical :: has_usual
     usual = access_public
+    has_usual = .false.
+    if (hides_names) usual = access_private
     n = 0
     if (specification > 0) n = node(specification)%child
     do while (n > 0)
@@ -372,7 +384,9 @@ contains
         access = access_public
         if (word_of(n) == w_private) access = access_private
         id = node(node(n)%child)%next
+        if (id == 0 .and. has_usual) call complain(node(n)%token, 'public or private is given already')
         if (id == 0) usual = access
+        if (id == 0) has_usual = .true.
         do while (id > 0)
           call generic_name(id, name)
           e = find_in(current_scope, name)
@@ -383,6 +397,7 @@ contains
             if (e > 0) entry(e)%access = access
           else
             if (entry(e)%is_ambiguous) call reject(node(id)%token, 'two modules have different things with this name')
+            if (entry(e)%access /= access_usual) call complain(node(id)%token, 'this name is public or private already')
             entry(e)%access = access
           end if
           id = node(id)%next
@@ -426,9 +441,24 @@ contains
     if (e > 0) answer = symbol(entry(e)%symbol)%kind == s_module
   end function is_module
 
+  subroutine need_module(t)                          ! or a template, or a type in one of them (F2023 C815, C873)
+    integer, intent(in) :: t
+    integer :: owner
+    logical :: is_right
+    owner = scope(current_scope)%owner
+    if (owner > 0) then
+      if (symbol(owner)%kind == s_type) owner = scope(symbol(owner)%scope)%owner
+    end if
+    is_right = .false.
+    if (owner > 0) is_right = symbol(owner)%kind == s_module .and. symbol(owner)%parent == 0 .or. symbol(owner)%kind == s_template
+    if (.not. is_right .and. .not. scope(current_scope)%is_instance) &
+      call complain(t, 'public and private are only possible in a module')
+  end subroutine need_module
+
   subroutine set_entry_access(name, n)               ! n: node for public, private or protected
     integer, intent(in) :: name, n
     integer :: e
+    call need_module(node(n)%token)
     e = find_in(current_scope, name)
     entry(e)%access = access_public
     if (word_of(n) == w_private) entry(e)%access = access_private

@@ -27,7 +27,7 @@ module references
   use region_rules, only: check_call_in_region, has_regions
   implicit none
   private
-  public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
+  public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_hidden_parent, is_protected
   public :: fits_procedure, dummy_number
   public :: note_variant, chosen_variant, dispatching
   public :: is_unknown, result_of, is_target
@@ -1212,6 +1212,18 @@ contains
       t = symbol(t)%parent
     end do
   end function is_hidden
+
+  function is_hidden_parent(s) result(answer)        ! the component s holds the extended type, which is private in another module
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: type, e
+    answer = .false.
+    if (symbol(s)%kind /= s_component .or. symbol(s)%parent == 0 .or. symbol(s)%type == 0) return
+    type = types(symbol(s)%type)%symbol
+    if (is_inside(symbol(type)%scope)) return
+    e = find_in(symbol(type)%scope, symbol(type)%name)
+    if (e > 0) answer = entry(e)%access == access_private
+  end function is_hidden_parent
 
   function is_protected(s) result(answer)            ! from outside of its module
     integer, intent(in) :: s

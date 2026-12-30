@@ -58,7 +58,7 @@ module declarations
                         tell_difference, dummy_at
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
-                          use_instance, set_access, has_body
+                          use_instance, set_access, has_body, need_module
   use templates, only: is_argument_name, operator_argument, find_body_of, find_requirement_of, enter_template, &
                enter_templates, is_templated, read_actuals, find_same_instance, add_instance, &
                        enter_actuals, name_of_template, instance, closing
@@ -169,7 +169,9 @@ contains
         call declare_all(n)
       case (r_implicit_stmt)
         call set_implicit(n)
-      case (r_import_stmt, r_access_stmt)            ! everything outside is visible anyway, and set_access comes last
+      case (r_import_stmt)                           ! see scope%import
+      case (r_access_stmt)                           ! set_access comes last
+        call need_module(node(n)%token)
       case (r_type_declaration_stmt)
         call declare_variables(n)
       case (r_derived_type_def)
@@ -665,6 +667,7 @@ contains
         if (node(child)%child > 0) name = node(child)%child
         if (token(node(child)%token)%value == symbol_code('/', ' ')) then
           shape = 0
+          node(child)%symbol = current_scope         ! for the check of names for C
         else if ((node(n)%kind == r_volatile_stmt .or. node(n)%kind == r_asynchronous_stmt) .and. find(word_of(name)) > 0) then
           shape = 0                                  ! also for a variable of a module or the host
           if (node(n)%kind == r_volatile_stmt) symbol(find(word_of(name)))%is_volatile = .true.
@@ -815,6 +818,7 @@ contains
       case (r_attr_spec, r_component_attr_spec)
         call read_attribute(child, attributes)
       case (r_access_spec)
+        if (attributes%access > 0) call complain(node(child)%token, 'public or private is given already')
         attributes%access = child
       case (r_language_binding_spec)
         call find_binding_name(child)
@@ -1221,8 +1225,11 @@ contains
       case (r_type_param_def_stmt)
         call declare_type_parameters(child)
       case (r_private_components_stmt, r_sequence_stmt)
+        if (node(child)%kind == r_sequence_stmt .and. symbol(s)%is_bound) &
+          call complain(symbol(s)%token, 'a type with bind(c) has no sequence')
         if (node(child)%kind == r_sequence_stmt) symbol(s)%is_sequence = .true.
         if (node(child)%kind == r_private_components_stmt) is_private = .true.
+        if (node(child)%kind == r_private_components_stmt) call need_module(node(child)%token)
       case default
         call reject(node(child)%token, 'not supported in a type')
       end select
@@ -1277,6 +1284,7 @@ contains
       if (node(n)%kind == r_access_spec) then
         e = scope(current_scope)%outer
         call set_type_access(e, symbol(s)%name, n)
+        call need_module(node(n)%token)
       else if (node(n)%kind == r_type_attr_spec) then
         if (word_of(n) == w_abstract) symbol(s)%is_abstract = .true.
         if (word_of(n) == w_bind) symbol(s)%is_sequence = .true.
@@ -1570,6 +1578,13 @@ contains
         if (name /= child .and. node(name)%next > 0) call find_start(s, (node(node(name)%next)%child), .true.)
       case (r_language_binding_spec)
         call find_binding_name(child)
+        attributes%is_bound = .true.
+        if (node(child)%child > 0) then
+          s = find_in(current_scope, word_of(node(child)%next))
+          if (s > 0) then
+            if (symbol(entry(s)%symbol)%argument > 0) call complain(node(child)%token, 'a dummy procedure has no name for C')
+          end if
+        end if
       case (0)
         if (is_type_word(child)) then
           call new_node(r_intrinsic_type_spec, (node(child)%token), name)
@@ -2022,6 +2037,8 @@ contains
     symbol(s)%is_pure = symbol(procedure)%is_pure
     symbol(s)%is_elemental = symbol(procedure)%is_elemental
     symbol(s)%is_recursive = symbol(procedure)%is_recursive
+    symbol(s)%is_bound = has_binding(child)
+    call find_binding_names(child)
     call open_scope(s)
     count = 0
     child = node(child)%next

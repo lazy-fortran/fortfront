@@ -13,7 +13,7 @@ module expression_types
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
   use messages, only: need_standard, need_extension, reject, is_extended, reject_name, default_integer, default_real, &
       default_double, real_of_4, real_of_8, &
-    has_rule, rule_kinds, has_old_formats
+    has_rule, rule_kinds, has_old_formats, complain, year_at
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_passed_value, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
                       e_parentheses, &
@@ -65,7 +65,8 @@ module expression_types
                types_fit, takes_any, same_types, has_attribute, &
                         intrinsic_named, intrinsic_behind, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, &
                         is_extension, &
-                        concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
+                        concurrent_loops, is_hidden, is_hidden_parent, is_in_pure, need_pure, is_unknown, procedure_named
+  use type_checks, only: note_host_type
   implicit none
   private
   logical, public :: is_in_statement_function = .false.
@@ -103,6 +104,8 @@ module expression_types
   logical :: is_in_data = .false.                    ! the values are those of a data statement
   logical :: is_actual = .false.                     ! the next value is an argument
   integer :: found_length = 0                        ! node of the length of the last type, if it is not constant
+
+  logical :: lacks_parameter                         ! found by find_instance
 
 contains
 
@@ -255,7 +258,10 @@ contains
           usual_type(unit_scope(current_scope), name) > 0)) s = 0
     end if
     if (s > 0) then                                  ! a variable with the name of an external procedure, which nobody calls here
-      if (is_procedure_kind(s) .and. symbol(s)%scope == global_scope) s = 0
+      if (is_procedure_kind(s) .and. symbol(s)%scope == global_scope) then
+        if (scope(unit_scope(current_scope))%owner == s) call complain(node(n)%token, 'no variable but this procedure')
+        s = 0
+      end if
     end if
     if (s == 0) call use_undeclared(name, node(n)%token, s_variable, s)
     if (symbol(s)%kind == s_variable .and. symbol(s)%type == 0 .and. .not. symbol(s)%is_procedure) call set_usual_type(s, &
@@ -1039,7 +1045,7 @@ contains
     integer, intent(in) :: n, type                   ! symbol
     integer :: a, value, count, number, i, s, generic
     integer :: component(1000)
-    logical :: is_given(1000)
+    logical :: is_given(1000), has_names
     a = node(n)%child
     generic = symbol(type)%generic                   ! an instance can be older than the interface
     if (generic == 0 .and. symbol(type)%result > 0) generic = symbol(symbol(type)%result)%generic
@@ -1067,18 +1073,23 @@ contains
       is_given(i) = symbol(component(i))%is_fixed
     end do
     number = 0
+    has_names = .false.
     a = node(a)%next
     do while (a > 0)
       value = a
       if (node(a)%kind == e_named) then
+        has_names = .true.
+        if (year_at(node(a)%token) < 2003) call complain(node(a)%token, 'Fortran 95 has no names of components here')
         value = node(a)%child
         s = find_component(type, token(node(a)%token)%value)
         if (s == 0) call reject(node(a)%token, 'no component of this type')
         do i = 1, count
+          if (component(i) == s .and. is_given(i)) call complain(node(a)%token, 'this component has a value already')
           if (component(i) == s .or. symbol(component(i))%scope == symbol(max(symbol(s)%parent, 1))%inner) is_given(i) = .true.
           if (component(i) == s) number = i
         end do
       else
+        if (has_names) call complain(node(a)%token, 'needs the name of the component as those in front of it')
         number = number + 1
         do while (number <= count)                   ! no parameter of the type
           if (.not. symbol(component(number))%is_fixed) exit
@@ -1113,6 +1124,7 @@ contains
     end do
     if (symbol(type)%is_fixed .and. a > 0) call find_types(a)
     do i = 1, count
+      if (.not. is_given(i) .and. year_at(node(n)%token) < 2003) call complain(node(n)%token, 'Fortran 95 needs all components')
       if (.not. is_given(i) .and. .not. has_start(component(i))) call reject(node(n)%token, 'component missing')
     end do
     node(n)%kind = e_structure
@@ -1378,7 +1390,8 @@ contains
       end if
       call reject(node(node(a)%next)%token, 'no component of this type')
     end if
-    if (is_hidden(types(node(a)%type)%symbol, name)) call reject(node(node(a)%next)%token, 'private in its module')
+    if (is_hidden(types(node(a)%type)%symbol, name) .or. is_hidden_parent(s)) call reject(node(node(a)%next)%token, &
+        'private in its module')
     node(n)%symbol = s
     if (symbol(s)%kind == s_constant) then           ! x%k is a constant, whatever x is
       node(n)%kind = e_name
@@ -2751,10 +2764,13 @@ contains
       return
     end if
     if (symbol(s)%kind /= s_type) call reject(node(n)%token, 'no type')
+    call note_host_type(s, node(n)%token)
     type = symbol(s)%type
     first = 0                                        ! behind the name
     if (node(n)%child > 0) first = node(node(n)%child)%next
+    lacks_parameter = .false.
     call find_instance(first, s)
+    if (lacks_parameter) call complain(node(n)%token, 'a parameter of the type is missing')
     type = symbol(s)%type
     if (has_lengths(s)) found_length = n
   end subroutine find_derived_type
@@ -2864,6 +2880,8 @@ contains
     logical :: is_given(parameter_limit), is_open(parameter_limit)       ! is_open: it has a value that is not known yet
     integer :: child, i, count, number
     if (.not. is_pattern(type)) then
+      if (first > 0 .and. symbol(type)%inner > 0 .and. .not. symbol(type)%is_incomplete .and. .not. symbol(type)%is_known) &
+        call complain(node(first)%token, 'the type has no parameters')
       call find_parameter_values(first)
       return
     end if
@@ -2897,7 +2915,10 @@ contains
       if (is_given(i) .or. symbol(list(i))%is_value) cycle
       if (is_open(i)) return
       if (symbol(list(i))%start == 0) then
-        if (first == 0) return
+        if (first == 0) then
+          lacks_parameter = .true.
+          return
+        end if
         call reject(node(first)%token, 'a parameter of the type is missing')
       end if
       call find_value(symbol(list(i))%start, value(i), is_given(i))
