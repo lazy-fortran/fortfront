@@ -673,8 +673,10 @@ contains
     call add_list('character_kinds', 2, 0401_int64)
     call add_list('integer_kinds', 5, 1608040201_int64)
     call add_list('logical_kinds', 5, 1608040201_int64)
-    if (runs_on_arm64) then                          ! 10 is the last one, so that the array of the library serves both
-      call add_list('real_kinds', merge(3, 4, lacks_real_10), 10160804_int64)
+    if (lacks_real_10) then
+      call add_list('real_kinds', 3, 160804_int64)
+    else if (runs_on_arm64) then                     ! 10 is the last one, so that the array of the library serves both
+      call add_list('real_kinds', 4, 10160804_int64)
     else
       call add_list('real_kinds', 4, 16100804_int64)
     end if
