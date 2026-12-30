@@ -751,3 +751,41 @@ subroutine s(n)
   x = 'b'
   i = 1
 end subroutine s
+--- valid: a label in a type belongs to the type
+subroutine s(n)
+  type t
+10  integer :: i
+  end type t
+  integer :: n
+  type(t) :: x
+  x%i = n
+10 n = x%i + 1
+  if (n < 0) goto 10
+end subroutine s
+--- invalid 3: a component without pointer needs a type that is defined
+subroutine s
+  type a
+    type(b) :: x
+  end type a
+  type b
+    type(a) :: x
+  end type b
+end subroutine s
+--- valid: a component with pointer or allocatable can have a type that is defined later
+subroutine s
+  type a
+    type(b), pointer :: x
+    type(b), allocatable :: y
+  end type a
+  type b
+    type(a) :: x
+  end type b
+end subroutine s
+--- invalid 6: c_f_pointer needs the shape of an array
+subroutine s(p)
+  use iso_c_binding
+  type(c_ptr) :: p
+  integer, pointer :: a(:), b
+  call c_f_pointer(p, b)
+  call c_f_pointer(p, a)
+end subroutine s
