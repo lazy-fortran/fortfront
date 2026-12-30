@@ -70,10 +70,10 @@ What the languages have in expressions comes from the same rules. Not checked is
 (`2*I+1` in Fortran 66) and about the length of names.
 
 ```sh
-make -j test                                        # needs FortOS beside FortFront
-fo test                                             # the parts for other programs, as a package
-make syntax-rules                                   # after a change of the rules, needs fpm, fortgram and the standard beside FortFront
-make test-front-end PROGRAM_FOLDERS=FOLDER             # every program there that gfortran accepts has to be read
+fo test                                             # on Linux x86-64 also what F1, the first compiler from the seed, makes of the front end
+fo test test_compilers                              # every Fortran compiler installed here accepts the sources without a warning
+fo build && build/fo/bin/test_front_end FOLDER      # every program there that gfortran accepts has to be read
+sh rules/write_rules.sh                             # after a change of the rules, needs fpm, fortgram and the standard beside FortFront
 ```
 
 The parser reads 7,368 of 7,371 valid integration programs of LFortran and 5,280 of 5,292 of gfortran.

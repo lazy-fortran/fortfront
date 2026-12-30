@@ -1,7 +1,7 @@
 module module_interface_tests
     !! What test_module_interfaces does.
     use fortstd_string, only: string_list_t, split, starts_with, to_lower
-    use test_tools, only: begin, finish, fail, argument_path, write_file, make_folder, files_in, run, run_t, for_all, number, &
+    use test_tools, only: begin, finish, fail, build_programs, write_file, make_folder, files_in, run, run_t, for_all, number, &
         read_blocks, block_t, work
     implicit none
     private
@@ -21,10 +21,8 @@ contains
 
     subroutine test_all()
         character(len=:), allocatable :: tests
+        call build_programs(tests, build, chain)
         call begin()
-        tests = argument_path(1)
-        build = argument_path(2)
-        chain = argument_path(3)
         call test_texts(tests // '/interfaces.txt')
         call test_collection(tests // '/programs')
         call finish('interfaces of modules as expected')
