@@ -4,11 +4,12 @@ module front_end
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
                             read_part, k_end, reads_openmp, reads_openacc, reads_structures, joins_stop, &
-                            takes_any_boz
+                            takes_any_boz, converts_texts, add_gap
   use old_structures, only: rewrite_structures
   use chosen_directives, only: choose_directives
+  use construct_ends, only: find_wrong_end
   use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
-                      is_linked, add_detail, detail, &
+                      is_linked, is_repeated, add_detail, detail, &
     default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers, add_file, file_limit, &
     rule_shapes, rule_bounds, &
     rule_loops, rule_pointers, rule_recursion, rule_locals, rule_unset, rule_kinds, &
@@ -166,7 +167,7 @@ contains
   subroutine read_units(first, last, is_part)        ! a part, as units of node 1
     integer, intent(in) :: first, last               ! places
     logical, intent(in) :: is_part
-    integer :: behind, start, n, place
+    integer :: behind, start, n, place, last_fitting
     logical :: fits
     start = tokens + 1
     n = statements + 1
@@ -186,12 +187,35 @@ contains
       return
     end if
     behind = min(max(behind, farthest), tokens)
+    call find_misfit(statement_of(start), statement_of(behind), n)
+    last_fitting = statement_of(behind)
+    if (n > 0) last_fitting = n - 1
+    call find_wrong_end(statement_of(start), last_fitting, place)
+    if (place > 0) call reject_place(statement(place)%first, 'this does not fit to what is open here')
+    if (n > 0) call reject_place(statement(n)%first, 'this statement is not possible here')
     if (token(behind)%place >= last) call reject(behind, 'the program ends too early')
     place = statement(statement_of(behind))%first
     call fits_alone(place, fits)
     if (fits) call reject_place(place, 'this statement is not possible here')
     call reject_unread(behind)
   end subroutine read_units
+
+  ! Behind a statement that nobody can read its construct has no end, or the end found belongs to another one. The first such
+  ! statement is the mistake. n = 0: there is none before the last one
+  subroutine find_misfit(first, last, n)
+    integer, intent(in) :: first, last
+    integer, intent(out) :: n
+    integer :: i
+    logical :: fits
+    n = 0
+    do i = first, last - 1
+      call fits_alone((statement(i)%first), fits)
+      if (.not. fits) then
+        n = i
+        return
+      end if
+    end do
+  end subroutine find_misfit
 
   subroutine reject_unread(t)
     integer, intent(in) :: t
@@ -232,9 +256,11 @@ contains
   ! With locals(saved) variables of procedures keep their values, with unset_integers(5), unset_reals(nan), unset_logicals(true),
   ! unset_texts(32) and unset_types(filled) they begin with these values. With zeros(unsigned) the sign of zero does not count.
   ! With bytes(turned) files without formats have the highest byte of a number first.
+  ! With texts(numbers) 'abcd' can be assigned to a number, with its bytes.
   ! With boz(any) constants such as z'ff' can stand where a number can, with intrinsics(all) the procedures of later standards are
   ! known, too.
   ! With arguments(any) external procedures of the same file can be called with other arguments than they have.
+  ! With mistakes(...) a message says where it is and what the next run has to leave out, see is_repeated in messages.f90.
   ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
@@ -266,8 +292,10 @@ contains
     if (language == fortran_2003) newest_standard = 2003
     if (language == fortran_1995 .or. language == fortran_1990) newest_standard = 1995
     if (line_has(first, 'intrinsics(all)')) newest_standard = 10000
+    if (line_has(first, 'mistakes(')) call find_gaps(first)
     if (line_has(first, 'boz(any)')) takes_any_boz = .true.
     if (line_has(first, 'arguments(any)')) takes_mismatches = .true.
+    if (line_has(first, 'texts(numbers)')) converts_texts = .true.
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
     if (line_has(first, 'formats(old)')) has_old_formats = .true.
     if (line_has(first, 'structures(dec)')) reads_structures = .true.
@@ -342,6 +370,34 @@ contains
     end do
     if (is_negative) value = -value
   end subroutine read_number_behind
+
+  subroutine find_gaps(first)                        ! mistakes(1 200 4 312 ): kind and place of each known one, see fortran_tokens
+    integer, intent(in) :: first
+    integer :: i, number, kind, digit
+    is_repeated = .true.
+    i = first
+    do while (.not. (source_text%c(i) == '(' .and. source_text%c(i - 1) == 's'))
+      i = i + 1
+    end do
+    number = 0
+    kind = 0
+    i = i + 1
+    do while (source_text%c(i) /= ')')
+      digit = ichar(source_text%c(i)) - 48
+      if (digit >= 0) then
+        number = 10*number + digit
+      else if (number > 0) then
+        if (kind > 0) call add_gap(kind, number)
+        if (kind == 0) then
+          kind = number
+        else
+          kind = 0
+        end if
+        number = 0
+      end if
+      i = i + 1
+    end do
+  end subroutine find_gaps
 
   subroutine find_real_kinds(first)                  ! what a program calls kind 4 can be kind 8
     integer, intent(in) :: first

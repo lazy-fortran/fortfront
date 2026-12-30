@@ -8,7 +8,7 @@ module fortran_tokens
                read_more_tokens, add_name, copy_token, &
             symbol_code, ends_line, skip_continuation, begins_with, reads_openmp, reads_openacc
   public :: source_token, put_token, add_text, begin_statement, remove_tokens, reads_structures, &
-            joins_stop, takes_any_boz
+            joins_stop, takes_any_boz, converts_texts
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
@@ -40,6 +40,7 @@ module fortran_tokens
   integer :: label                                   ! in front of the next statement, 0: none
   integer :: w_common, w_format, w_operator, w_stop
   logical :: joins_stop = .false.                    ! stop1 is stop 1, as until Fortran 2003
+  logical :: converts_texts = .false.                ! 'abcd' can become a number as 4habcd does
   logical :: takes_any_boz = .false.                 ! 'ff'z is z'ff', and such a constant can stand where a number can
 
   ! Lines such as !$omp parallel are statements, if this is wished. They begin with a word of their own

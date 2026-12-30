@@ -452,7 +452,7 @@ program p
   goto 10
 20 continue
 end program p
---- invalid 3: a label given twice
+--- invalid 2: a label given twice, at the first one
 program p
 10 continue
 10 continue
@@ -486,7 +486,7 @@ end program p
 program p
   real, allocatable, pointer :: a
 end program p
---- invalid 9: two procedures of a generic name for the same arguments
+--- invalid 6: two procedures of a generic name for the same arguments
 module m
   interface g
     module procedure a, b
@@ -499,7 +499,7 @@ contains
     real, intent(in) :: y
   end subroutine b
 end module m
---- invalid 8: an optional argument of another type tells nothing
+--- invalid 3: an optional argument of another type tells nothing
 module m
   interface g
     subroutine a(x, y, z)
@@ -1299,3 +1299,98 @@ subroutine s(a)
   integer, intent(inout) :: a(3)
   a = 1
 end subroutine s
+--- invalid 3: protected outside a module, at the declaration
+program p
+  integer :: b
+  integer, protected :: a
+  b = 1
+end program p
+--- invalid 3: a saved dummy argument, at its declaration
+subroutine s(a, b)
+  integer :: b
+  integer, save :: a
+  b = 1
+end subroutine s
+--- invalid 3: the type of a result is given twice, at the second place
+integer function f(a)
+  integer :: a
+  real :: f
+  f = a
+end function f
+--- invalid 6: two procedures with equal arguments, at the first one
+module m
+  interface g
+    procedure :: a, b
+  end interface g
+contains
+  subroutine a(i)
+    integer :: i
+  end subroutine a
+  subroutine b(i)
+    integer :: i
+  end subroutine b
+end module m
+--- invalid 5: an unknown procedure of a generic name, where it is named
+module m
+  type t
+  contains
+    procedure :: a
+    generic :: g => a, b
+  end type t
+contains
+  subroutine a(x)
+    class(t) :: x
+  end subroutine a
+end module m
+--- invalid 3: a text is no number
+program p
+  integer :: i
+  i = 'abcd'
+end program p
+--- invalid 3: a text and a number have no sum
+program p
+  integer :: i
+  i = 'a' + 1
+end program p
+--- invalid 3: a constant without a type has no sum with a number
+program p
+  integer :: i
+  i = 1 + z'ff'
+end program p
+--- valid: the ranks choose between two procedures with explicit shapes
+module m
+  interface g
+    module procedure :: a, b
+  end interface g
+contains
+  subroutine a(x, n)
+    integer, intent(in) :: n
+    real, intent(in) :: x(n, n, n)
+    print *, n, x(1, 1, 1)
+  end subroutine a
+  subroutine b(x, n)
+    integer, intent(in) :: n
+    real, intent(in) :: x(n, n)
+    print *, n, x(1, 1)
+  end subroutine b
+  subroutine c(x)
+    real, intent(in) :: x(2, 2)
+    call g(x, 2)
+  end subroutine c
+end module m
+--- invalid 13: an element is no array for a generic name
+module m
+  interface g
+    module procedure :: a
+  end interface g
+contains
+  subroutine a(x, n)
+    integer, intent(in) :: n
+    real, intent(in) :: x(n)
+    print *, x
+  end subroutine a
+  subroutine c(x)
+    real, intent(in) :: x(4)
+    call g(x(2), 3)
+  end subroutine c
+end module m

@@ -7,7 +7,8 @@ module constraints
   use buffers, only: open_buffer
   use messages, only: detail, add_detail, complain, keeps_locals, has_rule, rule_locals
   use tree, only: node, e_name
-  use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, b_character, &
+  use symbols, only: symbol, types, entry, scope, specific, current_scope, place_of, place_of_result, &
+                     is_procedure_kind, b_derived, b_any, b_character, &
                      any_rank, l_assumed, l_deferred, symbols_used, global_scope, find_in, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
                      s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown, &
@@ -102,10 +103,11 @@ contains
       return
     end if
     if (symbol(s)%is_protected .and. owner > 0) then
-      if (symbol(owner)%kind /= s_module) call complain(t, 'protected is only possible in a module')
+      if (symbol(owner)%kind /= s_module) call complain(place_of(s), 'protected is only possible in a module')
     end if
     if (symbol(s)%is_value .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%intent > intent_in .or. &
-                                  symbol(s)%shape == a_assumed_size)) call complain(t, 'value excludes another attribute')
+                                  symbol(s)%shape == a_assumed_size)) &
+      call complain(place_of(s), 'value excludes another attribute')
     if (is_dummy .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'a dummy argument cannot be saved')
     if (is_result .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'the result cannot be saved')
     if (symbol(s)%common /= 0) call check_common(s, is_result)
@@ -283,8 +285,9 @@ contains
     if (symbol(s)%is_elemental .and. symbol(s)%is_bound) &
       call complain(symbol(s)%token, 'an elemental procedure cannot have bind(c)')
     if (symbol(s)%is_elemental .and. result > 0) then
-      if (symbol(result)%rank /= 0 .or. symbol(result)%is_pointer .or. symbol(result)%is_allocatable) &
-        call complain(symbol(result)%token, 'the result of an elemental function is one value')
+      if (symbol(result)%is_pointer .or. symbol(result)%is_allocatable) &
+        call complain(place_of_result(s, result), 'the result of an elemental function is one value')
+      if (symbol(result)%rank /= 0) call complain(symbol(result)%token, 'the result of an elemental function is one value')
     end if
     if (symbol(s)%is_elemental .and. symbol(s)%is_recursive) return
     e = scope(symbol(s)%inner)%first
@@ -493,7 +496,7 @@ contains
     i = symbol(g)%first_specific
     do while (i > 0)
       a = specific_symbol(i, type)
-      if (a == 0 .and. .not. sees_unknown()) call complain(symbol(g)%token, 'a procedure of this name is not known')
+      if (a == 0 .and. .not. sees_unknown()) call complain(place_in(g, i), 'a procedure of this name is not known')
       if (is_specific(a)) then
         object_a = object_place(a, type)
         a = interface_of(a)
@@ -523,14 +526,25 @@ contains
       i = specific(i)%next
     end do
     if (has_function .and. has_subroutine .and. .not. has_type_name(g)) &
-      call complain(symbol(g)%token, 'functions and subroutines under one name')
+      call complain(place_in(g, (symbol(g)%first_specific)), 'functions and subroutines under one name')
   end subroutine check_generic
+
+  function place_in(g, i) result(t)                  ! where procedure i of the generic name g is named
+    integer, intent(in) :: g, i
+    integer :: t, s
+    t = specific(i)%token
+    s = specific(i)%symbol
+    if (t == 0 .and. s > 0) then
+      if (symbol(s)%scope == symbol(g)%scope) t = symbol(s)%token
+    end if
+    if (t == 0) t = symbol(g)%token
+  end function place_in
 
   subroutine complain_about_two(g, a, b, type)
     integer, intent(in) :: g, a, b, type
     integer :: t
     t = symbol(g)%token
-    if (type == 0 .and. symbol(b)%scope == symbol(g)%scope .and. symbol(b)%token > 0) t = symbol(b)%token
+    if (type == 0 .and. symbol(a)%scope == symbol(g)%scope .and. symbol(a)%token > 0) t = symbol(a)%token
     call open_buffer(detail, 100)
     call put_name(detail, spelling, symbol(a)%name)
     call add_detail(', ')

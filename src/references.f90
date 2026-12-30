@@ -66,6 +66,7 @@ module references
                         d_contiguous = 15, d_volatile = 16, d_asynchronous = 17, d_label = 18, d_interface = 19
   logical :: checks_outer = .false.                  ! the call of a procedure behind it in the same file
   logical :: is_choice = .false.                     ! between the specific procedures of a generic name
+  logical :: has_generic_name = .false.              ! the call that is checked. Then the ranks have to be the same (15.5.5.2)
 
 contains
 
@@ -385,6 +386,7 @@ contains
     fits = .true.
     procedure = interface_of(s)
     if (procedure == 0) return
+    has_generic_name = is_silent
     if (is_choice .and. symbol(procedure)%kind == s_intrinsic) fits = fits_specific(n, procedure)
     if (symbol(procedure)%arguments < 0) return
     count = symbol(procedure)%arguments
@@ -988,7 +990,7 @@ contains
     if (symbol(dummy)%rank == any_rank) return
     if (node(actual)%rank == symbol(dummy)%rank) return
     if (is_elemental .and. symbol(dummy)%rank == 0) return
-    if (symbol(dummy)%rank > 0 .and. .not. symbol(dummy)%is_allocatable .and. &
+    if (symbol(dummy)%rank > 0 .and. .not. has_generic_name .and. .not. symbol(dummy)%is_allocatable .and. &
         .not. symbol(dummy)%is_pointer) then
       if (symbol(dummy)%shape == a_explicit .or. symbol(dummy)%shape == a_assumed_size) then   ! elements in their order
         if (node(actual)%rank /= 0 .or. types(symbol(dummy)%type)%base == b_any) return

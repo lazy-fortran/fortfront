@@ -2,7 +2,9 @@
 module messages
   use, intrinsic :: iso_fortran_env, only: int64
   use buffers, only: buffer, open_buffer, put_byte_to, put_decimal, put_text
-  use fortran_tokens, only: source_text, token, statement, statement_of, is_gap, gap_name, gap_checked
+  use fortran_tokens, only: source_text, token, tokens, statement, statement_of, spelling, symbol_code, is_gap, &
+                            gap_name, gap_checked, k_name, k_symbol, k_end
+  use names, only: enter_text
   implicit none
   private
   public :: keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, put_origin
@@ -203,8 +205,36 @@ contains
     call put_decimal(message, int(token(statement(statement_of(t))%first)%place, int64))
     call put_text(message, ' ')
     call put_decimal(message, int(token(t)%place, int64))
+    if (may_declare(statement_of(t))) call put_text(message, ' 1')
+    if (.not. may_declare(statement_of(t))) call put_text(message, ' 0')
     call put_byte_to(message, 10)
   end subroutine put_places
+
+  function may_declare(s) result(answer)             ! whether a statement that nobody can read declares a name. In doubt it does
+    integer, intent(in) :: s
+    logical :: answer
+    integer, parameter :: words = 12
+    character(len=10), parameter :: word(words) = &
+      ['allocate  ', 'call      ', 'close     ', 'deallocate', 'do        ', 'else      ', 'end       ', 'if        ', &
+       'open      ', 'print     ', 'read      ', 'write     ']
+    integer :: i, n, name, t
+    answer = .true.
+    t = statement(s)%first
+    if (t >= tokens) return
+    do i = 1, words
+      n = 10
+      do while (word(i)(n:n) == ' ')
+        n = n - 1
+      end do
+      call enter_text(spelling, word(i)(1:n), name)
+      if (token(t)%kind == k_name .and. token(t)%value == name) answer = .false.
+    end do
+    if (token(t + 1)%kind == k_symbol .and. token(t + 1)%value == symbol_code('=', ' ')) answer = .false.
+    do while (token(t)%kind /= k_end .and. t < tokens)
+      if (token(t)%kind == k_symbol .and. token(t)%value == symbol_code(':', ':')) answer = .true.
+      t = t + 1
+    end do
+  end function may_declare
 
   ! file:line:column after a line such as # 12 "file", which says where the next line comes from. Without one: line N
   subroutine forget_places()                         ! before another source is read
