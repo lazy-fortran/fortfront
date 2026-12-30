@@ -1,0 +1,14 @@
+# One workflow for all repositories: github.com/lazy-fortran/fo, check.yml.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '22 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: lazy-fortran/fo/.github/workflows/check.yml@main

@@ -1,7 +1,7 @@
 module front_end_tests
     !! What test_front_end does. Many programs are read at the same time, so most tests are a loop over items and a check of one item.
     use fortstd_string, only: string_list_t, split, starts_with
-    use test_tools, only: begin, finish, fail, argument_path, argument_count, read_file, write_file, make_folder, files_in, run, run_t, &
+    use test_tools, only: begin, finish, fail, argument_path, argument_count, build_programs, read_file, write_file, make_folder, files_in, run, run_t, &
         for_all, number, read_blocks, block_t, work
     implicit none
     private
@@ -29,10 +29,8 @@ contains
 
     subroutine test_all()
         integer :: i
+        call build_programs(tests, build, chain)
         call begin()
-        tests = argument_path(1)
-        build = argument_path(2)
-        chain = argument_path(3)
         call test_trees()
         call test_programs('programs.txt', 'fortran_to_tree')
         call test_programs('meaning.txt', 'check_fortran')
@@ -45,7 +43,7 @@ contains
         call test_many_names()
         call test_collection()
         call test_own_source()
-        do i = 4, argument_count()
+        do i = 1, argument_count()
             call test_folder(argument_path(i))
         end do
         call finish('front end as expected')

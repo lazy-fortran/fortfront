@@ -451,7 +451,7 @@ contains
     if (.not. answer .or. symbol(s)%is_external .or. symbol(s)%scope == 0) return
     owner = scope(symbol(s)%scope)%owner
     answer = .false.
-    if (owner > 0) answer = is_name_in((symbol(owner)%name), 'omp_lib fortrt_omp_lib ')
+    if (owner > 0) answer = is_name_in((symbol(owner)%name), 'omp_lib ffc_rt_omp_lib ')
   end function is_of_openmp
 
   function begins_with_omp(name) result(answer)      ! these names are reserved for it

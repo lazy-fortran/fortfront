@@ -13,7 +13,7 @@ module test_tools
         folder_list, folder_open, folder_close, folder_remove_tree, name_resolve, program_find, system_cores, time_sleep, KIND_FOLDER
     implicit none
     private
-    public :: begin, finish, fail, argument_path, argument_count, read_file, read_blocks, write_file, make_folder, files_in, run
+    public :: begin, finish, fail, argument_path, argument_count, build_programs, read_file, read_blocks, write_file, make_folder, files_in, run
     public :: for_all, number, check_compilers
 
     type, public :: run_t
@@ -95,6 +95,26 @@ contains
         call name_resolve(arguments%get(k), path, status)
         call expect(status)
     end function argument_path
+
+    subroutine build_programs(tests, build, chain)
+        !! Builds what the tests compare, and gives the folders: test files, programs of app/ and the programs of fortseed that run them.
+        !! Other computers than Linux on x86-64 cannot run what F1 writes.
+        character(len=:), allocatable, intent(out) :: tests, build, chain
+        type(status_t) :: status
+        integer :: ended
+        call execute_command_line('test "$(uname -s -m)" = "Linux x86_64"', exitstat=ended)
+        if (ended /= 0) then
+            print '(a)', 'NOT run, needs Linux on x86-64'
+            stop 0, quiet=.true.
+        end if
+        call execute_command_line('sh test/build_programs.sh', exitstat=ended)
+        if (ended /= 0) call fail('test/build_programs.sh ended with status ' // number(ended))
+        call name_resolve('test', tests, status)
+        call expect(status)
+        call name_resolve('build/front_end', build, status)
+        call expect(status)
+        chain = build // '/chain'
+    end subroutine build_programs
 
     integer function argument_count()
         type(string_list_t) :: arguments

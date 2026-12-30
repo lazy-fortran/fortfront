@@ -3,8 +3,6 @@ version = "0.1.0"
 license = "MIT"
 description = "Front end for Fortran: tokens, comments, tree, names, types"
 
-# The compiler and its tests are built by the Makefile. This package is for
-# programs that read Fortran, such as fortfmt.
 [build]
 auto-executables = false
 auto-examples = false
@@ -12,6 +10,14 @@ auto-tests = false
 
 [fortran]
 implicit-external = true
+
+[dev-dependencies]
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "62f74258da64b7c17fbda6e20c462134e2a74361" }
+
+# test/build_programs.sh takes F1 and the programs below it from there. They are no dependencies, because ffc needs FortFront
+[extra.fortfront]
+ffc = { git = "https://github.com/lazy-fortran/ffc", rev = "996ec805f2267596888229367442e0f2002361c4" }
+fortseed = { git = "https://github.com/lazy-fortran/fortseed", rev = "2ca309ebeeba155009046c670e1250a2ba8a67a1" }
 
 [[test]]
 name = "test_comments"
@@ -27,3 +33,31 @@ main = "test_omp_directives.f90"
 name = "test_included_files"
 source-dir = "test/tools"
 main = "test_included_files.f90"
+
+[[test]]
+name = "test_compilers"
+source-dir = "test/drivers"
+main = "test_compilers.f90"
+
+[[test]]
+name = "test_front_end"
+source-dir = "test/drivers"
+main = "test_front_end.f90"
+
+[[test]]
+name = "test_module_interfaces"
+source-dir = "test/drivers"
+main = "test_module_interfaces.f90"
+
+[extra.fo]
+test-timeout = 120
+
+[[extra.fo.inputs]]
+path = "app"
+kind = "directory"
+role = "test-fixture"
+
+[[extra.fo.inputs]]
+path = "test"
+kind = "directory"
+role = "test-fixture"
