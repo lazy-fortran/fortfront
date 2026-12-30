@@ -4,6 +4,7 @@
 ! procedure. A defined operator becomes a call. After find_types every expression is correct, so the compiler need not check it again.
 module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
+  use constraints, only: check_outer_call
   use names, only: enter_text
   use fortran_tokens, only: add_text, source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
                k_hollerith, gap_name, takes_any_boz, &
@@ -1672,6 +1673,10 @@ contains
         call reject(node(a)%token, 'no procedure')
       call find_actuals(n)
       call check_call(n, s, object)
+      if (object == 0) then
+        call check_outer_call(s, (node(a)%token), current_scope)
+        if (symbol(s)%called == 0) symbol(s)%called = node(a)%token
+      end if
     end if
     node(n)%kind = e_call
     node(n)%symbol = s
@@ -2235,7 +2240,11 @@ contains
       call get_type(b_integer, max(kind, 0), 1, 0, type)
     case (x_long)
       if (first > 0 .and. intrinsic(number)%class == c_inquiry .and. intrinsic(number)%rule /= i_c_sizeof) then        ! loc(a)
-        if (node(first)%kind == e_name) symbol(node(first)%symbol)%is_target = .true.
+        if (node(first)%kind == e_name) then
+          i = node(first)%symbol
+          if (.not. symbol(i)%is_target) symbol(i)%is_located = .true.
+          symbol(i)%is_target = .true.
+        end if
       end if
       call get_type(b_integer, 8, 0, 0, type)
     case (x_short)

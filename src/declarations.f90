@@ -89,6 +89,7 @@ module declarations
   type :: attribute_record                           ! of all names in a statement
     logical :: is_parameter, is_allocatable, is_external, is_saved, is_pointer, is_target, is_optional, is_value, is_contiguous
     logical :: is_protected, is_intrinsic, has_no_pass, is_deferred, is_automatic, is_volatile, is_asynchronous
+    logical :: is_bound
     integer :: intent, access, pass
     integer :: shape, coshape                        ! nodes, 0: none
   end type attribute_record
@@ -428,6 +429,7 @@ contains
     attributes%is_deferred = .false.
     attributes%intent = intent_none
     attributes%is_volatile = .false.
+    attributes%is_bound = .false.
     attributes%is_asynchronous = .false.
     attributes%access = 0
     attributes%pass = 0
@@ -531,6 +533,8 @@ contains
   subroutine add_attributes(s, attributes)           ! to those from other statements
     integer, intent(in) :: s
     type(attribute_record), intent(in) :: attributes
+    call refuse_twice(s, attributes)
+    if (attributes%is_bound) symbol(s)%is_bound = .true.
     if (attributes%is_allocatable) symbol(s)%is_allocatable = .true.
     if (attributes%is_saved) symbol(s)%is_saved = .true.
     if (attributes%is_automatic) symbol(s)%is_automatic = .true.
@@ -556,6 +560,17 @@ contains
     end if
     call find_procedure_pointer(s)
   end subroutine add_attributes
+
+  subroutine refuse_twice(s, attributes)             ! an attribute that s has from another statement
+    integer, intent(in) :: s
+    type(attribute_record), intent(in) :: attributes
+    logical :: is_twice
+    is_twice = attributes%is_allocatable .and. symbol(s)%is_allocatable .or. attributes%is_pointer .and. symbol(s)%is_pointer .or. &
+               attributes%is_target .and. symbol(s)%is_target .or. attributes%is_optional .and. symbol(s)%is_optional .or. &
+               attributes%is_contiguous .and. symbol(s)%is_contiguous .or. attributes%is_bound .and. symbol(s)%is_bound .or. &
+               attributes%is_value .and. symbol(s)%is_value .or. attributes%is_protected .and. symbol(s)%is_protected
+    if (is_twice) call reject(node(this_statement)%token, 'attribute given twice')
+  end subroutine refuse_twice
 
   function can_become_dummy() result(answer)         ! of an entry statement that follows
     logical :: answer
@@ -603,6 +618,7 @@ contains
     integer, intent(in) :: n
     type(attribute_record) :: attributes
     integer :: child, name, s, shape, before
+    this_statement = n
     call clear_attributes(attributes)
     child = node(n)%child
     if (node(n)%kind == r_intent_stmt) then
@@ -610,6 +626,7 @@ contains
       child = node(child)%next
     else if (node(n)%kind == r_bind_stmt) then
       call find_binding_names(child)
+      attributes%is_bound = .true.
       child = node(child)%next
     else if (node(n)%kind /= r_dimension_stmt .and. node(n)%kind /= r_codimension_stmt) then
       call read_attribute(n, attributes)
@@ -775,6 +792,7 @@ contains
         attributes%access = child
       case (r_language_binding_spec)
         call find_binding_name(child)
+        attributes%is_bound = .true.
       case (r_rank_clause)
         attributes%shape = child
       case (r_entity_decl, r_component_decl)
@@ -1128,6 +1146,7 @@ contains
       case (r_component_part)
         call declare_components(child)
       case (r_type_bound_procedure_part)
+        if (symbol(s)%is_sequence) call reject(node(child)%token, 'a type with sequence or bind(c) has no procedures')
         call declare_bindings(child, s)
       case (r_type_param_def_stmt)
         call declare_type_parameters(child)
@@ -1191,6 +1210,7 @@ contains
       else if (node(n)%kind == r_type_attr_spec) then
         if (word_of(n) == w_abstract) symbol(s)%is_abstract = .true.
         if (word_of(n) == w_bind) symbol(s)%is_sequence = .true.
+        if (word_of(n) == w_bind) symbol(s)%is_bound = .true.
         if (word_of(n) == w_extends) then
           parent = find(word_of(node(n)%child))
           if (is_unknown_name(parent)) then
@@ -1202,6 +1222,7 @@ contains
             if (symbol(parent)%kind /= s_type .or. symbol(parent)%is_known .or. parent == s) parent = 0
           end if
           if (parent == 0) call reject(node(node(n)%child)%token, 'no type')
+          if (symbol(parent)%is_sequence) call reject(symbol(s)%token, 'a type with sequence or bind(c) cannot be extended')
           symbol(s)%parent = parent
           call enter(word_of(node(n)%child), s_component, node(n)%token, component)
           symbol(component)%type = symbol(parent)%type
@@ -1589,6 +1610,7 @@ contains
     node(n)%symbol = s
     type_node = 0
     call find_binding_names(node(child)%next)
+    symbol(s)%is_bound = has_binding(node(child)%next)
     if (prefix > 0) call read_prefix(prefix, s, type_node, is_interface)
     call open_scope(s)
     if (is_interface .and. .not. symbol(s)%is_module_procedure) call set_usual_types(current_scope)

@@ -8,15 +8,15 @@ module constraints
   use messages, only: detail, add_detail, complain, keeps_locals, has_rule, rule_locals
   use tree, only: node, e_name
   use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, b_character, &
-               any_rank, symbols_used, global_scope, find_in, &
+                     any_rank, l_assumed, l_deferred, symbols_used, global_scope, find_in, &
                      a_assumed, a_assumed_size, a_explicit, s_variable, s_constant, s_type, s_component, s_generic, s_binding, &
                      s_module, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown, &
-                     s_function, s_subroutine
+                     s_function, s_subroutine, intent_out
   use references, only: replaced_binding, find_replacement, find_bound_specific
   use references, only: interface_of, result_of, find_component, same_types, is_extension, procedure_named, is_protected
   implicit none
   private
-  public :: check_symbols, check_external_types, has_first_value
+  public :: check_symbols, check_external_types, check_outer_call, has_first_value
 
 contains
 
@@ -47,10 +47,12 @@ contains
     end do
   end subroutine check_symbols
 
-  !> A function outside of modules has one type in the whole file, also where it is only called
+  !> A function outside of modules has one type in the whole file, also where it is only called. Calls of procedures that follow
   subroutine check_external_types()
     integer :: s, e, f, result
     do s = 1, symbols_used
+      if (symbol(s)%called > 0 .and. symbol(s)%scope /= global_scope) &
+        call check_outer_call(s, symbol(s)%called, symbol(s)%scope)
       if (symbol(s)%kind /= s_function .or. .not. symbol(s)%is_external .or. symbol(s)%scope == global_scope) cycle
       if (symbol(s)%argument > 0 .or. symbol(s)%inner > 0 .or. symbol(s)%type == 0 .or. symbol(s)%token == 0) cycle
       e = find_in(global_scope, symbol(s)%name)
@@ -101,6 +103,8 @@ contains
       return
     end if
     call check_storage(s)
+    if (is_dummy) call check_dummy(s, owner)
+    if (symbol(s)%is_bound .and. .not. is_dummy .and. symbol(s)%kind == s_variable) call check_bound_variable(s, owner)
     if (symbol(s)%kind == s_constant) then
       if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%is_target .or. is_dummy) &
         call complain(t, 'a constant cannot have this attribute')
@@ -120,6 +124,104 @@ contains
     if (types(symbol(s)%type)%is_class .or. types(symbol(s)%type)%base == b_any) &
       call complain(t, 'class needs a dummy argument, allocatable or pointer')
   end subroutine check_variable
+
+  subroutine check_dummy(s, owner)
+    integer, intent(in) :: s, owner
+    integer :: t, type
+    t = symbol(s)%token
+    type = symbol(s)%type
+    if (type == 0 .or. owner == 0) return
+    if (types(type)%base == b_derived .and. symbol(s)%shape == a_assumed_size .and. symbol(s)%intent == intent_out) then
+      if (has_first_value(types(type)%symbol)) call complain(t, 'intent(out) and first values need a known size')
+    end if
+    if (.not. is_procedure_kind(owner)) return
+    if (symbol(owner)%is_pure .and. types(type)%is_class .and. symbol(s)%intent == intent_out) &
+      call complain(t, 'an argument of a pure procedure with intent(out) cannot be polymorphic')
+    if (symbol(owner)%is_elemental .and. symbol(s)%corank > 0) call complain(t, 'an elemental procedure has no coarray argument')
+    if (.not. symbol(owner)%is_bound) return
+    if (symbol(s)%is_optional .and. symbol(s)%is_value) call complain(t, 'optional and value are not possible together for C')
+    if (symbol(s)%is_pointer .and. symbol(s)%is_contiguous) call complain(t, 'a contiguous pointer is not possible for C')
+    if (symbol(s)%corank > 0) call complain(t, 'a coarray is not possible for C')
+    if (types(type)%base == b_derived .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer)) then
+      if (has_first_value(types(type)%symbol)) call complain(t, 'first values are not possible for C')
+    end if
+    if (types(type)%base == b_character .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer) .and. &
+        types(type)%length /= l_deferred) call complain(t, 'needs a deferred length for C')
+  end subroutine check_dummy
+
+  subroutine check_bound_variable(s, owner)
+    integer, intent(in) :: s, owner
+    integer :: t, type
+    t = symbol(s)%token
+    type = symbol(s)%type
+    if (symbol(s)%common == 0) then
+      if (owner == 0) then
+        call complain(t, 'bind(c) needs a variable of a module')
+      else if (symbol(owner)%kind /= s_module) then
+        call complain(t, 'bind(c) needs a variable of a module')
+      end if
+    else
+      call complain(t, 'a variable in a common block has no bind(c)')
+    end if
+    if (symbol(s)%is_pointer .or. symbol(s)%is_allocatable) call complain(t, 'bind(c) excludes pointer and allocatable')
+    if (type == 0) return
+    if (types(type)%base == b_character .and. types(type)%length /= 1) call complain(t, 'needs length 1 for C')
+  end subroutine check_bound_variable
+
+  !> A procedure of the same file that is called without an interface, although it needs one (Fortran 2023, 15.4.2.2)
+  subroutine check_outer_call(s, t, caller)
+    integer, intent(in) :: s, t, caller
+    integer :: f, e, i, d, place, r
+    if (.not. is_procedure_kind(s) .or. symbol(s)%argument > 0) return
+    f = s
+    if (symbol(s)%scope /= global_scope) then
+      if (.not. symbol(s)%is_external .or. symbol(s)%inner > 0) return
+      e = find_in(global_scope, symbol(s)%name)
+      if (e == 0) return
+      f = entry(e)%symbol
+    end if
+    if (.not. is_procedure_kind(f) .or. symbol(f)%inner == 0) return
+    r = result_of(f)
+    place = caller
+    do while (place > 0)                             ! in the procedure itself, which can be an entry
+      if (place == global_scope) exit
+      if (scope(place)%owner == f .or. symbol(r)%scope == place .or. symbol(f)%scope == place) return
+      place = scope(place)%outer
+    end do
+    do i = 1, symbol(f)%arguments
+      d = dummy_at(f, i)
+      if (symbol(d)%is_star) cycle
+      if (symbol(d)%is_optional) call need_interface(t, 'an optional argument')
+      if (symbol(d)%is_procedure .or. is_procedure_kind(d)) cycle
+      if (symbol(d)%is_allocatable .or. symbol(d)%is_pointer) call need_interface(t, 'an allocatable or pointer argument')
+      if (symbol(d)%is_target .and. .not. symbol(d)%is_located) call need_interface(t, 'an argument with target')
+      if (symbol(d)%is_value .or. symbol(d)%is_volatile .or. symbol(d)%is_asynchronous) &
+        call need_interface(t, 'an argument with value, volatile or asynchronous')
+      if (symbol(d)%rank /= 0 .and. symbol(d)%shape == a_assumed .or. symbol(d)%rank == any_rank) &
+        call need_interface(t, 'an argument that takes its shape')
+      if (symbol(d)%corank > 0) call need_interface(t, 'a coarray argument')
+      if (symbol(d)%type == 0) cycle
+      if (types(symbol(d)%type)%is_class .or. types(symbol(d)%type)%base == b_any) call need_interface(t, 'a polymorphic argument')
+    end do
+    if (symbol(f)%kind == s_function) then
+      if (symbol(r)%rank /= 0) call need_interface(t, 'an array as the result')
+      if (symbol(r)%is_pointer .or. symbol(r)%is_allocatable) call need_interface(t, 'an allocatable or pointer result')
+      if (symbol(r)%type > 0) then
+        if (types(symbol(r)%type)%base == b_character .and. types(symbol(r)%type)%length < 0 .and. &
+            types(symbol(r)%type)%length /= l_assumed) call need_interface(t, 'a result whose length changes')
+      end if
+    end if
+    if (symbol(f)%is_elemental) call need_interface(t, 'an elemental procedure')
+    if (symbol(f)%is_bound) call need_interface(t, 'a procedure with bind(c)')
+  end subroutine check_outer_call
+
+  subroutine need_interface(t, reason)
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    call open_buffer(detail, 100)
+    call add_detail(reason)
+    call complain(t, 'an explicit interface is needed for this procedure')
+  end subroutine need_interface
 
   subroutine check_common(s, is_result)              ! all units have to find the same memory
     integer, intent(in) :: s
@@ -188,6 +290,8 @@ contains
     integer :: e, i, dummy, result
     if (symbol(s)%inner == 0) return
     result = symbol(s)%result
+    if (symbol(s)%is_elemental .and. symbol(s)%is_bound) &
+      call complain(symbol(s)%token, 'an elemental procedure cannot have bind(c)')
     if (symbol(s)%is_elemental .and. result > 0) then
       if (symbol(result)%rank /= 0 .or. symbol(result)%is_pointer .or. symbol(result)%is_allocatable) &
         call complain(symbol(result)%token, 'the result of an elemental function is one value')
@@ -235,6 +339,13 @@ contains
     integer, intent(in) :: c, type
     integer :: t
     t = symbol(c)%token
+    if (symbol(type)%is_bound .and. (symbol(c)%is_pointer .or. symbol(c)%is_allocatable .or. symbol(c)%is_procedure)) &
+      call complain(t, 'bind(c) excludes pointer and allocatable')
+    if (symbol(type)%is_sequence .and. symbol(c)%type > 0 .and. .not. symbol(c)%is_procedure) then
+      if (types(symbol(c)%type)%is_class) call complain(t, 'a type with sequence or bind(c) has no polymorphic component')
+      if (symbol(type)%is_bound .and. types(symbol(c)%type)%base == b_character .and. types(symbol(c)%type)%length /= 1) &
+        call complain(t, 'needs length 1 for C')
+    end if
     if (symbol(type)%parent > 0) then
       if (find_component(symbol(type)%parent, symbol(c)%name) > 0) call complain(t, 'the extended type has this name already')
     end if
