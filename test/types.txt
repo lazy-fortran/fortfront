@@ -1834,3 +1834,253 @@ program p
     type(c_ptr) :: x
   end type b
 end program p
+--- invalid 5: the address of an array that can have gaps, before Fortran 2008
+!$fo language(2003)
+subroutine s(a, p)
+  use iso_c_binding, only: c_int, c_ptr, c_loc
+  integer(c_int), target :: a(:)
+  type(c_ptr) :: p; p = c_loc(a)
+end subroutine s
+--- valid: the addresses of an element, of an array with a size and of one with any size
+!$fo language(2003)
+subroutine s(a, b, c, p)
+  use iso_c_binding, only: c_int, c_ptr, c_loc
+  integer(c_int), target :: a(:), b(3), c(*)
+  type(c_ptr) :: p(3)
+  p(1) = c_loc(a(1))
+  p(2) = c_loc(b)
+  p(3) = c_loc(c)
+end subroutine s
+--- invalid 7: the address of something with class
+program p
+  use iso_c_binding, only: c_ptr, c_loc
+  type t
+  end type t
+  class(t), pointer :: a
+  type(c_ptr) :: c
+  c = c_loc(a)
+end program p
+--- invalid 5: a value on another image for a coarray
+program p
+  type t; integer :: i; end type t
+  type(t), save :: x[*]
+  call s(x%i)
+  call s(x[1]%i)
+contains
+  subroutine s(y)
+    integer :: y[*]
+  end subroutine s
+end program p
+--- invalid 7: a pointer to another image
+program p
+  type t
+    integer, pointer :: z(:)
+  end type t
+  type(t), save :: a[*]
+  integer, allocatable, target :: i(:)[:]
+  a%z => i(:)[4]
+end program p
+--- invalid 5: a target chosen by a list of indices
+program p
+  integer, target :: a(3)
+  integer, pointer :: b(:)
+  b => a(3:1:-1)
+  b => a([2, 1, 3])
+end program p
+--- invalid 9: class is with the same type twice
+program p
+  type t
+    integer :: i
+  end type t
+  class(t), allocatable :: x
+  allocate (x)
+  select type (x)
+  class is (t)
+  class is (t)
+  end select
+end program p
+--- valid: type is and class is with the same type
+program p
+  type t
+    integer :: i
+  end type t
+  class(t), allocatable :: x
+  allocate (x)
+  select type (x)
+  class is (t)
+    stop 1
+  type is (t)
+    x%i = 1
+  end select
+end program p
+--- invalid 5: exit from a block that is no loop, before Fortran 2008
+!$fo language(2003)
+program p
+  a: if (.true.) then
+    b: do
+      exit a
+    end do b
+  end if a
+end program p
+--- valid: exit from an outer loop
+!$fo language(2003)
+program p
+  integer :: i
+  a: do i = 1, 3
+    b: do
+      exit a
+    end do b
+  end do a
+end program p
+--- invalid 4: an internal procedure as argument, before Fortran 2008
+!$fo language(2003)
+program p
+  external :: s
+  call s(q)
+contains
+  subroutine q()
+  end subroutine q
+end program p
+--- invalid 4: a target for an argument that is a pointer, before Fortran 2008
+!$fo language(2003)
+program p
+  integer, target :: a
+  call s(a)
+contains
+  subroutine s(x)
+    integer, pointer, intent(in) :: x
+  end subroutine s
+end program p
+--- invalid 4: a text for an array of characters, before Fortran 2003
+!$fo language(1995)
+program p
+  character(len=4) :: a
+  call s(a)
+contains
+  subroutine s(x)
+    character(len=1) :: x(*)
+  end subroutine s
+end program p
+--- invalid 4: the length of a text in the new form, before Fortran 2003
+!$fo language(1995)
+program p
+  character(len=4) :: a
+  print *, a%len
+end program p
+--- invalid 4: a part of a complex number in the new form, before Fortran 2008
+!$fo language(2003)
+program p
+  complex :: a
+  a%re = 1
+end program p
+--- invalid 2: no direction for nearest
+program p
+  print *, nearest(1.0, 0.0)
+end program p
+--- invalid 3: a negative number of repetitions
+program p
+  print *, repeat('ab', 0)
+  print *, repeat('ab', -1)
+end program p
+--- invalid 5: saved as a common block in a block
+program p
+  common /c/ r
+  r = 1
+  block
+    save /c/
+  end block
+end program p
+--- invalid 4: a common block and equivalence in a pure function
+pure integer function f()
+  common /z/ i
+  integer :: k
+  equivalence (i, k)
+  f = 1
+end function f
+--- invalid 3: an index of forall in the bounds of another one
+program p
+  integer :: a(3, 3)
+  forall (i = 1:3, j = i:3)
+    a(i, j) = 1
+  end forall
+end program p
+--- valid: an index of forall in the bounds of an inner one
+program p
+  integer :: a(3, 3)
+  a = 0
+  forall (i = 1:3)
+    forall (j = i:3)
+      a(i, j) = 1
+    end forall
+  end forall
+  if (sum(a) /= 6) stop 1
+end program p
+--- invalid 3: a step of zero in forall
+program p
+  integer :: a(3)
+  forall (i = 1:3:0) a(i) = 1
+end program p
+--- invalid 5: a function with side effects in the mask of forall
+program p
+  integer :: a(3)
+  integer, external :: f
+  a = 0
+  forall (i = 1:3, f(i) > 0) a(i) = 1
+end program p
+--- invalid 3: a constant from itself
+program p
+  integer, parameter :: a(2) = 1
+  integer, parameter :: b = a(2) + b
+end program p
+--- invalid 3: a negative stop code, before Fortran 2008
+!$fo language(1995)
+subroutine s()
+  stop -1
+end subroutine s
+--- invalid 3: an array with unknown bounds in equivalence
+subroutine s(n)
+  integer :: a(n), b
+  equivalence (a, b)
+end subroutine s
+--- invalid 3: a private variable in a public namelist
+module m
+  integer, private :: i
+  namelist /n/ i
+end module m
+--- invalid 5: a procedure that is not pure as an argument of a pure one
+module m
+contains
+  pure subroutine s(f)
+    interface
+      subroutine f()
+      end subroutine f
+    end interface
+  end subroutine s
+end module m
+--- invalid 3: an elemental function of a real value as a constant, before Fortran 2003
+!$fo language(1995)
+program p
+  real, parameter :: a = sin(1.0)
+end program p
+--- invalid 3: a second value for a constant
+program p
+  integer, parameter :: i = 1
+  parameter (i = 1)
+end program p
+--- valid: a call of the procedure itself through a recursive one
+recursive subroutine s(n)
+  integer, intent(in) :: n
+  if (n > 0) call s(n - 1)
+end subroutine s
+--- invalid 4: a call of the procedure itself without recursive
+!$fo language(gnu)
+subroutine s(n)
+  integer, intent(in) :: n
+  if (n > 0) call s(n - 1)
+end subroutine s
+--- invalid 4: other bounds of a pointer, before Fortran 2003
+!$fo language(1995)
+program p
+  integer, pointer :: a(:); integer, target :: b(3)
+  a(2:) => b
+end program p

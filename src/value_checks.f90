@@ -6,22 +6,24 @@ module value_checks
   use messages, only: reject, need_standard, year_at, default_integer
   use tree, only: node, e_name, e_images, e_member, e_element, e_part, e_named, e_implied_do, e_intrinsic
   use symbols, only: scope, find_outward
-  use symbols, only: symbol, types, b_character, b_integer, b_derived, b_any, b_procedure, b_nothing, b_typeless, &
-                     b_unknown, a_assumed_size, s_constant, s_function, s_variable, is_unsigned
+  use symbols, only: symbol, types, b_character, b_integer, b_real, b_derived, b_any, b_procedure, b_nothing, b_typeless, &
+                     b_unknown, a_assumed_size, a_explicit, s_constant, s_function, s_variable, is_unsigned
   use intrinsics, only: intrinsic, argument, i_ishft, c_elemental, c_reduction, i_reshape, i_eoshift, i_unpack, i_pack, &
       i_transfer, &
                         i_present, i_associated, i_move_alloc, i_c_sizeof, i_storage, i_lcobound, &
                         i_ucobound, i_selected_real, i_iand, i_ior, i_ieor
-  use constant_values, only: find_value, find_element, find_range
+  use constant_values, only: find_value, find_element, find_range, find_number
+  use exact_numbers, only: exact_number, c_zero
   use array_sizes, only: count_elements, count_dimension, bytes_of
-  use references, only: has_attribute, is_target, is_unknown, is_variable, same_types, types_fit
+  use references, only: has_attribute, is_target, is_unknown, is_variable, same_types, types_fit, is_coarray, is_on_other_image
   use part_checks, only: check_constant_part
   implicit none
   private
   public :: open_value_checks, check_values, check_shapes, check_loops, is_function_statement
 
   integer :: n_dim, n_pos, n_len, n_shift, n_size, n_array, n_source, n_p, n_c, n_fsource, n_mask, n_vector_b, n_matrix_b, n_i, &
-             n_fptr, n_frompos, n_topos, w_maskl, w_maskr, w_ishftc, w_mvbits, w_complex, w_system_clock, w_random_seed
+             n_fptr, n_frompos, n_topos, w_maskl, w_maskr, w_ishftc, w_mvbits, w_complex, w_system_clock, w_random_seed, &
+             w_c_loc, w_nearest, w_repeat
   integer, parameter :: room = 12                    ! for arguments
   integer(int64) :: rounds = 0                       ! of the loops of one constant
   integer(int64), parameter :: element_limit = 1000  ! more of them are not looked at
@@ -53,6 +55,9 @@ contains
     call enter_text(spelling, 'complex', w_complex)
     call enter_text(spelling, 'system_clock', w_system_clock)
     call enter_text(spelling, 'random_seed', w_random_seed)
+    call enter_text(spelling, 'c_loc', w_c_loc)
+    call enter_text(spelling, 'nearest', w_nearest)
+    call enter_text(spelling, 'repeat', w_repeat)
   end subroutine open_value_checks
 
   subroutine check_values(n, number, name, slot)     ! slot: the arguments of this intrinsic procedure, 0: missing
@@ -63,6 +68,7 @@ contains
       call need_standard(node(n)%token, 2008, 'the precision or the range is missing')
     if (name == w_system_clock) call check_clock(slot)
     if (name == w_random_seed) call check_seed(n, slot)
+    if (name == w_c_loc .and. slot(1) > 0) call check_address(slot(1))
     first = slot(1)
     if (first == 0) return
     class = intrinsic(number)%class
@@ -89,6 +95,8 @@ contains
         call check_character(a)
       end if
     end do
+    if (name == w_nearest .and. slot(2) > 0) call check_direction(slot(2))
+    if (name == w_repeat .and. slot(2) > 0) call check_count(slot(2))
     call check_bits(number, name, slot)
     select case (intrinsic(number)%rule)
     case (i_reshape)
@@ -250,6 +258,38 @@ contains
     if (is_known .and. kind > 0 .and. kind <= 16) call check_numbers(n, 0, int(8*kind), 0, .false.)
   end subroutine check_mask
 
+  subroutine check_count(n)                          ! repeat(text, n)
+    integer, intent(in) :: n
+    integer(int64) :: value
+    logical :: is_known
+    if (types(node(n)%type)%base /= b_integer .or. node(n)%rank /= 0) return
+    call find_value(n, value, is_known)
+    if (is_known .and. value < 0) call reject(node(n)%token, 'cannot be negative')
+  end subroutine check_count
+
+  subroutine check_direction(n)                      ! nearest(x, n)
+    integer, intent(in) :: n
+    type(exact_number) :: x, y
+    logical :: is_known
+    if (types(node(n)%type)%base /= b_real .or. node(n)%rank /= 0) return
+    call find_number(n, x, y, is_known)
+    if (.not. is_known) return
+    if (x%class == c_zero) call reject(node(n)%token, 'zero is no direction')
+  end subroutine check_direction
+
+  subroutine check_address(n)                        ! c_loc(n)
+    integer, intent(in) :: n
+    integer :: s
+    if (is_unknown(n) .or. node(n)%type <= 0) return
+    if (types(node(n)%type)%is_class) call reject(node(n)%token, 'the type is not known before the program runs')
+    if (is_on_other_image(n)) call reject(node(n)%token, 'on another image')
+    if (node(n)%kind /= e_name .or. node(n)%rank == 0) return
+    s = node(n)%symbol
+    if (s == 0) return
+    if (.not. symbol(s)%is_allocatable .and. symbol(s)%shape /= a_assumed_size .and. symbol(s)%shape /= a_explicit) &
+      call need_standard(node(n)%token, 2008, 'the address of an array that can have gaps')
+  end subroutine check_address
+
   subroutine check_circle(shift, size_node)          ! ishftc(i, shift, size)
     integer, intent(in) :: shift, size_node
     integer(int64) :: count, bits
@@ -403,7 +443,11 @@ contains
     case (i_associated)
       if (base == b_nothing) return
       if (.not. has_attribute(a, .true.) .and. .not. names_object(s, base)) call reject(node(a)%token, 'no pointer')
-      if (slot(2) > 0) call check_target(a, slot(2))
+      if (is_on_other_image(a)) call reject(node(a)%token, 'on another image')
+      if (slot(2) > 0) then
+        if (is_on_other_image(slot(2))) call reject(node(slot(2))%token, 'on another image')
+        call check_target(a, slot(2))
+      end if
     case (i_move_alloc)
       call check_moved(a, slot(2))
     case (i_c_sizeof, i_storage)
@@ -466,26 +510,6 @@ contains
     if (node(n)%kind /= e_name .and. node(n)%kind /= e_member) return
     if (node(n)%symbol > 0) corank = symbol(node(n)%symbol)%corank
   end function corank_of
-
-  recursive function is_coarray(n) result(answer)    ! or a part of one, on the way to which is no pointer and nothing allocatable
-    integer, intent(in) :: n
-    logical :: answer
-    integer :: s
-    answer = is_unknown(n)
-    if (answer) return
-    s = node(n)%symbol
-    select case (node(n)%kind)
-    case (e_name)
-      answer = symbol(s)%corank > 0
-    case (e_member)
-      if (s == 0) return
-      answer = symbol(s)%corank > 0
-      if (answer .or. symbol(s)%is_pointer .or. symbol(s)%is_allocatable) return
-      answer = is_coarray(node(n)%child)
-    case (e_element, e_part, e_images)
-      answer = is_coarray(node(n)%child)
-    end select
-  end function is_coarray
 
   subroutine check_measured(a, base, s, is_of_element)           ! c_sizeof, sizeof and storage_size
     integer, intent(in) :: a, base, s                ! s: the variable, 0: another expression

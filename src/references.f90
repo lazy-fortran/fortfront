@@ -2,6 +2,8 @@
 ! of a call fit. The types of the arguments are known before.
 module references
   use, intrinsic :: iso_fortran_env, only: int64
+  use symbols, only: s_module
+  use messages, only: complain, year_at, allows_recursion, need_standard
   use fortran_tokens, only: spelling, source_text, token, is_lost, statement, statements, statement_of, symbol_code, &
       k_name, k_symbol, k_end, &
       k_hollerith, k_dotted, k_integer
@@ -30,8 +32,8 @@ module references
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_hidden_parent, is_protected
   public :: fits_procedure, dummy_number
   public :: note_variant, chosen_variant, dispatching
-  public :: is_unknown, result_of, is_target
-  public :: checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
+  public :: is_unknown, result_of, is_target, is_coarray, is_on_other_image, has_list_of_indices
+  public :: is_internal, checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
   public :: compare_values, compare_attributes, compare_dummies
   public :: compare_interfaces, tell_difference, found_difference, found_dummy, note_functions, is_for_procedure, dummy_at, &
       kind_by_use
@@ -447,8 +449,33 @@ contains
       if (symbol(procedure)%is_external .and. symbol(procedure)%scope == global_scope) misfit = 0          ! see outer_calls
     end if
     fits = misfit == 0
-    if (.not. fits .and. .not. is_silent) call reject_misfit()
+    if (is_silent) return
+    if (.not. fits) call reject_misfit()
+    do i = 1, count
+      if (slot(i) > 0) call check_standard(slot(i), dummy_at(procedure, i))
+    end do
   end subroutine check_arguments
+
+  subroutine check_standard(actual, dummy)           ! what is right only since some year, and coarrays
+    integer, intent(in) :: actual, dummy
+    integer :: t
+    t = node(actual)%token
+    if (dummy == 0 .or. node(actual)%type <= 0) return
+    if (is_unknown(actual)) return
+    if (node(actual)%kind == e_name .and. node(actual)%symbol > 0) then
+      if (is_internal(node(actual)%symbol) .and. types(node(actual)%type)%base == b_procedure) &
+        call need_standard(t, 2008, 'an internal procedure as argument')
+    end if
+    if (types(node(actual)%type)%base == b_nothing .or. types(node(actual)%type)%base == b_procedure) return
+    if (symbol(dummy)%is_pointer .and. .not. symbol(dummy)%is_procedure .and. .not. has_attribute(actual, .true.)) &
+      call need_standard(t, 2008, 'a target for an argument that is a pointer')
+    if (types(node(actual)%type)%base == b_character .and. node(actual)%rank == 0 .and. symbol(dummy)%rank > 0) then
+      if (node(actual)%kind /= e_element) call need_standard(t, 2003, 'a text for an array')
+    end if
+    if (symbol(dummy)%corank > 0 .and. symbol(dummy)%kind /= s_intrinsic) then
+      if (.not. is_coarray(actual) .or. is_on_other_image(actual)) call reject(t, 'needs a coarray')
+    end if
+  end subroutine check_standard
 
   ! A specific intrinsic function in a generic interface takes one type only (16.8), which its name tells
   function fits_specific(n, s) result(answer)
@@ -1013,6 +1040,10 @@ contains
     integer, intent(in) :: actual, dummy
     logical, intent(in) :: is_elemental
     if (symbol(dummy)%rank == any_rank) return
+    if (symbol(dummy)%rank /= 0 .and. symbol(dummy)%shape == a_assumed .and. node(actual)%kind == e_name) then
+      if (symbol(node(actual)%symbol)%kind == s_variable .and. symbol(node(actual)%symbol)%rank /= 0 .and. &
+          symbol(node(actual)%symbol)%shape == a_assumed_size) call miss(f_rank, node(actual)%token)
+    end if
     if (node(actual)%rank == symbol(dummy)%rank) return
     if (is_elemental .and. symbol(dummy)%rank == 0) return
     if (symbol(dummy)%rank > 0 .and. .not. has_generic_name .and. .not. symbol(dummy)%is_allocatable .and. &
@@ -1187,12 +1218,69 @@ contains
     integer, intent(in) :: s, t
     integer :: p
     if (s == 0) return
+    call check_recursion(s, t)
     if (has_regions()) call check_call_in_region(t, s, interface_of(s))
     if (concurrent_loops == 0 .and. .not. is_in_pure(0)) return
     p = interface_of(s)
     if (p == 0) return
     if (.not. symbol(p)%is_pure .and. symbol(p)%kind /= s_intrinsic) call reject(t, 'the procedure has to be pure here')
   end subroutine need_pure
+
+  !> Without RECURSIVE a procedure can call itself since Fortran 2018. gfortran wants the word also in its own language
+  subroutine check_recursion(s, t)
+    integer, intent(in) :: s, t
+    integer :: year
+    year = year_at(t)
+    if (year >= 2018 .and. year < 9999 .or. allows_recursion) return
+    if (.not. is_procedure_kind(s) .or. symbol(s)%inner == 0 .or. symbol(s)%is_recursive .or. symbol(s)%argument > 0) return
+    if (symbol(s)%is_external .and. symbol(s)%scope /= global_scope) return
+    if (is_inside((symbol(s)%inner))) call complain(t, 'a procedure that calls itself needs recursive')
+  end subroutine check_recursion
+
+  recursive function is_coarray(n) result(answer)    ! or a part of one, on the way to which is no pointer and nothing allocatable
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    answer = is_unknown(n)
+    if (answer) return
+    s = node(n)%symbol
+    select case (node(n)%kind)
+    case (e_name)
+      answer = symbol(s)%corank > 0
+    case (e_member)
+      if (s == 0) return
+      answer = symbol(s)%corank > 0
+      if (answer .or. symbol(s)%is_pointer .or. symbol(s)%is_allocatable) return
+      answer = is_coarray(node(n)%child)
+    case (e_element, e_part, e_images)
+      answer = is_coarray(node(n)%child)
+    end select
+  end function is_coarray
+
+  function is_on_other_image(n) result(answer)       ! x[1]%a
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a
+    answer = .false.
+    a = n
+    do while (a > 0)
+      if (node(a)%kind == e_images) answer = .true.
+      if (node(a)%kind /= e_member .and. node(a)%kind /= e_element .and. node(a)%kind /= e_part .and. &
+          node(a)%kind /= e_substring) return
+      a = node(a)%child
+    end do
+  end function is_on_other_image
+
+  function is_internal(s) result(answer)             ! in a program or another procedure
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: owner
+    answer = .false.
+    if (.not. is_procedure_kind(s) .or. symbol(s)%is_external .or. symbol(s)%scope == global_scope) return
+    if (symbol(s)%argument > 0) return
+    owner = scope(symbol(s)%scope)%owner
+    if (owner > 0) answer = symbol(owner)%kind /= s_module
+  end function is_internal
 
   ! A private component or procedure of a type from another module
   function is_hidden(type, name) result(answer)

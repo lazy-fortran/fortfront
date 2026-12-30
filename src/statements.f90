@@ -1,8 +1,10 @@
 ! The meaning of the statements: the types of all their expressions, and the names that are only known in a construct.
 module statements_meaning
   use, intrinsic :: iso_fortran_env, only: int64
+  use fortran_tokens, only: k_name, statement, statement_of
   use fortran_tokens, only: spelling, token, symbol_code
   use names, only: enter_text
+  use messages, only: year_at, complain, need_standard
   use messages, only: reject, reject_end, is_extended, last_action
   use tree, only: node, nodes, new_node, child_of_kind, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, &
                e_alternate, &
@@ -31,7 +33,8 @@ module statements_meaning
   use references, only: fits_procedure, tell_difference, found_difference, found_dummy, is_variable, has_attribute, &
       is_procedure_value, types_fit, takes_any, n_assignment, &
                         need_pure, &
-                        is_in_pure, is_protected, concurrent_loops, is_unknown, dispatching
+                        is_in_pure, is_protected, concurrent_loops, is_unknown, dispatching, is_on_other_image, &
+                        has_list_of_indices
   use references, only: is_target
   use value_checks, only: check_shapes
   use part_checks, only: check_whole
@@ -61,12 +64,13 @@ module statements_meaning
   use region_rules, only: check_critical, loops, region_clauses, regions
   use declared_directives, only: check_late_directive
   use type_checks, only: check_host_types
+  use group_checks, only: check_group_object
   implicit none
   private
   public :: open_statements, find_statements, find_late, check_names
 
   integer :: dispatched = 0, dispatched_way = 0      ! the statement behind the directive dispatch
-  integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_rank
+  integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_rank, w_do
 
 contains
 
@@ -79,6 +83,7 @@ contains
     call enter_text(spelling, 'local', w_local)
     call enter_text(spelling, 'default', w_default)
     call enter_text(spelling, 'rank', w_rank)
+    call enter_text(spelling, 'do', w_do)
   end subroutine open_statements
 
   ! The name in front of a construct or in the first statement of a unit is the only one that its other statements can have
@@ -175,12 +180,25 @@ contains
       call find_parts(n)
       if (child > 0) call need_scalar(child, b_integer)
     case (r_case_stmt)                               ! read with select case
-    case (r_else_stmt, r_end_if_stmt, r_end_do_stmt, r_end_select_stmt, r_cycle_stmt, r_exit_stmt, r_continue_stmt)
+    case (r_exit_stmt)
+      if (child > 0 .and. year_at(node(n)%token) < 2008) call check_exit(node(n)%token, token(node(child)%token)%value)
+    case (r_else_stmt, r_end_if_stmt, r_end_do_stmt, r_end_select_stmt, r_cycle_stmt, r_continue_stmt)
     case default
       call find_other(n)
     end select
     if (n == dispatched) dispatching = 0
   end subroutine find_statements
+
+  subroutine check_exit(t, name)                     ! before Fortran 2008 only a loop could be left
+    integer, intent(in) :: t, name
+    integer :: i, first
+    do i = statement_of(t) - 1, 1, -1
+      first = statement(i)%first
+      if (token(first)%kind /= k_name .or. token(first)%value /= name .or. .not. is_symbol(first + 1, ':', ' ')) cycle
+      if (token(first + 2)%value /= w_do) call need_standard(t, 2008, 'exit from something that is no loop')
+      return
+    end do
+  end subroutine check_exit
 
   recursive subroutine find_children(n)
     integer, intent(in) :: n
@@ -328,8 +346,16 @@ contains
 
   subroutine find_stop(n)
     integer, intent(in) :: n
+    integer(int64) :: value
+    logical :: is_known
     if (node(n)%kind == r_stop_code) then
       call find_types((node(n)%child))
+      if (year_at(node(n)%token) < 2018 .and. types(node(node(n)%child)%type)%base == b_integer) then
+        call find_value((node(n)%child), value, is_known)
+        if (.not. is_known) call complain(node(n)%token, 'until Fortran 2018 the stop code is constant')
+        if (year_at(node(n)%token) < 2008 .and. (value < 0 .or. value > 99999)) &
+          call complain(node(n)%token, 'until Fortran 2008 the stop code has up to five digits')
+      end if
       if (types(node(node(n)%child)%type)%base /= b_character) call need_type(node(n)%child, b_integer)
     end if
     if (node(n)%kind /= r_stop_code) call find_condition(n)
@@ -407,6 +433,7 @@ contains
     end if
     call find_actual(b)
     if (is_unknown(a) .or. is_unknown(b)) return
+    if (has_bounds) call check_bounds((node(n)%token), (node(b)%rank), has_upper((node(n)%child)))
     if (is_procedure_value(a)) then
       if (.not. symbol(node(a)%symbol)%is_pointer) call reject(node(a)%token, 'no pointer')
       if (types(node(b)%type)%base /= b_procedure .and. types(node(b)%type)%base /= b_nothing) &
@@ -425,8 +452,29 @@ contains
     if (.not. types_fit(node(b)%type, node(a)%type) .and. .not. takes_any(node(b)%type, node(a)%type)) &
       call reject(node(n)%token, 'the types do not fit together')
     if (.not. is_target(b)) call reject(node(b)%token, 'no target')
+    if (is_on_other_image(b)) call reject(node(b)%token, 'on another image')
+    if (node(b)%kind == e_part) then
+      if (has_list_of_indices(b)) call reject(node(b)%token, 'a list of indices gives no target')
+    end if
     if (node(b)%rank /= rank .and. .not. has_bounds) call reject(node(n)%token, 'the arrays do not fit together')
   end subroutine find_pointer_assignment
+
+  function has_upper(n) result(answer)               ! p(1:2) => q
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: lower
+    lower = node(node(node(n)%child)%next)%child
+    answer = .false.
+    if (lower > 0) answer = node(lower)%next > 0
+    if (answer) answer = node(node(lower)%next)%kind /= e_empty
+  end function has_upper
+
+  subroutine check_bounds(t, target_rank, is_remapped)
+    integer, intent(in) :: t, target_rank
+    logical, intent(in) :: is_remapped
+    call need_standard(t, 2003, 'a pointer took the bounds of its target')
+    if (is_remapped .and. target_rank /= 1) call need_standard(t, 2008, 'the target had one dimension')
+  end subroutine check_bounds
 
   subroutine find_pointer_bounds(n, rank)            ! p(1:) => q
     integer, intent(in) :: n
@@ -548,14 +596,38 @@ contains
 
   recursive subroutine find_forall(header, first)
     integer, intent(in) :: header, first
+    call check_triplets(header)
     call find_header(header)
     call find_statement_list(first)
     call leave_scope()
   end subroutine find_forall
 
+  subroutine check_triplets(header)                  ! no limit can have an index of the same statement
+    integer, intent(in) :: header
+    integer :: child, other, t, name
+    child = node(header)%child
+    do while (child > 0)
+      if (node(child)%kind == r_concurrent_control) then
+        name = token(node(child)%token)%value
+        other = node(header)%child
+        do while (other > 0)
+          if (node(other)%kind == r_concurrent_control) then
+            do t = node(other)%token + 1, node(other)%behind - 1
+              if (token(t)%kind == k_name .and. token(t)%value == name) call complain(t, 'the limits cannot have an index')
+            end do
+          end if
+          other = node(other)%next
+        end do
+      end if
+      child = node(child)%next
+    end do
+  end subroutine check_triplets
+
   subroutine find_header(n)                          ! (integer :: i = 1:3, j = 1:2, mask). Leaves a scope open
     integer, intent(in) :: n
     integer :: child, limit_node, type
+    integer(int64) :: value
+    logical :: is_known
     type = 0
     child = node(n)%child
     do while (child > 0)                             ! the limits do not know the indices
@@ -564,6 +636,10 @@ contains
         do while (limit_node > 0)
           call find_types((node(limit_node)%child))
           call need_scalar(node(limit_node)%child, b_integer)
+          if (node(limit_node)%next == 0 .and. node(node(node(child)%child)%next)%next /= limit_node) then
+            call find_value((node(limit_node)%child), value, is_known)
+            if (is_known .and. value == 0) call complain(node(limit_node)%token, 'the step is zero')
+          end if
           limit_node = node(limit_node)%next
         end do
       else if (node(child)%kind == r_integer_type_spec) then
@@ -577,7 +653,9 @@ contains
       if (node(child)%kind == r_concurrent_control) then
         call set_index(node(child)%child, type)
       else if (node(child)%kind >= e_name) then
+        concurrent_loops = concurrent_loops + 1      ! its procedures have to be pure
         call find_condition(child)
+        concurrent_loops = concurrent_loops - 1
       end if
       child = node(child)%next
     end do
@@ -783,7 +861,10 @@ contains
         if (is_extended .and. node(guard)%kind == r_type_guard_stmt) symbol(s)%is_target = .true.          ! as gfortran
         symbol(s)%is_allocatable = has_attribute(selector, .false.) .and. node(guard)%kind == r_select_rank_case_stmt
         symbol(s)%is_pointer = has_attribute(selector, .true.) .and. node(guard)%kind == r_select_rank_case_stmt
-        if (node(guard)%kind == r_type_guard_stmt) call set_guarded_type(guard, (node(selector)%type), s)
+        if (node(guard)%kind == r_type_guard_stmt) then
+          call set_guarded_type(guard, (node(selector)%type), s)
+          call check_guards((node(stmt)%next), guard)
+        end if
         if (node(guard)%kind == r_select_rank_case_stmt) call set_guarded_rank(guard, s)
         guard = node(guard)%next
         if (guard > 0) then
@@ -815,6 +896,23 @@ contains
     if (token(node(n)%token)%value == w_class .and. types(type)%base == b_derived) call make_class(type)
     symbol(s)%type = type
   end subroutine set_guarded_type
+
+  subroutine check_guards(first, guard)              ! the same type is there twice
+    integer, intent(in) :: first, guard
+    integer :: other, a, b
+    a = symbol(node(guard)%symbol)%type
+    if (a == 0 .or. node(guard)%child == 0) return
+    other = first
+    do while (other /= guard .and. other > 0)
+      if (node(other)%kind == r_type_guard_stmt .and. node(other)%symbol > 0 .and. node(other)%child > 0) then
+        b = symbol(node(other)%symbol)%type
+        if (types(a)%base == b_derived .and. types(b)%base == b_derived .and. types(a)%symbol == types(b)%symbol .and. &
+            (types(a)%is_class .eqv. types(b)%is_class)) &
+          call reject(node(guard)%token, 'this type is there twice')
+      end if
+      other = node(other)%next
+    end do
+  end subroutine check_guards
 
   subroutine set_guarded_rank(n, s)                  ! rank (1), rank (*), rank default
     integer, intent(in) :: n, s
@@ -1007,6 +1105,7 @@ contains
       do while (child > 0)
         if (node(child)%kind == r_namelist_group_object) then
           call find_named((node(child)%child))
+          call check_group_object((node(n)%symbol), (node(node(child)%child)%symbol), (node(child)%token))
         else
           node(child)%symbol = find((token(node(child)%token)%value))
           node(n)%symbol = node(child)%symbol        ! nodes of attempts that did not fit have none

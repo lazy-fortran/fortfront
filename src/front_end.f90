@@ -1,6 +1,7 @@
 ! From the bytes of the input to the tree of the program. Node 1 is the program.
 module front_end
   use, intrinsic :: iso_fortran_env, only: int64
+  use messages, only: allows_recursion
   use buffers, only: buffer, open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
@@ -263,6 +264,7 @@ contains
   ! known, too.
   ! With arguments(any) external procedures of the same file can be called with other arguments than they have.
   ! With mistakes(...) a message says where it is and what the next run has to leave out, see is_repeated in messages.f90.
+  ! With calls(recursive) a procedure can call itself without RECURSIVE, also in language(gnu).
   ! With names(private) the names of a module are private unless it says public.
   ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
@@ -300,6 +302,7 @@ contains
     if (line_has(first, 'arguments(any)')) takes_mismatches = .true.
     if (line_has(first, 'texts(numbers)')) converts_texts = .true.
     if (line_has(first, 'names(private)')) hides_names = .true.
+    if (line_has(first, 'calls(recursive)')) allows_recursion = .true.
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
     if (line_has(first, 'formats(old)')) has_old_formats = .true.
     if (line_has(first, 'structures(dec)')) reads_structures = .true.

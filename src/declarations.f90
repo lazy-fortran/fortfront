@@ -4,6 +4,14 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
+  use tree, only: e_unary
+  use tree, only: e_parentheses
+  use tree, only: e_binary
+  use tree, only: e_named
+  use tree, only: e_intrinsic
+  use intrinsics, only: intrinsic
+  use intrinsics, only: c_elemental, c_reduction
+  use messages, only: year_at
   use fortran_tokens, only: hints, k_name, k_boz, takes_any_boz, add_name, spelling, token, symbol_code, is_lost, statement, &
                             statements, statement_of
   use names, only: enter_text, enter_name
@@ -346,6 +354,10 @@ contains
     integer :: child, s, count, outside, dummy, dummy_type
     child = node(n)%child
     call get_name(child, s)
+    outside = scope(current_scope)%owner
+    if (outside > 0) then
+      if (symbol(outside)%result == s) call complain(node(child)%token, 'the function that this stands in has this name')
+    end if
     if (symbol(s)%type == 0) call set_usual_type(s, node(child)%token)
     symbol(s)%kind = s_function
     symbol(s)%is_pure = .true.
@@ -355,6 +367,7 @@ contains
     child = node(child)%next
     do while (node(child)%next > 0)
       count = count + 1
+      if (word_of(child) == symbol(s)%name) call complain(node(child)%token, 'an argument with the name of the function')
       outside = find(word_of(child))
       dummy_type = 0
       if (outside > 0) then
@@ -558,6 +571,10 @@ contains
     if (attributes%is_saved .and. symbol(s)%argument > 0) then
       if (this_statement > 0) call complain(node(this_statement)%token, 'a dummy argument cannot be saved')
     end if
+    if (attributes%is_saved .and. symbol(s)%common /= 0 .and. this_statement > 0) &
+      call complain(node(this_statement)%token, 'a variable of a common block cannot have save')
+    if (attributes%is_pointer .and. is_procedure_kind(s) .and. symbol(s)%is_abstract .and. this_statement > 0) &
+      call complain(node(this_statement)%token, 'an abstract interface is no pointer')
     if (attributes%is_saved) then
       symbol(s)%is_saved = .true.
       symbol(s)%is_kept = .false.
@@ -668,6 +685,8 @@ contains
         if (token(node(child)%token)%value == symbol_code('/', ' ')) then
           shape = 0
           node(child)%symbol = current_scope         ! for the check of names for C
+          if (attributes%is_saved .and. scope(current_scope)%is_block) &
+            call complain(node(child)%token, 'a common block cannot be saved in a block')
         else if ((node(n)%kind == r_volatile_stmt .or. node(n)%kind == r_asynchronous_stmt) .and. find(word_of(name)) > 0) then
           shape = 0                                  ! also for a variable of a module or the host
           if (node(n)%kind == r_volatile_stmt) symbol(find(word_of(name)))%is_volatile = .true.
@@ -709,6 +728,7 @@ contains
       name = node(child)%child
       call get_name(name, s)
       if (symbol(s)%kind /= s_variable .or. symbol(s)%argument > 0) call reject(node(name)%token, 'cannot be a constant')
+      if (symbol(s)%start > 0) call reject(node(name)%token, 'the variable has a value already')
       if (symbol(s)%type == 0) then
         call set_usual_type(s, node(name)%token)
         symbol(s)%is_undeclared = .true.             ! until integer :: a follows
@@ -745,9 +765,19 @@ contains
       if (node(child)%kind /= r_common_block_object) then
         block = -1
         if (node(child)%token > 0) block = token(node(child)%token)%value
+        s = scope(current_scope)%owner
+        if (s > 0 .and. block > 0) then
+          if (symbol(s)%result > 0) then
+            if (symbol(symbol(s)%result)%name == block) &
+              call need_standard(node(child)%token, 2003, 'a common block did not have the name of the result')
+          end if
+        end if
       else
         name = node(child)%child
         call get_name(name, s)
+        if (symbol(s)%is_saved .and. symbol(s)%common == 0 .and. .not. symbol(s)%is_kept .and. symbol(s)%start == 0 .and. &
+            .not. symbol(s)%is_procedure) &
+          call complain(node(name)%token, 'a variable of a common block cannot have save')
         symbol(s)%common = block
         symbol(s)%common_token = node(name)%token
         node(name)%symbol = s
@@ -882,6 +912,7 @@ contains
       symbol(s)%is_kept = .true.
     end if
     if (attributes%is_external) then
+      if (start > 0 .and. .not. attributes%is_pointer) call complain(node(node(n)%child)%token, 'a function has no first value')
       symbol(s)%kind = s_function
       symbol(s)%is_external = .true.
       call find_procedure_pointer(s)
@@ -1124,6 +1155,8 @@ contains
       return
     end if
     call find_types(n)
+    if (symbol(s)%kind == s_constant) call check_own_use(n, s)
+    if (year_at(node(n)%token) < 2003) call check_old_value(n)
     call fit_value(n, (symbol(s)%type))
     call fit_logical(n, (symbol(s)%type))
     call check_loops(n, .false.)
@@ -1148,6 +1181,65 @@ contains
     symbol(s)%value = value
     symbol(s)%is_known = symbol(s)%kind == s_constant .and. symbol(s)%rank == 0 .and. types(symbol(s)%type)%base == b_integer
   end subroutine find_start
+
+  recursive subroutine check_own_use(n, s)           ! integer, parameter :: a = a + 1, but kind(a) is possible
+    integer, intent(in) :: n, s
+    integer :: child
+    if (node(n)%kind == e_name .and. node(n)%symbol == s) call complain(node(n)%token, 'the constant has no value yet')
+    if (node(n)%kind /= e_unary .and. node(n)%kind /= e_binary .and. node(n)%kind /= e_parentheses) return
+    child = node(n)%child
+    do while (child > 0)
+      call check_own_use(child, s)
+      child = node(child)%next
+    end do
+  end subroutine check_own_use
+
+  !> In first values and constants Fortran 95 calculated elemental functions only with integers and texts, and of the others only
+  !> repeat, reshape, selected_int_kind, selected_real_kind, transfer and trim
+  recursive subroutine check_old_value(n)
+    integer, intent(in) :: n
+    integer :: child, class, name, base
+    if (node(n)%kind == e_intrinsic) then
+      class = intrinsic(node(n)%symbol)%class
+      name = token(node(node(n)%child)%token)%value
+      child = node(node(n)%child)%next
+      if (class == c_elemental) then
+        do while (child > 0)
+          base = types(node(child)%type)%base
+          if (base /= b_integer .and. base /= b_character .and. base /= b_unknown .and. node(child)%kind /= e_named) &
+            call need_standard(node(n)%token, 2003, 'a constant had no function of a real, complex or logical value')
+          child = node(child)%next
+        end do
+        base = types(node(n)%type)%base
+        if (base == b_real .or. base == b_complex) &
+          call need_standard(node(n)%token, 2003, 'a constant had no function with a real value')
+      else if (class == c_reduction .or. &
+               is_among(name, ' matmul spread pack unpack cshift eoshift transpose merge dot_product ')) then
+        call need_standard(node(n)%token, 2003, 'this function was not possible in a constant')
+      end if
+    end if
+    child = node(n)%child
+    if (node(n)%kind == e_intrinsic) child = node(child)%next
+    do while (child > 0)
+      call check_old_value(child)
+      child = node(child)%next
+    end do
+  end subroutine check_old_value
+
+  function is_among(name, list) result(answer)       ! blanks around each
+    integer, intent(in) :: name
+    character(len=*), intent(in) :: list
+    logical :: answer
+    integer :: i, first, number
+    answer = .false.
+    first = 2
+    do i = 2, len(list)
+      if (list(i:i) /= ' ') cycle
+      call enter_text(spelling, list(first:i - 1), number)
+      if (number == name) answer = .true.
+      first = i + 1
+    end do
+  end function is_among
 
   subroutine find_start_array(s, n)
     integer, intent(in) :: s, n
@@ -1572,6 +1664,8 @@ contains
         symbol(s)%target = interface_name
         symbol(s)%is_procedure = .true.
         call add_attributes(s, attributes)
+        if (attributes%is_saved .and. .not. attributes%is_pointer .and. .not. symbol(s)%is_pointer) &
+          call complain(node(name)%token, 'only a pointer to a procedure can be saved')
         if (attributes%access > 0) call set_entry_access(symbol(s)%name, attributes%access)
         if (symbol(s)%kind == s_variable .and. (is_saved_unit() .or. name /= child .and. node(name)%next > 0)) &
           symbol(s)%is_saved = .true.
@@ -1942,6 +2036,9 @@ contains
     is_impure = .false.
     child = node(n)%child
     do while (child > 0)
+      if (word_of(child) == w_recursive .and. symbol(s)%is_recursive .or. word_of(child) == w_pure .and. symbol(s)%is_pure .or. &
+          word_of(child) == w_elemental .and. symbol(s)%is_elemental .or. word_of(child) == w_impure .and. is_impure) &
+        call complain(node(child)%token, 'given twice')
       if (word_of(child) == w_recursive) then
         symbol(s)%is_recursive = .true.
       else if (node(child)%kind == r_integer_type_spec .or. node(child)%kind == r_intrinsic_type_spec .or. &

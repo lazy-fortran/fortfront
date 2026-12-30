@@ -8,7 +8,7 @@ module global_names
   use tree, only: node, nodes
   use rule_numbers, only: r_language_binding_spec, r_bind_entity, r_common_stmt, r_common_block_object, r_block_data
   use symbols, only: symbol, scope, symbols_used, global_scope, is_procedure_kind, s_variable, s_module, s_program
-  use references, only: interface_of, are_in_same_file
+  use references, only: interface_of, are_in_same_file, is_internal
   use constant_values, only: find_character, filled_length
   implicit none
   private
@@ -282,16 +282,6 @@ contains
     end if
     call complain(node(n)%token, 'an internal procedure has no name for C')
   end subroutine refuse_name
-
-  function is_internal(s) result(answer)
-    integer, intent(in) :: s
-    logical :: answer
-    integer :: owner
-    answer = .false.
-    if (symbol(s)%is_external .or. symbol(s)%scope == global_scope .or. .not. is_procedure_kind(s)) return
-    owner = scope(symbol(s)%scope)%owner
-    if (owner > 0) answer = symbol(owner)%kind /= s_module
-  end function is_internal
 
   subroutine find_label(n, name)                     ! 0: no name
     integer, intent(in) :: n

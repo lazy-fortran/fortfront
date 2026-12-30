@@ -7,7 +7,7 @@ module storage_checks
   use rule_numbers, only: r_allocation, r_alloc_opt, r_dealloc_opt, r_allocate_object
   use symbols, only: symbol, types, entry, scope, current_scope, find_in, tell_types, b_derived, b_any, b_character, b_integer, &
                      b_unknown, s_component
-  use references, only: types_fit, is_unknown
+  use references, only: types_fit, is_unknown, is_in_pure
   use constraints, only: has_first_value
   implicit none
   private
@@ -207,6 +207,10 @@ contains
     if (symbol(s)%is_pointer) call reject(t, 'a pointer cannot share its memory')
     if (symbol(s)%is_allocatable) call reject(t, 'an allocatable variable cannot share its memory')
     if (symbol(s)%argument > 0) call reject(t, 'an argument cannot share its memory')
+    if (symbol(s)%rank /= 0 .and. symbol(s)%elements < 0) call reject(t, 'an array that shares memory has a constant size')
+    if (symbol(s)%common /= 0) then
+      if (is_in_pure(0)) call reject(t, 'a variable of a common block cannot share its memory in a pure procedure')
+    end if
     e = find_in(current_scope, symbol(s)%name)
     if (e > 0) then
       if (entry(e)%is_used) call reject(t, 'comes from a module')
