@@ -1,6 +1,6 @@
 ! Made by rules/app/write_syntax_rules.f90 from the dialect gnu of the standard. Do not change it.
 module gnu_procedures
-  use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_shiftl, &
+  use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_len_trim, i_shiftl, &
                         i_shifta, i_int, i_bessel, c_elemental, c_inquiry, c_impure, c_special, x_first, x_part, &
                         x_integer, x_unsigned, x_short, x_long, i_selected_unsigned, &
                         x_special, x_real, x_double, x_complex, x_double_complex, x_logical, x_text
@@ -11,7 +11,7 @@ module gnu_procedures
 contains
 
   subroutine enter_gnu_procedures()                  ! into the current scope
-    call add('dcmplx', other, c_elemental, x_double_complex, 'x:irc y?ir')
+    call add('dcmplx', other, c_elemental, x_double_complex, 'x:ircb y?irb')
     call add('complex', other, c_elemental, x_complex, 'x:ir y:ir')
     call add('dconjg', other, c_elemental, x_first, 'z:c')
     call add('dfloat', other, c_elemental, x_double, 'a:i')
@@ -23,6 +23,16 @@ contains
     call add('isnan', other, c_elemental, x_logical, 'x:r')
     call add('cotan', other, c_elemental, x_first, 'x:rc')
     call add('cotand', other, c_elemental, x_first, 'x:r')
+    call add('dcotan', other, c_elemental, x_first, 'x:r')
+    call add('dcotand', other, c_elemental, x_first, 'x:r')
+    call add('dacosd', other, c_elemental, x_first, 'x:r')
+    call add('dasind', other, c_elemental, x_first, 'x:r')
+    call add('datand', other, c_elemental, x_first, 'x:r')
+    call add('datan2d', other, c_elemental, x_first, 'y:r x:r')
+    call add('dcosd', other, c_elemental, x_first, 'x:r')
+    call add('dsind', other, c_elemental, x_first, 'x:r')
+    call add('dtand', other, c_elemental, x_first, 'x:r')
+    call add('lnblnk', i_len_trim, c_elemental, x_integer, 'string:h')
     call add('and', i_iand, c_elemental, x_first, 'i:il j:t')
     call add('or', i_ior, c_elemental, x_first, 'i:il j:t')
     call add('xor', i_ieor, c_elemental, x_first, 'i:il j:t')

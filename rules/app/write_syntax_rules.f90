@@ -368,7 +368,7 @@ contains
         rows = gnu_procedures()
         print '(a)', '! Made by rules/app/write_syntax_rules.f90 from the dialect gnu of the standard. Do not change it.'
         print '(a)', 'module gnu_procedures'
-        print '(a)', '  use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_shiftl, &'
+        print '(a)', '  use intrinsics, only: add, add_statement, other, i_c_sizeof, i_iand, i_ior, i_ieor, i_len_trim, i_shiftl, &'
         print '(a)', '                        i_shifta, i_int, i_bessel, c_elemental, c_inquiry, c_impure, c_special, x_first, x_part, &'
         print '(a)', '                        x_integer, x_unsigned, x_short, x_long, i_selected_unsigned, &'
         print '(a)', '                        x_special, x_real, x_double, x_complex, x_double_complex, x_logical, x_text'
@@ -403,6 +403,8 @@ contains
                 number = 'i_ieor'
             case ('lshift')
                 number = 'i_shiftl'
+            case ('lnblnk')
+                number = 'i_len_trim'
             case ('rshift')
                 number = 'i_shifta'
             case ('selected_unsigned_kind')

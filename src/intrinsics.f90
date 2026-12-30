@@ -3,10 +3,10 @@ module intrinsics
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling
   use names, only: enter_name, enter_text
-  use messages, only: is_extended
+  use messages, only: is_extended, newest_standard
   use symbols, only: b_derived, b_any, get_type, enter, symbol, s_intrinsic, s_module, s_constant, s_type, t_integer, &
                      t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, find_in, &
-                     s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
+                     access_private, s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
   implicit none
   private
   public :: t_team, intrinsic, enter_intrinsics, argument_record, argument
@@ -93,6 +93,7 @@ module intrinsics
   type(argument_record) :: argument(1500)
   integer :: arguments
   integer :: t_team
+  logical :: in_module                               ! the names that are being entered
   integer :: module_type                             ! result of x_derived
   integer :: last_value                              ! of a constant of this type
 
@@ -106,6 +107,7 @@ contains
       is_taken(i) = .false.
     end do
     module_type = 0
+    in_module = .false.
     call enter_basics()
     call enter_mathematics()
     call enter_numbers()
@@ -116,9 +118,11 @@ contains
     call enter_subroutines()
     call enter_images()
     call enter_old_names()
+    in_module = .true.
     call enter_kinds()
     call enter_c_binding()
     call enter_ieee()
+    in_module = .false.
   end subroutine enter_intrinsics
 
   !> The names of DEC for integers of 1, 2, 4 and 8 bytes. * is b, i, j and k in turn
@@ -175,13 +179,73 @@ contains
     character(len=*), intent(in) :: name, list
     integer, intent(in) :: number, class, result
     integer :: n, s, first
+    if (newest_standard < 9999 .and. .not. in_module) then
+      if (.not. is_known_name(name)) return
+    end if
     call enter_text(spelling, name, n)
     s = 0
     call enter(n, s_intrinsic, 0, s)
+    if (in_module) call hide_new_name(name)
     call add_row(s, number, class, result, first)
     symbol(s)%type = module_type
     call read_arguments(list, first)
   end subroutine add
+
+  function is_known_name(name) result(is_known)      ! to the standard that -std= gives. gfortran has the same years
+    character(len=*), intent(in) :: name
+    logical :: is_known
+    is_known = .true.
+    if (newest_standard < 2003) then
+      call look_up(name, ' command_argument_count extends_type_of get_command get_command_argument ', is_known)
+      call look_up(name, ' get_environment_variable is_iostat_end is_iostat_eor move_alloc new_line ', is_known)
+      call look_up(name, ' same_type_as selected_char_kind ', is_known)
+    end if
+    if (newest_standard < 2008) then
+      call look_up(name, ' acosh asinh atanh bessel_j0 bessel_j1 bessel_jn bessel_y0 bessel_y1 bessel_yn ', is_known)
+      call look_up(name, ' bge bgt ble blt dshiftl dshiftr erf erfc erfc_scaled execute_command_line ', is_known)
+      call look_up(name, ' findloc gamma hypot iall iany image_index iparity is_contiguous lcobound leadz ', is_known)
+      call look_up(name, ' log_gamma maskl maskr merge_bits norm2 num_images parity popcnt poppar shifta ', is_known)
+      call look_up(name, ' shiftl shiftr storage_size this_image trailz ucobound atomic_define atomic_ref ', is_known)
+      call look_up(name, ' atomic_int_kind atomic_logical_kind character_kinds int8 int16 int32 int64 ', is_known)
+      call look_up(name, ' integer_kinds logical_kinds real32 real64 real128 real_kinds ', is_known)
+      call look_up(name, ' iostat_inquire_internal_unit stat_locked stat_locked_other_image ', is_known)
+      call look_up(name, ' stat_stopped_image stat_unlocked lock_type compiler_options compiler_version ', is_known)
+      call look_up(name, ' c_sizeof ', is_known)
+    end if
+    if (newest_standard < 2018) then
+      call look_up(name, ' atomic_add atomic_and atomic_cas atomic_fetch_add atomic_fetch_and ', is_known)
+      call look_up(name, ' atomic_fetch_or atomic_fetch_xor atomic_or atomic_xor co_broadcast co_max ', is_known)
+      call look_up(name, ' co_min co_reduce co_sum coshape event_query failed_images get_team image_status ', is_known)
+      call look_up(name, ' out_of_range random_init rank reduce stopped_images team_number event_type ', is_known)
+      call look_up(name, ' team_type current_team initial_team parent_team stat_failed_image ', is_known)
+      call look_up(name, ' stat_unlocked_failed_image c_ptrdiff_t ', is_known)
+    end if
+    if (newest_standard < 2023) then
+      call look_up(name, ' acosd asind atand atan2d cosd sind tand acospi asinpi atanpi atan2pi cospi ', is_known)
+      call look_up(name, ' sinpi tanpi next previous selected_logical_kind split tokenize logical8 ', is_known)
+      call look_up(name, ' logical16 logical32 logical64 real16 notify_type c_f_strpointer f_c_string ', is_known)
+    end if
+  end function is_known_name
+
+  subroutine hide_new_name(name)                     ! of a module. The runtime library can still use it
+    character(len=*), intent(in) :: name
+    integer :: n
+    if (newest_standard >= 9999) return
+    if (is_known_name(name)) return
+    call enter_text(spelling, name, n)
+    entry(find_in(current_scope, n))%access = access_private
+  end subroutine hide_new_name
+
+  subroutine look_up(name, list, is_known)           ! blanks around all names
+    character(len=*), intent(in) :: name, list
+    logical, intent(inout) :: is_known
+    integer :: i, n
+    n = len(name)
+    do i = 2, len(list) - n
+      if (list(i - 1:i - 1) /= ' ' .or. list(i + n:i + n) /= ' ') cycle
+      if (list(i:i + n - 1) == name) is_known = .false.
+    end do
+  end subroutine look_up
 
   subroutine add_row(s, number, class, result, n)
     integer, intent(in) :: s, number, class, result
@@ -616,6 +680,7 @@ contains
     integer :: n, s
     call enter_text(spelling, name, n)
     call enter(n, s_constant, 0, s)
+    call hide_new_name(name)
     symbol(s)%type = t_integer
     symbol(s)%value = value
     symbol(s)%is_known = .true.
@@ -628,6 +693,7 @@ contains
     integer :: n, s
     call enter_text(spelling, name, n)
     call enter(n, s_constant, 0, s)
+    call hide_new_name(name)
     symbol(s)%type = t_integer
     symbol(s)%rank = 1
     symbol(s)%elements = elements

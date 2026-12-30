@@ -7,7 +7,8 @@ module fortran_tokens
   public :: hint, hints, source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, &
                read_more_tokens, add_name, copy_token, &
             symbol_code, ends_line, skip_continuation, begins_with, reads_openmp, reads_openacc
-  public :: source_token, put_token, add_text, begin_statement, remove_tokens, reads_structures
+  public :: source_token, put_token, add_text, begin_statement, remove_tokens, reads_structures, &
+            joins_stop, takes_any_boz
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
@@ -37,7 +38,9 @@ module fortran_tokens
   type(name_table) :: spelling
   logical :: at_start                                ! of a statement
   integer :: label                                   ! in front of the next statement, 0: none
-  integer :: w_common, w_format, w_operator
+  integer :: w_common, w_format, w_operator, w_stop
+  logical :: joins_stop = .false.                    ! stop1 is stop 1, as until Fortran 2003
+  logical :: takes_any_boz = .false.                 ! 'ff'z is z'ff', and such a constant can stand where a number can
 
   ! Lines such as !$omp parallel are statements, if this is wished. They begin with a word of their own
   logical :: reads_openmp = .false., reads_openacc = .false.
@@ -268,6 +271,7 @@ contains
     call enter_text(spelling, 'acc$declaration', w_acc_declaration)
     call enter_text(spelling, 'common', w_common)
     call enter_text(spelling, 'format', w_format)
+    call enter_text(spelling, 'stop', w_stop)
   end subroutine enter_pairs
 
   subroutine enter_pair(first, second)
@@ -392,6 +396,7 @@ contains
           end if
         case ('''', '"')
           call read_text(source, i)
+          if (takes_any_boz) call note_letter_behind(source, i)
         case ('&')
           call skip_continuation(source, i)
           if (tokens > 0) call join_word(source, i)
@@ -627,6 +632,13 @@ contains
       end if
     end if
     call enter_word(source, i, behind, n)
+    if (joins_stop .and. at_start) then
+      if (is_joined_stop(source, i, behind)) then
+        call add_token(k_name, w_stop, i, 4)
+        i = i + 4
+        return
+      end if
+    end if
     call add_token(k_name, n, i, behind - i)
     i = behind
     if (n == w_format) then
@@ -635,6 +647,35 @@ contains
       call separate_words(source, behind)
     end if
   end subroutine read_name
+
+  subroutine note_letter_behind(source, i)           ! 'ff'z
+    type(buffer), intent(in) :: source
+    integer, intent(inout) :: i
+    if (index('bozxBOZX', source%c(i)) == 0 .or. token(tokens)%kind /= k_text) return
+    if (word_end(source, i) /= i + 1) return
+    token(tokens)%kind = k_boz
+    token(tokens)%value = ichar(source%c(i))
+    token(tokens)%length = token(tokens)%length + 1
+    i = i + 1
+  end subroutine note_letter_behind
+
+  function is_joined_stop(source, i, behind) result(answer)      ! the word is a whole statement, and no name can be one
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i, behind
+    logical :: answer
+    character(len=4), parameter :: small = 'stop', large = 'STOP'
+    integer :: k
+    answer = behind > i + 4
+    if (.not. answer) return
+    do k = 1, 4
+      if (source%c(i + k - 1) /= small(k:k) .and. source%c(i + k - 1) /= large(k:k)) answer = .false.
+    end do
+    k = behind
+    do while (source%c(k) == ' ')
+      k = k + 1
+    end do
+    if (answer) answer = source%c(k) == ';' .or. source%c(k) == '!' .or. source%c(k) == achar(10) .or. source%c(k) == achar(13)
+  end function is_joined_stop
 
   subroutine read_format(source, i)                  ! a format is not made of tokens: 1pe10.3, 3habc
     type(buffer), intent(in) :: source

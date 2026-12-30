@@ -3,7 +3,8 @@ module front_end
   use buffers, only: buffer, open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
-                            read_part, k_end, reads_openmp, reads_openacc, reads_structures
+                            read_part, k_end, reads_openmp, reads_openacc, reads_structures, joins_stop, &
+                            takes_any_boz
   use old_structures, only: rewrite_structures
   use chosen_directives, only: choose_directives
   use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
@@ -14,7 +15,7 @@ module front_end
     rule_elsewhere, makes_objects, makes_functions, runs_on_avx2, runs_on_fma, keeps_sums, has_wide_functions, &
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
-    unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros
+    unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros, newest_standard
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -43,7 +44,7 @@ contains
   ! A line such as !$fo language(1977) form(fixed) in front of a file says how to read it. Another file with its own line can follow
   subroutine read_program()
     external :: get_byte
-    integer :: byte, k, first, language, wanted, old_nodes, old_tokens, old_statements
+    integer :: byte, i, k, first, language, wanted, old_nodes, old_tokens, old_statements
     call open_buffer(source_text, 1000000)
     call forget_places()
     call get_byte(byte)
@@ -62,15 +63,25 @@ contains
     do k = 1, parts
       wanted = part_language(k)
       if (wanted >= fortran_2008 .and. wanted <= fortran_1990) then ! rules with other names, later steps know those of gnu
+        joins_stop = wanted >= fortran_2003 .and. wanted <= fortran_1990
         call use_language(wanted, language)
         old_nodes = nodes
         old_tokens = tokens
         old_statements = statements
+        call open_buffer(part, part_end(k) - first + 2)
+        do i = first, part_end(k)
+          call put_byte_to(part, ichar(source_text%c(i)))
+        end do
         call read_units(first, part_end(k), .false.)
+        do i = first, part_end(k)                    ! words that go on in the next line are joined there
+          source_text%c(i) = part%c(i - first + 1)
+        end do
         nodes = old_nodes
         tokens = old_tokens
         statements = old_statements
         wanted = gnu
+      else
+        joins_stop = wanted == gnu
       end if
       call use_language(wanted, language)
       reads_openmp = part_openmp(k)
@@ -221,6 +232,8 @@ contains
   ! With locals(saved) variables of procedures keep their values, with unset_integers(5), unset_reals(nan), unset_logicals(true),
   ! unset_texts(32) and unset_types(filled) they begin with these values. With zeros(unsigned) the sign of zero does not count.
   ! With bytes(turned) files without formats have the highest byte of a number first.
+  ! With boz(any) constants such as z'ff' can stand where a number can, with intrinsics(all) the procedures of later standards are
+  ! known, too.
   ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
@@ -247,6 +260,12 @@ contains
       language = gnu
       is_extended = .true.
     end if
+    if (language == fortran_2018) newest_standard = 2018
+    if (language == fortran_2008) newest_standard = 2008
+    if (language == fortran_2003) newest_standard = 2003
+    if (language == fortran_1995 .or. language == fortran_1990) newest_standard = 1995
+    if (line_has(first, 'intrinsics(all)')) newest_standard = 10000
+    if (line_has(first, 'boz(any)')) takes_any_boz = .true.
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
     if (line_has(first, 'formats(old)')) has_old_formats = .true.
     if (line_has(first, 'structures(dec)')) reads_structures = .true.

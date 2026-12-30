@@ -6,7 +6,7 @@ module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
   use names, only: enter_text
   use fortran_tokens, only: add_text, source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
-               k_hollerith, gap_name, &
+               k_hollerith, gap_name, takes_any_boz, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
   use messages, only: reject, is_extended, reject_name, default_integer, default_real, default_double, real_of_4, real_of_8, &
     has_rule, rule_kinds, has_old_formats
@@ -1993,11 +1993,24 @@ contains
     if (kind > 1 .and. has_effect .and. is_text) call reject(node(a)%token, 'needs a text of the usual kind')
   end subroutine check_text_kind
 
+  subroutine set_type_of_boz(a)                      ! complex(z'44', 1.0): a real, if there is another one, otherwise an integer
+    integer, intent(in) :: a
+    integer :: other
+    other = node(a)%next
+    call get_type(b_integer, 8, 0, 0, node(a)%type)
+    if (other == 0) return
+    if (types(node(other)%type)%base == b_real) node(a)%type = node(other)%type
+  end subroutine set_type_of_boz
+
   subroutine check_intrinsic_argument(number, a, place, first)
     integer, intent(in) :: number, a, place, first
     integer :: row, base, wanted, start
     row = intrinsic(number)%first + place - 1
     base = types(node(a)%type)%base
+    if (takes_any_boz .and. base == b_typeless .and. iand(argument(row)%bases, 256) == 0) then
+      call set_type_of_boz(a)
+      base = types(node(a)%type)%base
+    end if
     if (argument(row)%bases > 0) then
       if (iand(ishft(argument(row)%bases, -base), 1) == 0) then
         if (argument(row)%bases == 2) call reject(node(a)%token, 'needs an integer')

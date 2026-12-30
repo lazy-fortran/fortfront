@@ -8,7 +8,7 @@ module shared_names
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
                      find_module_in, &
                      is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, access_usual, access_public, &
-                     access_private, s_intrinsic, open_scope, s_unknown, sees_unknown, t_unknown, enter_module
+                     access_private, s_intrinsic, open_scope, s_unknown, sees_unknown, t_unknown, enter_module, hides_procedures
   use references, only: procedure_named, operator_name, n_assignment
   use buffers, only: put_text
   use fortran_tokens, only: source_text, read_more_tokens, tokens, k_text
@@ -99,10 +99,10 @@ contains
     first = node(child)%next
     if (token(node(child)%behind)%value == symbol_code(',', ' ') .and. token(node(child)%behind + 1)%value == w_only .and. &
         token(node(child)%behind + 2)%value == symbol_code(':', ' ')) then
-      call use_names(module, first, .false.)
+      call use_names(module, first, hides_procedures)
     else
       call use_everything(module, name, first_use, node(n)%token)
-      call use_names(module, first, .false.)
+      call use_names(module, first, hides_procedures)
     end if
   end subroutine use_module
 
