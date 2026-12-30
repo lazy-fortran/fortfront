@@ -6,11 +6,11 @@
 module directive_meaning
   use, intrinsic :: iso_fortran_env, only: int64
   use buffers, only: put_text
-  use fortran_tokens, only: source_text, token, tokens, spelling, read_more_tokens, copy_token, &
+  use fortran_tokens, only: source_text, token, tokens, spelling, read_more_tokens, copy_token, symbol_code, &
                             k_name, k_symbol, k_dotted, k_end
   use names, only: enter_text
   use messages, only: reject
-  use tree, only: node, new_node, child_of_kind, e_name, e_empty, e_member, e_arguments
+  use tree, only: node, new_node, child_of_kind, e_name, e_empty, e_member, e_arguments, e_named
   use expressions, only: is_symbol
   use references, only: is_in_pure, operator_name, intrinsic_named
   use syntax, only: read_rule
@@ -30,13 +30,14 @@ module directive_meaning
                                   k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, &
                                   k_copyprivate, k_threads, k_if, k_schedule, k_collapse, k_ordered, k_linear, k_filter, &
                                   k_expression, k_in_reduction, k_depend, d_simd, k_teams, k_limit, k_final, k_detach, &
-                                  k_grain, k_tasks, k_message, k_numbers
+                                  k_grain, k_tasks, k_message, k_numbers, k_placement
   use symbols, only: s_module, s_program, s_constant
   use directive_constructs, only: read_node
   use list_rules, only: check_lists
   implicit none
   private
-  public :: open_directive_meaning, open_region, close_region, find_clauses, next_private, open_statement_of, set_statement_of, &
+  public :: open_directive_meaning, open_region, close_region, find_clauses, find_placements, next_private, &
+            open_statement_of, set_statement_of, &
             find_directive_declaration
   public :: f_private, f_first, f_last, f_reduction, f_copyin, f_copyprivate, f_loop, f_linear
 
@@ -46,7 +47,8 @@ module directive_meaning
                         f_linear = 128
 
   ! Statements for the values of these variables. Their names are known in a scope around each statement
-  integer :: w_priv, w_orig, w_in, w_out, w_call, w_huge, w_allocated
+  integer :: w_transfer, w_priv, w_orig, w_in, w_out, w_call, w_huge, w_allocated
+  integer :: w_procedure(4)                          ! what procedures omp_priv, omp_orig, omp_in and omp_out are called
   integer :: w_operator(9)                          ! and, or, eqv, neqv, iand, ior, ieor, max, min
   integer, parameter :: s_copy = 1, s_point = 2, s_copy_allocated = 3, s_give_back = 4, s_zero = 5, s_one = 6, s_true = 7, &
                         s_false = 8, s_all_bits = 9, s_least = 10, s_least_real = 11, s_most = 12, s_add = 13, s_multiply = 14, &
@@ -77,6 +79,7 @@ contains
 
   subroutine open_directive_meaning()                ! before the tokens are read
     call enter_text(spelling, 'omp_priv', w_priv)
+    call enter_text(spelling, 'transfer', w_transfer)
     call enter_text(spelling, 'omp_orig', w_orig)
     call enter_text(spelling, 'omp_in', w_in)
     call enter_text(spelling, 'omp_out', w_out)
@@ -92,6 +95,10 @@ contains
     call enter_text(spelling, 'ieor', w_operator(7))
     call enter_text(spelling, 'max', w_operator(8))
     call enter_text(spelling, 'min', w_operator(9))
+    call enter_text(spelling, 'omp_priv()', w_procedure(1))
+    call enter_text(spelling, 'omp_orig()', w_procedure(2))
+    call enter_text(spelling, 'omp_in()', w_procedure(3))
+    call enter_text(spelling, 'omp_out()', w_procedure(4))
     text_of(1) = 0
     reductions = 0
   end subroutine open_directive_meaning
@@ -164,6 +171,11 @@ contains
     end do
     if (code == d_do .or. code == d_taskloop .or. code == d_distribute .or. code == d_loop) call find_loop_variables(n, outside)
     if (code == d_parallel .or. code == d_task .or. code == d_target .or. code == d_teams) call find_others(n, code, outside)
+    c = node(n)%child
+    do while (c > 0)
+      if (node(c)%kind == r_directive_clause .and. node(c)%type == k_placement) call place_privates(n, c, outside)
+      c = node(c)%next
+    end do
   end subroutine open_region
 
   subroutine close_region()                          ! behind its statements
@@ -209,6 +221,8 @@ contains
         call need_scalar(e, b_integer)
         e = node(e)%next
       end do
+    case (k_placement)
+      call find_placement(c)
     case (k_message)
       call find_types(e)
       call need_scalar(e, b_character)
@@ -233,6 +247,74 @@ contains
     end select
   end subroutine find_values
 
+  subroutine find_placement(c)                       ! the alignment and the allocator. The variables follow
+    integer, intent(in) :: c
+    integer :: e, i
+    e = node(c)%child
+    do i = 1, 2
+      if (node(e)%kind /= e_empty) then
+        call find_types(e)
+        call need_scalar(e, b_integer)
+      end if
+      e = node(e)%next
+    end do
+  end subroutine find_placement
+
+  !> allocate (...: a, b): the variables that the clauses of this directive have made
+  subroutine place_privates(n, c, outside)
+    integer, intent(in) :: n, c, outside
+    integer :: alignment, allocator, item, s, here
+    alignment = node(c)%child
+    allocator = node(alignment)%next
+    item = node(allocator)%next
+    here = current_scope
+    do while (item > 0)
+      if (node(item)%kind == e_name) then
+        s = find_outward(here, token(node(item)%token)%value)
+        if (s > 0) then
+          if (symbol(s)%token > node(n)%token .and. symbol(s)%token < node_end(n)) then
+            if (node(alignment)%kind /= e_empty) symbol(s)%alignment = alignment
+            if (node(allocator)%kind /= e_empty) symbol(s)%allocator = allocator
+            if (symbol(s)%alignment == 0 .and. symbol(s)%allocator == 0) symbol(s)%allocator = allocator
+          end if
+        end if
+      end if
+      item = node(item)%next
+    end do
+    call change_scope(outside)
+    item = node(allocator)%next
+    do while (item > 0)
+      if (node(item)%kind == e_name) call find_variable(item)
+      item = node(item)%next
+    end do
+    call change_scope(here)
+  end subroutine place_privates
+
+  subroutine find_placements(n)                      ! allocate and allocators in front of the statement allocate
+    integer, intent(in) :: n
+    integer :: c, item
+    c = node(n)%child
+    do while (c > 0)
+      if (node(c)%kind == r_directive_clause .and. node(c)%type == k_placement) then
+        item = node(node(node(c)%child)%next)%next
+        do while (item > 0)
+          if (node(item)%kind /= 0) call find_types(item)
+          item = node(item)%next
+        end do
+      end if
+      c = node(c)%next
+    end do
+  end subroutine find_placements
+
+  function node_end(n) result(t)                     ! the end of the directive
+    integer, intent(in) :: n
+    integer :: t
+    t = node(n)%token
+    do while (token(t)%kind /= k_end)
+      t = t + 1
+    end do
+  end function node_end
+
   subroutine find_list(n, c, outside)                ! the variables of a clause. outside: scope around the construct
     integer, intent(in) :: n, c, outside
     integer :: item, ways, following
@@ -244,6 +326,7 @@ contains
       ways = f_first
     case (k_lastprivate)
       ways = f_last
+      if (node(c)%rank > 0) ways = f_first + f_last  ! conditional: it stays if no iteration sets it
       if (node(n)%type == d_simd) ways = f_first + f_last            ! it stays if the loop does nothing
     case (k_reduction)
       ways = f_reduction
@@ -358,7 +441,8 @@ contains
     integer :: p, own, outer, before, place
     before = private_of(n, s)
     if (before > 0) then
-      if (node(before)%type == f_first .and. ways == f_last .or. node(before)%type == f_last .and. ways == f_first) then
+      if (node(before)%type == f_first .and. (ways == f_last .or. ways == f_first + f_last) .or. &
+          (node(before)%type == f_last .or. node(before)%type == f_first + f_last) .and. ways == f_first) then
         node(before)%type = f_first + f_last
         call set_statements(before, c, s, node(before)%symbol)
         return
@@ -386,16 +470,20 @@ contains
       symbol(own)%scope = place
       symbol(own)%is_threadprivate = .false.
       symbol(own)%is_saved = .false.
+      symbol(own)%alignment = 0
+      symbol(own)%allocator = 0
       symbol(own)%argument = 0
       symbol(own)%common = 0
       node(p)%symbol = own
       call set_statements(p, c, own, s)
     else
-      call enter((symbol(s)%name), s_variable, t, own)
+      call enter(name_here(t, s), s_variable, t, own)
       place = symbol(own)%scope
       symbol(own) = symbol(s)
       symbol(own)%scope = place
       symbol(own)%token = t
+      symbol(own)%alignment = 0
+      symbol(own)%allocator = 0
       symbol(own)%argument = 0
       symbol(own)%intent = intent_none
       symbol(own)%is_optional = .false.
@@ -426,6 +514,15 @@ contains
     node(p)%next = node(n)%child                     ! the block stays the last part
     node(n)%child = p
   end subroutine add_private
+
+  function name_here(t, s) result(name)              ! of the variable s, which can have another one in its module. t can name its block
+    integer, intent(in) :: t, s
+    integer :: name
+    name = symbol(s)%name
+    if (token(t)%kind == k_name) then
+      if (find_outward(current_scope, token(t)%value) == s) name = token(t)%value
+    end if
+  end function name_here
 
   subroutine add_pointees(p, own)                    ! pointer (p, a): in the construct a stands at the address in the own p
     integer, intent(in) :: p, own
@@ -486,6 +583,7 @@ contains
     end if
     if (ways == f_linear) then
       first = text_of(s_copy)
+      if (symbol(own)%is_allocatable) first = text_of(s_copy_allocated)
       last = text_of(s_give_back)
     end if
     if (iand(ways, f_last) > 0) then
@@ -563,6 +661,12 @@ contains
     first = node(part)%symbol
     if (node(part)%last > 0) call change_scope(node(part)%last)
     call open_block()
+    if (node(part)%last > 0) then
+      do i = 1, 4
+        s = find_outward(current_scope, variable_of(i))
+        if (s > 0) call enter_alias(w_procedure(i), s, 0)
+      end do
+    end if
     call enter_alias(w_priv, own, 0)
     call enter_alias(w_orig, outside, 0)
     call enter_alias(w_in, own, 0)
@@ -586,6 +690,15 @@ contains
     if (behind == 0) call reject(first, 'needs an assignment or a call')
     statement = statement + 1
   end subroutine open_statement_of
+
+  function variable_of(i) result(name)               ! of a reduction
+    integer, intent(in) :: i
+    integer :: name
+    name = w_priv
+    if (i == 2) name = w_orig
+    if (i == 3) name = w_in
+    if (i == 4) name = w_out
+  end function variable_of
 
   subroutine set_statement_of(p, part, statement)    ! puts it in the place of its text
     integer, intent(in) :: p, part, statement
@@ -621,6 +734,10 @@ contains
       end if
       last = reduction(i)%combiner
       more = reduction(i)%scope
+      if (types(symbol(own)%type)%base == b_character .and. symbol(own)%rank > 0) then
+        call copy_for_elements(first, symbol(own)%rank)
+        call copy_for_elements(last, symbol(own)%rank)
+      end if
       return
     end if
     base = types(symbol(own)%type)%base
@@ -663,6 +780,46 @@ contains
     end do
     if (last == 0) call reject(t, 'no operator for a reduction')
   end subroutine find_reduction
+
+  ! omp_out(1:2) means a part of each element of the array: omp_out(:, :)(1:2)
+  subroutine copy_for_elements(first, rank)
+    integer, intent(inout) :: first
+    integer, intent(in) :: rank
+    integer :: t, i, k, copy
+    logical :: is_part
+    if (first == 0) return
+    copy = tokens + 1
+    t = first
+    do while (token(t)%kind /= k_end)
+      call copy_token(t)
+      is_part = .false.
+      if (token(t)%kind == k_name .and. is_symbol(t + 1, '(', ' ')) then
+        do i = 1, 4
+          if (token(t)%value == variable_of(i)) is_part = .true.
+        end do
+      end if
+      if (is_part) then
+        do k = 1, rank
+          if (k == 1) call copy_symbol(t, '(')
+          if (k > 1) call copy_symbol(t, ',')
+          call copy_symbol(t, ':')
+        end do
+        call copy_symbol(t, ')')
+      end if
+      t = t + 1
+    end do
+    call copy_token(t)
+    first = copy
+  end subroutine copy_for_elements
+
+  subroutine copy_symbol(t, text)                    ! t: the token at whose place it stands
+    integer, intent(in) :: t
+    character(len=1), intent(in) :: text
+    call copy_token(t)
+    token(tokens)%kind = k_symbol
+    token(tokens)%value = symbol_code(text, ' ')
+    token(tokens)%suffix = 0
+  end subroutine copy_symbol
 
   ! ------ Loops and the variables that no clause names
 
@@ -893,7 +1050,7 @@ contains
     if (c > 0) answer = is_listed(c, s)
     c = node(n)%child
     do while (c > 0)
-      if (node(c)%kind == r_directive_clause) then
+      if (node(c)%kind == r_directive_clause .and. node(c)%type /= k_placement) then
         item = node(c)%child
         do while (item > 0)
           if (node(item)%kind == e_name .and. token(node(item)%token)%value == symbol(s)%name) answer = .true.
@@ -907,6 +1064,24 @@ contains
       c = node(c)%next
     end do
   end function is_listed
+
+  function is_transfer(n) result(answer)             ! transfer (a, b) of the language with a variable b
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: name, first, second, s
+    answer = .false.
+    if (node(n)%kind /= e_arguments) return
+    name = node(n)%child
+    if (name == 0) return
+    if (node(name)%kind /= e_name .or. token(node(name)%token)%value /= w_transfer) return
+    first = node(name)%next
+    if (first == 0) return
+    second = node(first)%next
+    if (second == 0) return
+    if (node(first)%kind == e_named .or. node(second)%kind /= e_name .or. node(second)%next > 0) return
+    s = find_outward(current_scope, w_transfer)
+    if (s > 0) answer = symbol(s)%kind == s_intrinsic
+  end function is_transfer
 
   ! The names in the statements of a construct. is_inner: within another construct whose loop variables are its own
   recursive subroutine collect_names(n, is_inner)
@@ -929,6 +1104,10 @@ contains
       call collect_names((node(child)%next), is_inner)
       return
     end if
+    if (is_transfer(n)) then                         ! only the type of the second argument counts
+      call collect_names((node(child)%next), is_inner)
+      return
+    end if
     if (node(n)%kind == r_concurrent_control) call note_name((node(child)%token), .true., .false.)
     is_own = is_inner
     if (node(n)%kind == r_assignment_stmt .and. child > 0) then          ! the value comes first
@@ -937,6 +1116,7 @@ contains
       return
     end if
     if (node(n)%kind == r_directive_clause) then
+      if (node(n)%type == k_placement) return
       do while (child > 0)
         if (node(child)%kind == e_name .and. (node(n)%type == k_reduction .or. node(n)%type == k_lastprivate .or. &
             node(n)%type == k_linear .or. node(n)%type == k_private)) then
@@ -1075,7 +1255,17 @@ contains
           placed = placed + 1
           placed_symbol(placed) = s
         end if
-        if (alignment > 0) call check_alignment(alignment)
+        if (alignment > 0) then
+          call check_alignment(alignment)
+          call read_node(alignment, i, last)
+          call find_types(i)
+          symbol(s)%alignment = i
+        end if
+        if (allocator > 0 .and. .not. is_kept(s)) then
+          call read_node(allocator, i, last)
+          call find_types(i)
+          symbol(s)%allocator = i
+        end if
         if (is_kept(s)) then
           if (allocator == 0) call reject(node(item)%token, 'needs an allocator, as the variable is saved')
           call read_constant(allocator, value, is_known)
@@ -1183,11 +1373,13 @@ contains
     end do
     call copy_statement(second + 1, last - 1, .true., combiner, combiner_end)
     call enter_text(spelling, 'initializer', w_initializer)
+    if (types(list(1))%base /= b_character) call mark_procedures(combiner, combiner_end)
     start = 0
     start_end = 0
     if (token(last + 1)%kind == k_name .and. token(last + 1)%value == w_initializer) then
       t = closing_of(last + 2)
       call copy_statement(last + 3, t - 1, .true., start, start_end)
+      if (types(list(1))%base /= b_character) call mark_procedures(start, start_end)
     end if
     do i = 1, count
       do t = 1, reductions
@@ -1205,6 +1397,17 @@ contains
       reduction(reductions)%start_end = start_end
     end do
   end subroutine declare_reduction
+
+  subroutine mark_procedures(first, last)            ! omp_out(...) is a call, since a variable that is no text has no parts
+    integer, intent(in) :: first, last
+    integer :: t, i
+    do t = first, last - 1
+      if (token(t)%kind /= k_name .or. .not. is_symbol(t + 1, '(', ' ')) cycle
+      do i = 1, 4
+        if (token(t)%value == variable_of(i)) token(t)%value = w_procedure(i)
+      end do
+    end do
+  end subroutine mark_procedures
 
   subroutine find_type_at(first, behind, type)
     integer, intent(in) :: first, behind

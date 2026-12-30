@@ -50,7 +50,7 @@ module declarations
   use symbols, only: global_scope, &
                      l_unknown
   use expressions, only: is_symbol
-  use references, only: find_component, intrinsic_named, types_fit, is_protected, is_unknown
+  use references, only: note_variant, find_component, intrinsic_named, types_fit, is_protected, is_unknown
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
                           use_instance, set_access
@@ -207,7 +207,7 @@ contains
 
   recursive subroutine declare_other(n)
     integer, intent(in) :: n
-    integer :: use_stmt
+    integer :: use_stmt, name
     select case (node(n)%kind)
     case (r_procedure_declaration_stmt)
       call declare_procedures(n)
@@ -250,7 +250,10 @@ contains
     case (r_deferred_const_decl_stmt)
       call declare_deferred_constant(n)
     case (r_deferred_type_declaration_stmt, r_deferred_proc_decl_stmt, r_require_stmt)     ! read with the instantiation
-    case (r_data_stmt, r_format_stmt, r_directive_declaration_stmt)            ! when all types are known
+    case (r_directive_declaration_stmt)              ! the others when all types are known
+      call enter_text(spelling, 'variant', name)
+      if (token(node(n)%token + 2)%value == name) call note_variant(node(n)%token + 2)
+    case (r_data_stmt, r_format_stmt)                ! when all types are known
     case default
       call reject(node(n)%token, 'declaration not supported')
     end select

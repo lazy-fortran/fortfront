@@ -31,7 +31,7 @@ module chosen_directives
              w_severity, w_warning, w_at, w_execution, w_do, w_enddo, w_if, w_then, w_else, w_true, w_false, w_construct, &
              w_device, w_target_device, w_implementation, w_user, w_condition, w_kind, w_arch, w_isa, w_vendor, w_score, &
              w_host, w_any, w_cpu, w_x86_64, w_x86, w_sse, w_sse2, w_gnu, w_extension, w_requires, w_device_num, &
-             w_parallel, w_for, w_use, w_import, w_implicit
+             w_dispatch, w_nocontext, w_novariants, w_parallel, w_for, w_use, w_import, w_implicit
   integer :: open_paren, close_paren, open_brace, close_brace, comma, colon, equals
 
 contains
@@ -54,7 +54,8 @@ contains
       end if
       if (token(i)%kind /= k_name .or. token(i)%value /= w_directive .or. i + 2 > tokens) cycle
       if (token(i + 1)%value == w_metadirective .or. token(i + 2)%value == w_metadirective .or. &
-          token(i + 1)%value == w_nothing .or. token(i + 1)%value == w_allocate .or. token(i + 1)%value == w_error) &
+          token(i + 1)%value == w_nothing .or. token(i + 1)%value == w_allocate .or. token(i + 1)%value == w_error .or. &
+          token(i + 1)%value == w_dispatch) &
         is_needed = .true.
     end do
     if (.not. is_needed) return
@@ -96,6 +97,9 @@ contains
     call enter_text(spelling, 'omp$declaration', w_declaration)
     call enter_text(spelling, 'metadirective', w_metadirective)
     call enter_text(spelling, 'begin', w_begin)
+    call enter_text(spelling, 'dispatch', w_dispatch)
+    call enter_text(spelling, 'nocontext', w_nocontext)
+    call enter_text(spelling, 'novariants', w_novariants)
     call enter_text(spelling, 'end', w_end)
     call enter_text(spelling, 'when', w_when)
     call enter_text(spelling, 'default', w_default)
@@ -242,6 +246,11 @@ contains
       else if (is_word(t, w_end) .and. is_word(t + 1, w_metadirective)) then
         call reject_old(t, 'an end without its beginning')
       end if
+      if (is_word(t, w_dispatch) .and. k < to) then
+        call write_dispatch(k)
+        k = k + 2
+        cycle
+      end if
       if (is_declaration(k)) then
         call copy_statement(k, w_declaration)
       else if (.not. is_without_effect(k)) then
@@ -270,6 +279,59 @@ contains
     end do
     k = behind
   end subroutine write_declarations
+
+  !> dispatch nocontext (a) novariants (b) in front of a statement: if (b) then, else if (a) then, else, each with the statement
+  subroutine write_dispatch(k)
+    integer, intent(in) :: k
+    type(candidate_record) :: without, plain
+    integer :: t
+    logical :: is_next
+    without%condition = 0
+    plain%condition = 0
+    t = first(k) + 2
+    do while (t < first(k + 1) - 1)
+      if (is_symbol(t + 1, open_paren)) then
+        if (is_word(t, w_novariants)) then
+          without%condition = t + 2
+          without%condition_end = behind_bracket(t + 1) - 2
+        else if (is_word(t, w_nocontext)) then
+          plain%condition = t + 2
+          plain%condition_end = behind_bracket(t + 1) - 2
+        end if
+        t = behind_bracket(t + 1)
+      else
+        t = t + 1
+      end if
+    end do
+    is_next = .false.
+    if (without%condition > 0) then
+      call open_condition(k, without, .false.)
+      call begin_statement(0)
+      call put_name(w_directive, first(k))
+      call put_name(w_dispatch, first(k))
+      call put_name(w_novariants, first(k))
+      call put_end(first(k))
+      call copy_statement(k + 1, 0)
+      is_next = .true.
+    end if
+    if (plain%condition > 0) then
+      call open_condition(k, plain, is_next)
+      call copy_statement(k + 1, 0)
+      is_next = .true.
+    end if
+    if (is_next) then
+      call begin_statement(0)
+      call put_name(w_else, first(k))
+      call put_end(first(k))
+    end if
+    call copy_statement(k, 0)
+    call copy_statement(k + 1, 0)
+    if (.not. is_next) return
+    call begin_statement(0)
+    call put_name(w_end, first(k))
+    call put_name(w_if, first(k))
+    call put_end(first(k))
+  end subroutine write_dispatch
 
   function is_first_part(k) result(answer)
     integer, intent(in) :: k

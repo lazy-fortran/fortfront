@@ -6,21 +6,21 @@ module directive_constructs
   use names, only: enter_text
   use messages, only: reject
   use clause_rules, only: is_word, check_clauses, check_end
-  use tree, only: node, new_node, set_end, child_of_kind
+  use tree, only: node, new_node, set_end, child_of_kind, e_empty
   use expressions, only: read_expression, is_symbol
   use rule_numbers, only: r_directive_stmt, r_directive_construct, r_directive_clause, r_block, r_block_construct, r_do_construct, &
                           r_assignment_stmt, r_if_stmt, r_pointer_assignment_stmt
   implicit none
   private
   public :: read_name, name_word, name_words, part_limit
-  public :: read_node, open_directives, group_directives, has_directives, read_items, clause_of
+  public :: closing, read_node, open_directives, group_directives, has_directives, read_items, clause_of
   public :: d_parallel, d_do, d_sections, d_section, d_single, d_master, d_critical, d_atomic, d_ordered, d_workshare, d_task, &
             d_taskgroup, d_taskloop, d_simd, d_target, d_teams, d_distribute, d_loop, d_scope, d_data, d_barrier, d_taskwait, &
             d_taskyield, d_flush, d_cancel, d_error, d_other, d_assume, d_tile
   public :: k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, k_copyprivate, k_threads, k_if, &
             k_schedule, k_collapse, k_ordered, k_nowait, k_linear, k_filter, k_depend, k_map, k_expression, k_word, k_update, &
             k_read, k_write, k_capture, k_in_reduction, k_variables, k_teams, k_limit, k_final, k_detach, &
-            k_grain, k_tasks, k_at, k_severity, k_message, k_numbers
+            k_grain, k_tasks, k_at, k_severity, k_message, k_numbers, k_placement
 
   ! Constructs with statements
   integer, parameter :: d_parallel = 1, d_do = 2, d_sections = 3, d_section = 4, d_single = 5, d_master = 6, d_critical = 7, &
@@ -41,11 +41,13 @@ module directive_constructs
                         k_update = 21, k_read = 22, k_write = 23, k_capture = 24, k_in_reduction = 25, k_variables = 26, &
                                                 k_teams = 27, k_limit = 28, k_final = 29, &
                         k_detach = 30, k_grain = 31, k_tasks = 32, k_at = 33, k_severity = 34, k_message = 35, &
+                        k_placement = 37, &
                         k_numbers = 36               ! any number of integers in OpenACC, also none
 
   integer, parameter :: word_limit = 60, clause_limit = 160, part_limit = 10
   integer :: word(word_limit), word_code(word_limit), words = 0
   integer :: clause(clause_limit), clause_kind(clause_limit), clauses = 0, openmp_clauses
+  integer :: w_allocate, w_allocators, w_allocator, w_align, w_conditional
   integer :: name_word(part_limit), name_words       ! those of the directive whose name was read last, without end
   logical :: is_openacc = .false., is_update = .false.          ! the directive that is being read
   integer :: w_omp_directive, w_acc_directive, w_inscan, w_scan, w_inclusive, w_exclusive
@@ -59,6 +61,11 @@ contains
     call enter_text(spelling, 'omp$directive', w_omp_directive)
     call enter_text(spelling, 'acc$directive', w_acc_directive)
     call enter_text(spelling, 'inscan', w_inscan)
+    call enter_text(spelling, 'allocate', w_allocate)
+    call enter_text(spelling, 'allocators', w_allocators)
+    call enter_text(spelling, 'allocator', w_allocator)
+    call enter_text(spelling, 'align', w_align)
+    call enter_text(spelling, 'conditional', w_conditional)
     ! A word that begins like another one stands in front of it
     call add_word('parallel', d_parallel)
     call add_word('distribute', d_distribute)
@@ -164,7 +171,7 @@ contains
     call add_clause('proc_bind', k_word)
     call add_clause('aligned', k_word)
     call add_clause('nontemporal', k_word)
-    call add_clause('allocate', k_word)
+    call add_clause('allocate', k_placement)
     call add_clause('uses_allocators', k_word)
     call add_clause('defaultmap', k_word)
     call add_clause('dist_schedule', k_word)
@@ -514,7 +521,13 @@ contains
     case (k_lastprivate)
       colon = colon_in(first, last)
       if (colon > 0) at = colon + 1
+      if (colon > 0 .and. token(first)%value == w_conditional) node(c)%rank = 1
       call read_items(c, at, last)
+    case (k_placement)
+      colon = colon_in(first, last)
+      if (colon == 0) colon = first - 1
+      call read_placement(c, first, colon)
+      call read_items(c, colon + 1, last)
     case (k_reduction, k_in_reduction)
       colon = colon_in(first, last)
       if (colon == 0) call reject(first, 'needs an operator and :')
@@ -613,6 +626,48 @@ contains
     call set_end(c, closing(t + 1) + 1)
     call add_child(list, c)
   end subroutine read_queues
+
+  ! allocator (h), align (64) from first up to the token behind, or only h. The first child of c is the alignment, the second one the allocator
+  subroutine read_placement(c, first, behind)
+    integer, intent(in) :: c, first, behind
+    integer :: t, e, alignment, allocator, rest
+    call new_node(e_empty, first, alignment)
+    call new_node(e_empty, first, allocator)
+    t = first
+    do while (t < behind)
+      if (is_symbol(t, ',', ' ')) t = t + 1
+      if (token(t)%value == w_align .and. is_symbol(t + 1, '(', ' ')) then
+        call read_node(t + 2, alignment, rest)
+        rest = rest + 1
+      else if (token(t)%value == w_allocator .and. is_symbol(t + 1, '(', ' ')) then
+        call read_node(t + 2, allocator, rest)
+        rest = rest + 1
+      else
+        call read_node(t, e, rest)
+        allocator = e
+      end if
+      t = max(rest, t + 1)
+    end do
+    call add_child(c, alignment)
+    call add_child(c, allocator)
+  end subroutine read_placement
+
+  !> The directive allocate (a, b) allocator (h) as the clause allocate (allocator (h): a, b). behind: token behind (a, b)
+  subroutine add_placement(n, behind, list)
+    integer, intent(in) :: n, behind, list
+    integer :: c, t, open
+    call new_node(r_directive_clause, behind, c)
+    node(c)%type = k_placement
+    t = behind
+    do while (token(t)%kind /= k_end)
+      t = t + 1
+    end do
+    call set_end(c, t)
+    call read_placement(c, behind, t)
+    open = node(n)%token + 2
+    if (behind > open) call read_items(c, open + 1, behind - 1)
+    call add_child(list, c)
+  end subroutine add_placement
 
   ! The variables in map (always, to: a, b%c, d(1:2)): nodes 0 with node%rank = -1
   subroutine read_names(c, first, last)
@@ -800,6 +855,7 @@ contains
     call check_clauses(name_word, name_words, t, is_openacc)
     call read_clauses(t, list)
     if (is_openacc .and. codes(1) == d_other) call read_queues(n, list)
+    if (codes(1) == d_other .and. token(node(n)%token + 1)%value == w_allocate) call add_placement(n, t, list)
     first = 0
     outer_scans = scans
     scans = -1

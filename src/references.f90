@@ -2,8 +2,10 @@
 ! of a call fit. The types of the arguments are known before.
 module references
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: spelling, token, is_lost, statement, statements, statement_of, symbol_code, k_name, k_symbol, k_end, &
-      k_hollerith
+  use fortran_tokens, only: spelling, source_text, token, is_lost, statement, statements, statement_of, symbol_code, &
+      k_name, k_symbol, k_end, &
+      k_hollerith, k_dotted, k_integer
+  use directive_constructs, only: closing, d_parallel, d_do, d_simd, d_target, d_teams, d_loop, d_distribute
   use buffers, only: open_buffer, put_decimal
   use names, only: enter_name, enter_text, put_name
   use messages, only: find_file, is_same_file, reject, is_linked, is_extended, add_detail, detail, default_integer, &
@@ -11,7 +13,7 @@ module references
   use tree, only: e_literal, e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, &
       e_images, &
                   e_section, e_choice, e_empty
-  use expressions, only: operator_at, op_defined
+  use expressions, only: operator_at, op_defined, is_symbol
   use array_sizes, only: count_elements, find_bounds_of
   use intrinsics, only: intrinsic
   use symbols, only: tell_types
@@ -26,6 +28,7 @@ module references
   private
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
   public :: fits_procedure, dummy_number
+  public :: note_variant, chosen_variant, dispatching
   public :: is_unknown, result_of
   public :: checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
   public :: compare_interfaces, tell_difference, found_difference, found_dummy, note_functions, is_for_procedure, dummy_at
@@ -39,6 +42,17 @@ module references
 
   integer :: concurrent_loops = 0                    ! around the statement
 
+  ! declare variant (v) match (...): a call of base in a fitting place calls v
+  type :: variant_record
+    integer :: base                                  ! symbol
+    integer :: name                                  ! token
+    integer :: first, last                           ! tokens of the selectors
+  end type variant_record
+  integer, parameter :: variant_limit = 500
+  type(variant_record) :: variant(variant_limit)
+  integer :: variants = 0
+  integer :: dispatching = 0                         ! 1: dispatch stands in front of the statement, 2: and forbids variants
+
   integer, parameter :: slot_limit = 1000
   integer, parameter :: f_many = 1, f_name = 2, f_twice = 3, f_missing = 4, f_type = 5, f_rank = 6, f_allocatable = 7, &
                         f_changed = 8, f_procedure = 9, f_pointer = 10, f_kind = 11, f_size = 12, f_length = 13, &
@@ -48,7 +62,7 @@ module references
   integer :: misfit_dummy
   integer :: found_difference = 0, found_dummy = 0   ! of the last procedure that did not fit
   integer, parameter :: d_sort = 1, d_count = 2, d_pure = 3, d_elemental = 4, d_type = 5, d_rank = 6, d_shape = 7, d_length = 8, &
-                        d_intent = 9, d_optional = 10, d_value = 11, d_target = 12, d_pointer = 13, d_allocatable = 14, &
+                        d_intent = 9, d_optional = 10, d_value = 11, d_is_target = 12, d_pointer = 13, d_allocatable = 14, &
                         d_contiguous = 15, d_volatile = 16, d_asynchronous = 17, d_label = 18, d_interface = 19
   logical :: checks_outer = .false.                  ! the call of a procedure behind it in the same file
   logical :: is_choice = .false.                     ! between the specific procedures of a generic name
@@ -57,6 +71,8 @@ contains
 
   subroutine open_references()                       ! behind open_syntax and before the tokens are read
     integer :: i
+    variants = 0
+    dispatching = 0
     call enter_text(spelling, 'assignment(=)', n_assignment)
     call enter_text(spelling, 'kind', n_kind)
     call enter_text(spelling, 'len', n_len)
@@ -830,7 +846,7 @@ contains
     if (symbol(x)%is_allocatable .neqv. symbol(y)%is_allocatable) difference = d_allocatable
     if (symbol(x)%is_pointer .neqv. symbol(y)%is_pointer) difference = d_pointer
     if ((symbol(x)%is_target .and. .not. symbol(x)%is_located) .neqv. (symbol(y)%is_target .and. .not. symbol(y)%is_located)) &
-      difference = d_target
+      difference = d_is_target
     if (symbol(x)%is_contiguous .neqv. symbol(y)%is_contiguous) difference = d_contiguous
     if (symbol(x)%is_value .neqv. symbol(y)%is_value) difference = d_value
     if (symbol(x)%is_volatile .neqv. symbol(y)%is_volatile) difference = d_volatile
@@ -865,7 +881,7 @@ contains
       call add_detail('optional')
     case (d_value)
       call add_detail('value')
-    case (d_target)
+    case (d_is_target)
       call add_detail('target')
     case (d_pointer)
       call add_detail('pointer')
@@ -1211,5 +1227,223 @@ contains
       end do
     end select
   end function is_variable
+
+  ! ------ Variants of a procedure
+
+  !> declare variant (v) match (...) or declare variant (base: v) match (...). t: the token variant
+  subroutine note_variant(t)
+    integer, intent(in) :: t
+    integer :: last, i, base, w_match
+    if (.not. is_symbol(t + 1, '(', ' ')) return
+    last = closing(t + 1)
+    base = scope(current_scope)%owner
+    if (last == t + 5) base = find_outward(current_scope, token(t + 2)%value)
+    if (base == 0 .or. variants == variant_limit) return
+    call enter_text(spelling, 'match', w_match)
+    i = last + 1
+    do while (token(i)%kind /= k_end)
+      if (token(i)%value == w_match .and. is_symbol(i + 1, '(', ' ')) then
+        variants = variants + 1
+        variant(variants)%base = base
+        variant(variants)%name = last - 1
+        variant(variants)%first = i + 2
+        variant(variants)%last = closing(i + 1) - 1
+        return
+      end if
+      i = i + 1
+    end do
+  end subroutine note_variant
+
+  !> The procedure that a call of s calls here: the variant with the highest score, or s
+  function chosen_variant(s) result(chosen)
+    integer, intent(in) :: s
+    integer :: chosen
+    integer :: i, best, score, v
+    logical :: fits
+    chosen = s
+    if (dispatching == 2) return
+    best = -1
+    do i = 1, variants
+      if (variant(i)%base /= s) cycle
+      call match_selectors(variant(i)%first, variant(i)%last, fits, score)
+      if (.not. fits .or. score <= best) cycle
+      v = find_outward(symbol(s)%scope, token(variant(i)%name)%value)
+      if (v == 0) v = find_outward(symbol(s)%inner, token(variant(i)%name)%value)
+      if (v == 0) cycle
+      if (.not. is_procedure_kind(v)) cycle
+      best = score
+      chosen = v
+    end do
+  end function chosen_variant
+
+  subroutine match_selectors(first, last, fits, score)           ! construct={dispatch}, implementation={vendor(gnu)}
+    integer, intent(in) :: first, last
+    logical, intent(out) :: fits
+    integer, intent(out) :: score
+    integer :: t, behind, w_construct, w_user
+    call enter_text(spelling, 'construct', w_construct)
+    call enter_text(spelling, 'user', w_user)
+    fits = .true.
+    score = 0
+    t = first
+    do while (t <= last .and. fits)
+      if (is_symbol(t, ',', ' ')) t = t + 1
+      if (.not. is_symbol(t + 1, '=', ' ')) then
+        fits = .false.
+        return
+      end if
+      behind = t + 3
+      do while (.not. is_symbol(behind, '}', '}') .and. behind < last)
+        behind = behind + 1
+      end do
+      if (token(t)%value == w_construct) then
+        call match_places(t + 3, behind - 1, fits, score)
+      else if (token(t)%value == w_user) then
+        call match_condition(t + 3, behind - 1, fits, score)
+      else
+        call match_machine(t + 3, behind - 1, fits, score)
+      end if
+      t = behind + 1
+    end do
+  end subroutine match_selectors
+
+  subroutine match_places(first, last, fits, score)  ! the constructs stand around the call in this order
+    integer, intent(in) :: first, last
+    logical, intent(inout) :: fits
+    integer, intent(inout) :: score
+    integer :: t, place, code, w_dispatch
+    logical :: is_open
+    call enter_text(spelling, 'dispatch', w_dispatch)
+    is_open = dispatching == 1
+    place = current_scope
+    t = last
+    do while (t >= first .and. fits)
+      if (is_symbol(t, ')', ' ')) fits = .false.     ! simd (simdlen (4)): its arguments are vectors
+      if (token(t)%kind == k_name .and. fits) then
+        if (token(t)%value == w_dispatch) then
+          fits = is_open
+          is_open = .false.
+          score = score + 4096
+        else
+          code = place_code(t)
+          do while (place > 0)
+            if (scope(place)%region == code) exit
+            place = scope(place)%outer
+          end do
+          fits = place > 0
+          if (fits) then
+            score = score + depth_of(place)
+            place = scope(place)%outer
+          end if
+        end if
+      end if
+      t = t - 1
+    end do
+  end subroutine match_places
+
+  function place_code(t) result(code)                ! -1: no construct
+    integer, intent(in) :: t
+    integer :: code
+    code = -1
+    if (is_word(t, 'parallel')) code = d_parallel
+    if (is_word(t, 'do') .or. is_word(t, 'for')) code = d_do
+    if (is_word(t, 'simd')) code = d_simd
+    if (is_word(t, 'target')) code = d_target
+    if (is_word(t, 'teams')) code = d_teams
+    if (is_word(t, 'loop')) code = d_loop
+    if (is_word(t, 'distribute')) code = d_distribute
+  end function place_code
+
+  function is_word(t, text) result(answer)
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: text
+    logical :: answer
+    integer :: name
+    call enter_text(spelling, text, name)
+    answer = token(t)%value == name
+  end function is_word
+
+  function depth_of(place) result(weight)            ! a power of two: inner constructs count more than all outer ones
+    integer, intent(in) :: place
+    integer :: weight, at
+    weight = 1
+    at = scope(place)%outer
+    do while (at > 0)
+      if (scope(at)%region > 0 .and. weight < 2048) weight = 2*weight
+      at = scope(at)%outer
+    end do
+  end function depth_of
+
+  subroutine match_condition(first, last, fits, score)           ! condition (score (3): .true.), of constants
+    integer, intent(in) :: first, last
+    logical, intent(inout) :: fits
+    integer, intent(inout) :: score
+    integer :: t, s
+    t = first + 2
+    call add_score(t, score)
+    score = score + 1
+    if (token(t)%kind == k_dotted) then
+      if (is_word(t, 'true')) return
+    else if (token(t)%kind == k_name .and. t == last - 1) then
+      s = find_outward(current_scope, token(t)%value)
+      if (s > 0) then
+        if (symbol(s)%is_known .and. symbol(s)%value /= 0) return
+      end if
+    end if
+    fits = .false.
+  end subroutine match_condition
+
+  subroutine add_score(t, score)                     ! t: behind score (3): afterwards
+    integer, intent(inout) :: t
+    integer, intent(inout) :: score
+    if (.not. is_word(t, 'score') .or. .not. is_symbol(t + 1, '(', ' ')) return
+    if (token(t + 2)%kind == k_integer) score = score + token(t + 2)%value
+    t = closing(t + 1) + 2
+  end subroutine add_score
+
+  subroutine match_machine(first, last, fits, score) ! kind (host), arch (x86_64), isa (sse2), vendor (gnu): there is one device
+    integer, intent(in) :: first, last
+    logical, intent(inout) :: fits
+    integer, intent(inout) :: score
+    integer :: t, trait, behind, i
+    t = first
+    do while (t <= last)
+      if (is_symbol(t, ',', ' ')) t = t + 1
+      trait = t
+      behind = t + 1
+      i = t + 2
+      if (is_symbol(t + 1, '(', ' ')) then
+        behind = closing(t + 1) + 1
+        call add_score(i, score)
+      end if
+      if (is_word(trait, 'extension')) fits = .false.
+      if (is_word(trait, 'kind')) score = score + 8192
+      if (is_word(trait, 'arch')) score = score + 16384
+      if (is_word(trait, 'isa')) score = score + 32768
+      do while (i < behind - 1)
+        if (is_word(trait, 'kind') .and. .not. (says(i, 'host') .or. says(i, 'any') .or. says(i, 'cpu'))) fits = .false.
+        if (is_word(trait, 'arch') .and. .not. (says(i, 'x86_64') .or. says(i, 'x86'))) fits = .false.
+        if (is_word(trait, 'isa') .and. .not. (says(i, 'sse') .or. says(i, 'sse2'))) fits = .false.
+        if (is_word(trait, 'vendor') .and. .not. says(i, 'gnu')) fits = .false.
+        i = i + 2
+      end do
+      t = behind
+    end do
+  end subroutine match_machine
+
+  function says(t, text) result(answer)              ! the name x86_64 or the text "x86_64"
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: text
+    logical :: answer
+    integer :: i
+    if (token(t)%kind == k_name) then
+      answer = is_word(t, text)
+      return
+    end if
+    answer = token(t)%length == len(text) + 2
+    do i = 1, len(text)
+      if (answer) answer = source_text%c(token(t)%place + i) == text(i:i)
+    end do
+  end function says
 
 end module references

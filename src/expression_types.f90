@@ -54,6 +54,7 @@ module expression_types
                             i_min, i_max, i_mod, i_modulo, i_dim
   use constant_values, only: is_control, get_integer, text_length, find_value, filled_length, is_constant_expression
   use array_sizes, only: count_elements, part
+  use references, only: chosen_variant
   use references, only: is_variable, operator_name, find_component, interface_of, result_of, choose_specific, check_arguments, &
                types_fit, takes_any, same_types, has_attribute, &
                         intrinsic_named, intrinsic_behind, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, &
@@ -1606,7 +1607,7 @@ contains
   recursive subroutine find_call(n, is_statement)
     integer, intent(in) :: n
     logical, intent(in) :: is_statement
-    integer :: a, e, s, object, type, name, generic
+    integer :: a, e, s, object, type, name, generic, chosen
     logical :: is_misused
     a = node(n)%child
     object = 0
@@ -1693,7 +1694,12 @@ contains
         if (symbol(s)%called == 0) symbol(s)%called = node(a)%token
       end if
     end if
-    if (object == 0) call note_call(n, s)
+    if (object == 0) then
+      call note_call(n, s)
+      chosen = chosen_variant(s)                     ! of declare variant
+      if (chosen /= s) node(a)%symbol = chosen
+      s = chosen
+    end if
     node(n)%kind = e_call
     node(n)%symbol = s
     call set_result(n, s)
