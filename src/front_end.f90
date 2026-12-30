@@ -185,7 +185,7 @@ contains
       if (is_part) call add_units(n)
       return
     end if
-    behind = max(behind, farthest)
+    behind = min(max(behind, farthest), tokens)
     if (token(behind)%place >= last) call reject(behind, 'the program ends too early')
     place = statement(statement_of(behind))%first
     call fits_alone(place, fits)

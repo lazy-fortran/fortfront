@@ -493,10 +493,9 @@ program inline_if_fixture
     real :: x
     integer :: i, j, n
     n = 3
-    call random_number(x)
     do i = 1, n
-        call random_number(x)
-        print*, "x =", x
+        x = 0.125*i
+        print "(a, f6.3)", "x =", x
         if (x > 0.3) print*, "x larger than 0.3"
         if (x > 0.2) then
             if (x > 0.1) print*, "nested inline if"

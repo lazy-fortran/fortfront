@@ -317,6 +317,7 @@ contains
     end do
     if (source%c(i) == '%' .or. (source%c(i) == ':' .and. source%c(i + 1) /= ':')) return   ! a variable or construct with this name
     if (source%c(i) == '=' .and. source%c(i + 1) /= '=') return
+    if (p >= start_pairs + 3 .and. .not. is_letter(source%c(i)) .and. .not. is_digit(source%c(i)) .and. source%c(i) /= '(') return
     length = spelling%first(first_word(p) + 1) - spelling%first(first_word(p))
     i = token(tokens)%length
     token(tokens)%value = first_word(p)
