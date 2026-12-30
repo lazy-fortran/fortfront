@@ -4,6 +4,11 @@ module constant_values
   use fortran_tokens, only: source_text, spelling, token, skip_continuation, symbol_code, k_symbol, k_text, k_boz, k_hollerith, &
                             reads_structures
   use names, only: enter_text
+  use exact_numbers, only: exact_number, c_zero, c_finite, c_nan, set_integer, set_special, negate, add, subtract, multiply, &
+                           divide, compare, cut_fraction, round_to_integer, first_bit, get_int64
+  use exact_functions, only: find_power
+  use real_functions, only: read_number, round_to_kind, apply_function, apply_to_complex, multiply_complex, divide_complex, &
+                            raise_complex, set_property
   use messages, only: reject, has_escapes, is_extended, wraps_numbers
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
@@ -14,7 +19,7 @@ module constant_values
                      s_constant, &
                s_variable, s_component, &
                s_parameter, s_function, &
-                     s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
+                     s_subroutine, a_explicit, a_implied, b_unknown, s_unknown, s_intrinsic
   use intrinsics, only: intrinsic, argument, c_elemental, c_inquiry, c_reduction, i_maxval, i_minval, i_sum, i_product, &
                i_count, i_any, i_all, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
                i_int, i_ichar, i_len, i_trim, i_transfer, &
@@ -23,11 +28,12 @@ module constant_values
                             i_shiftl, i_shiftr, &
                         i_shifta, i_modulo, i_range, i_precision, i_digits, i_rank, i_storage, i_selected_char, i_popcnt, &
                         i_leadz, i_trailz, i_sign, i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_iachar, i_dim, i_c_sizeof, &
-                        i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix
+                        i_allocated, i_associated, i_present, i_shape, i_lbound, i_ubound, i_minexponent, i_maxexponent, i_radix, &
+                        i_nint, i_floor, i_ceiling
   implicit none
   private
   public :: read_escape
-  public :: find_character
+  public :: find_character, find_number, find_known_number, can_be_number, forget_numbers
   public :: find_start, filled_length, is_control, find_range, find_element, get_long_bits, get_integer, get_character, &
                next_character, &
                text_length, &
@@ -35,6 +41,16 @@ module constant_values
 
   logical :: was_escape                              ! the last character of a text
   integer(int64) :: elements_before = -1             ! an array stands for its element behind so many others. -1: for itself
+  integer, parameter :: want_integer = 1, want_number = 2, want_all = 3
+  integer :: wanted = want_integer                   ! of an array: an element as integer or found_x + i*found_y, or all of them
+  type(exact_number) :: found_x, found_y, total_x, total_y
+  integer, parameter :: fold_limit = 100000          ! elements of an array that are added up here
+  integer :: fold_rule, fold_count                   ! sum, product and so on, and how many elements there were
+  logical :: fold_failed
+  integer(int64) :: fold_value
+  integer, parameter :: kept_limit = 64
+  integer :: kept_symbol(kept_limit), kept_start(kept_limit)     ! constants whose value has been found
+  type(exact_number) :: kept_x(kept_limit), kept_y(kept_limit)
 
 contains
 
@@ -304,6 +320,13 @@ contains
     end if
   end subroutine find_start
 
+  subroutine forget_numbers()                        ! another program begins
+    integer :: i
+    do i = 1, kept_limit
+      kept_symbol(i) = 0
+    end do
+  end subroutine forget_numbers
+
   ! The value of an integer or logical expression whose types are known
   recursive subroutine find_value(n, value, is_known)
     integer, intent(in) :: n
@@ -360,10 +383,18 @@ contains
       end if
       if (node(n)%symbol == op_different) value = 1 - value
     case (e_binary)
-      call find_result(n, value, is_known)
+      if (is_number(node(n)%child) .or. is_number(node(node(n)%child)%next)) then
+        call compare_numbers(n, value, is_known)
+      else
+        call find_result(n, value, is_known)
+      end if
     case (e_element)
       call find_element_value(n, value, is_known)
     case (e_intrinsic)
+      if (is_whole_of_number(n)) then
+        call find_whole(n, value, is_known)
+        return
+      end if
       call find_intrinsic_value(intrinsic(node(n)%symbol)%rule, node(node(n)%child)%next, value, is_known)
       if (is_known) call shorten(n, value, is_known)
       if (intrinsic(node(n)%symbol)%rule == i_iachar .and. base == b_integer) call cut(value, 8*min(types(node(n)%type)%kind, 8))
@@ -375,6 +406,24 @@ contains
       end if
     end if
   end subroutine find_value
+
+  function is_number(n) result(answer)               ! real or complex
+    integer, intent(in) :: n
+    logical :: answer
+    answer = types(node(n)%type)%base == b_real .or. types(node(n)%type)%base == b_complex
+  end function is_number
+
+  function is_whole_of_number(n) result(answer)      ! int(x), nint(x) and so on
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a, rule
+    answer = .false.
+    rule = intrinsic(node(n)%symbol)%rule
+    if (rule /= i_int .and. rule /= i_nint .and. rule /= i_floor .and. rule /= i_ceiling) return
+    a = node(node(n)%child)%next
+    if (a == 0) return
+    if (node(a)%kind /= e_named) answer = is_number(a)
+  end function is_whole_of_number
 
   subroutine wrap(type, value)                       ! of an integer without sign. Kind 8: the bits
     integer, intent(in) :: type
@@ -526,9 +575,7 @@ contains
     s = node(a)%symbol
     call find_value(node(a)%next, index, is_known)
     if (.not. is_known) return
-    index = index - symbol(s)%lower
-    is_known = .false.
-    call find_in_array(a, index, value, is_known)
+    call find_element(a, index - symbol(s)%lower, value, is_known)
   end subroutine find_element_value
 
   recursive subroutine find_element(a, behind, value, is_known)  ! of a constant array expression
@@ -537,11 +584,151 @@ contains
     integer(int64), intent(out) :: value
     logical, intent(out) :: is_known
     integer(int64) :: rest
+    integer :: around
+    around = wanted
+    wanted = want_integer
     rest = behind
     value = 0
     is_known = .false.
     call find_in_array(a, rest, value, is_known)
+    wanted = around
   end subroutine find_element
+
+  ! The element n is the next one of an array
+  recursive subroutine visit(n, behind, value, is_known)
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: behind, value
+    logical, intent(inout) :: is_known
+    logical :: is_there
+    if (wanted == want_all) then
+      call find_leaf(n, value, is_there)
+      if (is_there) call add_to_fold(node(n)%type, value)
+      if (.not. is_there) fold_failed = .true.
+      if (fold_failed) behind = -1
+      return
+    end if
+    if (behind == 0) call find_leaf(n, value, is_known)
+    behind = behind - 1
+  end subroutine visit
+
+  recursive subroutine find_leaf(n, value, is_known)
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: value
+    logical, intent(out) :: is_known
+    integer :: base
+    base = types(node(n)%type)%base
+    if (wanted == want_number .or. wanted == want_all .and. base /= b_integer .and. base /= b_logical) then
+      call find_number(n, found_x, found_y, is_known)
+    else
+      call find_value(n, value, is_known)
+    end if
+  end subroutine find_leaf
+
+  function is_list(a) result(answer)                 ! its elements can be visited one after the other
+    integer, intent(in) :: a
+    logical :: answer
+    integer :: start
+    answer = node(a)%kind == e_constructor
+    if (.not. is_constant(a)) return
+    start = symbol(node(a)%symbol)%start
+    if (start == 0) return
+    if (node(start)%kind /= e_constructor) return
+    answer = types(symbol(node(a)%symbol)%type)%base == types(node(start)%type)%base .and. &
+             types(symbol(node(a)%symbol)%type)%kind == types(node(start)%type)%kind
+  end function is_list
+
+  ! sum, maxval and so on of a whole constant array: as an integer or as x + iy
+  recursive subroutine fold(number, a, value, x, y, is_known)
+    integer, intent(in) :: number, a
+    integer(int64), intent(out) :: value
+    type(exact_number), intent(inout) :: x, y
+    logical, intent(out) :: is_known
+    type(exact_number) :: kept_total_x, kept_total_y
+    integer(int64) :: kept_value, rest
+    integer :: kept_wanted, kept_rule, kept_count
+    logical :: kept_failed
+    kept_wanted = wanted
+    kept_rule = fold_rule
+    kept_count = fold_count
+    kept_failed = fold_failed
+    kept_value = fold_value
+    kept_total_x = total_x
+    kept_total_y = total_y
+    wanted = want_all
+    fold_rule = number
+    fold_count = 0
+    fold_failed = .false.
+    fold_value = 0
+    if (number == i_product .or. number == i_all) fold_value = 1
+    call set_integer(total_x, fold_value)
+    call set_special(total_y, c_zero, .false.)
+    rest = 0
+    is_known = .false.
+    value = 0
+    call find_in_array(a, rest, value, is_known)
+    is_known = .not. fold_failed .and. rest == 0
+    if (fold_count == 0 .and. (number == i_maxval .or. number == i_minval)) is_known = .false.
+    value = fold_value
+    x = total_x
+    y = total_y
+    wanted = kept_wanted
+    fold_rule = kept_rule
+    fold_count = kept_count
+    fold_failed = kept_failed
+    fold_value = kept_value
+    total_x = kept_total_x
+    total_y = kept_total_y
+  end subroutine fold
+
+  subroutine add_to_fold(type, element)
+    integer, intent(in) :: type
+    integer(int64), intent(in) :: element
+    type(exact_number) :: x, y
+    logical :: is_known
+    integer :: order
+    fold_count = fold_count + 1
+    if (fold_count > fold_limit) fold_failed = .true.
+    if (types(type)%base /= b_integer .and. types(type)%base /= b_logical) then
+      is_known = .true.
+      x = found_x
+      y = found_y
+      select case (fold_rule)
+      case (i_sum)
+        call add(total_x, found_x, x)
+        call add(total_y, found_y, y)
+      case (i_product)
+        call multiply_complex(total_x, total_y, found_x, found_y, x, y)
+      case (i_maxval, i_minval)
+        order = compare(found_x, total_x)
+        if (fold_count > 1 .and. (fold_rule == i_maxval .and. order < 0 .or. fold_rule == i_minval .and. order > 0)) x = total_x
+      end select
+      call settle(type, x, y, is_known)
+      if (.not. is_known) fold_failed = .true.
+      total_x = x
+      total_y = y
+      return
+    end if
+    select case (fold_rule)
+    case (i_maxval)
+      if (fold_count == 1 .or. element > fold_value) fold_value = element
+    case (i_minval)
+      if (fold_count == 1 .or. element < fold_value) fold_value = element
+    case (i_sum)
+      if (.not. fits_sum(fold_value, element)) fold_failed = .true.
+      if (.not. fold_failed) fold_value = fold_value + element
+    case (i_product)
+      if (.not. fits_product(fold_value, element)) fold_failed = .true.
+      if (.not. fold_failed) fold_value = fold_value*element
+    case (i_count)
+      fold_value = fold_value + element
+    case (i_any)
+      fold_value = max(fold_value, element)
+    case (i_all)
+      fold_value = min(fold_value, element)
+    end select
+    if (types(type)%kind < 4) fold_failed = .true.   ! can be too large for the kind
+    if (types(type)%kind == 4 .and. abs(fold_value) > 2147483647_int64) fold_failed = .true.
+  end subroutine add_to_fold
 
   ! The element behind so many others of a constant array, whose number of elements is subtracted if it has fewer
   recursive subroutine find_in_array(a, behind, value, is_known)
@@ -550,11 +737,28 @@ contains
     logical, intent(inout) :: is_known
     integer(int64) :: i
     integer :: element, s
+    logical :: is_there
+    if (wanted == want_all .and. .not. is_list(a)) then          ! element by element
+      do i = 0, fold_limit
+        wanted = want_number
+        if (types(node(a)%type)%base == b_integer .or. types(node(a)%type)%base == b_logical) wanted = want_integer
+        behind = i
+        value = 0
+        is_there = .false.
+        call find_in_array(a, behind, value, is_there)
+        wanted = want_all
+        if (.not. is_there) exit
+        call add_to_fold(node(a)%type, value)
+        if (fold_failed) return
+      end do
+      if (behind /= 0) fold_failed = .true.
+      return
+    end if
     element = 0
     if (is_constant(a)) then
       s = node(a)%symbol
       if (symbol(s)%token == 0) then                 ! integer_kinds: two digits for each element
-        if (behind < symbol(s)%elements) then
+        if (behind < symbol(s)%elements .and. wanted == want_integer) then
           value = symbol(s)%value
           do i = 1, behind
             value = value/100
@@ -568,11 +772,13 @@ contains
       element = symbol(s)%start
       if (element == 0) return
       if (node(element)%rank == 0 .and. symbol(s)%elements >= 0) then      ! one value for all
-        if (behind < symbol(s)%elements) call find_value(element, value, is_known)
+        if (behind < symbol(s)%elements) call find_leaf(element, value, is_known)
+        if (is_known .and. wanted == want_number) call settle(symbol(s)%type, found_x, found_y, is_known)
         behind = behind - symbol(s)%elements
         return
       end if
       call find_in_array(element, behind, value, is_known)
+      if (is_known .and. wanted == want_number) call settle(symbol(s)%type, found_x, found_y, is_known)
       return
     end if
     if (node(a)%kind == e_parentheses) then
@@ -606,11 +812,11 @@ contains
       else if (node(element)%rank > 0) then
         call find_in_array(element, behind, value, is_known)
       else if (node(element)%kind /= e_typed) then
-        if (behind == 0) call find_value(element, value, is_known)
-        behind = behind - 1
+        call visit((element), behind, value, is_known)
       end if
       element = node(element)%next
     end do
+    if (is_known .and. wanted == want_number) call settle(node(a)%type, found_x, found_y, is_known)
   end subroutine find_in_array
 
   recursive subroutine find_reshaped(a, behind, value, is_known)          ! as find_in_array, reshape(source, shape, pad, order)
@@ -687,7 +893,7 @@ contains
     logical :: is_there
     around = elements_before
     elements_before = behind
-    call find_value(n, value, is_known)
+    call find_leaf(n, value, is_known)
     elements_before = around
     if (is_known) return
     a = node(n)%child                                ! an operand that is an array has as many elements
@@ -706,47 +912,12 @@ contains
     integer, intent(in) :: number, a
     integer(int64), intent(inout) :: value
     logical, intent(out) :: is_known
-    integer(int64), parameter :: limit = 5000        ! each element is looked for from the first one on
-    integer(int64) :: i, rest, element
-    logical :: is_there
+    type(exact_number) :: x, y
     is_known = .false.
-    if (is_unsigned(node(a)%type)) return
+    if (types(node(a)%type)%base /= b_integer .and. types(node(a)%type)%base /= b_logical .or. is_unsigned(node(a)%type)) return
     if (number /= i_maxval .and. number /= i_minval .and. number /= i_sum .and. number /= i_product .and. number /= i_count .and. &
         number /= i_any .and. number /= i_all) return
-    value = 0
-    if (number == i_product .or. number == i_all) value = 1
-    do i = 0, limit
-      rest = i
-      element = 0
-      is_there = .false.
-      call find_in_array(a, rest, element, is_there)
-      if (.not. is_there) then
-        is_known = rest == 0 .and. (i > 0 .or. (number /= i_maxval .and. number /= i_minval))
-        return
-      end if
-      select case (number)
-      case (i_maxval)
-        if (i == 0 .or. element > value) value = element
-      case (i_minval)
-        if (i == 0 .or. element < value) value = element
-      case (i_sum)
-        if (.not. fits_sum(value, element)) return
-        value = value + element
-      case (i_product)
-        if (.not. fits_product(value, element)) return
-        value = value*element
-      case (i_count)
-        value = value + element
-      case (i_any)
-        value = max(value, element)
-      case (i_all)
-        value = min(value, element)
-      case default
-        return
-      end select
-      if (types(node(a)%type)%kind < 4) return       ! can be too large for the kind
-      if (types(node(a)%type)%kind == 4 .and. abs(value) > 2147483647_int64) return
-    end do
+    call fold(number, a, value, x, y, is_known)
   end subroutine reduce
 
   function is_control(n) result(answer)              ! the name in front of =
@@ -806,8 +977,7 @@ contains
         else if (node(a)%rank > 0) then
           call find_in_array(a, behind, value, is_known)
         else if (node(a)%kind /= e_typed) then
-          if (behind == 0) call find_value(a, value, is_known)
-          behind = behind - 1
+          call visit((a), behind, value, is_known)
         end if
         a = node(a)%next
       end do
@@ -1629,5 +1799,449 @@ contains
       n = node(n)%next
     end do
   end function are_constant
+
+  ! ------ Real and complex values
+
+  !> Without calculation: does a real or complex expression consist of constants only?
+  recursive function can_be_number(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a
+    select case (node(n)%kind)
+    case (e_literal, e_empty)
+      answer = .true.
+    case (e_name)
+      answer = is_constant(n)
+      if (.not. answer) answer = symbol(node(n)%symbol)%is_known             ! control variable of a loop
+    case (e_member)
+      answer = can_be_number(node(n)%child)
+    case (e_parentheses, e_unary, e_binary, e_complex, e_constructor, e_implied_do, e_structure, e_element)
+      answer = .true.
+      a = node(n)%child
+      if (node(n)%kind == e_implied_do .or. node(n)%kind == e_structure) return
+      do while (a > 0 .and. answer)
+        answer = can_be_number(a)
+        a = node(a)%next
+      end do
+    case (e_intrinsic)
+      a = node(node(n)%child)%next
+      answer = .false.
+      if (a == 0) return
+      answer = intrinsic(node(n)%symbol)%class == c_inquiry
+      if (answer) return
+      answer = intrinsic(node(n)%symbol)%class == c_elemental .or. intrinsic(node(n)%symbol)%class == c_reduction .or. &
+               intrinsic(node(n)%symbol)%rule == i_reshape
+      do while (a > 0 .and. answer)
+        if (node(a)%kind /= e_named) answer = can_be_number(a)
+        a = node(a)%next
+      end do
+    case default
+      answer = .false.
+    end select
+  end function can_be_number
+
+  recursive subroutine find_known_number(n, x, y, is_known)      ! the same as find_number, and quick if something is no constant
+    integer, intent(in) :: n
+    type(exact_number), intent(out) :: x, y
+    logical, intent(out) :: is_known
+    call set_special(x, c_zero, .false.)
+    y = x
+    is_known = .false.
+    if (node(n)%rank /= 0) return
+    if (can_be_number(n)) call find_number(n, x, y, is_known)
+  end subroutine find_known_number
+
+  ! x + iy of an expression whose types are known, rounded to the kind of each operation. With elements_before of an array, too
+  recursive subroutine find_number(n, x, y, is_known)
+    integer, intent(in) :: n
+    type(exact_number), intent(out) :: x, y
+    logical, intent(out) :: is_known
+    type(exact_number) :: unused
+    integer(int64) :: value
+    integer :: base, start
+    call set_special(x, c_zero, .false.)
+    y = x
+    is_known = .false.
+    base = types(node(n)%type)%base
+    if (base == b_integer) then
+      if (node(n)%rank > 0 .and. elements_before < 0) return
+      call find_value(n, value, is_known)
+      if (value < 0 .and. (is_unsigned(node(n)%type) .or. value == -value)) is_known = .false.
+      if (is_known) call set_integer(x, value)
+      return
+    end if
+    if (base /= b_real .and. base /= b_complex .or. types(node(n)%type)%kind < 4) return
+    if (node(n)%rank > 0) then
+      if (elements_before < 0) return
+      if (.not. is_calculated_by_element(n)) then
+        call find_number_behind(n, elements_before, x, y, is_known)
+        return
+      end if
+    end if
+    select case (node(n)%kind)
+    case (e_literal)
+      if (token(node(n)%token)%kind == k_text .or. token(node(n)%token)%kind == k_hollerith .or. &
+          token(node(n)%token)%kind == k_boz) return
+      start = token(node(n)%token)%place
+      call read_number(source_text, start, start + token(node(n)%token)%length - 1, x)
+      is_known = .true.
+    case (e_complex)
+      call find_number(node(n)%child, x, unused, is_known)
+      if (is_known) call find_number(node(node(n)%child)%next, y, unused, is_known)
+    case (e_name)
+      if (.not. is_constant(n)) return
+      call find_number_of_name(node(n)%symbol, x, y, is_known)
+    case (e_member)
+      call find_start(n, start)
+      if (start == 0) return
+      if (node(start)%kind /= e_member .and. node(start)%rank == 0) call find_number(start, x, y, is_known)
+    case (e_parentheses)
+      call find_number(node(n)%child, x, y, is_known)
+    case (e_unary)
+      call find_number(node(n)%child, x, y, is_known)
+      if (node(n)%symbol == op_subtract) then
+        call negate(x)
+        call negate(y)
+      else if (node(n)%symbol /= op_add) then
+        is_known = .false.
+      end if
+    case (e_binary)
+      call calculate_number(n, x, y, is_known)
+    case (e_element)
+      start = node(n)%child
+      if (.not. is_constant(start) .or. node(start)%rank /= 1) return
+      call find_value(node(start)%next, value, is_known)
+      if (is_known) call find_number_behind(start, value - symbol(node(start)%symbol)%lower, x, y, is_known)
+    case (e_intrinsic)
+      call find_number_of_intrinsic(n, x, y, is_known)
+    end select
+    if (is_known) call settle(node(n)%type, x, y, is_known)
+  end subroutine find_number
+
+  subroutine settle(type, x, y, is_known)            ! x + iy as a value of this type
+    integer, intent(in) :: type
+    type(exact_number), intent(inout) :: x, y
+    logical, intent(inout) :: is_known
+    if (types(type)%base == b_integer) then          ! [integer :: 2.5]
+      call cut_fraction(x)
+      call set_special(y, c_zero, .false.)
+      return
+    end if
+    call round_to_kind(x, types(type)%kind)
+    if (types(type)%base == b_complex) call round_to_kind(y, types(type)%kind)
+    if (types(type)%base /= b_complex) call set_special(y, c_zero, .false.)
+    if (x%class == c_nan .or. y%class == c_nan) is_known = .false.
+  end subroutine settle
+
+  ! Each constant can be used many times, also by other constants, so the last ones are kept
+  recursive subroutine find_number_of_name(s, x, y, is_known)
+    integer, intent(in) :: s
+    type(exact_number), intent(out) :: x, y
+    logical, intent(out) :: is_known
+    integer :: place
+    is_known = .false.
+    call set_special(x, c_zero, .false.)
+    y = x
+    if (symbol(s)%start == 0) return
+    if (node(symbol(s)%start)%rank /= 0) return
+    place = mod(s, kept_limit) + 1
+    if (kept_symbol(place) == s .and. kept_start(place) == symbol(s)%start) then
+      x = kept_x(place)
+      y = kept_y(place)
+      is_known = .true.
+      return
+    end if
+    call find_number(symbol(s)%start, x, y, is_known)
+    if (is_known) call settle(symbol(s)%type, x, y, is_known)
+    if (.not. is_known) return
+    kept_symbol(place) = s
+    kept_start(place) = symbol(s)%start
+    kept_x(place) = x
+    kept_y(place) = y
+  end subroutine find_number_of_name
+
+  recursive subroutine find_number_behind(a, before, x, y, is_known)      ! an element of a constant array
+    integer, intent(in) :: a
+    integer(int64), intent(in) :: before
+    type(exact_number), intent(out) :: x, y
+    logical, intent(out) :: is_known
+    integer(int64) :: rest, value
+    integer :: around
+    around = wanted
+    wanted = want_number
+    rest = before
+    value = 0
+    is_known = .false.
+    if (rest >= 0) call find_in_array(a, rest, value, is_known)
+    wanted = around
+    x = found_x
+    y = found_y
+  end subroutine find_number_behind
+
+  recursive subroutine calculate_number(n, x, y, is_known)       ! of an operator
+    integer, intent(in) :: n
+    type(exact_number), intent(inout) :: x, y
+    logical, intent(out) :: is_known
+    type(exact_number) :: a, b, c, d
+    integer :: left, right
+    logical :: is_whole
+    left = node(n)%child
+    right = node(left)%next
+    call find_number(left, a, b, is_known)
+    if (is_known) call find_number(right, c, d, is_known)
+    if (.not. is_known) return
+    is_whole = types(node(right)%type)%base == b_integer .and. node(n)%symbol == op_power
+    if (types(node(left)%type)%base == b_integer) call round_to_kind(a, types(node(n)%type)%kind)
+    if (types(node(right)%type)%base == b_integer .and. .not. is_whole) call round_to_kind(c, types(node(n)%type)%kind)
+    if (types(node(n)%type)%base == b_complex) then
+      select case (node(n)%symbol)
+      case (op_add)
+        call add(a, c, x)
+        call add(b, d, y)
+      case (op_subtract)
+        call subtract(a, c, x)
+        call subtract(b, d, y)
+      case (op_multiply)
+        call multiply_complex(a, b, c, d, x, y)
+      case (op_divide)
+        call divide_complex(a, b, c, d, x, y)
+      case (op_power)
+        call raise_complex(a, b, c, d, is_whole, x, y)
+      case default
+        is_known = .false.
+      end select
+      return
+    end if
+    select case (node(n)%symbol)
+    case (op_add)
+      call add(a, c, x)
+    case (op_subtract)
+      call subtract(a, c, x)
+    case (op_multiply)
+      call multiply(a, c, x)
+    case (op_divide)
+      is_known = c%class /= c_zero
+      if (is_known) call divide(a, c, x)
+    case (op_power)
+      is_known = a%class /= c_zero .or. c%class /= c_zero .and. .not. c%is_negative
+      if (is_known) call find_power(a, c, x)
+    case default
+      is_known = .false.
+    end select
+  end subroutine calculate_number
+
+  recursive subroutine compare_numbers(n, value, is_known)       ! 0.5 < pi
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: value
+    logical, intent(out) :: is_known
+    type(exact_number) :: a, b, c, d
+    integer :: order, left, right
+    logical :: is_true
+    left = node(n)%child
+    right = node(left)%next
+    is_known = .false.
+    if (types(node(n)%type)%base /= b_logical) return
+    call find_number(left, a, b, is_known)
+    if (is_known) call find_number(right, c, d, is_known)
+    if (.not. is_known) return
+    if (types(node(left)%type)%base == b_integer) call round_to_kind(a, types(node(right)%type)%kind)
+    if (types(node(right)%type)%base == b_integer) call round_to_kind(c, types(node(left)%type)%kind)
+    order = compare(a, c)
+    is_true = .false.
+    select case (node(n)%symbol)
+    case (op_equal)
+      is_true = order == 0 .and. compare(b, d) == 0
+    case (op_not_equal)
+      is_true = order /= 0 .or. compare(b, d) /= 0
+    case (op_less)
+      is_true = order < 0
+    case (op_less_equal)
+      is_true = order <= 0
+    case (op_greater)
+      is_true = order > 0
+    case (op_greater_equal)
+      is_true = order >= 0
+    case default
+      is_known = .false.
+    end select
+    value = 0
+    if (is_true) value = 1
+  end subroutine compare_numbers
+
+  subroutine find_function_name(n, name)             ! of an intrinsic procedure, the common one: exp for dexp
+    integer, intent(in) :: n
+    character(len=12), intent(out) :: name
+    integer :: s, number, first, i, length
+    s = node(node(n)%child)%symbol
+    number = token(node(node(n)%child)%token)%value
+    if (s > 0) then
+      if (symbol(s)%kind == s_intrinsic) number = symbol(s)%name
+    end if
+    name = ' '
+    first = spelling%first(number)
+    length = spelling%first(number + 1) - first
+    if (length > 12) return
+    do i = 1, length
+      name(i:i) = spelling%text%c(first + i - 1)
+    end do
+    select case (name)
+    case ('alog', 'dlog', 'clog')
+      name = 'log'
+    case ('alog10', 'dlog10')
+      name = 'log10'
+    case ('dexp', 'cexp', 'dsin', 'csin', 'dcos', 'ccos', 'dtan', 'dasin', 'dacos', 'datan', 'datan2', 'dsinh', 'dcosh', 'dtanh', &
+          'dsqrt', 'csqrt', 'amod', 'dmod', 'cabs', 'dabs', 'dsign', 'ddim')
+      do i = 1, 11
+        name(i:i) = name(i + 1:i + 1)
+      end do
+    case ('dint')
+      name = 'aint'
+    case ('dnint')
+      name = 'anint'
+    case ('amax1', 'dmax1')
+      name = 'max'
+    case ('amin1', 'dmin1')
+      name = 'min'
+    case ('float', 'sngl')
+      name = 'dble'
+    end select
+  end subroutine find_function_name
+
+  recursive subroutine find_number_of_intrinsic(n, x, y, is_known)
+    integer, intent(in) :: n
+    type(exact_number), intent(inout) :: x, y
+    logical, intent(out) :: is_known
+    type(exact_number) :: a(3), im(3), unused
+    character(len=12) :: name
+    integer(int64) :: value
+    integer :: argument, count, kind, length, base
+    is_known = .false.
+    argument = node(node(n)%child)%next
+    if (argument == 0) return
+    if (node(argument)%kind == e_named) return
+    call find_function_name(n, name)
+    length = 12
+    do while (length > 1 .and. name(length:length) == ' ')
+      length = length - 1
+    end do
+    base = types(node(argument)%type)%base
+    kind = types(node(argument)%type)%kind
+    if (intrinsic(node(n)%symbol)%class == c_reduction) then
+      if (node(argument)%rank > 0 .and. node(argument)%next == 0) call reduce_numbers(name, argument, x, y, is_known)
+      return
+    end if
+    if (name == 'epsilon' .or. name == 'tiny' .or. name == 'huge') then
+      is_known = base == b_real .and. (kind == 4 .or. kind == 8 .or. kind == 16 .or. kind == 10 .and. name /= 'tiny')
+      if (is_known) call set_property(name(1:1), kind, x)
+      return
+    end if
+    if (intrinsic(node(n)%symbol)%class /= c_elemental) return
+    call find_number(argument, x, y, is_known)
+    if (.not. is_known) return
+    if (name == 'merge') then
+      argument = node(argument)%next
+      if (node(argument)%kind == e_named .or. node(node(argument)%next)%kind == e_named) is_known = .false.
+      if (is_known) call find_value(node(argument)%next, value, is_known)
+      if (is_known .and. value == 0) call find_number(argument, x, y, is_known)
+      return
+    end if
+    a(1) = x
+    im(1) = y
+    count = 1
+    argument = node(argument)%next
+    do while (argument > 0 .and. is_known)
+      if (node(argument)%kind == e_named) then       ! the kind of the result, which its type has
+        is_known = name == 'real' .or. name == 'cmplx' .or. name == 'aint' .or. name == 'anint'
+        if (is_known) is_known = is_kind_name(node(argument)%token)
+      else if (name == 'real' .or. name == 'aint' .or. name == 'anint' .or. name == 'cmplx' .and. &
+               (count == 2 .or. base == b_complex)) then
+        argument = node(argument)%next               ! the same without its name
+        cycle
+      else if (name == 'min' .or. name == 'max') then
+        call find_number(argument, unused, y, is_known)
+        a(2) = unused
+        if (is_known) call apply_function(name(1:length), a, 2, kind, x)
+        a(1) = x
+      else if (count < 3) then
+        count = count + 1
+        call find_number(argument, x, y, is_known)
+        a(count) = x
+        im(count) = y
+      else
+        is_known = .false.
+      end if
+      argument = node(argument)%next
+    end do
+    if (.not. is_known) return
+    x = a(1)
+    y = im(1)
+    if (name == 'real' .or. name == 'dble') return
+    if (name == 'min' .or. name == 'max') return
+    if (name == 'aimag') then
+      x = im(1)
+    else if (name == 'conjg') then
+      call negate(y)
+    else if (name == 'cmplx') then
+      if (count == 2) y = a(2)
+    else if (base == b_complex) then
+      call apply_to_complex(name(1:length), a(1), im(1), x, y)
+    else
+      call set_special(y, c_zero, .false.)
+      call apply_function(name(1:length), a, count, kind, x)
+    end if
+  end subroutine find_number_of_intrinsic
+
+  function is_kind_name(t) result(answer)
+    integer, intent(in) :: t
+    logical :: answer
+    integer :: name
+    call enter_text(spelling, 'kind', name)
+    answer = token(t)%value == name
+  end function is_kind_name
+
+  recursive subroutine reduce_numbers(name, a, x, y, is_known)   ! sum and so on, rounded after each step
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: a
+    type(exact_number), intent(inout) :: x, y
+    logical, intent(out) :: is_known
+    integer :: number
+    integer(int64) :: value
+    number = 0
+    if (name == 'sum') number = i_sum
+    if (name == 'product') number = i_product
+    if (name == 'maxval') number = i_maxval
+    if (name == 'minval') number = i_minval
+    is_known = number > 0
+    if (is_known) call fold(number, a, value, x, y, is_known)
+  end subroutine reduce_numbers
+
+  ! int, nint, floor and ceiling of a real number
+  recursive subroutine find_whole(n, value, is_known)
+    integer, intent(in) :: n
+    integer(int64), intent(inout) :: value
+    logical, intent(out) :: is_known
+    type(exact_number) :: x, y, whole, one
+    integer :: number, order, kind
+    number = intrinsic(node(n)%symbol)%rule
+    is_known = .false.
+    call find_number(node(node(n)%child)%next, x, y, is_known)
+    if (.not. is_known) return
+    whole = x
+    if (number == i_nint) call round_to_integer(whole)
+    if (number /= i_nint) call cut_fraction(whole)
+    order = compare(whole, x)
+    call set_integer(one, 1_int64)
+    y = whole
+    if (number == i_floor .and. order > 0) call subtract(y, one, whole)
+    if (number == i_ceiling .and. order < 0) call add(y, one, whole)
+    kind = min(types(node(n)%type)%kind, 8)
+    if (whole%class == c_finite) then
+      if (first_bit(whole) > 8*kind - 2) then        ! too large
+        is_known = .false.
+        return
+      end if
+    end if
+    call get_int64(whole, value)
+  end subroutine find_whole
 
 end module constant_values

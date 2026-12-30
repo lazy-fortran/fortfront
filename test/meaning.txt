@@ -1387,3 +1387,113 @@ program steps
   data (a(i + 1:i + 3:2), i = 2, 2) /4, 5/
   print *, a
 end program steps
+--- valid: iostat and err catch wrong values, in open also what does not fit together
+program p
+  integer :: i, k
+  open (10, file='a', access='nowhere', iostat=i)
+  open (10, status='new', iostat=i)
+  open (10, file='a', status='scratch', form='unformatted', blank='zero', err=20)
+  open (10, status='scratch', position='append', access='direct', recl=0, iostat=i)
+  read (10, '(i1)', decimal='dot', iostat=i) k
+  close (10, status='lost', iostat=i)
+20 continue
+end program p
+--- invalid 2: a word that access does not know
+program p
+  open (10, file='a', access='nowhere')
+end program p
+--- invalid 2: a record without length
+program p
+  open (10, file='a', access='direct', recl=0)
+end program p
+--- invalid 2: a new file without a name
+program p
+  open (10, status='new')
+end program p
+--- invalid 2: a scratch file with a name
+program p
+  open (10, file='a', status='scratch')
+end program p
+--- invalid 2: decimal for a file without formats
+program p
+  open (10, file='a', form='unformatted', decimal='comma')
+end program p
+--- invalid 3: the unit of a new unit, also with iostat
+program p
+  integer :: u, i
+  open (10, newunit=u, file='a', iostat=i)
+end program p
+--- invalid 3: a new unit without a file or status, also with iostat
+program p
+  integer :: u, i
+  open (newunit=u, iostat=i)
+end program p
+--- invalid 3: a wrong value of advance, also with iostat
+program p
+  integer :: k, i
+  read (10, '(i1)', advance='perhaps', iostat=i) k
+end program p
+--- invalid 3: advance without a format
+program p
+  integer :: k
+  read (10, *, advance='no') k
+end program p
+--- invalid 3: the size of a record that is read to its end
+program p
+  integer :: k, n
+  read (10, '(i1)', size=n) k
+end program p
+--- invalid 3: a sign for input
+program p
+  integer :: k
+  read (10, '(i1)', sign='plus') k
+end program p
+--- invalid 3: a record of a list-directed statement
+program p
+  integer :: k
+  read (10, *, rec=1) k
+end program p
+--- invalid 3: decimal without a format
+program p
+  integer :: k
+  write (10, decimal='comma') k
+end program p
+--- invalid 3: an identifier without asynchronous
+program p
+  integer :: k, n
+  write (10, id=n) k
+end program p
+--- invalid 3: a constant as an internal file
+program p
+  integer :: k
+  write ('abc', *) k
+end program p
+--- invalid 3: an internal file without a format
+program p
+  character(len=4) :: s
+  write (s) 1
+end program p
+--- invalid 3: a unit and a file
+program p
+  logical :: l
+  inquire (10, file='a', exist=l)
+end program p
+--- valid: a text that cannot change is read as a file, also a part of it
+subroutine s(text, words, k)
+  character(len=*), intent(in) :: text, words(:)
+  integer, intent(out) :: k
+  read (text, *) k
+  read (words(2)(1:3), *) k
+end subroutine s
+--- invalid 4: and is not written
+subroutine s(text)
+  character(len=*), intent(in) :: text
+  integer, parameter :: k = 3
+  write (text, *) k
+end subroutine s
+--- invalid 4: a constant is no file
+program p
+  character(len=3), parameter :: text = '123'
+  integer :: k
+  read (text, *) k
+end program p

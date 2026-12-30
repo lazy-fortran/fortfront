@@ -8,6 +8,7 @@ module program_units
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
                           r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix, r_contains_stmt
+  use constant_values, only: forget_numbers
   use symbols, only: forget_names, hides_procedures, forget_procedure, last_entry, find_module_in
   use symbols, only: is_block_data
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
@@ -22,6 +23,7 @@ module program_units
   use outer_calls, only: open_outer_calls, check_outer_calls
   use labels, only: check_labels, open_labels
   use transfers, only: open_transfers
+  use transfer_checks, only: open_transfer_checks
   use value_checks, only: open_value_checks
   use array_sizes, only: open_array_sizes
   use argument_rules, only: enter_argument_rules
@@ -57,6 +59,7 @@ contains
     call open_storage_checks()
     call open_labels()
     call open_transfers()
+    call open_transfer_checks()
     call open_templates()
     call open_declarations()
     call open_statements()
@@ -74,6 +77,7 @@ contains
     call open_symbols()
     call open_outer_calls()
     call open_generic_names()
+    call forget_numbers()
     first_action = 1
     last_action = 0
     call open_scope(0)

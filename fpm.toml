@@ -61,3 +61,13 @@ role = "test-fixture"
 path = "test"
 kind = "directory"
 role = "test-fixture"
+
+[[extra.fo.inputs]]
+path = "src"
+kind = "directory"
+role = "test-fixture"
+
+[[extra.fo.inputs]]
+path = "fpm.toml"
+kind = "file"
+role = "test-fixture"
