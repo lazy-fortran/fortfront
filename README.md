@@ -15,7 +15,7 @@ Names and types are determined for all of Fortran 2023.
 It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md), a small subset of Fortran 2008, so the compiler F1 translates it as well as gfortran, Flang and LFortran.
 
 [ROADMAP.md](ROADMAP.md) gives the next steps. The first front end with its analysis, tools interface and Lazy Fortran is the tag
-[`old-compiler`](https://github.com/lazy-fortran/fortfront/tree/old-compiler). fo, fluff and fortad use it until this one can replace it.
+[`old-compiler`](https://github.com/lazy-fortran/fortfront/tree/old-compiler).
 
 | File | Task |
 |---|---|

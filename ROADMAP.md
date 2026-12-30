@@ -41,7 +41,7 @@ pins them. A copy of everything before the rewrite is in [fortfront-archive](htt
 2. Done: the syntax of all Fortran from 1956 to the draft of 2028, with one table for all, and fixed form.
 3. Fortran 2023 by area, in the order of ffc.
 4. Lazy Fortran and the printer.
-5. Done: contracts, module interface, tokens with comments. Next: fortad changes to this front end.
+5. Done: contracts, module interface, tokens with comments.
 
 ## Speed
 
