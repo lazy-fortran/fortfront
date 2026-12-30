@@ -40,7 +40,7 @@ subroutine s
     end subroutine t
   end interface
 end subroutine s
---- valid: sizes of a tile and a star, a named constant in a clause
+--- open: sizes of a tile and a star, a named constant in a clause
 subroutine s(a)
   integer, parameter :: n = 8
   integer :: i, j
