@@ -34,7 +34,7 @@ subroutine s(c, d)
     d(i) = a
   end do
 end subroutine s
---- valid: variables with an allocator, among the declarations and before ALLOCATE
+--- open: variables with an allocator, among the declarations and before ALLOCATE
 subroutine s(n)
   use omp_lib
   integer :: n, a, b(n), c(4)
