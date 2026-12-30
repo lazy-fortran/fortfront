@@ -859,3 +859,8 @@ recursive integer function f(i) result(res)
   res = 0
   if (i > 0) res = b(i - 1)
 end function f
+--- valid: procedures with the same name and different binding labels
+subroutine same() bind(c, name = 'first')
+end subroutine same
+subroutine same() bind(c, name = 'second')
+end subroutine same

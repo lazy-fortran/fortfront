@@ -314,3 +314,21 @@ subroutine s
     if (i == 3) a = i
   end do
 end subroutine s
+--- valid: a function that is only known by its type in a task
+subroutine s(z)
+  real :: z(10), f
+  integer :: i
+  !$omp task
+  do i = 1, 10
+    z(i) = f(z(i))
+  end do
+  !$omp end task
+end subroutine s
+--- invalid 5: a procedure pointer needs a clause with default(none)
+subroutine foo(b, x)
+  integer, external, pointer :: b
+  integer :: x
+  !$omp parallel default(none) private(x)
+  x = b(5)
+  !$omp end parallel
+end subroutine foo
