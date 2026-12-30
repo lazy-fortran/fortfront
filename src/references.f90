@@ -5,7 +5,7 @@ module references
   use fortran_tokens, only: spelling, token, is_lost
   use buffers, only: open_buffer, put_decimal
   use names, only: enter_name, enter_text, put_name
-  use messages, only: reject, is_linked, add_detail, detail
+  use messages, only: reject, is_linked, is_extended, add_detail, detail
   use tree, only: e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images, &
                   e_section
   use expressions, only: operator_at, op_defined
@@ -646,8 +646,8 @@ contains
     length = types(node(actual)%type)%length
     wanted = types(symbol(dummy)%type)%length
     if (types(node(actual)%type)%base == b_character .and. types(symbol(dummy)%type)%base == b_character) then
-      if (node(actual)%rank == 0 .and. symbol(dummy)%rank == 0 .and. length >= 0 .and. length < wanted) &
-        call miss(f_length, node(actual)%token)
+      if (node(actual)%rank == 0 .and. symbol(dummy)%rank == 0 .and. length >= 0 .and. length < wanted .and. &
+          .not. is_extended) call miss(f_length, node(actual)%token)         ! gfortran only warns
       if (length /= wanted) return
     end if
     if (symbol(dummy)%rank <= 0 .or. symbol(dummy)%shape /= a_explicit .or. node(actual)%rank <= 0) return

@@ -988,7 +988,7 @@ contains
       value = 8*kind
       is_known = kind > 0
     case (i_storage, i_c_sizeof)
-      is_known = kind > 0 .and. base <= b_logical .and. node(a)%rank == 0
+      is_known = kind > 0 .and. base <= b_logical .and. (node(a)%rank == 0 .or. number == i_storage)
       value = kind
       if (kind == 10) value = 16                     ! as in memory
       if (base == b_complex) value = 2*value

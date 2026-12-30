@@ -14,7 +14,7 @@ module intrinsics
             i_size, i_allocated, i_move_alloc
   public :: i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, i_pack, i_unpack, i_transpose, i_maxloc, i_minloc, &
             i_findloc, i_transfer, i_dot_product, i_null, i_present, i_associated, i_kind, i_selected_int, i_selected_logical, &
-            i_selected_real, &
+            i_selected_real, i_compiler_options, i_compiler_version, &
             i_bit_size, i_huge, i_not, i_shiftl, i_shiftr, i_shifta, i_modulo, i_range, i_precision, i_digits, i_char, i_rank, &
             i_repeat, i_reduce, i_cshift, i_eoshift, i_storage, i_real, i_selected_char, i_popcnt, i_leadz, i_trailz, i_sign, &
             i_ibset, i_ibclr, i_btest, i_merge, i_logical, i_bessel, i_next, i_trim, i_nint, i_floor, i_ceiling, i_c_sizeof, &
@@ -43,7 +43,9 @@ module intrinsics
                         i_iachar = 75, i_maxval = 76, i_minval = 77, i_sum = 78, i_product = 79, i_count = 80, i_any = 81, &
                         i_all = 82, i_max_real = 83, i_c_function = 84, i_minexponent = 85, &
                         i_maxexponent = 86, i_radix = 87, i_lcobound = 88, i_ucobound = 89, i_coshape = 90, &
-                        i_this_image = 91, i_no_images = 92, i_image_index = 93, i_selected_unsigned = 94, i_selected_logical = 95
+                        i_this_image = 91, i_no_images = 92, i_image_index = 93, i_selected_unsigned = 94, &
+                        i_selected_logical = 95, &
+                        i_compiler_options = 96, i_compiler_version = 97
   integer, parameter :: other = 0                    ! gets the next number
   integer, parameter :: intrinsic_limit = 500
 
@@ -603,8 +605,8 @@ contains
     call add_type('notify_type')
     call add_type('team_type')
     t_team = module_type
-    call add('compiler_options', other, c_inquiry, x_text, '')
-    call add('compiler_version', other, c_inquiry, x_text, '')
+    call add('compiler_options', i_compiler_options, c_inquiry, x_text, '')
+    call add('compiler_version', i_compiler_version, c_inquiry, x_text, '')
     call leave_scope()
   end subroutine enter_kinds
 

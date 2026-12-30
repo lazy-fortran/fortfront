@@ -5,7 +5,7 @@
 module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
   use names, only: enter_text
-  use fortran_tokens, only: source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
+  use fortran_tokens, only: add_text, source_text, spelling, token, symbol_code, k_integer, k_real, k_text, k_dotted, k_boz, &
                k_hollerith, gap_name, &
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
   use messages, only: reject, is_extended, reject_name, default_integer, default_real, default_double, real_of_4, real_of_8, &
@@ -27,7 +27,7 @@ module expression_types
   use symbols, only: tell_types, global_scope
   use symbols, only: find_outward, is_unsigned, usual_type, symbol, types, get_type, get_class, change_length, make_real, &
                make_class, &
-               find_behind, find, &
+               entry_behind, find, &
                      entry, scope, enter, enter_at, open_block, leave_scope, resume_scope, current_scope, unit_scope, &
                      s_program, is_procedure_kind, t_integer, t_logical, t_character, t_real, t_double, t_complex, &
                          t_typeless, t_nothing, &
@@ -43,6 +43,7 @@ module expression_types
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
                         c_elemental, c_reduction, c_special, c_impure, c_subroutine, want_scalar, want_array, want_vector, &
                             i_index, i_achar, &
+                        i_compiler_options, i_compiler_version, &
                         i_trim, i_repeat, i_ichar, i_size, i_allocated, i_move_alloc, i_lcobound, i_ucobound, i_coshape, &
                             i_this_image, &
                             i_no_images, i_shape, i_lbound, i_ubound, i_matmul, i_reshape, i_spread, &
@@ -813,6 +814,8 @@ contains
       else
         call find_types(a)
         if (type == 0) type = node(a)%type
+        if (types(type)%is_class .and. types(type)%base == b_derived) &    ! the declared type (7.8)
+          call get_type(b_derived, 0, 0, (types(type)%symbol), type)
         if (has_type) then
           call fit_text(a, type)
           if (.not. can_convert(node(a)%type, type)) call reject(node(a)%token, 'other type than the array')
@@ -820,8 +823,13 @@ contains
           if (.not. same_types(node(a)%type, type)) call reject(node(a)%token, 'other type than the first value')
           length = types(type)%length
           if (types(node(a)%type)%length /= length .and. types(type)%base == b_character) then
-            if (length >= 0 .and. types(node(a)%type)%length >= 0) call reject(node(a)%token, 'other length than the first text')
-            call change_length(type, l_unknown)
+            if (length < 0 .or. types(node(a)%type)%length < 0) then
+              call change_length(type, l_unknown)
+            else if (is_extended .and. node(first)%kind /= e_literal) then             ! gfortran takes that of the first one
+              call fit_text(a, type)
+            else
+              call reject(node(a)%token, 'other length than the first text')
+            end if
           end if
         end if
       end if
@@ -1593,19 +1601,26 @@ contains
   subroutine choose_visible(generic, n, object, type, s)         ! also among the procedures with this name around the scope
     integer, intent(in) :: generic, n, object, type
     integer, intent(out) :: s
-    integer :: g, before
+    integer :: g, before, e, name
     g = generic
     before = generic
-    if (find(symbol(generic)%name) > 0) then         ! a type can stand in front of its generic name
-      if (symbol(find(symbol(generic)%name))%generic == generic) before = find(symbol(generic)%name)
+    name = symbol(generic)%name
+    if (find(name) > 0) then                         ! a type can stand in front of its generic name
+      if (symbol(find(name))%generic == generic) before = find(name)
     end if
+    e = entry_behind(name, 0)
+    do while (e > 0)
+      if (entry(e)%symbol == before) exit
+      e = entry_behind(name, e)
+    end do
     s = 0
     do while (g > 0 .and. s == 0)
       call choose_specific(g, n, object, type, s)
       if (type > 0) return
-      before = find_behind(symbol(generic)%name, before)
-      g = before
-      if (g > 0) then
+      g = 0
+      if (e > 0) e = entry_behind(name, e)
+      if (e > 0) then
+        g = entry(e)%symbol
         if (symbol(g)%kind == s_type) then
           g = symbol(g)%generic
         else if (symbol(g)%kind /= s_generic) then
@@ -2107,7 +2122,18 @@ contains
     if (intrinsic(number)%class == c_elemental) call find_common_rank(n, rank)
     if (intrinsic(number)%class == c_reduction .or. intrinsic(number)%class == c_special) call find_rank(number, slot, type, rank)
     call set_type(n, type, rank)
+    if (intrinsic(number)%rule == i_compiler_version) call become_text(n, "'GCC version 16.1.0 (ffc)'")   ! as __GNUC__
+    if (intrinsic(number)%rule == i_compiler_options) call become_text(n, "' '")
   end subroutine set_intrinsic_result
+
+  subroutine become_text(n, text)                    ! a literal, so that it can stand where constants are needed
+    integer, intent(in) :: n
+    character(len=*), intent(in) :: text
+    call add_text(text, node(n)%token)
+    node(n)%kind = e_literal
+    node(n)%child = 0
+    call find_literal(n)
+  end subroutine become_text
 
   subroutine find_text_length(number, first, slot, length)       ! of repeat and trim with constants
     integer, intent(in) :: number, first, slot(:)

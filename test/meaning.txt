@@ -689,3 +689,41 @@ contains
     end interface
   end subroutine run
 end subroutine caller
+--- valid: a type with generic names from two modules under another name
+module base
+  type :: t
+    integer :: n = 0
+  end type t
+end module base
+module first
+  use base, only: t
+  interface t
+    module procedure from_integer
+  end interface t
+contains
+  function from_integer(i) result(r)
+    integer, intent(in) :: i
+    type(t) :: r
+    r%n = i
+  end function from_integer
+end module first
+module second
+  use base, only: t
+  interface t
+    module procedure from_text
+  end interface t
+contains
+  function from_text(c) result(r)
+    character(len=*), intent(in) :: c
+    type(t) :: r
+    r%n = len(c)
+  end function from_text
+end module second
+subroutine use_both(a, b, c)
+  use first, u => t
+  use second, u => t
+  type(u), intent(out) :: a, b, c
+  a = u(2_4)
+  b = u("abc")
+  c = u(n=4_8)
+end subroutine use_both

@@ -1,13 +1,13 @@
 ! Tokens and statements of Fortran in free form (J3/24-007, clause 6). A token is known by its number.
 module fortran_tokens
-  use buffers, only: buffer
+  use buffers, only: buffer, put_text
   use names, only: name_table, enter_name, enter_text
   implicit none
   private
   public :: hint, hints, source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, &
                read_more_tokens, add_name, copy_token, &
             symbol_code, ends_line, skip_continuation, begins_with, reads_openmp, reads_openacc
-  public :: source_token, put_token, begin_statement, remove_tokens, reads_structures
+  public :: source_token, put_token, add_text, begin_statement, remove_tokens, reads_structures
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
@@ -169,6 +169,17 @@ contains
     call add_token((token(t)%kind), (token(t)%value), (token(t)%place), (token(t)%length))
     token(tokens)%suffix = token(t)%suffix
   end subroutine copy_token
+
+  subroutine add_text(text, new)                     ! a token with a text that does not stand in the source, in quotes
+    character(len=*), intent(in) :: text
+    integer, intent(out) :: new
+    integer :: place
+    place = source_text%length + 1
+    call put_text(source_text, text)
+    at_start = .false.
+    call add_token(k_text, 0, place, len(text))
+    new = tokens
+  end subroutine add_text
 
   subroutine put_token(t)                            ! behind all others
     type(source_token), intent(in) :: t
