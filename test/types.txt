@@ -1394,3 +1394,321 @@ contains
     call g(x(2), 3)
   end subroutine c
 end module m
+--- valid: an operator for a type of its own
+module m
+  type t
+    integer :: i
+  end type
+  interface operator (+)
+    module procedure add
+  end interface
+  interface assignment (=)
+    module procedure set
+  end interface
+contains
+  function add(a, b)
+    type(t), intent(in) :: a, b
+    type(t) :: add
+    add%i = a%i + b%i
+  end function
+  subroutine set(a, i)
+    type(t), intent(out) :: a
+    integer, intent(in) :: i
+    a%i = i
+  end subroutine
+end module
+--- invalid 3: operator of the language for its own types
+module m
+  interface operator (+)
+    module procedure add
+  end interface
+contains
+  integer function add(a, b)
+    integer, intent(in) :: a, b
+    add = a - b
+  end function
+end module
+--- invalid 9: operand of an operator that can be changed
+module m
+  type t
+    integer :: i
+  end type
+  interface operator (.up.)
+    module procedure up
+  end interface
+contains
+  integer function up(a)
+    type(t) :: a
+    up = a%i + 1
+  end function
+end module
+--- invalid 9: optional operand of an operator
+module m
+  type t
+    integer :: i
+  end type
+  interface operator (.up.)
+    module procedure up
+  end interface
+contains
+  integer function up(a, b)
+    type(t), intent(in) :: a
+    integer, optional, intent(in) :: b
+    up = a%i + 1
+  end function
+end module
+--- invalid 9: subroutine as an operator
+module m
+  type t
+    integer :: i
+  end type
+  interface operator (.up.)
+    module procedure up
+  end interface
+contains
+  subroutine up(a)
+    type(t), intent(in) :: a
+  end subroutine
+end module
+--- invalid 9: assignment that only reads its first argument
+module m
+  type t
+    integer :: i
+  end type
+  interface assignment (=)
+    module procedure set
+  end interface
+contains
+  subroutine set(a, i)
+    type(t), intent(in) :: a
+    integer, intent(in) :: i
+  end subroutine
+end module
+--- valid: names of two modules that nobody uses
+module m
+  integer :: i
+end module
+module n
+  real :: i
+end module
+use m
+use n
+end
+--- invalid 9: name of two modules
+module m
+  integer :: i
+end module
+module n
+  real :: i
+end module
+use m
+use n
+print *, i
+end
+--- valid: generic name with specific procedures of two modules
+module m
+  interface g
+    module procedure s
+  end interface
+contains
+  subroutine s(i)
+    integer :: i
+    i = 1
+  end subroutine
+end module
+module n
+  interface g
+    module procedure t
+  end interface
+contains
+  subroutine t(x)
+    real :: x
+    x = 1
+  end subroutine
+end module
+use m
+use n
+real :: x
+call g(x)
+end
+--- valid: interface body that imports a type
+module m
+  type t
+    integer :: i
+  end type
+  interface
+    subroutine s(a)
+      import
+      type(t) :: a
+    end subroutine
+  end interface
+end module
+--- invalid 7: interface body without the type of its host
+module m
+  type t
+    integer :: i
+  end type
+  interface
+    subroutine s(a)
+      type(t) :: a
+    end subroutine
+  end interface
+end module
+--- valid: separate module procedure
+module m
+  interface
+    module subroutine s(i)
+      integer, intent(in) :: i
+    end subroutine
+  end interface
+end module
+submodule (m) n
+contains
+  module subroutine s(i)
+    integer, intent(in) :: i
+    print *, i
+  end subroutine
+end submodule
+--- invalid 10: separate module procedure with another type
+module m
+  interface
+    module subroutine s(i)
+      integer, intent(in) :: i
+    end subroutine
+  end interface
+end module
+submodule (m) n
+contains
+  module subroutine s(i)
+    real, intent(in) :: i
+    print *, i
+  end subroutine
+end submodule
+--- valid: bounds and lengths from arguments and inquiries
+subroutine s(n, c)
+  integer, intent(in) :: n
+  character(*) :: c
+  integer :: a(n, 3)
+  integer :: b(ubound(a, 1) + len(c))
+  character(size(a)) :: d
+  b = 0
+  d = ' '
+  print *, b, d
+end subroutine
+--- invalid 4: bound from a local variable
+subroutine s(n)
+  integer, intent(in) :: n
+  integer :: k
+  integer :: a(n + k)
+  a = 0
+  print *, a
+end subroutine
+--- invalid 3: bound from an optional argument
+subroutine s(n)
+  integer, intent(in), optional :: n
+  integer :: a(n)
+  a = 0
+  print *, a
+end subroutine
+--- invalid 3: bound from an argument without a value
+subroutine s(n)
+  integer, intent(out) :: n
+  integer :: a(n)
+  n = 1
+  a = 0
+  print *, a
+end subroutine
+--- invalid 7: bound from an impure function
+module m
+contains
+  integer function f()
+    f = 3
+  end function
+  subroutine s()
+    integer :: a(f())
+    a = 0
+    print *, a
+  end subroutine
+end module
+--- invalid 3: length of a module variable that is not constant
+module m
+  integer :: n = 3
+  character(n) :: c
+end module
+--- valid: entry with an argument of its own
+subroutine s(i)
+  integer :: i, k
+  i = 1
+  return
+entry t(k)
+  k = 1
+end subroutine
+--- invalid 3: argument of an entry statement below
+subroutine s(i)
+  integer :: i, k
+  i = k
+  return
+entry t(k)
+  k = 1
+end subroutine
+--- invalid 4: end of another interface
+interface g
+  subroutine s(i)
+  end subroutine
+end interface h
+end
+--- invalid 5: two submodules of the same name
+module m
+end module
+submodule (m) n
+end submodule
+submodule (m) n
+end submodule
+--- invalid 8: call of an abstract interface
+program p
+  abstract interface
+    subroutine s()
+    end subroutine
+  end interface
+  integer :: i
+  i = 1
+  call s()
+end program
+--- invalid 8: overriding procedure without the attribute elemental
+module m
+  type t
+  contains
+    procedure, nopass :: f => f1
+  end type
+  type, extends(t) :: u
+  contains
+    procedure, nopass :: f => f2
+  end type
+contains
+  elemental subroutine f1()
+  end subroutine
+  subroutine f2()
+  end subroutine
+end module
+--- valid: a generic name and a procedure of another module with the same name
+module m
+  interface s
+    subroutine s(n)
+      integer :: n
+    end subroutine
+    subroutine s8(n)
+      integer(8) :: n
+    end subroutine
+  end interface
+end module
+module n
+  interface
+    subroutine s(n)
+      integer :: n
+    end subroutine
+  end interface
+end module
+use m
+use n
+call s(4)
+end

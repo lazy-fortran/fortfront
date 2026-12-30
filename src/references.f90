@@ -32,8 +32,12 @@ module references
   public :: note_variant, chosen_variant, dispatching
   public :: is_unknown, result_of, is_target
   public :: checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
-  public :: compare_interfaces, tell_difference, found_difference, found_dummy, note_functions, is_for_procedure, dummy_at
-  public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
+  public :: compare_values, compare_attributes, compare_dummies
+  public :: compare_interfaces, tell_difference, found_difference, found_dummy, note_functions, is_for_procedure, dummy_at, &
+      kind_by_use
+  public :: open_references, operator_name, is_language_operator, operator_number, n_assignment, find_component, is_extension, &
+      interface_of, &
+      procedure_named, &
             first_binding, replaced_binding, find_replacement, find_bound_specific, &
             choose_specific, check_arguments, types_fit, takes_any, same_types, is_variable, intrinsic_named, intrinsic_behind, &
             is_procedure_value, can_be_allocated, has_attribute, next_choice, n_kind, n_len, n_re, n_im
@@ -96,10 +100,26 @@ contains
     call enter_text(spelling, '.or.', operator_names(14))
     call enter_text(spelling, '.eqv.', operator_names(15))
     call enter_text(spelling, '.neqv.', operator_names(16))
-    do i = 17, size(operator_names)
+    call enter_text(spelling, '.not.', operator_names(op_defined))
+    do i = op_defined + 1, size(operator_names)
       operator_names(i) = 0
     end do
   end subroutine open_references
+
+  function operator_number(name) result(number)      ! as in expressions.f90, but op_defined for .not. and 0 for an own operator
+    integer, intent(in) :: name
+    integer :: number, i
+    number = 0
+    do i = 1, op_defined
+      if (operator_names(i) == name) number = i
+    end do
+  end function operator_number
+
+  function is_language_operator(name) result(answer) ! or the assignment
+    integer, intent(in) :: name
+    logical :: answer
+    answer = name == n_assignment .or. operator_number(name) > 0
+  end function is_language_operator
 
   subroutine operator_name(t, name)                  ! .eq. and == have the same one. Its points make it different from all other names
     integer, intent(in) :: t
@@ -828,6 +848,10 @@ contains
       if (a == 0 .or. b == 0) return
       if (symbol(a)%kind == s_intrinsic .or. symbol(b)%kind == s_intrinsic) return
       if (symbol(a)%type > 0 .neqv. symbol(b)%type > 0) difference = d_sort
+      if (symbol(a)%kind == s_function .and. symbol(b)%kind == s_function .and. difference == 0) then
+        if (.not. symbol(a)%is_undeclared .and. .not. symbol(b)%is_undeclared) call compare_values(result_of(a), result_of(b), &
+          difference)
+      end if
       if (symbol(a)%arguments >= 0 .and. symbol(b)%arguments >= 0 .and. difference == 0) &
         call compare_interfaces(a, b, difference, dummy)
       if (difference > 0) difference = d_interface

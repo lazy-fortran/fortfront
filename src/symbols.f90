@@ -1,10 +1,11 @@
 ! Types, and everything that has a name: where it is known and what it is. All are records known by their number.
 module symbols
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: spelling, tokens, has_lost_names, is_lost
+  use fortran_tokens, only: spelling, token, tokens, has_lost_names, is_lost, statement, statements, statement_of, symbol_code, &
+                            k_name, k_symbol, k_end
   use messages, only: reject, is_extended, add_detail, detail, default_integer, default_real, default_double
   use buffers, only: put_decimal
-  use names, only: put_name
+  use names, only: put_name, enter_text
   implicit none
   private
   public :: type_record, get_type, get_class, change_length, make_real, make_class, types, t_integer, t_int64, t_logical, &
@@ -26,7 +27,7 @@ module symbols
   public :: access_usual, access_public, access_private, intent_none, intent_in, intent_out, intent_inout
   public :: a_explicit, a_assumed, a_deferred, a_assumed_size, a_implied, any_rank
   public :: specific_record, specific, add_specific
-  public :: specifics, place_of, place_of_result, is_procedure_kind, set_usual_types, usual_type
+  public :: is_ambiguous, specifics, place_of, place_of_result, is_procedure_kind, set_usual_types, usual_type
 
   ! ------ Types
   integer, parameter :: b_integer = 1, b_real = 2, b_complex = 3, b_logical = 4, b_character = 5, b_derived = 6
@@ -168,6 +169,10 @@ module symbols
     logical :: has_unknown                           ! uses all names of a module whose source is not there
     logical :: needs_external                        ! procedures have to be declared
     logical :: saves_all                             ! save without names
+    integer :: body                                  ! the innermost interface body, which sees outside only what it imports. 0: none
+    integer :: entry                                 ! token of the last entry statement between the statements, 0: none
+    logical :: is_instance                           ! of a template, whose arguments nobody has checked yet
+    integer :: import                                ! token of its first import statement, 0: none
   end type scope_record
   type(scope_record), allocatable :: scope(:)
   integer :: scopes, current_scope
@@ -307,6 +312,10 @@ contains
     scope(scopes)%owner = owner
     scope(scopes)%is_block = .false.
     scope(scopes)%region = 0
+    scope(scopes)%entry = 0
+    if (current_scope == 0) scope(scopes)%body = 0
+    if (current_scope == 0) scope(scopes)%is_instance = .false.
+    if (current_scope == 0) scope(scopes)%import = 0
     scope(scopes)%saves_all = .false.                ! holds for the variables of one scope (8.6.14)
     current_scope = scopes
   end subroutine add_scope
@@ -580,6 +589,10 @@ contains
     e = seen(name)
     do while (e > 0)
       e = beside_module(e)
+      if (is_outside_body(e)) then
+        e = entry(e)%hidden
+        cycle
+      end if
       s = entry(e)%symbol
       if (entry(e)%scope == global_scope .and. symbol(s)%is_external) then
         if (hides_procedures .or. gives_way(e)) then
@@ -604,6 +617,45 @@ contains
       if (symbol(s)%kind == s_intrinsic .and. entry(e)%scope == 1 .and. is_lost(name)) s = 0
     end if
   end function find
+
+  !> The entry e belongs to the host of an interface body without an import statement for it (F2023 8.8)
+  function is_outside_body(e) result(answer)
+    integer, intent(in) :: e
+    logical :: answer
+    integer :: body
+    answer = .false.
+    body = scope(current_scope)%body
+    if (body == 0) return
+    if (entry(e)%scope >= body .or. entry(e)%scope <= global_scope) return
+    answer = .not. is_imported(scope(body)%import, entry(e)%name)
+  end function is_outside_body
+
+  function is_imported(first, name) result(answer)   ! first: token of the first import statement
+    integer, intent(in) :: first, name
+    logical :: answer
+    integer :: k, t, last, w_all, w_none, w_only
+    answer = .false.
+    if (first == 0) return
+    call enter_text(spelling, 'all', w_all)
+    call enter_text(spelling, 'none', w_none)
+    call enter_text(spelling, 'only', w_only)
+    k = statement_of(first)
+    do while (k < statements .and. .not. answer)
+      t = statement(k)%first
+      last = statement(k + 1)%first - 1
+      if (token(t)%kind /= k_name .or. token(t)%value /= token(first)%value) return
+      if (token(t + 1)%kind == k_end) answer = .true.
+      if (token(t + 1)%value == symbol_code(',', ' ') .and. token(t + 1)%kind == k_symbol) then
+        t = t + 2
+        if (token(t)%value == w_all) answer = .true.
+        if (token(t)%value == w_none) return
+      end if
+      do t = t + 1, last
+        if (token(t)%kind == k_name .and. token(t)%value == name) answer = .true.
+      end do
+      k = k + 1
+    end do
+  end function is_imported
 
   !> An external procedure of the file with the name of an intrinsic one, which only EXTERNAL or an interface puts in its place
   !> (F2023 19.5.1.4). Inside the procedure its name means itself
@@ -773,6 +825,14 @@ contains
       p = scope(p)%outer
     end do
   end function find_outward
+
+  function is_ambiguous(name) result(answer)         ! two modules have different things with it
+    integer, intent(in) :: name
+    logical :: answer
+    answer = .false.
+    if (name == 0 .or. name > size(seen)) return
+    if (seen(name) > 0) answer = entry(seen(name))%is_ambiguous
+  end function is_ambiguous
 
   ! ------ Generic names
 

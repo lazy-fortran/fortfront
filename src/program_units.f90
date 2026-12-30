@@ -18,6 +18,7 @@ module program_units
   use references, only: open_references
   use expression_types, only: open_expression_types, find_pending
   use constraints, only: check_symbols, check_following_calls
+  use generic_names, only: open_generic_names, check_generic_calls
   use outer_calls, only: open_outer_calls, check_outer_calls
   use labels, only: check_labels, open_labels
   use transfers, only: open_transfers
@@ -72,6 +73,7 @@ contains
     file_has_program = .false.
     call open_symbols()
     call open_outer_calls()
+    call open_generic_names()
     first_action = 1
     last_action = 0
     call open_scope(0)
@@ -115,6 +117,7 @@ contains
     end do
     call check_symbols()                             ! the procedures outside a module
     call check_following_calls()
+    call check_generic_calls()
     call check_outer_calls()
   end subroutine find_meaning
 
@@ -227,7 +230,7 @@ contains
 
   subroutine find_submodule(n)                       ! submodule (m:n) s. It is known by its name and that of the module m
     integer, intent(in) :: n
-    integer :: parent, module, e, s, name
+    integer :: parent, module, e, s, name, same
     call check_names(n, .false.)
     parent = node(node(node(n)%child)%child)%child
     e = find_module_in(global_scope, token(node(parent)%token)%value)
@@ -247,6 +250,8 @@ contains
     end if
     call resume_all(symbol(s)%inner)
     name = node(node(node(node(n)%child)%child)%next)%token
+    call find_submodule_named(token(name)%value, module, same)
+    if (same > 0) call complain(name, 'the module has a submodule with this name')
     call enter_at(global_scope, 0, s_module, name, node(n)%symbol)
     s = node(n)%symbol
     symbol(s)%name = token(name)%value
