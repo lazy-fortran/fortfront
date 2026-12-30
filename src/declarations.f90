@@ -88,7 +88,7 @@ module declarations
 
   type :: attribute_record                           ! of all names in a statement
     logical :: is_parameter, is_allocatable, is_external, is_saved, is_pointer, is_target, is_optional, is_value, is_contiguous
-    logical :: is_protected, is_intrinsic, has_no_pass, is_deferred, is_automatic, is_volatile
+    logical :: is_protected, is_intrinsic, has_no_pass, is_deferred, is_automatic, is_volatile, is_asynchronous
     integer :: intent, access, pass
     integer :: shape, coshape                        ! nodes, 0: none
   end type attribute_record
@@ -428,6 +428,7 @@ contains
     attributes%is_deferred = .false.
     attributes%intent = intent_none
     attributes%is_volatile = .false.
+    attributes%is_asynchronous = .false.
     attributes%access = 0
     attributes%pass = 0
     attributes%shape = 0
@@ -511,7 +512,9 @@ contains
       if (node(n)%child > 0) attributes%pass = word_of(node(n)%child)
     else if (word == w_volatile) then
       attributes%is_volatile = .true.
-    else if (word /= w_asynchronous .and. word /= w_bind .and. word /= w_non_overridable) then
+    else if (word == w_asynchronous) then
+      attributes%is_asynchronous = .true.
+    else if (word /= w_bind .and. word /= w_non_overridable) then
       call reject(node(n)%token, 'attribute not supported')
     end if
   end subroutine read_more
@@ -534,6 +537,7 @@ contains
     if (attributes%is_pointer) symbol(s)%is_pointer = .true.
     if (attributes%is_target) symbol(s)%is_target = .true.
     if (attributes%is_volatile) symbol(s)%is_volatile = .true.
+    if (attributes%is_asynchronous) symbol(s)%is_asynchronous = .true.
     if (attributes%is_optional) symbol(s)%is_optional = .true.
     if (attributes%is_value) symbol(s)%is_value = .true.
     if (attributes%is_contiguous) symbol(s)%is_contiguous = .true.
@@ -622,6 +626,7 @@ contains
         else if ((node(n)%kind == r_volatile_stmt .or. node(n)%kind == r_asynchronous_stmt) .and. find(word_of(name)) > 0) then
           shape = 0                                  ! also for a variable of a module or the host
           if (node(n)%kind == r_volatile_stmt) symbol(find(word_of(name)))%is_volatile = .true.
+          if (node(n)%kind == r_asynchronous_stmt) symbol(find(word_of(name)))%is_asynchronous = .true.
         else
           call get_name(name, s)
           call add_attributes(s, attributes)
