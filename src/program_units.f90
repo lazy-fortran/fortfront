@@ -1,7 +1,7 @@
 ! Modules, programs and procedures. After find_meaning every name in the tree has its symbol, every expression its type, and node%symbol of
 ! a module, program or procedure is its symbol.
 module program_units
-  use fortran_tokens, only: spelling, token, tokens, k_name, add_name, reads_structures
+  use fortran_tokens, only: spelling, source_text, token, tokens, k_name, k_text, k_end, add_name, reads_structures
   use names, only: enter_text, enter_name
   use messages, only: find_file, is_same_file, reject, complain, is_extended, newest_standard, first_action, last_action
   use tree, only: node, nodes, new_node, child_of_kind, e_name, e_instance
@@ -91,6 +91,7 @@ contains
         call find_main_program(n)
       case (r_function_subprogram, r_subroutine_subprogram)
         call forget_procedure(name_of_procedure(n), file_entries)
+        if (has_other_label(n)) call forget_procedure(name_of_procedure(n), last_entry())
         call declare_procedure(n, .false.)
         symbol(node(n)%symbol)%is_external = .true.
         call declare_entries(n, node(n)%symbol)
@@ -128,6 +129,37 @@ contains
     file_entries = last_entry()
     file_has_program = .false.
   end subroutine leave_file
+
+  !> The procedure n and one in front of it have the same name and different binding labels. Then only the labels are global (F2023, 19.2)
+  function has_other_label(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: e, s, here, there, i
+    answer = .false.
+    e = find_in(current_scope, name_of_procedure(n))
+    if (e == 0 .or. newest_standard < 2008) return
+    s = entry(e)%symbol
+    if (.not. symbol(s)%is_external .or. .not. symbol(s)%is_bound) return
+    here = label_behind(node(n)%token)
+    there = label_behind(symbol(s)%token)
+    if (here == 0 .or. there == 0) return
+    if (token(here)%length /= token(there)%length) answer = .true.
+    if (answer) return
+    do i = 0, token(here)%length - 1
+      if (source_text%c(token(here)%place + i) /= source_text%c(token(there)%place + i)) answer = .true.
+    end do
+  end function has_other_label
+
+  function label_behind(first) result(t)             ! the text in the statement of this token, 0: none
+    integer, intent(in) :: first
+    integer :: t
+    t = first
+    do while (token(t)%kind /= k_end)
+      if (token(t)%kind == k_text) return
+      t = t + 1
+    end do
+    t = 0
+  end function label_behind
 
   function name_of_procedure(n) result(name)
     integer, intent(in) :: n

@@ -926,6 +926,8 @@ contains
       end if
       if (symbol(s)%kind /= s_variable .or. symbol(s)%is_threadprivate) cycle
       if (symbol(s)%is_procedure .and. .not. symbol(s)%is_pointer) cycle
+      if (symbol(s)%rank == 0 .and. types(symbol(s)%type)%base /= b_character .and. .not. symbol(s)%is_pointer .and. &
+          is_symbol(seen_token(i) + 1, '(', ' ')) cycle        ! a function that is only known by its type
       if (private_of(n, s) > 0) cycle
       ways = 0
       if (seen_loop(i) .and. code /= d_target) ways = f_private + f_loop

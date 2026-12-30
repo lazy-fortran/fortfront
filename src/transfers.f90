@@ -3,7 +3,7 @@ module transfers
   use fortran_tokens, only: spelling, token, k_integer, k_symbol, symbol_code, reads_structures, takes_any_boz
   use names, only: enter_text
   use messages, only: reject, is_extended
-  use tree, only: node, e_name, e_literal, e_implied_do
+  use tree, only: node, e_name, e_literal, e_implied_do, e_element
   use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
                           r_open_stmt, &
                           r_write_stmt
@@ -243,7 +243,8 @@ contains
       call wait_for_labels(n)                        ! assign 10 to i
       return
     end if
-    if (is_extended .and. types(node(child)%type)%base <= b_logical .and. node(child)%rank > 0) return    ! 4habcd in numbers
+    if (is_extended .and. types(node(child)%type)%base <= b_logical .and. &
+        (node(child)%rank > 0 .or. node(child)%kind == e_element)) return                    ! 4habcd in numbers
     if (types(node(child)%type)%base /= b_character) call reject(node(child)%token, 'needs a text')
     if (types(node(child)%type)%kind > 1) call reject(node(child)%token, 'needs a text of the usual kind')
   end subroutine find_format

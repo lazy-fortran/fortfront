@@ -124,9 +124,17 @@ contains
         end do
       end if
       at = at + 1
-      byte = 0
+      byte = 32                                      ! blanks up to a multiple of 8, as in flang
       if (at <= last) byte = ichar(source_text%c(at))
-      if (at > last) at = 0
+      if (at <= last) return
+      i = first
+      do while (source_text%c(i) >= '0' .and. source_text%c(i) <= '9')
+        i = i + 1
+      end do
+      if (at - i > 8*((last - i + 7)/8)) then
+        at = 0
+        byte = 0
+      end if
       return
     end if
     if (at == 0) at = first
