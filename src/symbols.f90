@@ -87,10 +87,13 @@ module symbols
     integer(int64) :: value                          ! of a scalar constant that is no text, or the number of an intrinsic procedure
     integer(int64) :: lower, elements                ! of an array with constant bounds
     integer(int64) :: place                          ! for the use of the compiler
+    integer :: called                                ! token of the first call of an external procedure, 0: none
     logical :: is_allocatable, is_recursive, is_external, is_saved
     logical :: is_pointer, is_target, is_optional, is_value, is_elemental, is_pure, is_protected, is_contiguous
     logical :: is_volatile
-    logical :: is_asynchronous                     ! a pending transfer can change it at any call
+    logical :: is_bound                              ! bind(c)
+    logical :: is_located                            ! has the attribute target only because of loc()
+    logical :: is_asynchronous                       ! a pending transfer can change it at any call
     logical :: is_sequence                           ! a type that is the same as another one with the same name and parts
     logical :: is_incomplete                         ! extends something unknown, or a generic name with unknown procedures
     logical :: is_abstract                           ! type or interface
@@ -453,6 +456,9 @@ contains
     symbol(s)%is_pointer = .false.
     symbol(s)%is_target = .false.
     symbol(s)%is_volatile = .false.
+    symbol(s)%is_bound = .false.
+    symbol(s)%called = 0
+    symbol(s)%is_located = .false.
     symbol(s)%is_asynchronous = .false.
     symbol(s)%is_optional = .false.
     symbol(s)%is_value = .false.

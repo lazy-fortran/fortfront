@@ -947,3 +947,156 @@ program p
   external :: s
   call s(f)
 end program p
+--- invalid 2: a procedure that follows and takes the shape of its argument
+program p
+  call s([1.0, 2.0])
+end program p
+subroutine s(a)
+  real, intent(in) :: a(:)
+  print *, a
+end subroutine s
+--- invalid 6: a procedure before the call with an optional argument
+subroutine s(a)
+  real, intent(in), optional :: a
+  if (present(a)) print *, a
+end subroutine s
+program p
+  call s(1.0)
+end program p
+--- invalid 3: a function with an array as the result
+program p
+  real, external :: f
+  print *, f(1.0)
+end program p
+function f(x)
+  real, intent(in) :: x
+  real :: f(2)
+  f = x
+end function f
+--- invalid 2: a coarray argument without an interface
+program p
+  call s(1)
+end program p
+subroutine s(a)
+  integer :: a[*]
+  a = 1
+end subroutine s
+--- invalid 2: a volatile argument without an interface
+program p
+  call s(1)
+end program p
+subroutine s(a)
+  integer, volatile :: a
+  print *, a
+end subroutine s
+--- valid: procedures without an interface that need none, one is given on but not called
+program p
+  external :: s, t
+  real :: a(3)
+  a = 1
+  call s(a, 3)
+  call u(t)
+end program p
+subroutine s(a, n)
+  integer, intent(in) :: n
+  real, intent(in) :: a(n)
+  print *, a
+end subroutine s
+subroutine t(a)
+  real, intent(in), optional :: a
+  if (present(a)) print *, a
+end subroutine t
+subroutine u(t)
+  external :: t
+  print *, 1
+end subroutine u
+--- valid: a procedure that calls itself needs no interface
+recursive subroutine s(a, b)
+  real, intent(in) :: a(:)
+  real, intent(in), optional :: b
+  if (.not. present(b)) call s(a, 1.0)
+end subroutine s
+--- invalid 5: a type with sequence and a procedure
+module m
+  type :: t
+    sequence
+    integer :: i
+  contains
+    procedure :: f
+  end type t
+contains
+  subroutine f(a)
+    class(t) :: a
+  end subroutine f
+end module m
+--- invalid 6: an extension of a type with sequence
+module m
+  type :: t
+    sequence
+    integer :: i
+  end type t
+  type, extends(t) :: u
+    integer :: j
+  end type u
+end module m
+--- invalid 5: a pointer in a type for C
+module m
+  use iso_c_binding, only: c_int
+  type, bind(c) :: t
+    integer(c_int) :: i
+    integer(c_int), pointer :: p
+  end type t
+end module m
+--- invalid 1: an elemental procedure for C
+elemental subroutine s(a) bind(c)
+  integer, intent(in) :: a
+end subroutine s
+--- invalid 3: a variable of a program with bind(c)
+program p
+  use iso_c_binding, only: c_int
+  integer(c_int), bind(c) :: i
+  i = 1
+end program p
+--- invalid 3: an allocatable variable with bind(c)
+module m
+  use iso_c_binding, only: c_int
+  integer(c_int), allocatable, bind(c) :: i
+end module m
+--- invalid 1: optional and value for C
+subroutine s(a) bind(c)
+  use iso_c_binding, only: c_int
+  integer(c_int), optional, value :: a
+end subroutine s
+--- invalid 6: a type with first values, intent(out) and no known size
+module m
+  type :: t
+    integer :: i = 1
+  end type t
+contains
+  subroutine s(a)
+    type(t), intent(out) :: a(*)
+  end subroutine s
+end module m
+--- invalid 3: an attribute given twice
+program p
+  integer, allocatable :: a(:)
+  allocatable :: a
+  allocate (a(1))
+end program p
+--- valid: different attributes from several statements
+program p
+  integer :: a
+  target :: a
+  save :: a
+  volatile :: a
+  a = 1
+  print *, a
+end program p
+--- invalid 2: an asynchronous argument without an interface
+program p
+  call s(1)
+end program p
+subroutine s(a)
+  integer, asynchronous :: a
+  a = 1
+end subroutine s
