@@ -31,7 +31,7 @@ module statements_meaning
   use references, only: fits_procedure, tell_difference, found_difference, found_dummy, is_variable, has_attribute, &
       is_procedure_value, types_fit, takes_any, n_assignment, &
                         need_pure, &
-                        is_in_pure, is_protected, concurrent_loops, is_unknown
+                        is_in_pure, is_protected, concurrent_loops, is_unknown, dispatching
   use value_checks, only: check_shapes
   use storage_checks, only: check_allocate, check_equivalence
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
@@ -47,18 +47,21 @@ module statements_meaning
                      b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
   use constraints, only: check_symbols
   use rule_numbers, only: r_directive_construct, r_directive_private, r_directive_declaration_stmt
-  use directive_constructs, only: d_barrier, d_error
-  use directive_meaning, only: open_region, close_region, find_clauses, next_private, open_statement_of, set_statement_of, &
+  use directive_constructs, only: d_barrier, d_error, d_other
+  use directive_meaning, only: open_region, close_region, find_clauses, find_placements, next_private, &
+                               open_statement_of, set_statement_of, &
                                find_directive_declaration
   implicit none
   private
   public :: open_statements, find_statements, find_late, check_names
 
+  integer :: dispatched = 0, dispatched_way = 0      ! the statement behind the directive dispatch
   integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_rank
 
 contains
 
   subroutine open_statements()                       ! before the tokens are read
+    dispatched = 0
     call enter_text(spelling, 'concurrent', w_concurrent)
     call enter_text(spelling, 'class', w_class)
     call enter_text(spelling, 'source', w_source)
@@ -116,6 +119,7 @@ contains
     integer, intent(in) :: n
     integer :: child
     if (n == 0) return
+    if (n == dispatched) dispatching = dispatched_way
     child = node(n)%child
     select case (node(n)%kind)
     case (r_execution_part, r_block, r_if_construct, r_case_construct)
@@ -163,6 +167,7 @@ contains
     case default
       call find_other(n)
     end select
+    if (n == dispatched) dispatching = 0
   end subroutine find_statements
 
   recursive subroutine find_children(n)
@@ -983,12 +988,25 @@ contains
     end select
   end subroutine find_late_statement
 
+  subroutine note_dispatch(n)                        ! dispatch, or dispatch novariants for the next statement
+    integer, intent(in) :: n
+    integer :: w_dispatch, w_novariants
+    call enter_text(spelling, 'dispatch', w_dispatch)
+    call enter_text(spelling, 'novariants', w_novariants)
+    if (token(node(n)%token + 1)%value /= w_dispatch) return
+    dispatched = node(n)%next
+    dispatched_way = 1
+    if (token(node(n)%token + 2)%value == w_novariants) dispatched_way = 2
+  end subroutine note_dispatch
+
   ! A construct of OpenMP: first the statements that give values to its own variables, then those in it
   recursive subroutine find_directive(n)
     integer, intent(in) :: n
     integer :: p, part, statement, here
     if (node(n)%type >= d_barrier) then
       call find_clauses(n)
+      if (node(n)%type == d_other) call find_placements(n)
+      if (node(n)%type == d_other) call note_dispatch(n)
       return
     end if
     call open_region(n)

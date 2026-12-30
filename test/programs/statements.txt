@@ -998,7 +998,7 @@ program test
 end program
 --- program: if condition identifiers
 program test
-    integer :: x, y
+    integer :: x = 2, y = 1
     if (x > y) then
         print *, "x is greater"
     end if

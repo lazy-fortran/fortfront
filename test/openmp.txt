@@ -278,3 +278,39 @@ subroutine s(a)
   class(*) :: a
   !$omp target enter data map(to: a)
 end subroutine s
+--- valid: transfer to the type of a variable with default (none), and the allocator of the clause allocate
+subroutine s(h)
+  use omp_lib, only: omp_allocator_handle_kind
+  integer(omp_allocator_handle_kind) :: h
+  integer(8) :: wide
+  integer :: a
+  a = 1
+  !$omp parallel default(none) firstprivate(a) allocate(allocator(h), align(64): a)
+  if (transfer(a, wide) == 5_8) stop 1
+  !$omp end parallel
+end subroutine s
+--- newer 5: a variable in the clause allocate and in no other one with default (none)
+subroutine s
+  integer :: a, b
+  a = 1
+  !$omp parallel default(none) private(b) allocate(align(64): b)
+  b = a
+  !$omp end parallel
+end subroutine s
+--- invalid 5: an alignment that is no integer
+subroutine s
+  integer, allocatable :: a
+  integer :: i
+  i = 1
+  !$omp allocators allocate(align(2.5): a)
+  allocate(a)
+end subroutine s
+--- valid: first and conditional last values of the same variable
+subroutine s
+  integer :: a, i
+  a = 1
+  !$omp parallel do firstprivate(a) lastprivate(conditional: a)
+  do i = 1, 10
+    if (i == 3) a = i
+  end do
+end subroutine s

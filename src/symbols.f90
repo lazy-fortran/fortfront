@@ -92,6 +92,7 @@ module symbols
     logical :: is_pointer, is_target, is_optional, is_value, is_elemental, is_pure, is_protected, is_contiguous
     logical :: is_volatile
     logical :: is_bound                              ! bind(c)
+    integer :: alignment, allocator                  ! nodes: how the directive allocate places its memory, 0: anywhere
     logical :: is_located                            ! has the attribute target only because of loc()
     logical :: is_asynchronous                       ! a pending transfer can change it at any call
     logical :: is_sequence                           ! a type that is the same as another one with the same name and parts
@@ -458,6 +459,8 @@ contains
     symbol(s)%is_target = .false.
     symbol(s)%is_volatile = .false.
     symbol(s)%is_bound = .false.
+    symbol(s)%alignment = 0
+    symbol(s)%allocator = 0
     symbol(s)%called = 0
     symbol(s)%is_located = .false.
     symbol(s)%is_asynchronous = .false.
