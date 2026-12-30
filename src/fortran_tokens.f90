@@ -311,6 +311,10 @@ contains
     do while (source%c(i) == ' ')
       i = i + 1
     end do
+    if (source%c(i) == '&') call skip_continuation(source, i)
+    do while (source%c(i) == ' ')
+      i = i + 1
+    end do
     if (source%c(i) == '%' .or. (source%c(i) == ':' .and. source%c(i + 1) /= ':')) return   ! a variable or construct with this name
     if (source%c(i) == '=' .and. source%c(i + 1) /= '=') return
     length = spelling%first(first_word(p) + 1) - spelling%first(first_word(p))

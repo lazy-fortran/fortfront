@@ -41,6 +41,8 @@ module module_interfaces
   type(note), allocatable :: notes(:)
   integer :: note_count
   integer :: w_only, w_public, w_private, w_module, w_parameter, w_abstract, w_save, w_use, w_require, w_ensure, w_must_use
+  integer :: w_loc, w_target, w_pointer
+  integer :: own_specification                       ! node of the module that is written
   integer :: w_declare, w_routine
   integer, allocatable :: needed(:)                  ! by name: 1 in the module, 0 not
   integer, allocatable :: local(:)                   ! by name: the last visit of a procedure in which it was needed
@@ -66,6 +68,9 @@ contains
     call enter_text(spelling, 'module', w_module)
     call enter_text(spelling, 'parameter', w_parameter)
     call enter_text(spelling, 'save', w_save)
+    call enter_text(spelling, 'loc', w_loc)
+    call enter_text(spelling, 'target', w_target)
+    call enter_text(spelling, 'pointer', w_pointer)
     call enter_text(spelling, 'abstract', w_abstract)
     call enter_text(spelling, 'use', w_use)
     call enter_text(spelling, 'require', w_require)
@@ -204,6 +209,7 @@ contains
     end if
     specification = part_of_kind(n, r_specification_part)
     procedures = part_of_kind(n, r_module_subprogram_part)
+    own_specification = specification
     call mark_public(specification, procedures)
     is_writing = .false.
     before = -1
@@ -627,8 +633,7 @@ contains
     child = node(part)%child
     do while (child > 0)
       if (is_procedure(child)) then
-        if (is_needed(name_of_procedure(child)) .and. .not. has_separate_procedure(node(child)%child) .and. &
-            .not. keeps_body(child)) then
+        if (is_needed(name_of_procedure(child)) .and. .not. has_interface(child) .and. .not. keeps_body(child)) then
           if (.not. is_open) then
             call put_word(b, 'interface')
             call end_line(b)
@@ -659,6 +664,29 @@ contains
       child = node(child)%next
     end do
   end subroutine put_procedures
+
+  ! module subroutine s with an interface body in this module. Without one it is as every other procedure, as with gfortran
+  function has_interface(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: item, child, name
+    answer = .false.
+    if (.not. has_separate_procedure(node(n)%child)) return
+    name = name_of_procedure(n)
+    item = first_item(own_specification)
+    do while (item > 0 .and. .not. answer)
+      if (node(item)%kind == r_interface_block) then
+        child = node(item)%child
+        do while (child > 0)
+          if (node(child)%kind == r_interface_body) then
+            if (name_of_procedure(child) == name) answer = .true.
+          end if
+          child = node(child)%next
+        end do
+      end if
+      item = next_item(own_specification, item)
+    end do
+  end function has_interface
 
   ! It is short and nothing in it belongs to its file alone: no saved variable, no procedure inside, no directive
   function keeps_body(n) result(answer)
@@ -715,15 +743,61 @@ contains
     end do
     is_writing = will_write
     if (is_writing) then
-      call put_word(b, 'module')
+      if (.not. has_separate_procedure(node(n)%child)) call put_word(b, 'module')
       call put_statement(b, node(n)%child)
       call put_specification(b, n)
+      call put_located(b, n)
       if (node(n)%kind == r_function_subprogram) call put_word(b, 'end function')
       if (node(n)%kind == r_subroutine_subprogram) call put_word(b, 'end subroutine')
       call end_line(b)
     end if
     visit = 0
   end subroutine put_procedure
+
+  ! An argument in loc(a) has a place, so it is no value for the callers, who do not see the body
+  subroutine put_located(b, n)
+    type(buffer), intent(inout) :: b
+    integer, intent(in) :: n
+    integer :: t, i
+    logical :: is_new
+    do t = node(node(n)%child)%behind, node(n)%behind - 4
+      if (token(t)%value /= w_loc .or. token(t)%kind /= k_name .or. token(t + 2)%kind /= k_name) cycle
+      if (.not. is_symbol(t + 1, '(', ' ') .or. .not. is_symbol(t + 3, ')', ' ')) cycle
+      is_new = is_argument(n, token(t + 2)%value)
+      do i = node(node(n)%child)%behind, t - 1
+        if (token(i)%value == w_loc .and. token(i)%kind == k_name .and. token(i + 2)%value == token(t + 2)%value) is_new = .false.
+      end do
+      if (.not. is_new) cycle
+      call put_word(b, 'target ::')
+      call put_range(b, t + 2, t + 3)
+      call end_line(b)
+    end do
+  end subroutine put_located
+
+  ! In the first statement of procedure n, and not declared as a target or pointer
+  function is_argument(n, name) result(answer)
+    integer, intent(in) :: n, name
+    logical :: answer, has_name, has_attribute
+    integer :: part, item, t
+    answer = .false.
+    do t = node(node(n)%child)%token, node(node(n)%child)%behind - 1
+      if (token(t)%kind == k_name .and. token(t)%value == name) answer = .true.
+    end do
+    part = part_of_kind(n, r_specification_part)
+    item = first_item(part)
+    do while (item > 0 .and. answer)
+      has_name = .false.
+      has_attribute = .false.
+      do t = node(item)%token, node(item)%behind - 1
+        if (token(t)%kind == k_name) then
+          if (token(t)%value == name) has_name = .true.
+          if (token(t)%value == w_target .or. token(t)%value == w_pointer) has_attribute = .true.
+        end if
+      end do
+      if (has_name .and. has_attribute) answer = .false.
+      item = next_item(part, item)
+    end do
+  end function is_argument
 
   ! Those of a unit that stand in front of the token `last` and not in front of the token `start`
   subroutine put_notes(b, unit, start, last)

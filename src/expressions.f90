@@ -29,7 +29,7 @@ module expressions
     with_dotted_relation, with_logic, with_logic, with_equivalence, with_equivalence, with_defined_operator]
   integer :: chosen                                  ! language
 
-  integer :: w_val, w_ref, w_loc
+  integer :: w_val, w_ref, w_loc, w_nil
   integer :: w_not, w_and, w_or, w_eqv, w_neqv, w_eq, w_ne, w_lt, w_le, w_gt, w_ge, w_true, w_false
 
 contains
@@ -40,6 +40,7 @@ contains
     call enter_text(spelling, 'val', w_val)
     call enter_text(spelling, 'ref', w_ref)
     call enter_text(spelling, 'loc', w_loc)
+    call enter_text(spelling, 'nil', w_nil)
     call enter_text(spelling, 'not', w_not)
     call enter_text(spelling, 'and', w_and)
     call enter_text(spelling, 'or', w_or)
@@ -464,7 +465,12 @@ contains
     count = 0
     do
       child = nodes + 1
-      call read_expression(behind + 1, behind)
+      if (token(behind + 1)%kind == k_dotted .and. token(behind + 1)%value == w_nil) then
+        call new_node(e_empty, behind + 1, child)    ! the argument is absent
+        behind = behind + 2
+      else
+        call read_expression(behind + 1, behind)
+      end if
       if (behind == 0) return
       call add_child(n, child)
       count = count + 1
