@@ -9,13 +9,13 @@ module constant_values
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different
   use symbols, only: b_derived, &
-                     symbol, types, scope, entry, is_unsigned, b_integer, b_complex, b_logical, b_typeless, s_constant, &
+                     symbol, types, scope, entry, is_unsigned, b_integer, b_real, b_complex, b_logical, b_typeless, s_constant, &
                s_variable, s_component, &
                s_parameter, s_function, &
                      s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
   use intrinsics, only: intrinsic, argument, c_elemental, c_inquiry, c_reduction, i_maxval, i_minval, i_sum, i_product, &
                i_count, i_any, i_all, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
-               i_int, i_ichar, i_len, i_trim, &
+               i_int, i_ichar, i_len, i_trim, i_transfer, &
                         i_size, i_kind, i_selected_int, i_selected_logical, i_selected_unsigned, &
                         i_selected_real, i_bit_size, i_huge, i_not, &
                             i_shiftl, i_shiftr, &
@@ -844,6 +844,8 @@ contains
       if (value /= 0) value = 1
     case (i_abs)
       if (.not. is_unsigned(node(a)%type)) value = abs(value)
+    case (i_transfer)                                ! of one integer or logical value to another type
+      call transfer_bits(a, value, is_known)
     case (i_not)
       value = ieor(value, -1_int64)
     case (i_popcnt, i_leadz, i_trailz)
@@ -870,6 +872,28 @@ contains
       end if
     end select
   end subroutine find_intrinsic_value
+
+  subroutine transfer_bits(a, value, is_known)
+    integer, intent(in) :: a
+    integer(int64), intent(inout) :: value
+    logical, intent(out) :: is_known
+    integer :: mold, from, to
+    is_known = .false.
+    mold = node(a)%next
+    if (mold == 0 .or. node(a)%rank > 0) return
+    if (node(mold)%next > 0 .or. node(mold)%rank > 0) return
+    from = types(node(a)%type)%kind
+    to = types(node(mold)%type)%kind
+    if (types(node(mold)%type)%base > b_logical .or. types(node(mold)%type)%base == b_real .or. &
+        types(node(a)%type)%base == b_typeless) return
+    if (from > 8 .or. to > from) return
+    is_known = .true.
+    if (is_unsigned(node(mold)%type)) then
+      call wrap(node(mold)%type, value)
+    else if (to < 8) then
+      call cut_to_bytes(to, value)
+    end if
+  end subroutine transfer_bits
 
   recursive subroutine find_real_kind(first, value, is_known)    ! selected_real_kind (p, r, radix)
     integer, intent(in) :: first

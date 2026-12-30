@@ -1025,6 +1025,7 @@ contains
     integer :: e, type
     logical :: has_some                              ! enough for gfortran and ifx
     answer = symbol(s)%start > 0 .or. symbol(s)%is_allocatable
+    if (symbol(s)%is_procedure) answer = is_extended ! gfortran does not ask for it
     if (answer .or. symbol(s)%is_procedure .or. symbol(s)%is_pointer) return
     if (types(symbol(s)%type)%base == b_unknown) answer = .true.
     if (types(symbol(s)%type)%base /= b_derived) return
@@ -1248,7 +1249,7 @@ contains
     a = node(node(n)%child)%next
     do while (a > 0)
       if (node(a)%kind == e_section) then
-        call find_bounds(a)
+        call find_bounds(a, is_extended)
       else if (node(a)%kind == e_named) then
         call find_actual((node(a)%child))
       else if (node(a)%kind /= e_empty .and. node(a)%kind /= e_alternate) then
@@ -1408,7 +1409,7 @@ contains
       if (node(i)%kind == e_section) then
         node(n)%kind = e_part
         rank = rank + 1
-        call find_bounds(i)
+        call find_bounds(i, is_extended)
       else if (node(i)%kind == e_empty .or. node(i)%kind == e_alternate .or. node(i)%kind == e_named) then
         call reject(node(i)%token, 'no index')
       else
@@ -1435,14 +1436,15 @@ contains
     if (has_unknown_index) call set_type(n, t_unknown, 0)      ! perhaps an array
   end subroutine find_index
 
-  recursive subroutine find_bounds(n)
+  recursive subroutine find_bounds(n, takes_reals)   ! as gfortran for indices
     integer, intent(in) :: n
+    logical, intent(in) :: takes_reals
     integer :: i
     i = node(n)%child
     do while (i > 0)
       if (node(i)%kind /= e_empty) then
         call find_types(i)
-        call need_scalar(i, b_integer)
+        if (.not. takes_reals .or. types(node(i)%type)%base /= b_real .or. node(i)%rank > 0) call need_scalar(i, b_integer)
       end if
       i = node(i)%next
     end do
@@ -1457,7 +1459,7 @@ contains
     i = node(a)%next
     if (i == 0) call reject(node(n)%token, 'needs a range')
     if (node(i)%kind /= e_section .or. node(i)%next > 0 .or. part(i, 3) > 0) call reject(node(n)%token, 'needs a range')
-    call find_bounds(i)
+    call find_bounds(i, .false.)
     node(n)%kind = e_substring
     first = part(i, 1)
     last = part(i, 2)

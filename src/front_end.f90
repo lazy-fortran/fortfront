@@ -61,7 +61,7 @@ contains
     first = 1
     do k = 1, parts
       wanted = part_language(k)
-      if (wanted == fortran_1990 .or. wanted == fortran_1995) then     ! their rules have other names. All later steps know those of gnu
+      if (wanted >= fortran_2008 .and. wanted <= fortran_1990) then ! rules with other names, later steps know those of gnu
         call use_language(wanted, language)
         old_nodes = nodes
         old_tokens = tokens
@@ -162,7 +162,7 @@ contains
     call read_part(source_text, first, last)
     if (reads_openmp) call choose_directives(start, n)
     if (reads_structures) call rewrite_structures(start, n)
-    if (is_part .and. token(start)%kind == k_end) return         ! nothing but comments
+    if (parts > 1 .and. token(start)%kind == k_end) return       ! nothing but comments
     farthest = 0
     n = nodes + 1
     call read_rule(program_rule, start, behind)
