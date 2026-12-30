@@ -324,7 +324,7 @@ subroutine s(z)
   end do
   !$omp end task
 end subroutine s
---- invalid 5: a procedure pointer needs a clause with default(none)
+--- newer 5: a procedure pointer needs a clause with default(none)
 subroutine foo(b, x)
   integer, external, pointer :: b
   integer :: x

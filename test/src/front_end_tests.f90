@@ -141,7 +141,7 @@ contains
         !! Blocks behind --- valid: TITLE, --- open: TITLE, --- invalid: TITLE, --- invalid LINE: TITLE or --- broken LINE: TITLE.
         !! An open program is valid, but uses files that are not there, so that gfortran cannot judge it.
         !! The mistake of a broken one stands in a comment, which gfortran does not read.
-        !! --- newer LINE: TITLE is invalid, but gfortran 14, which runs in CI, does not find the mistake. gfortran 16 does.
+        !! --- newer LINE: TITLE is invalid, but gfortran 14, which runs in CI, does not find the mistake, or finds it only in the code
         !! `first` stands before each program for the front end only and is no line of it.
         character(*), intent(in) :: name, program
         character(*), intent(in), optional :: first, option
