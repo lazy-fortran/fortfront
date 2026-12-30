@@ -9,10 +9,10 @@ module directive_constructs
   use tree, only: node, new_node, set_end, child_of_kind, e_empty
   use expressions, only: read_expression, is_symbol
   use rule_numbers, only: r_directive_stmt, r_directive_construct, r_directive_clause, r_block, r_block_construct, r_do_construct, &
-                          r_assignment_stmt, r_if_stmt, r_pointer_assignment_stmt
+                          r_assignment_stmt, r_if_stmt, r_if_construct, r_else_stmt
   implicit none
   private
-  public :: read_name, name_word, name_words, part_limit
+  public :: read_name, name_word, name_words, part_limit, is_loop
   public :: closing, read_node, open_directives, group_directives, has_directives, read_items, clause_of
   public :: d_parallel, d_do, d_sections, d_section, d_single, d_master, d_critical, d_atomic, d_ordered, d_workshare, d_task, &
             d_taskgroup, d_taskloop, d_simd, d_target, d_teams, d_distribute, d_loop, d_scope, d_data, d_barrier, d_taskwait, &
@@ -833,6 +833,14 @@ contains
     node(parent)%last = before
   end subroutine group_directives
 
+  function is_section(n) result(answer)              ! the block belongs to the first section then
+    integer, intent(in) :: n
+    logical :: answer
+    answer = n > 0
+    if (answer) answer = node(n)%kind == r_directive_stmt
+    if (answer) answer = is_word(node(n)%token + 1, 'section')
+  end function is_section
+
   recursive subroutine build(n)                      ! node%next then is the statement behind the construct
     integer, intent(in) :: n
     integer :: codes(part_limit), count, t, list, first, inner, i, c, following, place, outer_scans
@@ -1083,18 +1091,14 @@ contains
     logical :: is_last
     first = node(n)%next
     if (first == 0) call reject(node(n)%token, 'no end of the directive')
-    if (node(first)%kind == r_block_construct) then  ! block ... end block needs no end behind it
-      call group_directives(first)
-      if (ends_with(node(first)%next, codes, count, list)) then
-        node(n)%next = node(node(first)%next)%next
-        node(first)%next = 0
-        return
-      end if
-      if (is_only_block(first, codes, count)) then
-        node(n)%next = node(first)%next
-        node(first)%next = 0
-        return
-      end if
+    if (node(first)%kind == r_block_construct .and. .not. is_openacc .and. &
+        .not. (codes(count) == d_sections .and. is_section(node(first)%next))) then
+      call group_directives(first)                   ! nothing but the block belongs to the directive, with or without an end
+      s = node(first)%next
+      if (ends_with(s, codes, count, list)) s = node(s)%next
+      node(n)%next = s
+      node(first)%next = 0
+      return
     end if
     s = first
     before = 0
@@ -1104,7 +1108,7 @@ contains
       if (is_last) exit
       if (node(s)%kind == r_directive_stmt) then
         call build(s)
-      else if (node(s)%child > 0 .and. (s /= first .or. node(s)%kind /= r_block_construct)) then
+      else if (node(s)%child > 0) then
         call group_directives(s)
       end if
       before = s
@@ -1117,31 +1121,6 @@ contains
       node(before)%next = 0
     end if
   end subroutine take_block
-
-  function is_only_block(first, codes, count) result(answer)     ! no end of this directive stands in the list behind the block
-    integer, intent(in) :: first, codes(:), count
-    logical :: answer, is_end
-    integer :: s, own(part_limit), own_count, t, i, depth
-    logical :: is_same
-    answer = .true.
-    depth = 0
-    s = node(first)%next
-    do while (s > 0)
-      if (node(s)%kind == r_directive_stmt) then
-        call read_name(s, own, own_count, is_end, t)
-        is_same = own_count == count
-        do i = 1, min(count, own_count)
-          if (own(i) /= codes(i)) is_same = .false.
-        end do
-        if (is_same .and. .not. is_end) depth = depth + 1
-        if (is_same .and. is_end) then
-          depth = depth - 1
-          if (depth < 0) answer = .false.
-        end if
-      end if
-      s = node(s)%next
-    end do
-  end function is_only_block
 
   recursive subroutine take_loop(n, codes, count, list, first)
     integer, intent(in) :: n, codes(:), count, list
@@ -1179,8 +1158,10 @@ contains
     end if
     s = first
     if (node(s)%kind == r_directive_stmt) call reject(node(s)%token, 'needs an assignment')
-    if (clause_of(list, k_capture) > 0 .and. node(s)%next > 0) then
-      if (node(node(s)%next)%kind /= r_directive_stmt .and. .not. is_only_one(node(s)%next)) s = node(s)%next
+    if (clause_of(list, k_capture) > 0 .and. .not. has_else(s)) then
+      if (node(s)%next == 0) call reject(node(s)%token, 'capture needs a second statement')
+      if (.not. is_second(node(s)%next)) call reject(node(node(s)%next)%token, 'capture needs a second assignment')
+      s = node(s)%next
     end if
     before = s
     s = node(s)%next
@@ -1189,11 +1170,18 @@ contains
     node(n)%next = s
   end subroutine take_atomic
 
-  function is_only_one(n) result(answer)             ! what stands there is no second statement of atomic capture
+  function is_second(n) result(answer)               ! of atomic capture
     integer, intent(in) :: n
     logical :: answer
-    answer = node(n)%kind /= r_assignment_stmt .and. node(n)%kind /= r_if_stmt .and. node(n)%kind /= r_pointer_assignment_stmt
-  end function is_only_one
+    answer = node(n)%kind == r_assignment_stmt .or. node(n)%kind == r_if_stmt .or. node(n)%kind == r_if_construct
+  end function is_second
+
+  function has_else(n) result(answer)                ! if (x == e) then; x = d; else; v = x; end if
+    integer, intent(in) :: n
+    logical :: answer
+    answer = node(n)%kind == r_if_construct
+    if (answer) answer = child_of_kind(n, r_else_stmt) > 0
+  end function has_else
 
   subroutine divide_sections(n)                      ! each section gets a construct of its own. The first one can have no directive
     integer, intent(in) :: n

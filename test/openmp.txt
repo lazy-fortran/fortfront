@@ -332,3 +332,1585 @@ subroutine foo(b, x)
   x = b(5)
   !$omp end parallel
 end subroutine foo
+--- valid: a simd loop with a loop in it
+subroutine s
+  integer :: i, j
+  !$omp simd
+  do i = 1, 3
+  !$omp loop
+  do j = 1, 3
+  end do
+  end do
+end subroutine s
+--- newer 5: a critical construct in a simd loop
+subroutine s
+  integer :: i, j
+  !$omp simd
+  do i = 1, 3
+  !$omp critical
+  call t
+  !$omp end critical
+  end do
+end subroutine s
+--- valid: a parallel construct in a loop without order
+subroutine s
+  integer :: i, j
+  !$omp loop bind(thread)
+  do i = 1, 3
+  !$omp parallel
+  call t
+  !$omp end parallel
+  end do
+end subroutine s
+--- newer 5: a task in a loop without order
+subroutine s
+  integer :: i, j
+  !$omp loop bind(thread)
+  do i = 1, 3
+  !$omp task
+  call t
+  !$omp end task
+  end do
+end subroutine s
+--- newer 5: a barrier in a loop whose iterations have any order
+subroutine s
+  integer :: i, j
+  !$omp do order(concurrent)
+  do i = 1, 3
+  !$omp barrier
+  end do
+end subroutine s
+--- valid: a parallel construct in teams
+subroutine s
+  integer :: i, j
+  !$omp teams
+  !$omp parallel
+  call t
+  !$omp end parallel
+  !$omp end teams
+end subroutine s
+--- newer 4: a single construct in teams
+subroutine s
+  integer :: i, j
+  !$omp teams
+  !$omp single
+  call t
+  !$omp end single
+  !$omp end teams
+end subroutine s
+--- valid: teams in target
+subroutine s
+  integer :: i, j
+  !$omp target
+  !$omp teams
+  call t
+  !$omp end teams
+  !$omp end target
+end subroutine s
+--- newer 4: teams in parallel
+subroutine s
+  integer :: i, j
+  !$omp parallel
+  !$omp teams
+  call t
+  !$omp end teams
+  !$omp end parallel
+end subroutine s
+--- valid: distribute in teams
+subroutine s
+  integer :: i, j
+  !$omp teams
+  !$omp distribute
+  do j = 1, 3
+  end do
+  !$omp end teams
+end subroutine s
+--- newer 4: distribute in parallel
+subroutine s
+  integer :: i, j
+  !$omp parallel
+  !$omp distribute
+  do j = 1, 3
+  end do
+  !$omp end parallel
+end subroutine s
+--- valid: single in a parallel construct in a loop
+subroutine s
+  integer :: i, j
+  !$omp do
+  do i = 1, 3
+  !$omp parallel
+  !$omp single
+  call t
+  !$omp end single
+  !$omp end parallel
+  end do
+end subroutine s
+--- newer 5: single in a loop
+subroutine s
+  integer :: i, j
+  !$omp do
+  do i = 1, 3
+  !$omp single
+  call t
+  !$omp end single
+  end do
+end subroutine s
+--- newer 4: a barrier in a task
+subroutine s
+  integer :: i, j
+  !$omp task
+  !$omp barrier
+  !$omp end task
+end subroutine s
+--- valid: masked in a critical construct
+subroutine s
+  integer :: i, j
+  !$omp critical
+  !$omp masked
+  call t
+  !$omp end masked
+  !$omp end critical
+end subroutine s
+--- newer 5: masked in a loop
+subroutine s
+  integer :: i, j
+  !$omp do
+  do i = 1, 3
+  !$omp masked
+  call t
+  !$omp end masked
+  end do
+end subroutine s
+--- valid: ordered in a loop with this clause
+subroutine s
+  integer :: i, j
+  !$omp do ordered
+  do i = 1, 3
+  !$omp ordered
+  call t
+  !$omp end ordered
+  end do
+end subroutine s
+--- newer 5: ordered in a loop without this clause
+subroutine s
+  integer :: i, j
+  !$omp do
+  do i = 1, 3
+  !$omp ordered
+  call t
+  !$omp end ordered
+  end do
+end subroutine s
+--- newer 6: ordered in a critical construct
+subroutine s
+  integer :: i, j
+  !$omp do ordered
+  do i = 1, 3
+  !$omp critical
+  !$omp ordered
+  call t
+  !$omp end ordered
+  !$omp end critical
+  end do
+end subroutine s
+--- newer 4: ordered in a parallel construct
+subroutine s
+  integer :: i, j
+  !$omp parallel
+  !$omp ordered
+  call t
+  !$omp end ordered
+  !$omp end parallel
+end subroutine s
+--- valid: ordered simd in a simd loop
+subroutine s
+  integer :: i, j
+  !$omp simd
+  do i = 1, 3
+  !$omp ordered simd
+  call t
+  !$omp end ordered
+  end do
+end subroutine s
+--- valid: cancel of the loop
+subroutine s
+  integer :: i, j
+  !$omp do
+  do i = 1, 3
+  !$omp cancel do
+  do j = 1, 3
+  end do
+  end do
+end subroutine s
+--- newer 5: cancel of a construct that is not there
+subroutine s
+  integer :: i, j
+  !$omp do
+  do i = 1, 3
+  !$omp cancel parallel
+  end do
+end subroutine s
+--- valid: cancel of the task group in a task
+subroutine s
+  integer :: i, j
+  !$omp taskgroup
+  !$omp task
+  !$omp cancel taskgroup
+  !$omp end task
+  !$omp end taskgroup
+end subroutine s
+--- newer 4: a cancellation point of a construct that is not there
+subroutine s
+  integer :: i, j
+  !$omp parallel
+  !$omp cancellation point sections
+  !$omp end parallel
+end subroutine s
+--- valid: loop in a parallel construct
+subroutine s
+  integer :: i, j
+  !$omp parallel
+  !$omp loop
+  do j = 1, 3
+  end do
+  !$omp end parallel
+end subroutine s
+--- newer 4: a loop that belongs to teams in a parallel construct
+subroutine s
+  integer :: i, j
+  !$omp parallel
+  !$omp loop bind(teams)
+  do j = 1, 3
+  end do
+  !$omp end parallel
+end subroutine s
+--- valid: critical constructs with two names
+subroutine s
+  !$omp critical (a)
+  !$omp critical (b)
+  call t
+  !$omp end critical (b)
+  !$omp end critical (a)
+end subroutine s
+--- newer 3: a critical construct in one with the same name
+subroutine s
+  !$omp critical (a)
+  !$omp critical (a)
+  call t
+  !$omp end critical (a)
+  !$omp end critical (a)
+end subroutine s
+--- newer 3: loop without a construct around it needs bind
+subroutine s
+  integer :: i
+  !$omp loop
+  do i = 1, 3
+  end do
+end subroutine s
+--- newer 4: a dependence of a loop without a number of ordered loops
+subroutine s(n)
+  integer :: n
+  !$omp parallel
+  !$omp ordered doacross(source:)
+  !$omp end parallel
+end subroutine s
+--- valid: the number of teams in teams
+subroutine s
+  use omp_lib
+  integer :: n
+  !$omp teams
+  n = omp_get_num_teams ()
+  !$omp end teams
+end subroutine s
+--- newer 13: the number of threads in teams
+module omp_lib
+contains
+  integer function omp_get_num_threads ()
+    omp_get_num_threads = 1
+  end function omp_get_num_threads
+end module omp_lib
+subroutine s
+  use omp_lib
+  integer :: n
+
+  !$omp teams
+
+  n = omp_get_num_threads ()
+  !$omp end teams
+end subroutine s
+--- valid: loops in a block and with statements between them
+subroutine s(a, n)
+  integer :: i, j, n, a(n, n)
+  !$omp do collapse(2)
+  do i = 1, n
+    a(1, i) = 0
+    block
+      do j = 1, n
+        a(j, i) = 1
+      end do
+    end block
+  end do
+end subroutine s
+--- invalid 3: one loop for two
+subroutine s
+  integer :: i
+  !$omp do collapse(2)
+  do i = 1, 3
+    call t
+  end do
+end subroutine s
+--- invalid 7: a loop between the loops
+subroutine s
+  integer :: i, j, k
+  !$omp do collapse(2)
+  do i = 1, 3
+    do j = 1, 3
+    end do
+    do k = 1, 3
+    end do
+  end do
+end subroutine s
+--- invalid 5: a directive between the loops
+subroutine s
+  integer :: i, j, k
+  !$omp do collapse(2)
+  do i = 1, 3
+    !$omp atomic
+    k = k + 1
+    do j = 1, 3
+    end do
+  end do
+end subroutine s
+--- invalid 6: a procedure of omp_lib between the loops
+subroutine s
+  use omp_lib
+  integer :: i, j, k
+  !$omp do collapse(2)
+  do i = 1, 3
+    k = omp_get_thread_num ()
+    do j = 1, 3
+    end do
+  end do
+end subroutine s
+--- valid: two ordered loops
+subroutine s
+  integer :: i, j
+  !$omp do ordered(2)
+  do i = 1, 3
+    do j = 1, 3
+      !$omp ordered doacross(sink: i - 1, j)
+      call t
+      !$omp ordered doacross(source:)
+    end do
+  end do
+end subroutine s
+--- invalid 3: ordered loops with a statement between them
+subroutine s
+  integer :: i, j
+  !$omp do ordered(2)
+  do i = 1, 3
+    call t
+    do j = 1, 3
+    end do
+  end do
+end subroutine s
+--- valid: a while loop in the loop of the directive
+subroutine s
+  integer :: i, j
+  !$omp do
+  do i = 1, 3
+    j = i
+    do while (j > 0)
+      j = j - 1
+      if (j == 2) exit
+    end do
+    if (j == 1) cycle
+  end do
+end subroutine s
+--- invalid 4: a while loop
+subroutine s
+  integer :: i
+  !$omp do
+  do while (i > 0)
+    i = i - 1
+  end do
+end subroutine s
+--- invalid 4: a concurrent loop
+subroutine s
+  integer :: i
+  !$omp do
+  do concurrent (i = 1:3)
+  end do
+end subroutine s
+--- invalid 4: a real counter
+subroutine s
+  real :: x
+  !$omp do
+  do x = 1, 3
+  end do
+end subroutine s
+--- invalid 5: exit of the loop
+subroutine s
+  integer :: i
+  !$omp do
+  do i = 1, 3
+    if (i == 2) exit
+  end do
+end subroutine s
+--- invalid 6: cycle of the outer loop
+subroutine s
+  integer :: i, j
+  !$omp do collapse(2)
+  a: do i = 1, 3
+    do j = 1, 3
+      if (i == j) cycle a
+    end do
+  end do a
+end subroutine s
+--- invalid 6: exit of the outer loop from a loop in it
+subroutine s
+  integer :: i, j
+  !$omp do
+  a: do i = 1, 3
+    do j = 1, 3
+      if (i == j) exit a
+    end do
+  end do a
+end subroutine s
+--- valid: bounds with the outer counter
+subroutine s(m, n)
+  integer :: i, j, m, n
+  !$omp do collapse(2)
+  do i = 1, 9
+    do j = n - m * i, 2 * i + n * m
+    end do
+  end do
+end subroutine s
+--- invalid 5: a bound with half of the outer counter
+subroutine s
+  integer :: i, j
+  !$omp do collapse(2)
+  do i = 1, 9
+    do j = i / 2, 9
+    end do
+  end do
+end subroutine s
+--- invalid 5: a bound with three terms
+subroutine s(n)
+  integer :: i, j, n
+  !$omp do collapse(2)
+  do i = 1, 9
+    do j = 1, n - i - 1
+    end do
+  end do
+end subroutine s
+--- invalid 5: a step with the outer counter
+subroutine s
+  integer :: i, j
+  !$omp do collapse(2)
+  do i = 1, 9
+    do j = 1, 9, i
+    end do
+  end do
+end subroutine s
+--- invalid 6: bounds with two outer counters
+subroutine s
+  integer :: i, j, k
+  !$omp do collapse(3)
+  do i = 1, 9
+    do j = 1, 9
+      do k = i, j
+      end do
+    end do
+  end do
+end subroutine s
+--- invalid 7: a bound with a variable that is declared between the loops
+subroutine s
+  integer :: i, j
+  !$omp do collapse(2)
+  do i = 1, 9
+    block
+      integer :: n
+      do j = 1, n
+      end do
+    end block
+  end do
+end subroutine s
+--- newer 3: a schedule for a triangle
+subroutine s
+  integer :: i, j
+  !$omp do collapse(2) schedule(static)
+  do i = 1, 9
+    do j = i, 9
+    end do
+  end do
+end subroutine s
+--- valid: a private counter
+subroutine s
+  integer :: i
+  !$omp parallel do private(i)
+  do i = 1, 9
+  end do
+end subroutine s
+--- invalid 4: a counter in shared
+subroutine s
+  integer :: i
+  !$omp parallel do shared(i)
+  do i = 1, 9
+  end do
+end subroutine s
+--- newer 4: a counter in firstprivate of a combined directive
+subroutine s
+  integer :: i
+  !$omp parallel do simd firstprivate(i)
+  do i = 1, 9
+  end do
+end subroutine s
+--- valid: a loop that unroll writes
+subroutine s
+  integer :: i
+  !$omp do
+  !$omp unroll partial(2)
+  do i = 1, 9
+  end do
+end subroutine s
+--- newer 4: unroll writes no loop
+subroutine s
+  integer :: i
+  !$omp do
+  !$omp unroll
+  do i = 1, 9
+  end do
+end subroutine s
+--- newer 4: tile writes one loop for two
+subroutine s
+  integer :: i, j
+  !$omp do collapse(2)
+  !$omp tile sizes(2)
+  do i = 1, 9
+    do j = 1, 9
+    end do
+  end do
+end subroutine s
+--- newer 3: tile with a statement between the loops
+subroutine s
+  integer :: i, j
+  !$omp tile sizes(2, 2)
+  do i = 1, 9
+    call t
+    do j = 1, 9
+    end do
+  end do
+end subroutine s
+--- valid: branches in a construct
+subroutine s(n)
+  integer :: n, i
+  !$omp parallel
+  if (n > 3) goto 10
+  a: do i = 1, n
+    if (i == 3) exit a
+    if (i == 2) cycle
+  end do a
+  b: block
+    if (n == 4) exit b
+  end block b
+10 continue
+  !$omp end parallel
+end subroutine s
+--- newer 4: goto out of a construct
+subroutine s(n)
+  integer :: n
+  !$omp parallel
+  if (n > 3) goto 10
+  !$omp end parallel
+10 continue
+end subroutine s
+--- newer 3: goto into a construct
+subroutine s(n)
+  integer :: n
+  if (n > 3) goto 10
+  !$omp parallel
+10 continue
+  !$omp end parallel
+end subroutine s
+--- newer 4: return in a construct
+subroutine s(n)
+  integer :: n
+  !$omp critical
+  if (n > 3) return
+  !$omp end critical
+end subroutine s
+--- newer 5: exit of a loop around the construct
+subroutine s(n)
+  integer :: i, n
+  do i = 1, n
+    !$omp single
+    if (n > 3) exit
+    !$omp end single
+  end do
+end subroutine s
+--- newer 5: cycle of a loop around the construct
+subroutine s(n)
+  integer :: i, n
+  a: do i = 1, n
+    !$omp task
+    if (n > 3) cycle a
+    !$omp end task
+  end do a
+end subroutine s
+--- newer 6: goto from one section to another
+subroutine s(n)
+  integer :: n
+  !$omp sections
+  !$omp section
+  n = 1
+  goto 10
+  !$omp section
+10 continue
+  !$omp end sections
+end subroutine s
+--- newer 6: goto from the statements in front of the inner loop to those behind it
+subroutine s(n)
+  integer :: i, j, n
+  !$omp do collapse(2)
+  do i = 1, n
+    n = 3
+    if (n > i) goto 10
+    do j = 1, n
+    end do
+10  continue
+  end do
+end subroutine s
+--- newer 4: a label for errors outside of the construct
+subroutine s(n)
+  integer :: n
+  !$omp scope
+  read(*,*,err=10) n
+  !$omp end scope
+10 continue
+end subroutine s
+--- valid: a format outside of the construct
+subroutine s(n)
+  integer :: n
+  !$omp scope
+  write(*,10) n
+10 format(i5)
+  !$omp end scope
+  write(*,10) n
+end subroutine s
+--- newer 6: goto to the end of the loop around the construct
+subroutine s(n)
+  integer :: n
+  do 10 i = 1, 3
+  !$omp scope
+  n = 1
+  goto 10
+  !$omp end scope
+10 continue
+end subroutine s
+--- valid: a sum behind the variable
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = x + y - 1
+end subroutine s
+--- valid: the variable at the end
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = 2 / x
+end subroutine s
+--- valid: the variable as an argument
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = max(y, 1, x)
+end subroutine s
+--- valid: the change with .and.
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic update
+  l = l .and. m
+end subroutine s
+--- invalid 5: a value without an operator
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = y
+end subroutine s
+--- invalid 5: a power
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = x ** 2
+end subroutine s
+--- invalid 5: the variable in the middle
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = 1 + x + y
+end subroutine s
+--- invalid 5: the variable twice
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = x + x
+end subroutine s
+--- invalid 5: a product and a sum
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = x * y + 1
+end subroutine s
+--- invalid 5: a difference of two values
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = x - y - 1
+end subroutine s
+--- invalid 5: the variable in brackets
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = (x) + 1
+end subroutine s
+--- invalid 5: another function
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = ishft(x, 1)
+end subroutine s
+--- invalid 5: the variable twice as an argument
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  x = max(x, x)
+end subroutine s
+--- invalid 6: a whole array
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  integer :: a(3)
+  !$omp atomic
+  a = a + 1
+end subroutine s
+--- invalid 6: a text
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  character :: c
+  !$omp atomic
+  c = c // "a"
+end subroutine s
+--- invalid 6: an allocatable variable
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  integer, allocatable :: a
+  !$omp atomic
+  a = a + 1
+end subroutine s
+--- invalid 5: a call
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic
+  call t
+end subroutine s
+--- valid: read of a variable
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic read
+  v = x
+end subroutine s
+--- invalid 5: read of an expression
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic read
+  v = x + 1
+end subroutine s
+--- valid: write of an expression
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic write
+  x = y + 1
+end subroutine s
+--- invalid 5: write of the variable itself
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic write
+  x = x + 1
+end subroutine s
+--- valid: capture of the old value
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic capture
+  v = x
+  x = x + 1
+  !$omp end atomic
+end subroutine s
+--- valid: capture and a new value
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic capture
+  v = x
+  x = y
+  !$omp end atomic
+end subroutine s
+--- invalid 5: capture of another variable
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic capture
+  v = e
+  x = x + 1
+  !$omp end atomic
+end subroutine s
+--- invalid 6: capture with one statement
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic capture
+  v = x
+  !$omp end atomic
+end subroutine s
+--- valid: a comparison
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic compare
+  if (x == e) x = y
+end subroutine s
+--- valid: a comparison and its old value
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic compare capture
+  v = x
+  if (x == e) then
+    x = y
+  end if
+  !$omp end atomic
+end subroutine s
+--- valid: the old value in else
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic compare capture
+  if (x == e) then
+    x = y
+  else
+    v = x
+  end if
+  !$omp end atomic
+end subroutine s
+--- invalid 5: another comparison
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic compare
+  if (x < e) x = e
+end subroutine s
+--- invalid 5: a comparison of the other variable
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic compare
+  if (e == x) x = y
+end subroutine s
+--- invalid 5: a comparison with an update
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic compare
+  x = x + 1
+end subroutine s
+--- invalid 4: compare with read
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic compare read
+  if (x == e) x = y
+end subroutine s
+--- invalid 4: weak without compare
+subroutine s(x, y, v, e, l, m)
+  integer :: x, y, v, e
+  logical :: l, m
+  !$omp atomic weak
+  x = x + 1
+end subroutine s
+--- valid: assignments of arrays in workshare
+module m
+contains
+  integer function f(i)
+    integer, intent(in) :: i
+    f = i
+  end function f
+  elemental integer function g(i)
+    integer, intent(in) :: i
+    g = i
+  end function g
+  subroutine s(a, b)
+    integer :: a(3), b(3), i
+    !$omp workshare
+    a = g(b) + sum(b)
+    where (b > 1) a = 1
+    forall (i = 1:3) a(i) = i
+    !$omp critical
+    i = 3
+    !$omp end critical
+    !$omp end workshare
+  end subroutine s
+end module m
+--- valid: a call in a parallel construct in workshare
+module m
+contains
+  integer function f(i)
+    integer, intent(in) :: i
+    f = i
+  end function f
+  elemental integer function g(i)
+    integer, intent(in) :: i
+    g = i
+  end function g
+  subroutine s(a, b)
+    integer :: a(3), b(3), i
+    !$omp workshare
+    !$omp parallel
+    i = f(3)
+    !$omp end parallel
+    !$omp end workshare
+  end subroutine s
+end module m
+--- invalid 14: a function that is not elemental in workshare
+module m
+contains
+  integer function f(i)
+    integer, intent(in) :: i
+    f = i
+  end function f
+  elemental integer function g(i)
+    integer, intent(in) :: i
+    g = i
+  end function g
+  subroutine s(a, b)
+    integer :: a(3), b(3), i
+    !$omp workshare
+    a = f(3)
+    !$omp end workshare
+  end subroutine s
+end module m
+--- invalid 15: the same in where
+module m
+contains
+  integer function f(i)
+    integer, intent(in) :: i
+    f = i
+  end function f
+  elemental integer function g(i)
+    integer, intent(in) :: i
+    g = i
+  end function g
+  subroutine s(a, b)
+    integer :: a(3), b(3), i
+    !$omp workshare
+    where (b > 1)
+      a = f(3)
+    end where
+    !$omp end workshare
+  end subroutine s
+end module m
+--- invalid 14: a call in workshare
+module m
+contains
+  integer function f(i)
+    integer, intent(in) :: i
+    f = i
+  end function f
+  elemental integer function g(i)
+    integer, intent(in) :: i
+    g = i
+  end function g
+  subroutine s(a, b)
+    integer :: a(3), b(3), i
+    !$omp workshare
+    call s(b, a)
+    !$omp end workshare
+  end subroutine s
+end module m
+--- invalid 14: a loop in workshare
+module m
+contains
+  integer function f(i)
+    integer, intent(in) :: i
+    f = i
+  end function f
+  elemental integer function g(i)
+    integer, intent(in) :: i
+    g = i
+  end function g
+  subroutine s(a, b)
+    integer :: a(3), b(3), i
+    !$omp workshare
+    do i = 1, 3
+    end do
+    !$omp end workshare
+  end subroutine s
+end module m
+--- invalid 15: an assignment of a procedure in workshare
+module m
+  interface assignment (=)
+    module procedure t
+  end interface
+contains
+  elemental subroutine t(a, l)
+    integer, intent(out) :: a
+    logical, intent(in) :: l
+    a = 1
+  end subroutine t
+  subroutine s(a)
+    integer :: a(3)
+
+    !$omp workshare
+    a = .true.
+    !$omp end workshare
+  end subroutine s
+end module m
+--- valid: teams in a block in target
+subroutine s
+  !$omp target
+  block
+    !$omp teams
+    call t
+    !$omp end teams
+  end block
+  !$omp end target
+end subroutine s
+--- invalid 4: teams behind another statement in target
+subroutine s
+  !$omp target
+  call t
+  !$omp teams
+  !$omp end teams
+  !$omp end target
+end subroutine s
+--- invalid 5: a declaration beside teams
+subroutine s
+  !$omp target
+  block
+    integer :: i
+    !$omp teams
+    !$omp end teams
+  end block
+end subroutine s
+--- valid: a block as the whole construct
+subroutine s
+  !$omp parallel
+  block
+    call t
+  end block
+  call t
+  !$omp parallel
+  block
+    call t
+  end block
+  !$omp end parallel
+end subroutine s
+--- invalid 7: a statement behind the block of a construct
+subroutine s
+  !$omp parallel
+  block
+    call t
+  end block
+  call t
+  !$omp end parallel
+end subroutine s
+--- invalid 5: a score for a device
+subroutine s
+  integer :: i
+  !$omp metadirective &
+  !$omp& when(implementation={vendor(score(5): gnu)}: parallel do) &
+  !$omp& when(device={kind(score(5): host)}: parallel do)
+  do i = 1, 3
+  end do
+end subroutine s
+--- invalid 5: end parallel for a metadirective
+subroutine s(l)
+  logical :: l
+  !$omp begin metadirective when(user={condition(l)}: parallel) default(parallel)
+  call t
+  !$omp end parallel
+end subroutine s
+--- invalid 4: the variable between the arguments
+subroutine s(x, y, v)
+  integer :: x, y, v
+  !$omp atomic
+  x = max(y, x, v)
+end subroutine s
+--- valid: defaultmap for all and for a category
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp target defaultmap(to: scalar) defaultmap(tofrom: aggregate)
+    call t
+  !$omp end target
+end subroutine s
+--- invalid 3: defaultmap for all and for a category
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp target defaultmap(to) defaultmap(tofrom: aggregate)
+    call t
+  !$omp end target
+end subroutine s
+--- valid: a map type of the wrong direction
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp target enter data map(to: x)
+end subroutine s
+--- invalid 3: a map type of the wrong direction
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp target enter data map(from: x)
+end subroutine s
+--- valid: release at a target region
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp target map(tofrom: x)
+    call t
+  !$omp end target
+end subroutine s
+--- invalid 3: release at a target region
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp target map(release: x)
+    call t
+  !$omp end target
+end subroutine s
+--- valid: modifiers of a schedule
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp do schedule(nonmonotonic, simd: dynamic)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- invalid 3: modifiers of a schedule
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp do schedule(foo: dynamic)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: monotonic and nonmonotonic
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp do schedule(monotonic: dynamic)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- invalid 3: monotonic and nonmonotonic
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp do schedule(monotonic, nonmonotonic: dynamic)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: nonmonotonic with ordered
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp do schedule(monotonic: dynamic) ordered
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- invalid 3: nonmonotonic with ordered
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp do schedule(nonmonotonic: dynamic) ordered
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: a task reduction of a simd loop
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel do reduction(task, +: x)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- newer 3: a task reduction of a simd loop
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel do simd reduction(task, +: x)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: conditional for an array
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel do lastprivate(conditional: x)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- newer 3: conditional for an array
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel do lastprivate(conditional: a)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: the step of linear
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp simd linear(x: step(2))
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- invalid 3: the step of linear
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp simd linear(x: step(2), step(3))
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: a real step of linear
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp simd linear(x: n)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- invalid 3: a real step of linear
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp simd linear(x: 2.0)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: if for a part of the directive
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel do if(parallel: n > 1)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- invalid 3: if for a part of the directive
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel do if(task: n > 1)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: two clauses if
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel do simd if(parallel: n > 1) if(simd: n > 2)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- invalid 3: two clauses if
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel do simd if(parallel: n > 1) if(n > 2)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: holds
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp assume holds(n > 1)
+    call t
+  !$omp end assume
+end subroutine s
+--- invalid 3: holds
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp assume holds(n)
+    call t
+  !$omp end assume
+end subroutine s
+--- valid: absent directives
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp assume absent(parallel) contains(simd)
+    call t
+  !$omp end assume
+end subroutine s
+--- invalid 3: absent directives
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp assume absent(parallel) contains(parallel)
+    call t
+  !$omp end assume
+end subroutine s
+--- valid: a declaration in absent
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp assume absent(target data)
+    call t
+  !$omp end assume
+end subroutine s
+--- invalid 3: a declaration in absent
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp assume absent(threadprivate)
+    call t
+  !$omp end assume
+end subroutine s
+--- invalid 3: a combined directive in absent
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp assume absent(parallel do)
+    call t
+  !$omp end assume
+end subroutine s
+--- valid: allocate without a copy
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x) allocate(x)
+    call t
+  !$omp end parallel
+end subroutine s
+--- invalid 3: allocate without a copy
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x) allocate(y)
+    call t
+  !$omp end parallel
+end subroutine s
+--- valid: the alignment of a copy
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x) allocate(align(16): x)
+    call t
+  !$omp end parallel
+end subroutine s
+--- invalid 3: the alignment of a copy
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x) allocate(align(12): x)
+    call t
+  !$omp end parallel
+end subroutine s
+--- valid: the allocator of a copy
+subroutine s(n)
+  use iso_c_binding, only: c_intptr_t
+  integer(c_intptr_t) :: h, g
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x) allocate(h: x)
+    call t
+  !$omp end parallel
+end subroutine s
+--- invalid 3: the allocator of a copy
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x) allocate(n: x)
+    call t
+  !$omp end parallel
+end subroutine s
+--- valid: interop without a kind
+subroutine s(n)
+  use iso_c_binding, only: c_intptr_t
+  integer(c_intptr_t) :: h, g
+  integer :: n, i, x, y, a(3)
+  !$omp interop init(targetsync: h)
+end subroutine s
+--- invalid 5: interop without a kind
+subroutine s(n)
+  use iso_c_binding, only: c_intptr_t
+  integer(c_intptr_t) :: h, g
+  integer :: n, i, x, y, a(3)
+  !$omp interop init(prefer_type("cuda"): h)
+end subroutine s
+--- valid: interop that waits
+subroutine s(n)
+  use iso_c_binding, only: c_intptr_t
+  integer(c_intptr_t) :: h, g
+  integer :: n, i, x, y, a(3)
+  !$omp interop init(targetsync: h) depend(in: x)
+end subroutine s
+--- invalid 5: interop that waits
+subroutine s(n)
+  use iso_c_binding, only: c_intptr_t
+  integer(c_intptr_t) :: h, g
+  integer :: n, i, x, y, a(3)
+  !$omp interop init(target: h) depend(in: x)
+end subroutine s
+--- valid: the same variable in interop
+subroutine s(n)
+  use iso_c_binding, only: c_intptr_t
+  integer(c_intptr_t) :: h, g
+  integer :: n, i, x, y, a(3)
+  !$omp interop use(h) destroy(g)
+end subroutine s
+--- invalid 5: the same variable in interop
+subroutine s(n)
+  use iso_c_binding, only: c_intptr_t
+  integer(c_intptr_t) :: h, g
+  integer :: n, i, x, y, a(3)
+  !$omp interop use(h) destroy(h)
+end subroutine s
+--- valid: mutexinoutset of a taskwait
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp taskwait depend(inout: x)
+end subroutine s
+--- newer 3: mutexinoutset of a taskwait
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp taskwait depend(mutexinoutset: x)
+end subroutine s
+--- valid: nowait of a taskwait
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp taskwait depend(in: x) nowait
+end subroutine s
+--- newer 3: nowait of a taskwait
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp taskwait nowait
+end subroutine s
+--- valid: a loop with a copy of a copy, firstprivate
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel shared(x)
+  !$omp do firstprivate(x)
+  do i = 1, 3
+    a(i) = x
+  end do
+  !$omp end parallel
+end subroutine s
+--- newer 4: a loop with a copy of a copy, firstprivate
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x)
+  !$omp do firstprivate(x)
+  do i = 1, 3
+    a(i) = x
+  end do
+  !$omp end parallel
+end subroutine s
+--- valid: a loop with a copy of a copy, reduction
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel shared(x)
+  !$omp do reduction(+: x)
+  do i = 1, 3
+    a(i) = x
+  end do
+  !$omp end parallel
+end subroutine s
+--- newer 4: a loop with a copy of a copy, reduction
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x)
+  !$omp do reduction(+: x)
+  do i = 1, 3
+    a(i) = x
+  end do
+  !$omp end parallel
+end subroutine s
+--- valid: a loop with a copy of a copy, lastprivate
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel shared(x)
+  !$omp do lastprivate(x)
+  do i = 1, 3
+    a(i) = x
+  end do
+  !$omp end parallel
+end subroutine s
+--- newer 4: a loop with a copy of a copy, lastprivate
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x)
+  !$omp do lastprivate(x)
+  do i = 1, 3
+    a(i) = x
+  end do
+  !$omp end parallel
+end subroutine s
+--- valid: copyprivate of a shared variable
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel private(x)
+  !$omp single
+  x = 1
+  !$omp end single copyprivate(x)
+  !$omp end parallel
+end subroutine s
+--- newer 4: copyprivate of a shared variable
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp parallel shared(x)
+  !$omp single
+  x = 1
+  !$omp end single copyprivate(x)
+  !$omp end parallel
+end subroutine s
+--- valid: lastprivate of loop
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp loop bind(thread) lastprivate(i)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- newer 3: lastprivate of loop
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp loop bind(thread) lastprivate(x)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- valid: linear of distribute simd
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp teams distribute simd linear(i)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s
+--- newer 3: linear of distribute simd
+subroutine s(n)
+  integer :: n, i, x, y, a(3)
+  !$omp teams distribute simd linear(x)
+  do i = 1, 3
+    a(i) = i
+  end do
+end subroutine s

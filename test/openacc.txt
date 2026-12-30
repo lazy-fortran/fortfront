@@ -235,3 +235,240 @@ subroutine s
   type(t) :: a(4)
   !$acc enter data copyin(a(:)%k)
 end subroutine s
+--- valid: loops at three levels
+subroutine s
+  integer :: i, j, k
+  !$acc parallel loop gang
+  do i = 1, 3
+    !$acc loop worker
+    do j = 1, 3
+      !$acc loop vector
+      do k = 1, 3
+      end do
+    end do
+  end do
+end subroutine s
+--- newer 5: a gang loop in a worker loop
+subroutine s
+  integer :: i, j
+  !$acc parallel loop worker
+  do i = 1, 3
+    !$acc loop gang
+    do j = 1, 3
+    end do
+  end do
+end subroutine s
+--- newer 5: a gang loop in a gang loop
+subroutine s
+  integer :: i, j
+  !$acc kernels loop gang
+  do i = 1, 3
+    !$acc loop gang
+    do j = 1, 3
+    end do
+  end do
+end subroutine s
+--- valid: a number of gangs in kernels
+subroutine s
+  integer :: i
+  !$acc kernels
+  !$acc loop gang(2)
+  do i = 1, 3
+  end do
+  !$acc end kernels
+end subroutine s
+--- newer 3: a number of gangs in parallel
+subroutine s
+  integer :: i
+  !$acc parallel loop gang(2)
+  do i = 1, 3
+  end do
+end subroutine s
+--- newer 3: a loop without a computation around it
+subroutine s
+  integer :: i
+  !$acc loop
+  do i = 1, 3
+  end do
+end subroutine s
+--- newer 3: kernels in parallel
+subroutine s
+  !$acc parallel
+  !$acc kernels
+  !$acc end kernels
+  !$acc end parallel
+end subroutine s
+--- newer 4: an update in parallel
+subroutine s(a)
+  integer :: a
+  !$acc parallel
+  !$acc update device(a)
+  !$acc end parallel
+end subroutine s
+--- invalid 3: cache without a loop
+subroutine s(a)
+  integer :: a(3)
+  !$acc cache(a(1:2))
+end subroutine s
+--- valid: a worker loop in a gang procedure
+subroutine s
+  !$acc routine gang
+  integer :: i
+  !$acc loop worker
+  do i = 1, 3
+  end do
+end subroutine s
+--- newer 4: a gang loop in a worker procedure
+subroutine s
+  !$acc routine worker
+  integer :: i
+  !$acc loop gang
+  do i = 1, 3
+  end do
+end subroutine s
+--- valid: a vector procedure in a gang loop
+module m
+contains
+  subroutine v
+    !$acc routine vector
+  end subroutine v
+  subroutine s
+    integer :: i
+    !$acc parallel loop gang
+    do i = 1, 3
+      call v
+    end do
+  end subroutine s
+end module m
+--- newer 10: a gang procedure in a gang loop
+module m
+contains
+  subroutine v
+    !$acc routine gang
+  end subroutine v
+  subroutine s
+    integer :: i
+    !$acc parallel loop gang
+    do i = 1, 3
+      call v
+    end do
+  end subroutine s
+end module m
+--- newer 8: a gang procedure in a vector procedure
+module m
+contains
+  subroutine v
+    !$acc routine gang
+  end subroutine v
+  subroutine s
+    !$acc routine vector
+    call v
+  end subroutine s
+end module m
+--- valid: directives routine with a name
+subroutine s
+  external :: t
+  !$acc routine (t) seq
+  call t
+end subroutine s
+--- invalid 3: routine with the name of a variable
+subroutine s
+  integer :: n(2)
+  !$acc routine (n)
+end subroutine s
+--- invalid 5: routine with two levels
+subroutine s
+  integer :: n
+  n = 1
+contains
+  !$acc routine gang worker
+  subroutine t
+  end subroutine t
+end subroutine s
+--- invalid 3: another level for the same procedure
+subroutine s
+  !$acc routine gang
+  !$acc routine worker
+end subroutine s
+--- valid: variables of a module on the device
+module m
+  integer :: a, b
+  common /c/ b
+  !$acc declare create(a) link(/c/)
+end module m
+--- invalid 3: a clause that a module does not have
+module m
+  integer :: a
+  !$acc declare present(a)
+end module m
+--- newer 4: a variable in two directives declare
+subroutine s
+  integer :: a
+  !$acc declare create(a)
+  !$acc declare create(a)
+end subroutine s
+--- invalid 3: a common block that is not there
+subroutine s
+  integer :: a
+  !$acc declare create(/c/)
+end subroutine s
+--- invalid 3: declare with an array of unknown size
+subroutine s(a)
+  integer :: a(*)
+  !$acc declare present(a)
+end subroutine s
+--- invalid 4: declare among the statements
+subroutine s
+  integer :: a
+  a = 1
+  !$acc declare create(a)
+end subroutine s
+--- valid: two loops with the same bounds each time
+subroutine s
+  integer :: i, j
+  !$acc parallel loop collapse(2)
+  do i = 1, 3
+    do j = 1, 3
+    end do
+  end do
+end subroutine s
+--- invalid 5: a triangle
+subroutine s
+  integer :: i, j
+  !$acc parallel loop collapse(2)
+  do i = 1, 3
+    do j = i, 3
+    end do
+  end do
+end subroutine s
+--- invalid 3: a statement in front of the inner loop
+subroutine s
+  integer :: i, j
+  !$acc parallel loop tile(2, 2)
+  do i = 1, 3
+    call t
+    do j = 1, 3
+    end do
+  end do
+end subroutine s
+--- newer 3: a counter in copy
+subroutine s
+  integer :: i
+  !$acc parallel loop copy(i)
+  do i = 1, 3
+  end do
+end subroutine s
+--- valid: a critical construct
+subroutine s
+  !$acc data
+  !$acc end data
+  critical
+  end critical
+end subroutine s
+--- invalid 3: a critical construct in parallel
+subroutine s
+  !$acc parallel
+  critical
+  end critical
+  !$acc end parallel
+end subroutine s

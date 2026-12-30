@@ -5,6 +5,7 @@ module labels
   use messages, only: reject
   use tree, only: node, new_node
   use rule_numbers, only: r_format
+  use branch_rules, only: check_goto, forget_blocks
   implicit none
   private
   public :: open_labels, use_label, assign_label, wait_for_labels, check_labels, labelled_statement
@@ -36,6 +37,7 @@ contains
     allocate (used(100))
     uses = 0
     units = 0
+    call forget_blocks()
     do i = 1, 99999
       unit_with(i) = 0
     end do
@@ -121,8 +123,11 @@ contains
       label = token(used(i))%value
       if (label < 1 .or. label > 99999) call reject(used(i), 'no label')
       if (unit_with(label) /= units .and. gaps == 0) call reject(used(i), 'no statement has this label')
-      if (unit_with(label) == units) labelled_statement(used(i)) = statement_with(label)
+      if (unit_with(label) /= units) cycle
+      labelled_statement(used(i)) = statement_with(label)
+      call check_goto(used(i), statement_with(label))
     end do
+    call forget_blocks()
     uses = 0
   end subroutine check_labels
 

@@ -116,6 +116,7 @@ module symbols
     logical :: is_address                            ! such a number
     logical :: is_associated                         ! a name for an expression or a variable in associate or select type
     logical :: is_of_argument                        ! its type is a deferred argument of a template
+    integer :: level                                 ! of loops in a procedure with the directive routine, 0: none
     logical :: is_threadprivate                      ! each thread has its own one
     integer :: common                                ! name of its common block, -1: without a name, 0: none
     integer :: common_token                          ! where the common statement names it
@@ -487,6 +488,7 @@ contains
     symbol(s)%is_associated = .false.
     symbol(s)%is_automatic = .false.
     symbol(s)%is_threadprivate = .false.
+    symbol(s)%level = 0
     symbol(s)%common = 0
     symbol(s)%common_token = 0
     symbol(s)%is_shared = .false.
