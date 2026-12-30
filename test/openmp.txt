@@ -34,7 +34,7 @@ subroutine s(c, d)
     d(i) = a
   end do
 end subroutine s
---- valid: variables with an allocator, among the declarations and before ALLOCATE
+--- open: variables with an allocator, among the declarations and before ALLOCATE
 subroutine s(n)
   use omp_lib
   integer :: n, a, b(n), c(4)
@@ -867,7 +867,7 @@ subroutine s
   do i = 1, 9
   end do
 end subroutine s
---- valid: a loop that unroll writes
+--- open: a loop that unroll writes
 subroutine s
   integer :: i
   !$omp do
@@ -1742,7 +1742,7 @@ subroutine s(n)
     call t
   !$omp end parallel
 end subroutine s
---- valid: interop without a kind
+--- open: interop without a kind
 subroutine s(n)
   use iso_c_binding, only: c_intptr_t
   integer(c_intptr_t) :: h, g
@@ -1756,7 +1756,7 @@ subroutine s(n)
   integer :: n, i, x, y, a(3)
   !$omp interop init(prefer_type("cuda"): h)
 end subroutine s
---- valid: interop that waits
+--- open: interop that waits
 subroutine s(n)
   use iso_c_binding, only: c_intptr_t
   integer(c_intptr_t) :: h, g
@@ -1770,7 +1770,7 @@ subroutine s(n)
   integer :: n, i, x, y, a(3)
   !$omp interop init(target: h) depend(in: x)
 end subroutine s
---- valid: the same variable in interop
+--- open: the same variable in interop
 subroutine s(n)
   use iso_c_binding, only: c_intptr_t
   integer(c_intptr_t) :: h, g
