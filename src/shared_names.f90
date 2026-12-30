@@ -41,10 +41,10 @@ contains
     call enter_text(spelling, 'write(unformatted)', n_write_unformatted)
     call enter_text(spelling, 'omp_lib', n_omp_lib)
     call enter_text(spelling, 'omp_lib_kinds', n_omp_lib_kinds)
-    call enter_text(spelling, 'fortrt_omp_lib', n_library_omp_lib)
-    call enter_text(spelling, 'fortrt_threads', n_library_threads)
+    call enter_text(spelling, 'ffc_rt_omp_lib', n_library_omp_lib)
+    call enter_text(spelling, 'ffc_rt_threads', n_library_threads)
     call enter_text(spelling, 'openacc', n_openacc)
-    call enter_text(spelling, 'fortrt_openacc', n_library_openacc)
+    call enter_text(spelling, 'ffc_rt_openacc', n_library_openacc)
   end subroutine open_shared_names
 
   function word_of(n) result(name)                   ! its first token
@@ -186,10 +186,10 @@ contains
     answer = name == n_omp_lib .or. name == n_omp_lib_kinds .or. name == n_openacc
   end function is_library_module
 
-  function is_runtime_module(name) result(answer)    ! fortrt_...: it never means a procedure of the program
+  function is_runtime_module(name) result(answer)    ! ffc_rt_...: it never means a procedure of the program
     integer, intent(in) :: name
     logical :: answer
-    character(len=7), parameter :: start = 'fortrt_'
+    character(len=7), parameter :: start = 'ffc_rt_'
     integer :: i, first
     answer = .false.
     first = spelling%first(name)
