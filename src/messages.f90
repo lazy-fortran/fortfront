@@ -17,7 +17,7 @@ module messages
   public :: need_standard, need_extension, year_at
   public :: add_file, has_rule, file_limit, rule_shapes, rule_bounds, rule_loops, rule_pointers, rule_recursion, rule_locals, &
                rule_unset, rule_kinds, rule_elsewhere
-  public :: makes_objects, makes_functions, runs_on_avx2, runs_on_fma, keeps_sums, has_wide_functions
+  public :: makes_objects, makes_functions, runs_on_avx2, runs_on_fma, runs_on_arm64, keeps_sums, has_wide_functions
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -31,6 +31,7 @@ module messages
   logical :: makes_functions = .false.               ! only the functions that the library takes from C
   logical :: makes_objects = .false.                 ! each file becomes an object file of its own
   logical :: runs_on_avx2 = .false., runs_on_fma = .false.      ! what the processor of the program has besides that of every PC
+  logical :: runs_on_arm64 = .false.                 ! instead of x86-64
   logical :: keeps_sums = .false.                    ! sum, dot_product and matmul add from the first element to the last
   logical :: has_wide_functions = .false.            ! C has sin, exp and others for 32 bytes of numbers at once, in libmvec
   integer(int64) :: most_elements = 0                ! of a constant array, 0: any number
