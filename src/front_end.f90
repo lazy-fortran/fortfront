@@ -3,7 +3,8 @@ module front_end
   use buffers, only: buffer, open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
-                            read_part, k_end, reads_openmp, reads_openacc
+                            read_part, k_end, reads_openmp, reads_openacc, reads_structures
+  use old_structures, only: rewrite_structures
   use messages, only: reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
                       is_linked, add_detail, detail, &
     default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers, add_file, file_limit, &
@@ -156,7 +157,9 @@ contains
     integer :: behind, start, n, place
     logical :: fits
     start = tokens + 1
+    n = statements + 1
     call read_part(source_text, first, last)
+    if (reads_structures) call rewrite_structures(start, n)
     if (is_part .and. token(start)%kind == k_end) return         ! nothing but comments
     farthest = 0
     n = nodes + 1
@@ -243,6 +246,7 @@ contains
     end if
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
     if (line_has(first, 'formats(old)')) has_old_formats = .true.
+    if (line_has(first, 'structures(dec)')) reads_structures = .true.
     if (line_has(first, 'links(c)')) is_linked = .true.
     if (line_has(first, 'output(object)')) makes_objects = .true.
     if (line_has(first, 'output(functions)')) makes_functions = .true.
