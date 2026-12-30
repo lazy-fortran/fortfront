@@ -12,7 +12,9 @@ module messages
   public :: turns_bytes
   public :: keeps_locals, unset_integer, unset_real, unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   public :: forget_places, find_file, is_same_file, note, advise
+  public :: most_elements
   public :: default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers
+  public :: need_standard, need_extension, year_at
   public :: add_file, has_rule, file_limit, rule_shapes, rule_bounds, rule_loops, rule_pointers, rule_recursion, rule_locals, &
                rule_unset, rule_kinds, rule_elsewhere
   public :: makes_objects, makes_functions, runs_on_avx2, runs_on_fma, keeps_sums, has_wide_functions
@@ -31,6 +33,7 @@ module messages
   logical :: runs_on_avx2 = .false., runs_on_fma = .false.      ! what the processor of the program has besides that of every PC
   logical :: keeps_sums = .false.                    ! sum, dot_product and matmul add from the first element to the last
   logical :: has_wide_functions = .false.            ! C has sin, exp and others for 32 bytes of numbers at once, in libmvec
+  integer(int64) :: most_elements = 0                ! of a constant array, 0: any number
   integer :: default_integer = 4                     ! kind of numbers and logical values without a kind
   integer :: default_real = 4
   integer :: default_double = 8                      ! of double precision and 1.0d0
@@ -41,6 +44,7 @@ module messages
   integer, parameter :: rule_elsewhere = 256         ! only interfaces of modules whose object file has the variables
   integer, parameter :: file_limit = 20000
   integer :: files = 0, file_end(file_limit), file_rules(file_limit)         ! file_end: last place in source_text
+  integer :: file_year(file_limit)                   ! of the standard that the file keeps to, 9999: the dialect gnu
   logical :: keeps_shapes = .false.                  ! allocatable arrays never get another shape by an assignment
   logical :: packs_commons = .false.                 ! no space between the variables of a common block
   logical :: keeps_locals = .false.                  ! as if each procedure had the statement save
@@ -71,16 +75,16 @@ module messages
 
 contains
 
-  subroutine add_file(last, rules)
-    integer, intent(in) :: last, rules               ! rules: sum of the numbers above
+  subroutine add_file(last, rules, year)
+    integer, intent(in) :: last, rules, year         ! rules: sum of the numbers above
     files = files + 1
     file_end(files) = last
     file_rules(files) = rules
+    file_year(files) = year
   end subroutine add_file
 
-  function has_rule(place, rule) result(answer)
-    integer, intent(in) :: place, rule
-    logical :: answer
+  function file_at(place) result(low)                ! its number
+    integer, intent(in) :: place
     integer :: low, high, middle
     low = 1
     high = files
@@ -92,9 +96,37 @@ contains
         high = middle
       end if
     end do
+  end function file_at
+
+  function has_rule(place, rule) result(answer)
+    integer, intent(in) :: place, rule
+    logical :: answer
     answer = files > 0
-    if (answer) answer = iand(file_rules(low), rule) /= 0
+    if (answer) answer = iand(file_rules(file_at(place)), rule) /= 0
   end function has_rule
+
+  function year_at(t) result(year)                   ! of the standard for a token
+    integer, intent(in) :: t
+    integer :: year
+    year = 9999
+    if (files > 0 .and. t > 0) year = file_year(file_at((token(t)%place)))
+  end function year_at
+
+  subroutine need_standard(t, year, reason)          ! for something that came with the standard of this year
+    integer, intent(in) :: t, year
+    character(len=*), intent(in) :: reason
+    if (year_at(t) >= year) return
+    detail%length = 0
+    call add_detail('Fortran ')
+    call put_decimal(detail, int(year, int64))
+    call reject(t, reason)
+  end subroutine need_standard
+
+  subroutine need_extension(t, reason)               ! for something that no standard has
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    if (year_at(t) < 9999) call reject(t, reason)
+  end subroutine need_extension
 
   subroutine reject(t, reason)                       ! ends the program
     integer, intent(in) :: t

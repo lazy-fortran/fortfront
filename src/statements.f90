@@ -32,11 +32,16 @@ module statements_meaning
       is_procedure_value, types_fit, takes_any, n_assignment, &
                         need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown, dispatching
+  use references, only: is_target
   use value_checks, only: check_shapes
+  use part_checks, only: check_whole
   use storage_checks, only: check_allocate, check_equivalence
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
-                              find_items, find_pending, can_convert, fit_text, fit_logical, set_index, found_length, &
+                              find_items, find_pending, can_convert, fit_logical, set_index, found_length, &
                               is_in_statement_function
+  use expression_types, only: is_in_data, fit_value
+  use data_checks, only: open_data_checks, check_data, check_first_values
+  use symbols, only: is_block_data
   use array_sizes, only: count_elements
   use labels, only: use_label, assign_label, wait_for_labels
   use transfers, only: find_transfer
@@ -338,7 +343,9 @@ contains
     call find_types(b)
     if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
     if (is_unknown(a) .or. is_unknown(b)) return
-    if (types(node(b)%type)%base /= b_character) call fit_text(b, (node(a)%type))
+    call check_whole(a)
+    call check_whole(b)
+    if (types(node(b)%type)%base /= b_character) call fit_value(b, (node(a)%type))
     if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type) .or. &
         (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) .or. &
         (types(node(b)%type)%base == b_character .and. types(node(a)%type)%base /= b_character)) then
@@ -353,7 +360,7 @@ contains
         return
       end if
     end if
-    call fit_text(b, (node(a)%type))
+    call fit_value(b, (node(a)%type))
     call fit_logical(b, (node(a)%type))
     if (sees_unknown() .and. (types(node(a)%type)%base == b_derived .or. types(node(b)%type)%base == b_derived)) return
     if (.not. can_convert(node(b)%type, node(a)%type)) then
@@ -434,26 +441,6 @@ contains
     if (node(n)%kind == e_name) answer = .not. is_protected(node(n)%symbol) .and. .not. is_in_pure(node(n)%symbol) .and. &
                                          symbol(node(n)%symbol)%intent /= intent_in
   end function is_changeable_pointer
-
-  recursive function is_target(n) result(answer)     ! something that a pointer can point to
-    integer, intent(in) :: n
-    logical :: answer
-    integer :: s
-    answer = is_unknown(n)
-    if (answer) return
-    s = node(n)%symbol
-    select case (node(n)%kind)
-    case (e_name)
-      answer = symbol(s)%is_target .or. symbol(s)%is_pointer
-    case (e_member)
-      if (s > 0) answer = symbol(s)%is_pointer
-      if (.not. answer) answer = is_target(node(n)%child)
-    case (e_element, e_part, e_substring, e_images)
-      answer = is_target(node(n)%child)
-    case (e_call)
-      answer = has_attribute(n, .true.)
-    end select
-  end function is_target
 
   subroutine find_nullified(n)
     integer, intent(in) :: n
@@ -943,17 +930,39 @@ contains
 
   ! ------ Declarations that need the types of all names
 
-  recursive subroutine find_late(specification)      ! 0: none
+  subroutine find_late(specification)                ! 0: none
+    integer, intent(in) :: specification
+    if (specification == 0) return
+    call open_data_checks()
+    call find_late_part(specification)
+    call check_shared_values(specification)
+  end subroutine find_late
+
+  recursive subroutine find_late_part(specification)
     integer, intent(in) :: specification
     integer :: n
-    if (specification == 0) return
     n = node(specification)%child
     do while (n > 0)
-      if (node(n)%kind == r_implicit_part) call find_late(n)
+      if (node(n)%kind == r_implicit_part) call find_late_part(n)
       call find_late_statement(n)
       n = node(n)%next
     end do
-  end subroutine find_late
+  end subroutine find_late_part
+
+  subroutine check_shared_values(specification)      ! of all equivalence statements, when all values are known
+    integer, intent(in) :: specification
+    integer :: n, set
+    n = node(specification)%child
+    do while (n > 0)
+      set = 0
+      if (node(n)%kind == r_equivalence_stmt) set = node(n)%child
+      do while (set > 0)
+        call check_first_values(set)
+        set = node(set)%next
+      end do
+      n = node(n)%next
+    end do
+  end subroutine check_shared_values
 
   subroutine find_late_statement(n)
     integer, intent(in) :: n
@@ -963,6 +972,7 @@ contains
     case (r_data_stmt)
       do while (child > 0)
         call find_data(child)
+        call check_data(child, node(n)%token)
         child = node(child)%next
       end do
     case (r_equivalence_stmt)
@@ -972,6 +982,7 @@ contains
         child = node(child)%next
       end do
     case (r_namelist_stmt)
+      if (is_block_data) call reject(node(n)%token, 'not possible in block data')
       do while (child > 0)
         if (node(child)%kind == r_namelist_group_object) then
           call find_named((node(child)%child))
@@ -1061,7 +1072,9 @@ contains
           call find_sign(item)
           item = node(item)%next
         end do
+        is_in_data = .true.
         call find_parts(n)
+        is_in_data = .false.
       end if
       n = node(n)%next
     end do

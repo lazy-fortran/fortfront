@@ -4,11 +4,14 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: hints, k_name, add_name, spelling, token, symbol_code, is_lost, statement, statements, statement_of
+  use fortran_tokens, only: hints, k_name, k_boz, takes_any_boz, add_name, spelling, token, symbol_code, is_lost, statement, &
+                            statements, statement_of
   use names, only: enter_text, enter_name
-  use messages, only: complain, reject, reject_name
+  use messages, only: complain, reject, reject_name, need_standard
   use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
   use rule_numbers, only: r_directive_declaration_stmt
+  use value_checks, only: check_loops
+  use part_checks, only: check_rank, check_constant_size, check_constant_part
   use shared_names, only: is_omp_include, read_text_statement
   use rule_numbers, only: r_bind_entity
   use rule_numbers, only: r_use_stmt, r_implicit_part, r_implicit_stmt, r_import_stmt, r_access_stmt, r_type_declaration_stmt, &
@@ -58,7 +61,7 @@ module declarations
                enter_templates, is_templated, read_actuals, find_same_instance, add_instance, &
                        enter_actuals, name_of_template, instance, closing
   use expression_types, only: find_types, find_actual, get_constant, need_scalar, find_type, find_length, names_are_known, pend, &
-                              pend_target, can_convert, fit_text, fit_logical, set_usual_type, is_declaring, sized, found_length, &
+                              pend_target, can_convert, fit_value, fit_logical, set_usual_type, is_declaring, sized, found_length, &
                                   found_argument, &
                                   keep_pattern, &
                                   copy_tree, find_pending, &
@@ -189,7 +192,7 @@ contains
 
   recursive subroutine declare_parts(n)              ! names of an equivalence statement never mean variables of the host
     integer, intent(in) :: n
-    integer :: child, name, s
+    integer :: child, name, s, e
     child = node(n)%child
     do while (child > 0)
       if (node(child)%kind == r_equivalence_set .or. node(child)%kind == r_equivalence_object) then
@@ -199,7 +202,14 @@ contains
         do while (node(name)%child > 0)
           name = node(name)%child
         end do
-        if (token(node(name)%token)%kind == k_name .and. find_in(current_scope, word_of(name)) == 0) call get_name(name, s)
+        if (token(node(name)%token)%kind /= k_name) return
+        e = find_in(current_scope, word_of(name))
+        if (e > 0) then
+          s = entry(e)%symbol
+        else
+          call get_name(name, s)
+        end if
+        if (s > 0) symbol(s)%is_shared = .true.
         return
       end if
       child = node(child)%next
@@ -543,7 +553,10 @@ contains
     if (attributes%is_saved .and. symbol(s)%argument > 0) then
       if (this_statement > 0) call complain(node(this_statement)%token, 'a dummy argument cannot be saved')
     end if
-    if (attributes%is_saved) symbol(s)%is_saved = .true.
+    if (attributes%is_saved) then
+      symbol(s)%is_saved = .true.
+      symbol(s)%is_kept = .false.
+    end if
     if (attributes%is_automatic) symbol(s)%is_automatic = .true.
     if (attributes%is_pointer) symbol(s)%is_pointer = .true.
     if (attributes%is_target) symbol(s)%is_target = .true.
@@ -594,6 +607,7 @@ contains
     symbol(s)%cobounds = 0
     call read_coshape(s, n)
     if (symbol(s)%corank == 0) symbol(s)%corank = 1
+    call check_rank(s, node(n)%token)
   end subroutine find_coshape
 
   recursive subroutine read_coshape(s, n)
@@ -729,6 +743,7 @@ contains
         name = node(child)%child
         call get_name(name, s)
         symbol(s)%common = block
+        symbol(s)%common_token = node(name)%token
         node(name)%symbol = s
         if (symbol(s)%argument > 0) call reject(node(name)%token, 'a dummy argument')
         symbol(s)%is_saved = .true.
@@ -840,6 +855,7 @@ contains
       case (r_initialization, r_component_initialization)
         start = child
       case (r_old_initialization)
+        call check_old_values(n, child)
         call move_values(n, child)
         symbol(s)%is_saved = .true.
       case (r_coarray_spec, r_explicit_coshape_spec, r_deferred_coshape_spec)
@@ -854,7 +870,10 @@ contains
     call add_attributes(s, attributes)
     symbol(s)%declared = node(node(n)%child)%token
     if (start > 0 .and. .not. attributes%is_parameter .and. symbol(s)%kind == s_variable) symbol(s)%is_saved = .true.
-    if (symbol(s)%kind == s_variable .and. is_saved_unit()) symbol(s)%is_saved = .true.
+    if (symbol(s)%kind == s_variable .and. is_saved_unit() .and. .not. symbol(s)%is_saved) then
+      symbol(s)%is_saved = .true.
+      symbol(s)%is_kept = .true.
+    end if
     if (attributes%is_external) then
       symbol(s)%kind = s_function
       symbol(s)%is_external = .true.
@@ -880,6 +899,20 @@ contains
     if (type == 0) return
     if (symbol(type)%is_known .or. type == scope(current_scope)%owner) call reject(node(n)%token, 'the type is not defined yet')
   end subroutine check_component
+
+  subroutine check_old_values(n, values)             ! integer a /1/, which :: excludes
+    integer, intent(in) :: n, values
+    integer :: t, value
+    t = node(n)%token
+    do while (t > node(this_statement)%token)
+      if (is_symbol(t, ':', ':')) call reject(node(values)%token, 'not behind ::, write = and the value')
+      t = t - 1
+      if (is_symbol(t, ')', ' ')) return             ! the brackets of a former name or of the type
+    end do
+    value = node(node(values)%child)%child
+    if (value == 0 .or. takes_any_boz) return
+    if (token(node(value)%token)%kind == k_boz) call reject(node(value)%token, 'has no type')
+  end subroutine check_old_values
 
   subroutine move_values(n, values)                  ! integer :: a(2) /1, 2/ becomes a data statement behind this one
     integer, intent(in) :: n, values
@@ -971,7 +1004,28 @@ contains
     end do
     sized = 0
     if (symbol(s)%rank == 0) symbol(s)%rank = rank   ! not from an array with the bounds
+    call check_rank(s, node(n)%token)
+    call check_stars(n, s)
   end subroutine find_shape
+
+  subroutine check_stars(n, s)                       ! a(2, *): only the last dimension of an argument. (*, *): only a constant
+    integer, intent(in) :: n, s
+    integer :: dimension, stars, others
+    if (symbol(s)%shape /= a_assumed_size) return
+    stars = 0
+    others = 0
+    dimension = node(n)%child
+    do while (dimension > 0)
+      if (node(dimension)%kind == r_explicit_shape_spec) then
+        others = others + 1
+      else if (node(dimension)%kind /= 0) then
+        stars = stars + 1
+      end if
+      dimension = node(dimension)%next
+    end do
+    if (stars > 1 .and. symbol(s)%kind /= s_constant) call reject(node(n)%token, 'only a constant has several dimensions with *')
+    if (others > 0 .and. symbol(s)%kind == s_constant) call reject(node(n)%token, 'a constant needs * in all dimensions or in none')
+  end subroutine check_stars
 
   subroutine find_dimension(n, all, s)
     integer, intent(in) :: n, all, s
@@ -1063,8 +1117,11 @@ contains
       return
     end if
     call find_types(n)
-    call fit_text(n, (symbol(s)%type))
+    call fit_value(n, (symbol(s)%type))
     call fit_logical(n, (symbol(s)%type))
+    call check_loops(n, .false.)
+    call check_constant_part(n)
+    call check_constant_size(n, .true.)
     symbol(s)%start = n
     type = symbol(s)%type
     if (types(type)%length == l_assumed .and. symbol(s)%kind == s_constant) symbol(s)%type = node(n)%type
@@ -1092,6 +1149,7 @@ contains
     call count_elements(n, count)
     if (symbol(s)%shape == a_assumed_size) then
       symbol(s)%shape = a_implied
+      call need_standard(symbol(s)%token, 2008, 'the size comes from the value')
       symbol(s)%elements = count
     else if (symbol(s)%elements >= 0 .and. count >= 0 .and. symbol(s)%elements /= count) then
       call reject(node(n)%token, 'the number of values is not the size of the array')
