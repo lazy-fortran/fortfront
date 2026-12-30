@@ -665,7 +665,6 @@ contains
     call try(first, 'DO CONCURRENT')
     call try(first, 'DO')
     call try(first, 'ELEMENTAL')
-    call try(first, 'ELSE IF')
     call try(first, 'ELSE WHERE')
     call try(first, 'ELSE')
     call write_end_words(first)

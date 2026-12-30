@@ -566,3 +566,126 @@ subroutine s(unit, share)
   open (unit=share, file="a")
 10 rewind share
 end subroutine s
+--- valid: a specific procedure chosen by whether its dummy argument is a function or a subroutine
+module chosen
+  interface run
+    procedure run_function, run_subroutine
+  end interface run
+contains
+  subroutine run_function(f)
+    interface
+      function f(x)
+        real, intent(in) :: x
+        real :: f
+      end function f
+    end interface
+  end subroutine run_function
+  subroutine run_subroutine(s)
+    interface
+      subroutine s(x)
+        real, intent(in) :: x
+      end subroutine s
+    end interface
+  end subroutine run_subroutine
+  subroutine caller(f, s)
+    interface
+      function f(x)
+        real, intent(in) :: x
+        real :: f
+      end function f
+      subroutine s(x)
+        real, intent(in) :: x
+      end subroutine s
+    end interface
+    call run(f)
+    call run(s)
+  end subroutine caller
+end module chosen
+--- valid: a value of the parent type from a function in a structure constructor
+module families
+  type :: parent
+    integer :: n = 1
+  end type parent
+  type, extends(parent) :: child
+    integer :: m = 2
+  end type child
+contains
+  function new_parent() result(p)
+    type(parent) :: p
+    p%n = 5
+  end function new_parent
+  subroutine make(c)
+    type(child), intent(out) :: c
+    c = child(new_parent(), 3)
+    c = child(parent=new_parent(), m=4)
+  end subroutine make
+end module families
+--- valid: a defined assignment of a scalar to an array
+module texts
+  type :: text
+    integer :: n = 0
+  end type text
+  interface assignment(=)
+    module procedure from_array
+  end interface
+contains
+  subroutine from_array(t, a)
+    type(text), intent(out) :: t
+    integer, intent(in) :: a(:)
+    t%n = size(a)
+  end subroutine from_array
+  subroutine fill(t)
+    type(text), intent(out) :: t
+    t = [1, 2, 3]
+  end subroutine fill
+end module texts
+--- valid: a statement function with the name of an intrinsic procedure
+subroutine s(y)
+  real :: y, x, sinh
+  sinh(x) = 2*x
+  y = sinh(y)
+end subroutine s
+--- valid: an interface body for a name with the attribute external
+subroutine s(f, y)
+  external f
+  interface
+    function f(x)
+      real, intent(in) :: x
+      real :: f
+    end function f
+  end interface
+  real :: y
+  y = f(1.0)
+end subroutine s
+--- valid: the name of the main program as a name in an external procedure
+program outer
+  call s()
+end program outer
+subroutine s()
+  integer :: outer
+  outer = 1
+  if (outer /= 1) stop 1
+end subroutine s
+--- valid: a variable whose name begins with blockdata
+subroutine s(blockdatax)
+  integer :: blockdatax
+  blockdatax = 1
+end subroutine s
+--- invalid 7: a subroutine as actual argument for a dummy function
+subroutine caller()
+  interface
+    subroutine s(x)
+      real, intent(in) :: x
+    end subroutine s
+  end interface
+  call run(s)
+contains
+  subroutine run(f)
+    interface
+      function f(x)
+        real, intent(in) :: x
+        real :: f
+      end function f
+    end interface
+  end subroutine run
+end subroutine caller

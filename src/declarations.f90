@@ -47,7 +47,8 @@ module declarations
                           r_deferred_const_entity_decl, r_require_stmt, r_call_stmt
   use constant_values, only: find_value, is_constant_expression, filled_length
   use tree, only: e_literal
-  use symbols, only: l_unknown
+  use symbols, only: global_scope, &
+                     l_unknown
   use expressions, only: is_symbol
   use references, only: find_component, intrinsic_named, types_fit, is_protected, is_unknown
   use array_sizes, only: count_elements
@@ -309,7 +310,10 @@ contains
     name = word_of(node(n)%child)
     e = find_in(current_scope, name)
     if (e == 0) then
-      answer = find(name) == 0 .and. scope(current_scope)%usual_type(1) > 0
+      if (usual_type(current_scope, name) == 0) return
+      s = find(name)
+      answer = s == 0
+      if (s > 0) answer = symbol(s)%kind == s_intrinsic .or. symbol(s)%scope == global_scope
       return
     end if
     s = entry(e)%symbol
@@ -1396,6 +1400,10 @@ contains
     child = node(n)%child
     do while (child > 0)
       call get_name(child, s)
+      if (is_procedure_kind(s) .and. symbol(s)%argument > 0 .and. symbol(s)%arguments >= 0) then     ! its interface is there
+        child = node(child)%next
+        cycle
+      end if
       if (symbol(s)%kind /= s_variable .or. symbol(s)%rank /= 0) call reject(node(child)%token, 'declared twice')
       symbol(s)%kind = s_subroutine
       if (symbol(s)%type > 0) symbol(s)%kind = s_function

@@ -380,6 +380,7 @@ contains
     if (type == 0) call reject(node(n)%token, 'not declared')
     call enter(word_of(n), s_variable, node(n)%token, s)
     symbol(s)%type = type
+    symbol(s)%is_saved = .true.
   end subroutine enter_undeclared
 
   function is_intrinsic(name) result(answer)         ! private aint: nobody else gets it from here anyway
@@ -494,7 +495,8 @@ contains
       symbol(s)%name = name
       symbol(old)%result = s
     else if (symbol(old)%is_module_procedure .or. (symbol(old)%kind == s_variable .and. symbol(old)%type == 0 .and. &
-             .not. symbol(old)%is_procedure)) then
+             .not. symbol(old)%is_procedure) .or. (is_procedure_kind(old) .and. symbol(old)%argument > 0 .and. &
+             symbol(old)%inner == 0 .and. symbol(old)%type == 0)) then         ! external :: f, then its interface
       s = old
       symbol(s)%kind = kind
       symbol(s)%token = t

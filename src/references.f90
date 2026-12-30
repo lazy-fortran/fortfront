@@ -22,7 +22,7 @@ module references
   private
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
   public :: fits_procedure, dummy_number
-  public :: is_unknown
+  public :: is_unknown, result_of
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
             first_binding, replaced_binding, find_replacement, find_bound_specific, &
             choose_specific, check_arguments, types_fit, same_types, is_variable, intrinsic_named, is_procedure_value, &
@@ -238,6 +238,14 @@ contains
     if (s == 0) return
     if (symbol(s)%kind == s_generic) s = symbol(s)%result
   end function procedure_named
+
+  function result_of(s) result(r)                    ! the symbol with the type of what the function s gives
+    integer, intent(in) :: s
+    integer :: r
+    r = interface_of(s)
+    if (r == 0) r = s
+    if (symbol(r)%result > 0) r = symbol(r)%result
+  end function result_of
 
   recursive function interface_of(s) result(r)       ! the procedure whose arguments and result a name has. 0: not known
     integer, intent(in) :: s
@@ -548,6 +556,10 @@ contains
     end if
     a = interface_of(node(n)%symbol)
     if (a == 0 .or. b == 0) return
+    if (is_choice .and. symbol(b)%arguments < 0 .and. symbol(a)%arguments >= 0 .and. symbol(result_of(s))%type > 0) then
+      answer = symbol(a)%result > 0                  ! real(8), external :: f
+      if (answer) answer = same_types(symbol(symbol(a)%result)%type, symbol(result_of(s))%type)
+    end if
     if (symbol(a)%arguments < 0 .or. symbol(b)%arguments < 0) return
     if (.not. is_procedure_kind(a) .or. .not. is_procedure_kind(b)) return
     if (symbol(node(n)%symbol)%kind == s_component .and. .not. symbol(node(n)%symbol)%is_procedure) return
