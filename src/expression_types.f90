@@ -54,7 +54,8 @@ module expression_types
   use array_sizes, only: count_elements, part
   use references, only: is_variable, operator_name, find_component, interface_of, result_of, choose_specific, check_arguments, &
                types_fit, takes_any, same_types, has_attribute, &
-                        intrinsic_named, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, is_extension, &
+                        intrinsic_named, intrinsic_behind, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, &
+                        is_extension, &
                         concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
   implicit none
   private
@@ -238,6 +239,23 @@ contains
     node(n)%symbol = s
     call set_type(n, symbol(s)%type, symbol(s)%rank)
   end subroutine find_name
+
+  ! A function of the same file that the unit does not declare. The unit knows only its first letter
+  subroutine check_outer_function(s, t)
+    integer, intent(in) :: s, t
+    integer :: place, type, result
+    if (sees_unknown()) return
+    result = result_of(s)
+    place = current_scope
+    do while (place > 0)                             ! in the function itself, which can be an entry
+      if (scope(place)%owner == s .or. symbol(result)%scope == place) return
+      place = scope(place)%outer
+    end do
+    type = usual_type(unit_scope(current_scope), symbol(s)%name)
+    if (type == 0) call reject_name(t, 'not declared')
+    if (type == 0 .or. symbol(result)%type == 0) return
+    if (.not. same_types(type, symbol(result)%type)) call reject(t, 'the function has another type')
+  end subroutine check_outer_function
 
   ! A name without a declaration: a variable or external procedure with the type that its first letter gives
   subroutine use_undeclared(name, t, kind, s)
@@ -665,12 +683,15 @@ contains
 
   subroutine check_operands(n, a, b)
     integer, intent(in) :: n, a, b
-    integer(int64) :: second
-    logical :: is_known
+    integer(int64) :: first, second
+    logical :: is_known, is_constant
     if (node(n)%symbol == op_divide .and. types(node(a)%type)%base == b_integer .and. types(node(b)%type)%base == b_integer .and. &
         node(b)%rank == 0) then
       call find_value(b, second, is_known)
-      if (is_known .and. second == 0) call reject(node(b)%token, 'division by zero')
+      if (is_known .and. second == 0) then           ! i/0 can stand where the program never comes
+        call find_value(a, first, is_constant)
+        if (is_constant) call reject(node(b)%token, 'division by zero')
+      end if
     end if
     if (node(a)%rank == node(b)%rank) call check_shapes(a, b, node(n)%token)
   end subroutine check_operands
@@ -1267,7 +1288,7 @@ contains
     if (node(a)%rank /= 0 .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer)) &
       call reject(node(node(a)%next)%token, 'an allocatable component or pointer of a whole array')
     call set_type(n, symbol(s)%type, symbol(s)%rank)
-    if (symbol(s)%rank == 0) node(n)%rank = node(a)%rank
+    if (symbol(s)%rank == 0 .and. .not. symbol(s)%is_fixed) node(n)%rank = node(a)%rank      ! a parameter is one for all
   end subroutine find_member
 
   function is_open_type(type) result(answer)         ! it extends something unknown
@@ -1592,6 +1613,8 @@ contains
       if (node(a)%symbol == 0) call use_undeclared(name, node(a)%token, s_subroutine, node(a)%symbol)
     end if
     s = node(a)%symbol
+    if (.not. is_statement .and. symbol(s)%kind == s_function .and. symbol(s)%scope == global_scope) &
+      call check_outer_function(s, (node(a)%token))
     if (symbol(s)%kind == s_unknown) then
       call find_unknown_call(n)
       if (is_statement) node(n)%type = 0
@@ -1632,8 +1655,8 @@ contains
           if (is_statement) node(n)%type = 0
           return
         end if
-        if (object == 0 .and. intrinsic_named(symbol(s)%name) > 0) then
-          node(a)%symbol = intrinsic_named(symbol(s)%name)
+        if (object == 0 .and. intrinsic_behind(s) > 0) then
+          node(a)%symbol = intrinsic_behind(s)
           call find_intrinsic(n, (node(a)%symbol))
           return
         end if
@@ -1980,7 +2003,7 @@ contains
       if (node(a)%kind == e_named) place = place_of_name(number, token(node(a)%token)%value)
       if (node(a)%kind == e_named) call use_other_name(symbol(s)%name, token(node(a)%token)%value, given, place)
       if (place == 0) call reject(node(a)%token, 'no argument with this name')
-      if (place < intrinsic(number)%count .and. (types(node(a)%type)%base == b_logical .or. node(a)%type == t_team)) then      ! sum(a, mask)
+      if (place < intrinsic(number)%count .and. (types(node(a)%type)%base == b_logical .or. node(a)%type == t_team)) then ! sum(a, mask)
         if (argument(intrinsic(number)%first + place - 1)%name == n_dim) place = place + 1
       end if
       if (place <= intrinsic(number)%count) then

@@ -13,6 +13,7 @@ module fixed_form
   type(buffer) :: label
   integer :: first_line                              ! of the statement
   character(len=1) :: quote                          ! of the text that is being read, ' ': none
+  logical :: just_ended                              ! a text, and the same quote as the next character belongs to it
   integer :: hollerith                               ! characters that still belong to a text such as 5HHELLO
   type(buffer) :: marks                              ! lines such as # 12 "file" behind the start of the statement
   integer :: mark_count
@@ -290,16 +291,23 @@ contains
         hollerith = hollerith - 1
       else if (quote /= ' ') then
         call add(c, .true.)
-        if (c == quote) quote = ' '
+        just_ended = c == quote
+        if (just_ended) quote = ' '
       else if (c == '!') then
+        just_ended = .false.
         return
       else if (c == ';') then
         call end_statement()
         call begin_statement(line)
       else if (c == '''' .or. c == '"') then
         quote = c
+        if (s%length > 0 .and. .not. just_ended) then
+          if (s%c(s%length) == c .and. in_text(s%length)) call add(' ', .false.)        ! two texts: 'a' 'b'
+        end if
         call add(c, .true.)
-      else if (.not. is_blank(c)) then
+      else if (is_blank(c)) then
+        just_ended = .false.
+      else
         if (c == 'H' .or. c == 'h') call begin_hollerith()
         call add(c, .false.)
       end if
@@ -309,6 +317,7 @@ contains
   subroutine fill_text(count)
     integer, intent(in) :: count
     integer :: i
+    just_ended = just_ended .and. count == 0
     do i = 1, count
       if (quote == ' ' .and. hollerith == 0) return
       call add(' ', .true.)
@@ -349,6 +358,7 @@ contains
     label%length = 0
     first_line = line
     quote = ' '
+    just_ended = .false.
     hollerith = 0
   end subroutine begin_statement
 
@@ -630,6 +640,7 @@ contains
   subroutine write_behind_type(first)                ! *8 X, (KIND=4) X, FUNCTION F(X)
     integer, intent(in) :: first
     integer :: at, start
+    logical :: is_known                              ! that it is a function: FUNCTION FUNCTIONX(N)
     at = first
     if (s%c(at) == '*') then
       at = max(at + 1, digits_end(at + 1))
@@ -640,9 +651,10 @@ contains
     call write_part(start, at - 1)
     call put_text(free, ' ')
     if (is_function(at) .or. begins(at, 'RECURSIVE') .or. begins(at, 'PURE') .or. begins(at, 'ELEMENTAL')) then
+      is_known = is_function(at)
       call write_words(at)
       at = word_place
-      if (is_function(at)) then
+      if (is_function(at) .and. .not. is_known) then
         call write_words(at)
         at = word_place
       end if

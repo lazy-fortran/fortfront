@@ -30,7 +30,8 @@ module chosen_directives
   integer :: w_directive, w_metadirective, w_begin, w_end, w_when, w_default, w_otherwise, w_nothing, w_allocate, w_error, &
              w_severity, w_warning, w_at, w_execution, w_do, w_enddo, w_if, w_then, w_else, w_true, w_false, w_construct, &
              w_device, w_target_device, w_implementation, w_user, w_condition, w_kind, w_arch, w_isa, w_vendor, w_score, &
-             w_host, w_any, w_cpu, w_x86_64, w_x86, w_sse, w_sse2, w_gnu, w_extension, w_requires, w_device_num, w_parallel, w_for
+             w_host, w_any, w_cpu, w_x86_64, w_x86, w_sse, w_sse2, w_gnu, w_extension, w_requires, w_device_num, &
+             w_parallel, w_for, w_use, w_import, w_implicit
   integer :: open_paren, close_paren, open_brace, close_brace, comma, colon, equals
 
 contains
@@ -44,6 +45,13 @@ contains
     is_needed = .false.
     do k = start_statement, statements
       i = statement(k)%first
+      if (k > start_statement .and. token(i)%kind == k_name) then
+        if (token(i)%value == w_use .or. token(i)%value == w_import .or. token(i)%value == w_implicit) then
+          i = statement(k - 1)%first
+          if (token(i)%kind == k_name .and. token(i)%value == w_declaration) is_needed = .true.
+          cycle
+        end if
+      end if
       if (token(i)%kind /= k_name .or. token(i)%value /= w_directive .or. i + 2 > tokens) cycle
       if (token(i + 1)%value == w_metadirective .or. token(i + 2)%value == w_metadirective .or. &
           token(i + 1)%value == w_nothing .or. token(i + 1)%value == w_allocate .or. token(i + 1)%value == w_error) &
@@ -95,6 +103,9 @@ contains
     call enter_text(spelling, 'nothing', w_nothing)
     call enter_text(spelling, 'allocate', w_allocate)
     call enter_text(spelling, 'error', w_error)
+    call enter_text(spelling, 'use', w_use)
+    call enter_text(spelling, 'import', w_import)
+    call enter_text(spelling, 'implicit', w_implicit)
     call enter_text(spelling, 'severity', w_severity)
     call enter_text(spelling, 'warning', w_warning)
     call enter_text(spelling, 'at', w_at)
@@ -209,6 +220,10 @@ contains
     integer :: k, t, last, behind
     k = from
     do while (k <= to)
+      if (is_word(first(k), w_declaration)) then
+        call write_declarations(k, to)
+        cycle
+      end if
       if (.not. is_directive(k)) then
         call copy_statement(k, 0)
         k = k + 1
@@ -236,6 +251,33 @@ contains
       k = k + 1
     end do
   end subroutine write_statements
+
+  !> declare simd (f) can stand in front of use, import and implicit. It comes behind them
+  subroutine write_declarations(k, to)
+    integer, intent(inout) :: k
+    integer, intent(in) :: to
+    integer :: i, behind
+    behind = k
+    do while (behind <= to)
+      if (.not. is_word(first(behind), w_declaration) .and. .not. is_first_part(behind)) exit
+      behind = behind + 1
+    end do
+    do i = k, behind - 1
+      if (is_first_part(i)) call copy_statement(i, 0)
+    end do
+    do i = k, behind - 1
+      if (.not. is_first_part(i)) call copy_statement(i, 0)
+    end do
+    k = behind
+  end subroutine write_declarations
+
+  function is_first_part(k) result(answer)
+    integer, intent(in) :: k
+    logical :: answer
+    integer :: t
+    t = first(k)
+    answer = (is_word(t, w_use) .or. is_word(t, w_import) .or. is_word(t, w_implicit)) .and. .not. is_symbol(t + 1, equals)
+  end function is_first_part
 
   subroutine copy_statement(k, word)                 ! word: instead of the first one, 0: none
     integer, intent(in) :: k, word

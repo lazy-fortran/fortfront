@@ -809,3 +809,53 @@ subroutine s(n)
   call b(n, scale, sin)
   call b(n, 1.0, sin)
 end subroutine s
+--- invalid 3: the first letter gives a function another type than its text
+program p
+  real :: x
+  x = f(1)
+end program p
+integer function f(i)
+  integer :: i
+  f = i
+end function f
+--- invalid 2: a function is declared with another type than its text has
+program p
+  double precision, external :: f
+  print *, f(1)
+end program p
+real function f(i)
+  integer :: i
+  f = i
+end function f
+--- valid: functions of the same file with their types, also from the first letter
+program p
+  integer, external :: f
+  print *, f(1), g(1)
+end program p
+integer function f(i)
+  integer :: i
+  f = i
+end function f
+function g(i)
+  integer :: i
+  g = i
+end function g
+--- valid: a division by zero where the program need not come
+subroutine s(i, j)
+  integer :: i, j
+  if (j == 1) i = i/0
+end subroutine s
+--- invalid 3: a constant divided by zero
+subroutine s(i)
+  integer :: i
+  i = 1/0
+end subroutine s
+--- valid: an entry that calls itself has no other declaration
+recursive integer function f(i) result(res)
+  integer :: i
+  res = i
+  return
+  entry b(i) result(res)
+  res = 0
+  if (i > 0) res = b(i - 1)
+end function f

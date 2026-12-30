@@ -320,6 +320,14 @@ contains
       call own_generic(e, t, generic)
       call add_specific(generic, name, current_scope, s)
       if (symbol(generic)%result == 0) symbol(generic)%result = symbol(s)%result
+      if (symbol(generic)%value == 0) symbol(generic)%value = symbol(s)%value
+    else if (symbol(old)%kind == s_generic .and. symbol(s)%kind == s_intrinsic) then
+      call own_generic(e, t, generic)
+      symbol(generic)%value = s
+    else if (symbol(old)%kind == s_intrinsic .and. symbol(s)%kind == s_generic) then
+      entry(e)%symbol = s
+      call own_generic(e, t, generic)
+      symbol(generic)%value = old
     else if (symbol(old)%kind == s_type .and. symbol(s)%kind == s_generic) then
       if (symbol(old)%generic == 0) symbol(old)%generic = s
     else if (symbol(old)%kind == s_generic .and. symbol(s)%kind == s_type) then
@@ -463,6 +471,7 @@ contains
     call enter_at(current_scope, 0, s_generic, t, s)
     symbol(s)%name = entry(e)%name
     symbol(s)%result = symbol(old)%result
+    symbol(s)%value = symbol(old)%value
     symbol(s)%is_incomplete = symbol(old)%is_incomplete
     call add_specific(s, entry(e)%name, current_scope, old)
     entry(e)%symbol = s
