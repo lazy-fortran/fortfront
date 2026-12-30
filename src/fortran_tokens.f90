@@ -7,6 +7,7 @@ module fortran_tokens
   public :: hint, hints, source_text, token, tokens, statement, statements, spelling, read_tokens, open_tokens, read_part, &
                read_more_tokens, add_name, copy_token, &
             symbol_code, ends_line, skip_continuation, begins_with, reads_openmp, reads_openacc
+  public :: source_token, put_token, begin_statement, remove_tokens, reads_structures
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
@@ -36,10 +37,14 @@ module fortran_tokens
   type(name_table) :: spelling
   logical :: at_start                                ! of a statement
   integer :: label                                   ! in front of the next statement, 0: none
-  integer :: w_common, w_format
+  integer :: w_common, w_format, w_operator
 
   ! Lines such as !$omp parallel are statements, if this is wished. They begin with a word of their own
   logical :: reads_openmp = .false., reads_openacc = .false.
+  ! -fdec-structure: a.b is a%b, unless b is an operator
+  logical :: reads_structures = .false.
+  integer, parameter :: operator_limit = 200
+  integer :: own_operator(operator_limit), own_operators = 0
   character(len=5) :: sentinel = ' '                 ! of the directive that is being read, blank: none
   integer :: w_omp_directive, w_omp_declaration, w_acc_directive, w_acc_declaration
   integer, parameter :: hint_limit = 20000
@@ -164,6 +169,24 @@ contains
     token(tokens)%suffix = token(t)%suffix
   end subroutine copy_token
 
+  subroutine put_token(t)                            ! behind all others
+    type(source_token), intent(in) :: t
+    call add_token(t%kind, t%value, t%place, t%length)
+    token(tokens)%suffix = t%suffix
+  end subroutine put_token
+
+  subroutine begin_statement(number)                 ! with the next token
+    integer, intent(in) :: number                    ! its label
+    label = number
+    at_start = .true.
+  end subroutine begin_statement
+
+  subroutine remove_tokens(last, last_statement)     ! behind these
+    integer, intent(in) :: last, last_statement
+    tokens = last
+    statements = last_statement
+  end subroutine remove_tokens
+
   subroutine add_statement()
     type(source_statement), allocatable :: larger(:)
     integer :: i
@@ -285,6 +308,7 @@ contains
   subroutine open_tokens(source)
     type(buffer), intent(in) :: source
     call enter_pairs()
+    if (reads_structures) call enter_operators()
     if (allocated(token)) deallocate (token, statement)        ! a program can read one source after the other
     allocate (token(source%length/4 + 100), statement(source%length/20 + 100))
     tokens = 0
@@ -771,6 +795,50 @@ contains
     r = source%c(n) == achar(10)
   end function ends_line
 
+  !> The point at i stands between an object and its component: directly behind a name or an array element
+  function selects(source, i, behind) result(answer)
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i, behind                 ! behind: behind the word
+    logical :: answer
+    integer :: word, n
+    answer = .false.
+    if (.not. reads_structures .or. at_start .or. tokens == 0) return
+    answer = token(tokens)%place + token(tokens)%length == i
+    if (answer .and. token(tokens)%kind /= k_name) &
+      answer = token(tokens)%kind == k_symbol .and. token(tokens)%value == symbol_code(')', ' ')
+    if (.not. answer .or. source%c(behind) /= '.') return
+    call enter_word(source, i + 1, behind, word)
+    do n = 1, own_operators
+      if (own_operator(n) == word) answer = .false.
+    end do
+  end function selects
+
+  !> The operators that a.b.c can have: those of the language, and own ones once their interface has been read
+  subroutine note_operator()                         ! the last token
+    integer :: i
+    if (tokens < 3) return
+    if (token(tokens - 1)%kind /= k_symbol .or. token(tokens - 2)%kind /= k_name) return
+    if (token(tokens - 1)%value /= symbol_code('(', ' ') .or. token(tokens - 2)%value /= w_operator) return
+    do i = 1, own_operators
+      if (own_operator(i) == token(tokens)%value) return
+    end do
+    if (own_operators == operator_limit) return
+    own_operators = own_operators + 1
+    own_operator(own_operators) = token(tokens)%value
+  end subroutine note_operator
+
+  subroutine enter_operators()
+    character(len=5), parameter :: words(14) = ['eq   ', 'ne   ', 'lt   ', 'le   ', 'gt   ', 'ge   ', 'and  ', 'or   ', 'not  ', &
+                                                'xor  ', 'eqv  ', 'neqv ', 'true ', 'false']
+    integer, parameter :: letters(14) = [2, 2, 2, 2, 2, 2, 3, 2, 3, 3, 3, 4, 4, 5]
+    integer :: i
+    call enter_text(spelling, 'operator', w_operator)
+    do i = 1, 14
+      call enter_text(spelling, words(i)(1:letters(i)), own_operator(i))
+    end do
+    own_operators = 14
+  end subroutine enter_operators
+
   subroutine read_symbol(source, i)
     type(buffer), intent(in) :: source
     integer, intent(inout) :: i
@@ -789,9 +857,17 @@ contains
       do while (is_letter(source%c(n)))
         n = n + 1
       end do
+      if (n > i + 1) then
+        if (selects(source, i, word_end(source, i + 1))) then
+          call add_token(k_symbol, symbol_code('%', ' '), i, 1)
+          i = i + 1
+          return
+        end if
+      end if
       if (n > i + 1 .and. source%c(n) == '.') then
         call enter_word(source, i + 1, n, code)
         call add_token(k_dotted, code, i, n + 1 - i)
+        if (reads_structures) call note_operator()
         i = n + 1
         if (source%c(i) == '_') then                 ! .true._kind
           n = word_end(source, i)
