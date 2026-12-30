@@ -6,7 +6,7 @@ module messages
   implicit none
   private
   public :: keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, put_origin
-  public :: packs_commons
+  public :: packs_commons, newest_standard
   public :: turns_bytes
   public :: keeps_locals, unset_integer, unset_real, unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   public :: forget_places, find_file, is_same_file, note, advise
@@ -50,6 +50,7 @@ module messages
   logical :: checks_bounds = .false.                 ! the running program looks for mistakes as with -fcheck=bounds of gfortran
   logical :: checks_loops = .false., checks_pointers = .false., checks_recursion = .false.
   logical :: wraps_numbers = .false.                 ! integer constants that are too large lose their upper bits
+  integer :: newest_standard = 9999                  ! its year: intrinsic procedures of later ones have no meaning
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 
   ! For a program that starts the front end again after a mistake: a line in front of the message has what add_gap needs, the place of the

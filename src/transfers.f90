@@ -1,6 +1,6 @@
 ! The statements for input and output: the types of their specifiers, and what can be read or written.
 module transfers
-  use fortran_tokens, only: spelling, token, k_integer, k_symbol, symbol_code, reads_structures
+  use fortran_tokens, only: spelling, token, k_integer, k_symbol, symbol_code, reads_structures, takes_any_boz
   use names, only: enter_text
   use messages, only: reject, is_extended
   use tree, only: node, e_name, e_literal, e_implied_do
@@ -8,7 +8,7 @@ module transfers
                           r_open_stmt, &
                           r_write_stmt
   use symbols, only: symbol, types, entry, scope, find, s_group, s_component, b_integer, b_character, b_logical, b_derived, &
-                     b_any, b_nothing, b_procedure, b_typeless, sees_unknown
+                     get_type, b_any, b_nothing, b_procedure, b_typeless, sees_unknown
   use references, only: is_variable, is_in_pure, find_component, is_hidden, is_unknown
   use expression_types, only: find_types, find_items
   use labels, only: use_label, wait_for_labels
@@ -281,7 +281,10 @@ contains
     if (is_input .and. .not. is_variable(n)) call reject(node(n)%token, 'cannot be changed')
     type = node(n)%type
     if (types(type)%base == b_procedure .or. types(type)%base == b_nothing) call reject(node(n)%token, 'no value')
-    if (types(type)%base == b_typeless) call reject(node(n)%token, 'has no type')
+    if (types(type)%base == b_typeless) then
+      if (.not. takes_any_boz) call reject(node(n)%token, 'has no type')
+      call get_type(b_integer, 16, 0, 0, node(n)%type)
+    end if
     if (types(type)%base /= b_derived .and. types(type)%base /= b_any) return
     if (types(type)%base == b_derived) then
       if (has_defined_transfer(types(type)%symbol)) return

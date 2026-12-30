@@ -3,7 +3,7 @@
 module program_units
   use fortran_tokens, only: spelling, token, tokens, k_name, add_name, reads_structures
   use names, only: enter_text, enter_name
-  use messages, only: find_file, is_same_file, reject, complain, is_extended, first_action, last_action
+  use messages, only: find_file, is_same_file, reject, complain, is_extended, newest_standard, first_action, last_action
   use tree, only: node, nodes, new_node, child_of_kind, e_name, e_instance
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
@@ -70,7 +70,7 @@ contains
     last_action = 0
     call open_scope(0)
     call enter_intrinsics()
-    if (is_extended) call enter_gnu_procedures()
+    if (is_extended .or. newest_standard > 9999) call enter_gnu_procedures()
     if (reads_structures) call enter_dec_names()
     call open_scope(0)                               ! names of the program can be those of intrinsic procedures
     global_scope = current_scope
