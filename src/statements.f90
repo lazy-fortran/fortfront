@@ -46,7 +46,7 @@ module statements_meaning
   use constraints, only: check_symbols
   use rule_numbers, only: r_directive_construct, r_directive_private, r_directive_declaration_stmt
   use directive_constructs, only: d_barrier, d_error
-  use directive_meaning, only: open_region, find_clauses, next_private, open_statement_of, set_statement_of, &
+  use directive_meaning, only: open_region, close_region, find_clauses, next_private, open_statement_of, set_statement_of, &
                                find_directive_declaration
   implicit none
   private
@@ -685,6 +685,7 @@ contains
     symbol(s)%elements = -1
     if (symbol(s)%rank > 0) call count_elements(selector, symbol(s)%elements)
     symbol(s)%is_fixed = .not. is_variable(selector)
+    symbol(s)%is_associated = .true.
     symbol(s)%is_target = is_target(selector)
   end subroutine enter_associate
 
@@ -982,8 +983,10 @@ contains
   recursive subroutine find_directive(n)
     integer, intent(in) :: n
     integer :: p, part, statement, here
-    if (node(n)%type == d_error) call find_clauses(n)
-    if (node(n)%type >= d_barrier) return
+    if (node(n)%type >= d_barrier) then
+      call find_clauses(n)
+      return
+    end if
     call open_region(n)
     p = node(n)%child
     do while (p > 0)
@@ -1003,6 +1006,7 @@ contains
     end do
     call find_statements(child_of_kind(n, r_block))
     call leave_scope()
+    call close_region()
   end subroutine find_directive
 
   subroutine find_named(n)                           ! a name that has to be a variable

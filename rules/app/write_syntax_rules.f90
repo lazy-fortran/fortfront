@@ -485,7 +485,8 @@ contains
         integer :: first, last
         text = table%ways(i)%rule//' = '//table%ways(i)%text
         if (index(text, DECLARATIONS) == 1) text = 'specification-part = [ directive-declaration-stmt ] ... '// &
-            '[ use-stmt ] ... [ import-stmt ] ... [ directive-declaration-stmt ] ... '//text(index(text, '[ implicit-part'):)
+            '[ use-stmt ] ... [ directive-declaration-stmt ] ... [ import-stmt ] ... [ directive-declaration-stmt ] ... '// &
+            text(index(text, '[ implicit-part'):)
         first = 1
         do while (len(text) - first >= LINE)
             last = first + index(text(first:first + LINE - 1), ' ', back=.true.) - 1

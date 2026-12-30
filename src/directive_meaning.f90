@@ -30,12 +30,13 @@ module directive_meaning
                                   k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, &
                                   k_copyprivate, k_threads, k_if, k_schedule, k_collapse, k_ordered, k_linear, k_filter, &
                                   k_expression, k_in_reduction, k_depend, d_simd, k_teams, k_limit, k_final, k_detach, &
-                                  k_grain, k_tasks, k_message
-  use symbols, only: s_module, s_program
+                                  k_grain, k_tasks, k_message, k_numbers
+  use symbols, only: s_module, s_program, s_constant
   use directive_constructs, only: read_node
+  use list_rules, only: check_lists
   implicit none
   private
-  public :: open_directive_meaning, open_region, find_clauses, next_private, open_statement_of, set_statement_of, &
+  public :: open_directive_meaning, open_region, close_region, find_clauses, next_private, open_statement_of, set_statement_of, &
             find_directive_declaration
   public :: f_private, f_first, f_last, f_reduction, f_copyin, f_copyprivate, f_loop, f_linear
 
@@ -64,6 +65,9 @@ module directive_meaning
   integer, parameter :: reduction_limit = 500
   type(reduction_record) :: reduction(reduction_limit)
   integer :: reductions
+
+  integer, parameter :: around_limit = 100
+  integer :: around(around_limit), arounds = 0       ! constructs that are being read, the outer ones first
 
   integer, parameter :: seen_limit = 5000
   integer :: seen_token(seen_limit), seen_count      ! names in a construct
@@ -147,6 +151,8 @@ contains
       if (is_in_pure(0)) call reject(node(n)%token, 'not possible in a pure procedure')
     end if
     call find_clauses(n)
+    arounds = min(arounds + 1, around_limit)
+    around(arounds) = n
     outside = current_scope
     call open_block()
     node(n)%symbol = current_scope
@@ -160,9 +166,24 @@ contains
     if (code == d_parallel .or. code == d_task .or. code == d_target .or. code == d_teams) call find_others(n, code, outside)
   end subroutine open_region
 
+  subroutine close_region()                          ! behind its statements
+    arounds = arounds - 1
+  end subroutine close_region
+
+  function is_openacc(n) result(answer)              ! a directive of OpenACC
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: w_openacc
+    call enter_text(spelling, 'acc$directive', w_openacc)
+    answer = token(node(n)%token)%value == w_openacc
+  end function is_openacc
+
   subroutine find_clauses(n)
     integer, intent(in) :: n
-    integer :: c
+    integer :: c, around_it
+    around_it = 0
+    if (arounds > 0) around_it = node(around(arounds))%token
+    if (around_it /= node(n)%token) call check_lists(n, is_openacc(n))         ! once for a combined directive
     c = node(n)%child
     do while (c > 0)
       if (node(c)%kind == r_directive_clause) call find_values(c)
@@ -182,6 +203,12 @@ contains
       call find_types(e)
       if (types(node(e)%type)%base == b_logical .and. node(c)%type == k_expression) return
       call need_scalar(e, b_integer)
+    case (k_numbers)
+      do while (e > 0)
+        call find_types(e)
+        call need_scalar(e, b_integer)
+        e = node(e)%next
+      end do
     case (k_message)
       call find_types(e)
       call need_scalar(e, b_character)
@@ -291,7 +318,7 @@ contains
     if (section > 0) then
       if (node(section)%rank /= symbol(s)%rank) call reject(node(section)%token, 'needs a section in each dimension')
     end if
-    if (symbol(s)%kind == s_unknown) return
+    if (symbol(s)%kind == s_unknown .or. symbol(s)%kind == s_constant .and. is_openacc(n)) return
     if (symbol(s)%kind /= s_variable) call reject(node(name)%token, 'needs a variable')
     if (ways == 0) return
     call add_private(n, c, (node(name)%token), s, section, ways)
@@ -748,7 +775,9 @@ contains
       if (ways == 0 .and. is_listed(n, s)) cycle
       if (ways == 0 .and. given == w_private) ways = f_private
       if (ways == 0 .and. given == w_firstprivate) ways = f_first
-      if (ways == 0 .and. given == w_none .and. code /= d_target) call check_listed(seen_token(i), s)
+      if (ways == 0 .and. given == w_none) then
+        if (code /= d_target .or. is_openacc(n)) call check_listed(seen_token(i), s)
+      end if
       if (ways == 0 .and. code == d_task .and. is_private_there(s)) ways = f_first
       if (ways == 0 .and. code == d_target .and. is_copied_there(n, s)) ways = f_first
       if (ways == f_first .and. symbol(s)%is_optional .and. .not. (code == d_target .and. symbol(s)%is_pointer)) ways = 0
@@ -825,8 +854,14 @@ contains
 
   subroutine check_listed(t, s)                      ! default (none)
     integer, intent(in) :: t, s
+    integer :: i
     if (symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) return
     if (symbol(s)%token == 0) return
+    if (is_openacc(around(arounds))) then            ! a construct data around it names the variable
+      do i = 1, arounds
+        if (is_listed(around(i), s)) return
+      end do
+    end if
     if (scope(symbol(s)%scope)%is_block .and. scope(symbol(s)%scope)%region == 0) return         ! associate names
     call reject(t, 'stands in no clause, but default (none) needs it')
   end subroutine check_listed
@@ -896,6 +931,11 @@ contains
     end if
     if (node(n)%kind == r_concurrent_control) call note_name((node(child)%token), .true., .false.)
     is_own = is_inner
+    if (node(n)%kind == r_assignment_stmt .and. child > 0) then          ! the value comes first
+      call collect_names((node(child)%next), is_inner)
+      call collect_names(child, is_inner)
+      return
+    end if
     if (node(n)%kind == r_directive_clause) then
       do while (child > 0)
         if (node(child)%kind == e_name .and. (node(n)%type == k_reduction .or. node(n)%type == k_lastprivate .or. &

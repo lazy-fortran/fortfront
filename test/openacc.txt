@@ -1,0 +1,237 @@
+--- valid: compute constructs, loops and memory
+subroutine s(a, b, n)
+  integer :: n, i, j
+  real :: a(n), b(n), x(4)
+  !$acc data copyin(a) copy(b) create(x)
+  !$acc parallel loop gang vector num_gangs(4) num_workers(2) vector_length(32) async(1) wait(2, 3) if(n > 3) reduction(+: j)
+  do i = 1, n
+    b(i) = a(i)
+  end do
+  !$acc kernels present(a, b) self(n < 3)
+  !$acc loop independent collapse(2)
+  do i = 1, n
+    do j = 1, 4
+      b(i) = b(i) + j
+    end do
+  end do
+  !$acc end kernels
+  !$acc serial
+  !$acc loop seq
+  do i = 1, n
+    b(i) = a(i)
+  end do
+  !$acc end serial
+  !$acc end data
+  !$acc enter data copyin(a(1:3)) async
+  !$acc exit data delete(a) finalize
+  !$acc update host(b) device(x) if_present
+  !$acc wait(1, 2) async(4)
+  !$acc host_data use_device(a)
+  !$acc end host_data
+end subroutine s
+--- valid: a directive between use and import
+subroutine s
+  interface
+    subroutine t(a)
+      use, intrinsic :: iso_fortran_env
+      !$acc routine
+      import
+      real :: a
+    end subroutine t
+  end interface
+end subroutine s
+--- valid: sizes of a tile and a star, a named constant in a clause
+subroutine s(a)
+  integer, parameter :: n = 8
+  integer :: i, j
+  real :: a(n, n)
+  !$acc parallel loop tile(2, *) copyin(n) gang(static: 4) vector
+  do i = 1, n
+    do j = 1, n
+      a(i, j) = i + j
+    end do
+  end do
+end subroutine s
+--- valid: default(none) with variables that stand in the data construct around it
+subroutine s(a)
+  real :: a(8)
+  integer :: i
+  !$acc data copy(a)
+  !$acc parallel loop default(none)
+  do i = 1, 8
+    a(i) = i
+  end do
+  !$acc end data
+end subroutine s
+--- newer 4: default(none) and a variable without a clause
+subroutine s(a)
+  real :: a(8)
+  !$acc parallel default(none)
+  a(1) = 2
+  !$acc end parallel
+end subroutine s
+--- invalid 2: a clause of another directive
+subroutine s
+  !$acc parallel collapse(2)
+  !$acc end parallel
+end subroutine s
+--- invalid 2: a clause of OpenMP
+subroutine s
+  !$acc parallel num_threads(2)
+  !$acc end parallel
+end subroutine s
+--- invalid 2: a clause twice
+subroutine s
+  !$acc parallel num_gangs(2) num_gangs(2)
+  !$acc end parallel
+end subroutine s
+--- newer 3: a loop in order with a level
+subroutine s
+  integer :: i
+  !$acc parallel loop seq gang
+  do i = 1, 3
+  end do
+end subroutine s
+--- newer 3: a level of parallel loops that the compiler shall find and one that is given
+subroutine s
+  integer :: i
+  !$acc parallel loop auto vector
+  do i = 1, 3
+  end do
+end subroutine s
+--- invalid 2: an update of nothing
+subroutine s
+  !$acc update async
+end subroutine s
+--- invalid 2: host_data without use_device
+subroutine s
+  !$acc host_data
+  !$acc end host_data
+end subroutine s
+--- invalid 3: a number of gangs that is no integer
+subroutine s
+  real :: r
+  !$acc parallel num_gangs(r)
+  !$acc end parallel
+end subroutine s
+--- invalid 3: a queue with several elements
+subroutine s
+  integer :: q(3)
+  !$acc wait(q)
+end subroutine s
+--- invalid 2: default(shared) belongs to OpenMP
+subroutine s
+  !$acc parallel default(shared)
+  !$acc end parallel
+end subroutine s
+--- valid: parts of variables, pointers and allocatable variables in the clauses of memory
+subroutine s(n, p, d)
+  type t
+    integer :: i, k(3)
+    integer, pointer :: q(:)
+  end type t
+  integer :: n, d(3, 5)
+  type(t) :: x, y(4)
+  integer, pointer :: p(:)
+  !$acc data copyin(x%k(1:2), d(:, 2:3)) create(y(2)%k) copy(y(1)%k) deviceptr(n)
+  !$acc end data
+  !$acc enter data copyin(d(1, 2:2)) attach(x%q, p)
+  !$acc update device(d(1:3:2, 2:3)) host(x%q(2:3))
+  !$acc host_data use_device(p, d)
+  !$acc end host_data
+  !$acc exit data delete(d(1:2, 5:n)) detach(p)
+  !$acc parallel loop private(n)
+  do n = 1, 3
+  end do
+end subroutine s
+--- invalid 3: a variable twice
+subroutine s
+  integer :: a
+  !$acc data copy(a) copyin(a)
+  !$acc end data
+end subroutine s
+--- newer 6: a component twice
+subroutine s
+  type t
+    integer :: k(3)
+  end type t
+  type(t) :: a
+  !$acc data copy(a%k(1:2), a%k(3:3))
+  !$acc end data
+end subroutine s
+--- invalid 6: a variable and its component
+subroutine s
+  type t
+    integer :: k(3)
+  end type t
+  type(t) :: a
+  !$acc data copy(a%k, a)
+  !$acc end data
+end subroutine s
+--- invalid 3: a private array element
+subroutine s
+  integer :: a(3)
+  !$acc parallel private(a(1))
+  !$acc end parallel
+end subroutine s
+--- invalid 3: rows of a matrix
+subroutine s
+  integer :: d(3, 5)
+  !$acc enter data copyin(d(1:2, 4:5))
+end subroutine s
+--- invalid 3: every second element
+subroutine s
+  integer :: d(5)
+  !$acc enter data copyin(d(1:5:2))
+end subroutine s
+--- invalid 3: an array whose size is not known
+subroutine s(a)
+  integer :: a(*)
+  !$acc enter data copyin(a)
+end subroutine s
+--- invalid 3: a section whose end is not known
+subroutine s(a)
+  integer :: a(*)
+  !$acc enter data copyin(a(2:))
+end subroutine s
+--- invalid 3: no pointer to attach
+subroutine s
+  integer :: a
+  !$acc enter data attach(a)
+end subroutine s
+--- invalid 3: a scalar that has no address on the device
+subroutine s
+  integer :: a
+  !$acc host_data use_device(a)
+  !$acc end host_data
+end subroutine s
+--- invalid 3: the address of a pointer is known to the program
+subroutine s
+  integer, pointer :: a
+  !$acc data deviceptr(a)
+  !$acc end data
+end subroutine s
+--- invalid 3: an array in a reduction
+subroutine s
+  integer :: a(3)
+  !$acc parallel reduction(+: a)
+  !$acc end parallel
+end subroutine s
+--- invalid 3: a part of a text
+subroutine s
+  character(len=8) :: c
+  !$acc enter data copyin(c(2:3))
+end subroutine s
+--- invalid 3: the real part
+subroutine s
+  complex :: c
+  !$acc enter data copyin(c%re)
+end subroutine s
+--- invalid 6: one component of all elements
+subroutine s
+  type t
+    integer :: k, l
+  end type t
+  type(t) :: a(4)
+  !$acc enter data copyin(a(:)%k)
+end subroutine s
