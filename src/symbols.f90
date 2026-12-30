@@ -18,7 +18,7 @@ module symbols
   public :: scopes
   public :: change_scope, hides_procedures
   public :: forget_names, forget_procedure, last_entry
-  public :: enter, enter_at, enter_alias, find, find_behind, find_in, find_module_in, find_outward, scope_record, scope, &
+  public :: enter, enter_at, enter_alias, find, entry_behind, find_in, find_module_in, find_outward, scope_record, scope, &
                unit_scope, global_scope, &
     entry_record, entry
   public :: s_variable, s_constant, s_type, s_component, s_subroutine, s_function, s_module, s_intrinsic, s_program, s_generic, &
@@ -605,23 +605,20 @@ contains
     end do
   end function is_owner
 
-  function find_behind(name, before) result(s)       ! what the name means around the scope of the symbol before. 0: nothing
-    integer, intent(in) :: name, before
-    integer :: s, e
-    logical :: is_behind
-    s = 0
-    is_behind = .false.
-    e = 0
-    if (name <= size(seen)) e = seen(name)
-    do while (e > 0)
-      if (is_behind .and. .not. is_part_of_type(entry(e)%symbol)) then
-        s = entry(e)%symbol
-        return
-      end if
-      if (entry(e)%symbol == before) is_behind = .true.
-      e = entry(e)%hidden
+  function entry_behind(name, e) result(next)        ! the next meaning of the name around that of entry e. e = 0: the first one
+    integer, intent(in) :: name, e
+    integer :: next
+    next = 0
+    if (e > 0) then
+      next = entry(e)%hidden
+    else if (name <= size(seen)) then
+      next = seen(name)
+    end if
+    do while (next > 0)
+      if (.not. is_part_of_type(entry(next)%symbol)) return
+      next = entry(next)%hidden
     end do
-  end function find_behind
+  end function entry_behind
 
   function is_part_of_type(s) result(answer)
     integer, intent(in) :: s
