@@ -28,13 +28,15 @@ module statements_meaning
                           r_association, r_selector, r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, &
                           r_implicit_part, r_namelist_group_object, r_stmt_function_stmt, r_data_stmt_object
   use constant_values, only: find_value, is_constant_expression
-  use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, takes_any, n_assignment, &
+  use references, only: fits_procedure, tell_difference, found_difference, found_dummy, is_variable, has_attribute, &
+      is_procedure_value, types_fit, takes_any, n_assignment, &
                         need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown
   use value_checks, only: check_shapes
   use storage_checks, only: check_allocate, check_equivalence
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
-                              find_items, find_pending, can_convert, fit_text, fit_logical, set_index, found_length
+                              find_items, find_pending, can_convert, fit_text, fit_logical, set_index, found_length, &
+                              is_in_statement_function
   use array_sizes, only: count_elements
   use labels, only: use_label, assign_label, wait_for_labels
   use transfers, only: find_transfer
@@ -381,8 +383,10 @@ contains
       if (types(node(b)%type)%base /= b_procedure .and. types(node(b)%type)%base /= b_nothing) &
         call reject(node(b)%token, 'needs a procedure')
       if (types(node(b)%type)%base == b_procedure) then
-        if (.not. fits_procedure(b, node(a)%symbol)) &
+        if (.not. fits_procedure(b, node(a)%symbol)) then
+          call tell_difference(found_difference, found_dummy)
           call reject(node(b)%token, 'a procedure with other arguments or another result is expected')
+        end if
       end if
       return
     end if
@@ -1106,7 +1110,9 @@ contains
     end do
     call resume_scope(symbol(s)%inner)
     symbol(s)%is_pure = .false.                      ! what it calls need not be pure
+    is_in_statement_function = .true.
     call find_types(value)
+    is_in_statement_function = .false.
     symbol(s)%is_pure = .true.
     call leave_scope()
     if (.not. can_convert(node(value)%type, symbol(s)%type) .or. node(value)%rank > 0) &

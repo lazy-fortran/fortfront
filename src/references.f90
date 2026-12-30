@@ -2,14 +2,17 @@
 ! of a call fit. The types of the arguments are known before.
 module references
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: spelling, token, is_lost
+  use fortran_tokens, only: spelling, token, is_lost, statement, statements, statement_of, symbol_code, k_name, k_symbol, k_end, &
+      k_hollerith
   use buffers, only: open_buffer, put_decimal
   use names, only: enter_name, enter_text, put_name
-  use messages, only: reject, is_linked, is_extended, add_detail, detail, default_integer, default_real, default_double
-  use tree, only: e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images, &
+  use messages, only: find_file, is_same_file, reject, is_linked, is_extended, add_detail, detail, default_integer, &
+      default_real, default_double
+  use tree, only: e_literal, e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, &
+      e_images, &
                   e_section, e_choice, e_empty
   use expressions, only: operator_at, op_defined
-  use array_sizes, only: count_elements
+  use array_sizes, only: count_elements, find_bounds_of
   use intrinsics, only: intrinsic
   use symbols, only: tell_types
   use symbols, only: global_scope, is_unsigned, b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, &
@@ -18,12 +21,14 @@ module references
                      specific, is_procedure_kind, b_character, b_integer, b_real, b_complex, b_derived, b_any, &
                      b_nothing, b_procedure, any_rank, s_variable, &
                      s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, &
-                     a_assumed_size, a_assumed
+                     a_assumed_size, a_assumed, a_deferred, a_implied, l_unknown, s_function, s_subroutine
   implicit none
   private
   public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_protected
   public :: fits_procedure, dummy_number
   public :: is_unknown, result_of
+  public :: checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
+  public :: compare_interfaces, tell_difference, found_difference, found_dummy, note_functions, is_for_procedure, dummy_at
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
             first_binding, replaced_binding, find_replacement, find_bound_specific, &
             choose_specific, check_arguments, types_fit, takes_any, same_types, is_variable, intrinsic_named, intrinsic_behind, &
@@ -41,6 +46,11 @@ module references
   integer :: misfit, misfit_token                    ! reason and place, if the arguments do not fit
   integer :: misfit_type, misfit_rank                ! of the argument
   integer :: misfit_dummy
+  integer :: found_difference = 0, found_dummy = 0   ! of the last procedure that did not fit
+  integer, parameter :: d_sort = 1, d_count = 2, d_pure = 3, d_elemental = 4, d_type = 5, d_rank = 6, d_shape = 7, d_length = 8, &
+                        d_intent = 9, d_optional = 10, d_value = 11, d_target = 12, d_pointer = 13, d_allocatable = 14, &
+                        d_contiguous = 15, d_volatile = 16, d_asynchronous = 17, d_label = 18, d_interface = 19
+  logical :: checks_outer = .false.                  ! the call of a procedure behind it in the same file
   logical :: is_choice = .false.                     ! between the specific procedures of a generic name
 
 contains
@@ -394,8 +404,8 @@ contains
       actual = node(actual)%next
     end do
     if (misfit == 0) call check_slots(procedure, count, slot)
-    if (is_linked .and. misfit > 0 .and. is_procedure_kind(procedure)) then
-      if (symbol(procedure)%is_external .and. symbol(procedure)%scope == global_scope) misfit = 0          ! as old programs do
+    if (is_linked .and. misfit > 0 .and. is_procedure_kind(procedure) .and. .not. checks_outer) then
+      if (symbol(procedure)%is_external .and. symbol(procedure)%scope == global_scope) misfit = 0          ! see outer_calls
     end if
     fits = misfit == 0
     if (.not. fits .and. .not. is_silent) call reject_misfit()
@@ -508,6 +518,7 @@ contains
     case (f_no_label)
       call reject(misfit_token, 'the procedure expects a label')
     case (f_interface)
+      call tell_difference(found_difference, found_dummy)
       call reject(misfit_token, 'a procedure with other arguments or another result is expected')
     case default
       call reject(misfit_token, 'needs a procedure')
@@ -587,6 +598,7 @@ contains
       return
     end if
     if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none .and. .not. is_choice) return
+    if (checks_outer .and. is_hollerith(actual)) return
     if (.not. types_fit(node(actual)%type, wanted)) then
       if (types(wanted)%base == base .and. base /= b_derived) then
         if (.not. symbol(dummy)%has_any_kind) call miss(f_kind, t)
@@ -637,6 +649,10 @@ contains
     end if
     a = interface_of(node(n)%symbol)
     if (a == 0 .or. b == 0) return
+    if (checks_outer .and. symbol(a)%arguments < 0 .and. symbol(a)%argument == 0) then
+      call compare_outer(a, b, answer)
+      return
+    end if
     if (is_choice .and. symbol(b)%arguments < 0 .and. symbol(a)%arguments >= 0 .and. symbol(result_of(s))%type > 0) then
       answer = symbol(a)%result > 0                  ! real(8), external :: f
       if (answer) answer = same_types(symbol(symbol(a)%result)%type, symbol(result_of(s))%type)
@@ -644,69 +660,345 @@ contains
     if (symbol(a)%arguments < 0 .or. symbol(b)%arguments < 0) return
     if (.not. is_procedure_kind(a) .or. .not. is_procedure_kind(b)) return
     if (symbol(node(n)%symbol)%kind == s_component .and. .not. symbol(node(n)%symbol)%is_procedure) return
-    answer = same_interface(a, b)
-    if (symbol(b)%is_pure .and. .not. symbol(a)%is_pure) answer = .false.
+    call compare_interfaces(a, b, found_difference, found_dummy)
+    answer = found_difference == 0
   end function fits_procedure
 
-  function same_interface(a, b) result(answer)       ! arguments and result, whatever their names are
+  !> external :: a, where the text of a stands elsewhere in the file, for a dummy procedure b whose use shows what it is
+  subroutine compare_outer(a, b, fits)
     integer, intent(in) :: a, b
+    logical, intent(out) :: fits
+    integer :: e, f, t
+    logical :: is_function
+    fits = .true.
+    found_dummy = 0
+    found_difference = 0
+    if (.not. symbol(a)%is_external .or. .not. is_procedure_kind(b)) return
+    e = find_in(global_scope, symbol(a)%name)
+    if (e == 0) return
+    f = entry(e)%symbol
+    if (.not. is_procedure_kind(f) .or. symbol(f)%inner == 0) return
+    if (.not. are_in_same_file(symbol(a)%token, symbol(f)%token)) return
+    is_function = symbol(b)%result > 0 .or. (symbol(b)%kind == s_function .and. symbol(b)%type > 0)
+    if (is_function .neqv. symbol(f)%result > 0) then
+      fits = .not. is_function .and. symbol(b)%called == 0 .and. symbol(b)%arguments < 0
+      found_difference = d_sort
+    else if (is_function) then
+      t = symbol(b)%type
+      if (t == 0 .or. symbol(symbol(f)%result)%type == 0) return
+      fits = same_types(t, symbol(symbol(f)%result)%type)
+      found_difference = d_type
+    end if
+  end subroutine compare_outer
+
+  function are_in_same_file(t, u) result(answer)     ! two tokens
+    integer, intent(in) :: t, u
     logical :: answer
-    integer :: i, x, y
-    answer = symbol(a)%arguments == symbol(b)%arguments .and. (symbol(a)%result > 0 .eqv. symbol(b)%result > 0)
-    if (.not. answer) return
-    if (symbol(a)%result > 0) answer = same_object(symbol(a)%result, symbol(b)%result)
-    if (symbol(a)%arguments == 0) return
+    integer :: first, last, one, other
+    first = min(token(t)%place, token(u)%place)
+    last = max(token(t)%place, token(u)%place)
+    call find_file(first, last, other)
+    answer = other == 0
+    if (answer) return
+    call find_file(1, first, one)
+    call find_file(1, last, other)
+    if (one > 0 .and. other > 0) answer = is_same_file(one, other)
+  end function are_in_same_file
+
+  !> What makes the interface of the procedure a another one than that of b (F2023 15.3.2, 15.5.2.10). 0: nothing. dummy: the
+  !> argument of b, 0: the result or the whole procedure
+  recursive subroutine compare_interfaces(a, b, difference, dummy)
+    integer, intent(in) :: a, b
+    integer, intent(out) :: difference, dummy
+    integer :: i, x, y, s, t
+    dummy = 0
+    call compare_results(a, b, difference)
+    if (difference == 0 .and. symbol(a)%arguments /= symbol(b)%arguments) difference = d_count
+    if (difference == 0 .and. symbol(b)%is_pure .and. .not. symbol(a)%is_pure) difference = d_pure
+    if (difference == 0 .and. symbol(b)%is_elemental .and. .not. symbol(a)%is_elemental) difference = d_elemental
+    if (difference > 0 .or. symbol(a)%arguments <= 0) return
     x = scope(symbol(a)%inner)%first
     y = scope(symbol(b)%inner)%first
     do i = 1, symbol(a)%arguments
-      if (.not. is_lost(symbol(entry(x)%symbol)%name) .and. .not. is_lost(symbol(entry(y)%symbol)%name)) then
-        if (.not. same_object(entry(x)%symbol, entry(y)%symbol)) answer = .false.
-        if (symbol(entry(x)%symbol)%intent /= symbol(entry(y)%symbol)%intent) answer = .false.
-        if (symbol(entry(x)%symbol)%is_optional .neqv. symbol(entry(y)%symbol)%is_optional) answer = .false.
-        if (symbol(entry(x)%symbol)%is_value .neqv. symbol(entry(y)%symbol)%is_value) answer = .false.
+      s = entry(x)%symbol
+      t = entry(y)%symbol
+      if (.not. is_lost(symbol(s)%name) .and. .not. is_lost(symbol(t)%name)) then
+        if (is_for_procedure(s) .neqv. is_for_procedure(t)) then
+          call note_functions(a)
+          call note_functions(b)
+        end if
+        call compare_dummies(s, t, difference)
+        if (difference > 0) dummy = t
+        if (difference > 0) return
       end if
       x = entry(x)%next
       y = entry(y)%next
     end do
-  end function same_interface
+  end subroutine compare_interfaces
 
-  function same_object(a, b) result(answer)          ! arguments or results that can stand for each other
+  subroutine compare_results(a, b, difference)       ! of two procedures
     integer, intent(in) :: a, b
+    integer, intent(out) :: difference
+    integer :: x, y, t, u
+    difference = 0
+    if ((symbol(a)%result > 0) .neqv. (symbol(b)%result > 0)) difference = d_sort
+    if (symbol(a)%result == 0 .or. symbol(b)%result == 0) return
+    x = symbol(a)%result
+    y = symbol(b)%result
+    if ((symbol(x)%is_procedure .or. is_procedure_kind(x)) .neqv. (symbol(y)%is_procedure .or. is_procedure_kind(y))) &
+      difference = d_interface
+    if (symbol(x)%is_procedure .or. is_procedure_kind(x)) return
+    call compare_values(x, y, difference)
+    if (difference > 0) return
+    if (symbol(x)%is_pointer .neqv. symbol(y)%is_pointer) difference = d_pointer
+    if (symbol(x)%is_allocatable .neqv. symbol(y)%is_allocatable) difference = d_allocatable
+    t = symbol(x)%type
+    u = symbol(y)%type
+    if (t == 0 .or. u == 0 .or. difference > 0) return
+    if (types(t)%base /= b_character .or. types(u)%base /= b_character) return
+    if (types(t)%length >= 0 .and. types(u)%length == l_unknown .or. types(u)%length >= 0 .and. types(t)%length == l_unknown) &
+      difference = d_length
+  end subroutine compare_results
+
+  subroutine compare_values(x, y, difference)        ! type and shape of two variables
+    integer, intent(in) :: x, y
+    integer, intent(inout) :: difference
+    integer :: t, u, k
+    integer(int64) :: lower, one, other
+    t = symbol(x)%type
+    u = symbol(y)%type
+    if (t == 0 .or. u == 0) return
+    if (types(t)%base == b_unknown .or. types(u)%base == b_unknown) return
+    if (.not. same_types(t, u) .or. (types(t)%is_class .neqv. types(u)%is_class)) then
+      difference = d_type
+    else if (symbol(x)%rank /= symbol(y)%rank) then
+      difference = d_rank
+    else if (types(t)%base == b_character .and. types(t)%length >= 0 .and. types(u)%length >= 0 .and. &
+             types(t)%length /= types(u)%length) then
+      difference = d_length
+    else if (symbol(x)%rank > 0) then
+      if (sort_of_shape(x) /= sort_of_shape(y)) difference = d_shape
+      if (sort_of_shape(x) /= a_explicit .or. difference > 0) return
+      do k = 1, symbol(x)%rank
+        call find_bounds_of(x, k, lower, one)
+        call find_bounds_of(y, k, lower, other)
+        if (one >= 0 .and. other >= 0 .and. one /= other) difference = d_shape
+      end do
+    end if
+  end subroutine compare_values
+
+  function sort_of_shape(s) result(sort)             ! a(:) of a pointer is not complete until the end of its declarations
+    integer, intent(in) :: s
+    integer :: sort
+    sort = symbol(s)%shape
+    if (sort == a_deferred) sort = a_assumed
+    if (sort == a_implied) sort = a_assumed_size
+  end function sort_of_shape
+
+  recursive subroutine compare_dummies(x, y, difference)
+    integer, intent(in) :: x, y
+    integer, intent(inout) :: difference
+    integer :: a, b, dummy
+    if (symbol(x)%is_star .neqv. symbol(y)%is_star) difference = d_label
+    if (symbol(x)%is_star .or. symbol(y)%is_star) return
+    if (symbol(x)%has_any_type .or. symbol(x)%has_any_kind .or. symbol(x)%has_any_rank) return     ! argument_hints.f90
+    if (symbol(y)%has_any_type .or. symbol(y)%has_any_kind .or. symbol(y)%has_any_rank) return
+    if (is_for_procedure(x) .and. is_for_procedure(y)) then
+      a = interface_of(x)
+      b = interface_of(y)
+      if (a == 0 .or. b == 0) return
+      if (symbol(a)%kind == s_intrinsic .or. symbol(b)%kind == s_intrinsic) return
+      if (symbol(a)%type > 0 .neqv. symbol(b)%type > 0) difference = d_sort
+      if (symbol(a)%arguments >= 0 .and. symbol(b)%arguments >= 0 .and. difference == 0) &
+        call compare_interfaces(a, b, difference, dummy)
+      if (difference > 0) difference = d_interface
+      if (difference == 0) call compare_attributes(x, y, difference)
+      return
+    else if (is_for_procedure(x) .or. is_for_procedure(y)) then
+      if (.not. symbol(x)%is_undeclared .and. .not. symbol(y)%is_undeclared) difference = d_interface
+      return
+    end if
+    call compare_values(x, y, difference)
+    if (difference == 0) call compare_attributes(x, y, difference)
+  end subroutine compare_dummies
+
+  subroutine compare_attributes(x, y, difference)
+    integer, intent(in) :: x, y
+    integer, intent(inout) :: difference
+    if (symbol(x)%intent /= symbol(y)%intent) difference = d_intent
+    if (symbol(x)%is_optional .neqv. symbol(y)%is_optional) difference = d_optional
+    if (symbol(x)%is_allocatable .neqv. symbol(y)%is_allocatable) difference = d_allocatable
+    if (symbol(x)%is_pointer .neqv. symbol(y)%is_pointer) difference = d_pointer
+    if ((symbol(x)%is_target .and. .not. symbol(x)%is_located) .neqv. (symbol(y)%is_target .and. .not. symbol(y)%is_located)) &
+      difference = d_target
+    if (symbol(x)%is_contiguous .neqv. symbol(y)%is_contiguous) difference = d_contiguous
+    if (symbol(x)%is_value .neqv. symbol(y)%is_value) difference = d_value
+    if (symbol(x)%is_volatile .neqv. symbol(y)%is_volatile) difference = d_volatile
+    if (symbol(x)%is_asynchronous .neqv. symbol(y)%is_asynchronous) difference = d_asynchronous
+  end subroutine compare_attributes
+
+  !> In the next message: what compare_interfaces has found
+  subroutine tell_difference(difference, dummy)
+    integer, intent(in) :: difference, dummy
+    if (difference == 0) return
+    call open_buffer(detail, 100)
+    select case (difference)
+    case (d_sort)
+      call add_detail('function and subroutine')
+    case (d_count)
+      call add_detail('number of arguments')
+    case (d_pure)
+      call add_detail('pure')
+    case (d_elemental)
+      call add_detail('elemental')
+    case (d_type)
+      call add_detail('type')
+    case (d_rank)
+      call add_detail('rank')
+    case (d_shape)
+      call add_detail('shape')
+    case (d_length)
+      call add_detail('length')
+    case (d_intent)
+      call add_detail('intent')
+    case (d_optional)
+      call add_detail('optional')
+    case (d_value)
+      call add_detail('value')
+    case (d_target)
+      call add_detail('target')
+    case (d_pointer)
+      call add_detail('pointer')
+    case (d_allocatable)
+      call add_detail('allocatable')
+    case (d_contiguous)
+      call add_detail('contiguous')
+    case (d_volatile)
+      call add_detail('volatile')
+    case (d_asynchronous)
+      call add_detail('asynchronous')
+    case (d_label)
+      call add_detail('a label')
+    case default
+      call add_detail('procedure')
+    end select
+    if (dummy > 0) then
+      call add_detail(' of the argument ')
+      call put_name(detail, spelling, symbol(dummy)%name)
+    else if (difference /= d_sort .and. difference /= d_count .and. difference /= d_pure .and. difference /= d_elemental) then
+      call add_detail(' of the result')
+    end if
+  end subroutine tell_difference
+
+  function dummy_at(procedure, number) result(s)
+    integer, intent(in) :: procedure, number
+    integer :: s, e, i
+    e = scope(symbol(procedure)%inner)%first
+    do i = 2, number
+      e = entry(e)%next
+    end do
+    s = entry(e)%symbol
+  end function dummy_at
+
+  function is_for_procedure(s) result(answer)
+    integer, intent(in) :: s
     logical :: answer
-    integer :: t, u
-    answer = symbol(a)%is_procedure .or. is_procedure_kind(a)
-    if (answer .or. symbol(b)%is_procedure .or. is_procedure_kind(b)) return
-    t = symbol(a)%type
-    u = symbol(b)%type
-    answer = t == 0 .or. u == 0
-    if (answer) return
-    answer = symbol(a)%rank == symbol(b)%rank .and. (symbol(a)%is_pointer .eqv. symbol(b)%is_pointer) .and. &
-             (symbol(a)%is_allocatable .eqv. symbol(b)%is_allocatable) .and. (types(t)%is_class .eqv. types(u)%is_class)
-    if (answer) answer = same_types(t, u) .or. types(t)%base == b_any .or. types(u)%base == b_any
-  end function same_object
+    answer = symbol(s)%is_procedure .or. is_procedure_kind(s)
+  end function is_for_procedure
+
+  !> real :: f and further below f(x): f is a function. This changes what fits long before the text of the procedure is read
+  subroutine note_functions(procedure)
+    integer, intent(in) :: procedure
+    integer :: i, s, kind
+    do i = 1, symbol(procedure)%arguments
+      s = dummy_at(procedure, i)
+      if (symbol(s)%kind /= s_variable .or. symbol(s)%rank /= 0 .or. symbol(s)%type == 0 .or. symbol(s)%is_procedure) cycle
+      if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer .or. symbol(s)%intent /= intent_none) cycle
+      if (types(symbol(s)%type)%base > b_character) cycle
+      kind = kind_by_use(symbol(s)%name, symbol(procedure)%token)
+      if (kind == 0 .or. (kind == s_subroutine .and. .not. symbol(s)%is_undeclared)) cycle
+      symbol(s)%kind = kind
+      symbol(s)%is_external = .true.
+      if (kind == s_subroutine) symbol(s)%type = 0
+    end do
+  end subroutine note_functions
+
+  !> A function or subroutine if the name stands in front of ( or behind CALL, outside BLOCK and INTERFACE. Otherwise 0
+  function kind_by_use(name, first) result(kind)
+    integer, intent(in) :: name, first               ! first: a token of the first statement of the procedure
+    integer :: kind
+    integer :: k, t, depth, w_call, w_end, w_block, w_interface, w_function, w_subroutine, w_procedure, w_contains
+    kind = 0
+    if (first == 0) return
+    call enter_text(spelling, 'call', w_call)
+    call enter_text(spelling, 'end', w_end)
+    call enter_text(spelling, 'block', w_block)
+    call enter_text(spelling, 'interface', w_interface)
+    call enter_text(spelling, 'function', w_function)
+    call enter_text(spelling, 'subroutine', w_subroutine)
+    call enter_text(spelling, 'procedure', w_procedure)
+    call enter_text(spelling, 'contains', w_contains)
+    depth = 0
+    do k = statement_of(first) + 1, statements - 1
+      t = statement(k)%first
+      if (token(t)%value == w_end .and. token(t)%kind == k_name) then
+        t = t + 1
+        if (token(t)%kind == k_end .and. depth == 0) return
+        if (token(t)%value == w_block .or. token(t)%value == w_interface) depth = depth - 1
+        if (depth > 0) cycle
+        if (token(t)%value == w_function .or. token(t)%value == w_subroutine .or. token(t)%value == w_procedure) return
+        cycle
+      end if
+      if (token(t)%value == w_interface .or. (token(t)%value == w_block .and. token(t + 1)%kind == k_end)) depth = depth + 1
+      if (token(t)%value == w_contains .and. depth == 0) return
+      if (depth > 0) cycle
+      if (token(t)%value == w_call .and. token(t)%kind == k_name .and. token(t + 1)%value == name) then
+        kind = s_subroutine
+        return
+      end if
+      do t = t + 1, statement(k + 1)%first - 2
+        if (token(t)%value /= name .or. token(t)%kind /= k_name) cycle
+        if (token(t + 1)%value /= symbol_code('(', ' ') .or. token(t + 1)%kind /= k_symbol) cycle
+        if (token(t - 1)%value == symbol_code('%', ' ') .and. token(t - 1)%kind == k_symbol) cycle
+        kind = s_function
+        return
+      end do
+    end do
+  end function kind_by_use
 
   subroutine check_rank(actual, dummy, is_elemental)
     integer, intent(in) :: actual, dummy
     logical, intent(in) :: is_elemental
-    integer :: n
     if (symbol(dummy)%rank == any_rank) return
     if (node(actual)%rank == symbol(dummy)%rank) return
     if (is_elemental .and. symbol(dummy)%rank == 0) return
     if (symbol(dummy)%rank > 0 .and. .not. symbol(dummy)%is_allocatable .and. &
         .not. symbol(dummy)%is_pointer) then
       if (symbol(dummy)%shape == a_explicit .or. symbol(dummy)%shape == a_assumed_size) then   ! elements in their order
-        if (node(actual)%rank /= 0) return
-        n = actual
-        if (node(n)%kind == e_substring) n = node(n)%child
-        if (node(n)%kind == e_images) n = node(n)%child
-        if (node(n)%kind == e_element) then
-          if (has_order((node(n)%child)) .or. types(node(actual)%type)%base == b_character) return
-        end if
-        if (types(node(actual)%type)%base == b_character .or. types(symbol(dummy)%type)%base == b_any) return
+        if (node(actual)%rank /= 0 .or. types(symbol(dummy)%type)%base == b_any) return
+        if (has_followers(actual)) return
       end if
     end if
     call miss(f_rank, node(actual)%token)
   end subroutine check_rank
+
+  function has_followers(actual) result(answer)      ! one value can stand for an array: more elements follow it (15.5.2.12)
+    integer, intent(in) :: actual
+    logical :: answer
+    integer :: n
+    answer = types(node(actual)%type)%base == b_character
+    if (answer) return
+    n = actual
+    if (node(n)%kind == e_images) n = node(n)%child
+    if (node(n)%kind == e_element) answer = has_order((node(n)%child))
+  end function has_followers
+
+  function is_hollerith(n) result(answer)            ! 4habcd
+    integer, intent(in) :: n
+    logical :: answer
+    answer = node(n)%kind == e_literal
+    if (answer) answer = token(node(n)%token)%kind == k_hollerith
+  end function is_hollerith
 
   function has_order(a) result(answer)               ! the elements of the array stand behind each other
     integer, intent(in) :: a

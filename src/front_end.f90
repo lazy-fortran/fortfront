@@ -15,7 +15,7 @@ module front_end
     rule_elsewhere, makes_objects, makes_functions, runs_on_avx2, runs_on_fma, keeps_sums, has_wide_functions, &
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
-    unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros, newest_standard
+    unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros, newest_standard, takes_mismatches
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -234,6 +234,7 @@ contains
   ! With bytes(turned) files without formats have the highest byte of a number first.
   ! With boz(any) constants such as z'ff' can stand where a number can, with intrinsics(all) the procedures of later standards are
   ! known, too.
+  ! With arguments(any) external procedures of the same file can be called with other arguments than they have.
   ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
@@ -266,6 +267,7 @@ contains
     if (language == fortran_1995 .or. language == fortran_1990) newest_standard = 1995
     if (line_has(first, 'intrinsics(all)')) newest_standard = 10000
     if (line_has(first, 'boz(any)')) takes_any_boz = .true.
+    if (line_has(first, 'arguments(any)')) takes_mismatches = .true.
     if (line_has(first, 'escapes(backslash)')) has_escapes = .true.
     if (line_has(first, 'formats(old)')) has_old_formats = .true.
     if (line_has(first, 'structures(dec)')) reads_structures = .true.
