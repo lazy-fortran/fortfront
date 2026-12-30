@@ -6755,7 +6755,7 @@ end program main
 --- program: keyword arguments 2
 program main
   implicit none
-  call pick(1, c=4, b=2)
+  call pick(1, c=4, b=1)
 contains
   subroutine pick(a, b, c)
     integer, intent(in) :: a, b, c

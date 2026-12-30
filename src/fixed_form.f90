@@ -174,6 +174,7 @@ contains
     integer, intent(in) :: first, behind, line
     integer :: i
     character(len=1) :: column
+    logical :: is_start
     column = ' '
     if (first + 5 < behind) column = source%c(first + 5)
     if ((is_blank(column) .or. column == '0') .and. .not. goes_on()) then
@@ -185,12 +186,77 @@ contains
       call put_byte_to(directive, ichar(source%c(first + 3)))
       call put_byte_to(directive, ichar(source%c(first + 4)))
     end if
-    call put_text(directive, ' ')
+    if (.not. breaks_word() .or. index('omOM', source%c(first + 2)) == 0) call put_text(directive, ' ')
+    is_start = .true.
     do i = first + 6, min(behind - 1, first + 71)
       if (source%c(i) == '!') return
+      if (is_start .and. is_blank(source%c(i))) cycle
+      is_start = .false.
       call put_byte_to(directive, ichar(source%c(i)))
     end do
   end subroutine read_directive
+
+  function small(c) result(r)                        ! the number of the small letter
+    character(len=1), intent(in) :: c
+    integer :: r
+    r = ichar(c)
+    if (c >= 'A' .and. c <= 'Z') r = r + 32
+  end function small
+
+  function is_word_of(list, first, last) result(r)   ! list: words, a blank behind each. first, last: in the directive
+    character(len=*), intent(in) :: list
+    integer, intent(in) :: first, last
+    logical :: r
+    integer :: start, k, i, place
+    logical :: fits
+    r = .false.
+    start = 1
+    do k = 1, len(list)
+      if (list(k:k) /= ' ') cycle
+      if (k - start == last - first + 1) then
+        fits = .true.
+        do i = 0, k - start - 1
+          place = start + i
+          if (small(directive%c(first + i)) /= ichar(list(place:place))) fits = .false.
+        end do
+        if (fits) r = .true.
+      end if
+      start = k + 1
+    end do
+  end function is_word_of
+
+  !> Whether the directive ends within a word, as THREAD with PRIVATE in the next line. PARALLEL and NOWAIT are complete
+  function breaks_word() result(r)
+    logical :: r
+    integer :: i, first, last
+    r = .false.
+    last = directive%length
+    do while (last > 5)                              ! behind !$omp
+      if (.not. is_blank(directive%c(last))) exit
+      last = last - 1
+    end do
+    first = last + 1
+    do while (first > 6)
+      if (is_blank(directive%c(first - 1))) exit
+      if (index('()=:,*+-/%.&', directive%c(first - 1)) > 0) exit
+      first = first - 1
+    end do
+    if (first > last) return
+    do i = 6, first - 1                              ! only the name of the directive
+      if (index('(,', directive%c(i)) > 0) return
+    end do
+    r = .true.
+    if (is_word_of('parallel do end sections section single master masked critical atomic ordered workshare task ', &
+      first, last)) r = .false.
+    if (is_word_of('taskgroup taskloop taskwait taskyield simd target teams distribute loop scope data update enter ', &
+      first, last)) r = .false.
+    if (is_word_of('exit declare allocate allocators dispatch interop metadirective begin assume assumes requires ', &
+      first, last)) r = .false.
+    if (is_word_of('scan depobj error nothing cancel cancellation point tile unroll barrier flush threadprivate ', &
+      first, last)) r = .false.
+    if (is_word_of('reduction mapper variant nowait untied mergeable nogroup threads read write capture compare ', &
+      first, last)) r = .false.
+  end function breaks_word
 
   function is_blank(c) result(r)
     character(len=1), intent(in) :: c
