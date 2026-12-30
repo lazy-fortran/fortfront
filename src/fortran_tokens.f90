@@ -691,6 +691,9 @@ contains
         kind = k_real
         i = next
         call skip_digits(source, i)
+      else if (reads_structures .and. word_end(source, i) == i + 1) then      ! 8e is 8e0 for DEC
+        kind = k_real
+        i = i + 1
       end if
     end if
     n = 0

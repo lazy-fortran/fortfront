@@ -14,7 +14,7 @@ module front_end
     rule_elsewhere, makes_objects, makes_functions, &
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
-    unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
+    unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
   use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
@@ -220,6 +220,7 @@ contains
   ! With shapes(kept) assignments do not allocate arrays again.
   ! With locals(saved) variables of procedures keep their values, with unset_integers(5), unset_reals(nan), unset_logicals(true),
   ! unset_texts(32) and unset_types(filled) they begin with these values. With zeros(unsigned) the sign of zero does not count.
+  ! With bytes(turned) files without formats have the highest byte of a number first.
   ! With columns(any) lines in fixed form do not end at column 72.
   ! With links(c) external procedures come from libraries of C and gfortran. integers(8), reals(8) and doubles(16) are the kinds
   ! of numbers and logical values whose kind is not given, in all parts
@@ -274,6 +275,7 @@ contains
     integer, intent(in) :: first
     if (line_has(first, 'locals(saved)')) keeps_locals = .true.
     if (line_has(first, 'commons(packed)')) packs_commons = .true.
+    if (line_has(first, 'bytes(turned)')) turns_bytes = .true.
     if (line_has(first, 'zeros(unsigned)')) has_unsigned_zeros = .true.
     if (line_has(first, 'unset_types(filled)')) fills_types = .true.
     if (line_has(first, 'unset_integers(')) then

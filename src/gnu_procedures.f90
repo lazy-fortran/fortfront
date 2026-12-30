@@ -32,6 +32,7 @@ contains
     call add('derf', other, c_elemental, x_first, 'x:r')
     call add('derfc', other, c_elemental, x_first, 'x:r')
     call add('dgamma', other, c_elemental, x_first, 'x:r')
+    call add('lgamma', other, c_elemental, x_first, 'x:r')
     call add('algama', other, c_elemental, x_first, 'x:r')
     call add('dlgama', other, c_elemental, x_first, 'x:r')
     call add('besj0', other, c_elemental, x_first, 'x:r')
