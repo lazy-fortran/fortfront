@@ -12,12 +12,12 @@ auto-tests = false
 implicit-external = true
 
 [dev-dependencies]
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "62f74258da64b7c17fbda6e20c462134e2a74361" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "ebe02fcfca0480b70edd64e4e1cfb676d4735f66" }
 
 # test/build_programs.sh takes F1 and the programs below it from there. They are no dependencies, because ffc needs FortFront
 [extra.fortfront]
-ffc = { git = "https://github.com/lazy-fortran/ffc", rev = "996ec805f2267596888229367442e0f2002361c4" }
-fortseed = { git = "https://github.com/lazy-fortran/fortseed", rev = "2ca309ebeeba155009046c670e1250a2ba8a67a1" }
+ffc = { git = "https://github.com/lazy-fortran/ffc", rev = "07571d9c556703f648620a0440b5fd28d44b5e89" }
+fortseed = { git = "https://github.com/lazy-fortran/fortseed", rev = "364e948ca0685896377d4cafeda76b985492fe1b" }
 
 [[test]]
 name = "test_comments"
