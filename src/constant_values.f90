@@ -15,7 +15,7 @@ module constant_values
                      s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
   use intrinsics, only: intrinsic, argument, c_elemental, c_inquiry, c_reduction, i_maxval, i_minval, i_sum, i_product, &
                i_count, i_any, i_all, i_reshape, i_iand, i_ior, i_ieor, i_ishft, i_mod, i_min, i_max, i_abs, &
-               i_int, i_ichar, i_len, &
+               i_int, i_ichar, i_len, i_trim, &
                         i_size, i_kind, i_selected_int, i_selected_logical, i_selected_unsigned, &
                         i_selected_real, i_bit_size, i_huge, i_not, &
                             i_shiftl, i_shiftr, &
@@ -25,6 +25,7 @@ module constant_values
   implicit none
   private
   public :: read_escape
+  public :: find_character
   public :: find_start, filled_length, is_control, find_range, find_element, get_long_bits, get_integer, get_character, &
                next_character, &
                text_length, &
@@ -1073,8 +1074,68 @@ contains
       right = filled_length(node(node(n)%child)%next)
       if (right > 0 .and. types(node(node(n)%child)%type)%length >= 0) length = types(node(node(n)%child)%type)%length + right
       if (right == 0) length = filled_length(node(n)%child)
+    else if (node(n)%kind == e_intrinsic) then
+      if (node(n)%symbol == i_trim) length = filled_length(node(node(n)%child)%next)
+    else if (node(n)%kind == e_substring .and. types(node(n)%type)%length >= 0) then
+      count = types(node(n)%type)%length
+      right = 0
+      if (count > 0) call find_lower(n, right)
+      if (count > 0 .and. right == 0) return
+      code = 32
+      do while (count > 0 .and. code == 32)
+        call find_character(node(n)%child, right + count - 1, code)
+        if (code == 32) count = count - 1
+      end do
+      if (code >= 0) length = count
     end if
   end function filled_length
+
+  recursive subroutine find_lower(n, lower)          ! the first character of a substring, 0: not known
+    integer, intent(in) :: n
+    integer, intent(out) :: lower
+    integer :: first
+    integer(int64) :: value
+    logical :: is_known
+    lower = 0
+    first = node(node(node(n)%child)%next)%child
+    if (first == 0) return
+    if (node(first)%kind == e_empty) lower = 1
+    if (lower == 1) return
+    call find_value(first, value, is_known)
+    if (is_known .and. value >= 1 .and. value <= 100000) lower = int(value)
+  end subroutine find_lower
+
+  recursive subroutine find_character(n, place, code)            ! of a constant text, -1: not known
+    integer, intent(in) :: n, place
+    integer, intent(out) :: code
+    integer :: at, i, left, next
+    code = -1
+    if (node(n)%rank /= 0) return
+    if (node(n)%kind == e_parentheses) then
+      call find_character(node(n)%child, place, code)
+    else if (node(n)%kind == e_name) then
+      if (symbol(node(n)%symbol)%kind /= s_constant .or. symbol(node(n)%symbol)%start == 0) return
+      call find_character(symbol(node(n)%symbol)%start, place, code)
+    else if (node(n)%kind == e_literal) then
+      at = 0
+      do i = 1, place
+        call next_character(node(n)%token, types(node(n)%type)%kind, at, next)
+        if (at == 0) next = 32                       ! a longer constant has spaces behind the text
+        if (at == 0) exit
+      end do
+      code = next
+    else if (node(n)%kind == e_binary) then
+      left = types(node(node(n)%child)%type)%length
+      if (left < 0) return
+      if (place <= left) call find_character(node(n)%child, place, code)
+      if (place > left) call find_character(node(node(n)%child)%next, place - left, code)
+    else if (node(n)%kind == e_substring) then
+      call find_lower(n, left)
+      if (left > 0) call find_character(node(n)%child, left + place - 1, code)
+    else if (node(n)%kind == e_intrinsic) then
+      if (node(n)%symbol == i_trim) call find_character(node(node(n)%child)%next, place, code)
+    end if
+  end subroutine find_character
 
   function is_word(t, word) result(answer)           ! a text in any case, with spaces behind
     integer, intent(in) :: t

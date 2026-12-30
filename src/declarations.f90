@@ -4,7 +4,7 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: hints, k_name, add_name, spelling, token, symbol_code, is_lost
+  use fortran_tokens, only: hints, k_name, add_name, spelling, token, symbol_code, is_lost, statement, statements, statement_of
   use names, only: enter_text, enter_name
   use messages, only: reject, reject_name
   use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
@@ -45,7 +45,8 @@ module declarations
                           r_subroutine_stmt, r_separate_module_subprogram, r_deferred_type_declaration_stmt, &
                           r_deferred_const_decl_stmt, r_deferred_proc_decl_stmt, r_deferred_const_attr_spec, &
                           r_deferred_const_entity_decl, r_require_stmt, r_call_stmt
-  use constant_values, only: find_value, is_constant_expression
+  use constant_values, only: find_value, is_constant_expression, filled_length
+  use tree, only: e_literal
   use references, only: find_component, intrinsic_named, types_fit, is_protected, is_unknown
   use array_sizes, only: count_elements
   use shared_names, only: use_module, set_entry_access, generic_name, enter_procedure, enter_generic, word_of, &
@@ -77,7 +78,7 @@ module declarations
   integer :: w_integer, w_real, w_complex, w_logical, w_character, w_double, w_private, w_public, w_protected, w_parameter, &
     w_allocatable, w_intent, w_dimension, w_save, w_external, w_in, w_out, &
              w_inout, w_pointer, w_target, w_optional, w_value, w_contiguous, w_codimension, w_intrinsic, w_recursive, w_pure, &
-             w_elemental, w_impure, w_module, w_none, w_type, w_nopass, w_deferred, w_pass, w_len, w_abstract, w_extends, &
+             w_elemental, w_impure, w_module, w_none, w_type, w_nopass, w_deferred, w_pass, w_len, w_entry, w_abstract, w_extends, &
              w_non_recursive, w_volatile, w_non_overridable, w_asynchronous, w_bind, w_simple, w_static, w_automatic
 
   integer :: this_statement                          ! with the variables that are declared
@@ -132,6 +133,7 @@ contains
     call enter_text(spelling, 'nopass', w_nopass)
     call enter_text(spelling, 'pass', w_pass)
     call enter_text(spelling, 'len', w_len)
+    call enter_text(spelling, 'entry', w_entry)
     call enter_text(spelling, 'deferred', w_deferred)
     call enter_text(spelling, 'abstract', w_abstract)
     call enter_text(spelling, 'extends', w_extends)
@@ -597,6 +599,7 @@ contains
       call read_intent(child, attributes%intent)
       child = node(child)%next
     else if (node(n)%kind == r_bind_stmt) then
+      call find_binding_names(child)
       child = node(child)%next
     else if (node(n)%kind /= r_dimension_stmt .and. node(n)%kind /= r_codimension_stmt) then
       call read_attribute(n, attributes)
@@ -760,6 +763,7 @@ contains
       case (r_access_spec)
         attributes%access = child
       case (r_language_binding_spec)
+        call find_binding_name(child)
       case (r_rank_clause)
         attributes%shape = child
       case (r_entity_decl, r_component_decl)
@@ -1434,6 +1438,7 @@ contains
           symbol(s)%is_saved = .true.
         if (name /= child .and. node(name)%next > 0) call find_start(s, (node(node(name)%next)%child), .true.)
       case (r_language_binding_spec)
+        call find_binding_name(child)
       case (0)
         if (is_type_word(child)) then
           call new_node(r_intrinsic_type_spec, (node(child)%token), name)
@@ -1547,6 +1552,7 @@ contains
     call enter_procedure(word_of(child), kind, node(child)%token, s)
     node(n)%symbol = s
     type_node = 0
+    call find_binding_names(node(child)%next)
     if (prefix > 0) call read_prefix(prefix, s, type_node, is_interface)
     call open_scope(s)
     if (is_interface .and. .not. symbol(s)%is_module_procedure) call set_usual_types(current_scope)
@@ -1566,6 +1572,28 @@ contains
     call check_interface(s)
     call leave_scope()
   end subroutine declare_procedure
+
+  recursive subroutine find_binding_names(first)     ! bind(c, name = 'a'//b) among these nodes and in a suffix
+    integer, intent(in) :: first
+    integer :: n
+    n = first
+    do while (n > 0)
+      if (node(n)%kind == r_suffix) call find_binding_names((node(n)%child))
+      if (node(n)%kind == r_language_binding_spec) call find_binding_name(n)
+      n = node(n)%next
+    end do
+  end subroutine find_binding_names
+
+  subroutine find_binding_name(n)
+    integer, intent(in) :: n
+    integer :: name
+    name = node(n)%child
+    if (name == 0) return
+    call find_types(name)
+    if (node(name)%rank /= 0 .or. types(node(name)%type)%base /= b_character .or. types(node(name)%type)%kind /= 1) &
+      call reject(node(name)%token, 'needs a text of the default kind')
+    if (node(name)%kind /= e_literal .and. filled_length(name) < 0) call reject(node(name)%token, 'has to be constant')
+  end subroutine find_binding_name
 
   subroutine declare_dummies(first, s, behind)       ! behind: the node after the last one
     integer, intent(in) :: first, s
@@ -2126,6 +2154,19 @@ contains
     symbol(s)%type = type
   end subroutine set_address_type
 
+  function is_result_of_entry(s) result(answer)      ! an ENTRY statement with this name follows
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: k, t
+    answer = .false.
+    do k = statement_of(symbol(s)%token), statements
+      t = statement(k)%first
+      if (token(t)%kind /= k_name .or. token(t + 1)%kind /= k_name) cycle
+      if (token(t)%value == w_entry .and. token(t + 1)%value == symbol(s)%name) answer = .true.
+      if (answer) return
+    end do
+  end function is_result_of_entry
+
   subroutine complete_variable(s, is_result)
     integer, intent(in) :: s
     logical, intent(in) :: is_result
@@ -2143,7 +2184,9 @@ contains
     length = types(symbol(s)%type)%length
     if (symbol(s)%argument == 0 .and. (symbol(s)%intent /= intent_none .or. symbol(s)%is_optional)) &
       call reject(symbol(s)%token, 'no dummy argument')
-    if (length == l_assumed .and. symbol(s)%argument == 0 .and. .not. is_result) call reject(symbol(s)%token, 'length unknown')
+    if (length == l_assumed .and. symbol(s)%argument == 0 .and. .not. is_result) then
+      if (.not. is_result_of_entry(s)) call reject(symbol(s)%token, 'length unknown')
+    end if
     if (length == l_deferred .and. .not. symbol(s)%is_allocatable .and. .not. symbol(s)%is_pointer) &
       call reject(symbol(s)%token, 'needs allocatable or pointer')
     if (symbol(s)%rank == 0) return

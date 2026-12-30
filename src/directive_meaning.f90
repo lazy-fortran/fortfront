@@ -30,11 +30,15 @@ module directive_meaning
                                   k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, &
                                   k_copyprivate, k_threads, k_if, k_schedule, k_collapse, k_ordered, k_linear, k_filter, &
                                   k_expression, k_in_reduction, k_depend, d_simd, k_teams, k_limit, k_final, k_detach
+  use symbols, only: s_module, s_program
+  use directive_constructs, only: read_node
   implicit none
   private
   public :: open_directive_meaning, open_region, next_private, open_statement_of, set_statement_of, find_directive_declaration
   public :: f_private, f_first, f_last, f_reduction, f_copyin, f_copyprivate, f_loop, f_linear
 
+  integer, parameter :: placed_limit = 200
+  integer :: placed_symbol(placed_limit), placed = 0 ! by directives allocate
   integer, parameter :: f_private = 1, f_first = 2, f_last = 4, f_reduction = 8, f_copyin = 16, f_copyprivate = 32, f_loop = 64, &
                         f_linear = 128
 
@@ -900,16 +904,18 @@ contains
 
   subroutine find_directive_declaration(n)           ! threadprivate and declare reduction. The others change nothing here
     integer, intent(in) :: n
-    integer :: t, w_threadprivate, w_declare, w_reduction, item, list, s, last
+    integer :: t, w_threadprivate, w_declare, w_reduction, w_allocate, item, list, s, last
     call read_texts()
     call enter_text(spelling, 'threadprivate', w_threadprivate)
     call enter_text(spelling, 'declare', w_declare)
     call enter_text(spelling, 'reduction', w_reduction)
+    call enter_text(spelling, 'allocate', w_allocate)
     t = node(n)%token + 1
     if (token(t)%value == w_declare .and. token(t + 1)%value == w_reduction .and. token(t)%kind == k_name) then
       call declare_reduction(t + 2)
       return
     end if
+    if (token(t)%value == w_allocate .and. token(t)%kind == k_name) call check_allocate(t)
     if (token(t)%value /= w_threadprivate .or. token(t)%kind /= k_name) return
     if (.not. is_symbol(t + 1, '(', ' ')) call reject(t + 1, 'needs (')
     last = closing_of(t + 1)
@@ -931,6 +937,93 @@ contains
       item = node(item)%next
     end do
   end subroutine find_directive_declaration
+
+  !> allocate (a, b) allocator (...) align (...): the place in memory changes no result, so only the rules are checked
+  subroutine check_allocate(t)
+    integer, intent(in) :: t
+    integer :: list, last, item, s, i, w_allocator, w_align, allocator, alignment
+    integer(int64) :: value
+    logical :: is_known
+    call enter_text(spelling, 'allocator', w_allocator)
+    call enter_text(spelling, 'align', w_align)
+    if (.not. is_symbol(t + 1, '(', ' ')) call reject(t + 1, 'needs (')
+    last = closing_of(t + 1)
+    call new_node(0, t, list)
+    call read_items(list, t + 2, last)
+    allocator = 0
+    alignment = 0
+    i = last + 1
+    do while (token(i)%kind /= k_end)
+      if (is_symbol(i, ',', ' ')) i = i + 1
+      if (token(i)%value == w_allocator .and. is_symbol(i + 1, '(', ' ')) then
+        allocator = i + 2
+      else if (token(i)%value == w_align .and. is_symbol(i + 1, '(', ' ')) then
+        alignment = i + 2
+      else
+        call reject(i, 'unknown clause')
+      end if
+      i = closing_of(i + 1) + 1
+    end do
+    item = node(list)%child
+    do while (item > 0)
+      s = 0
+      if (node(item)%kind == e_name) then
+        call find_variable(item)
+        s = node(item)%symbol
+        if (symbol(s)%kind /= s_variable) call reject(node(item)%token, 'needs a variable')
+        if (symbol(s)%scope /= current_scope) call reject(node(item)%token, 'declared elsewhere')
+        if (symbol(s)%argument > 0) call reject(node(item)%token, 'a dummy argument')
+        if (symbol(s)%common /= 0) call reject(node(item)%token, 'stands in a common block, which has to be named')
+        if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer) call reject(node(item)%token, 'has memory of its own')
+        do i = 1, placed
+          if (placed_symbol(i) == s) call reject(node(item)%token, 'named twice')
+        end do
+        if (placed < placed_limit) then
+          placed = placed + 1
+          placed_symbol(placed) = s
+        end if
+        if (alignment > 0) call check_alignment(alignment)
+        if (is_kept(s)) then
+          if (allocator == 0) call reject(node(item)%token, 'needs an allocator, as the variable is saved')
+          call read_constant(allocator, value, is_known)
+          if (.not. is_known .or. value < 1 .or. value > 8 .and. value /= 200 .and. value /= 201) &
+            call reject(allocator, 'needs one of the allocators of OpenMP, as the variable is saved')
+        end if
+      end if
+      item = node(item)%next
+    end do
+  end subroutine check_allocate
+
+  function is_kept(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: owner
+    answer = symbol(s)%is_saved .or. symbol(s)%start > 0
+    owner = scope(current_scope)%owner
+    if (owner > 0 .and. .not. answer) answer = symbol(owner)%kind == s_module .or. symbol(owner)%kind == s_program
+  end function is_kept
+
+  subroutine check_alignment(first)
+    integer, intent(in) :: first
+    integer(int64) :: value
+    logical :: is_known
+    call read_constant(first, value, is_known)
+    if (is_known) is_known = value > 0 .and. iand(value, value - 1) == 0
+    if (.not. is_known) call reject(first, 'needs a power of two')
+  end subroutine check_alignment
+
+  subroutine read_constant(first, value, is_known)   ! an integer in ( ) that begins with this token
+    integer, intent(in) :: first
+    integer(int64), intent(out) :: value
+    logical, intent(out) :: is_known
+    integer :: n, behind
+    value = 0
+    is_known = .false.
+    call read_node(first, n, behind)
+    call find_types(n)
+    if (node(n)%rank /= 0 .or. types(node(n)%type)%base /= b_integer) return
+    call find_value(n, value, is_known)
+  end subroutine read_constant
 
   function closing_of(t) result(r)
     integer, intent(in) :: t

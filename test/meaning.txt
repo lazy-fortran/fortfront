@@ -513,3 +513,21 @@ program p
   type(t) :: x, y
   print *, x .plus. y, a[1], b[2, 1], right
 end program p
+--- valid: names for C from constant expressions, the length of a result declared behind ENTRY
+module m
+  implicit none
+  character(*), parameter :: prefix = "my_"
+  character(5), parameter :: short = "ab"
+contains
+  subroutine one() bind(c, name=prefix // "one")
+  end subroutine one
+  subroutine two() bind(c, name=trim(short) // "_two")
+  end subroutine two
+end module m
+character(*) function first()
+  character(*) :: second
+  first = "a"
+  return
+  entry second()
+  second = "b"
+end function first

@@ -26,6 +26,7 @@ module chosen_directives
   integer :: context(context_limit), depth = 0       ! names of the constructs around the statement, of those that have an end
   integer, parameter :: word_count = 25
   integer :: part_word(word_count)                   ! what names of directives with statements consist of
+  integer :: w_declaration
   integer :: w_directive, w_metadirective, w_begin, w_end, w_when, w_default, w_otherwise, w_nothing, w_allocate, w_error, &
              w_severity, w_warning, w_at, w_execution, w_do, w_enddo, w_if, w_then, w_else, w_true, w_false, w_construct, &
              w_device, w_target_device, w_implementation, w_user, w_condition, w_kind, w_arch, w_isa, w_vendor, w_score, &
@@ -84,6 +85,7 @@ contains
       call enter_text(spelling, words(i)(1:n), part_word(i))
     end do
     call enter_text(spelling, 'omp$directive', w_directive)
+    call enter_text(spelling, 'omp$declaration', w_declaration)
     call enter_text(spelling, 'metadirective', w_metadirective)
     call enter_text(spelling, 'begin', w_begin)
     call enter_text(spelling, 'end', w_end)
@@ -208,7 +210,7 @@ contains
     k = from
     do while (k <= to)
       if (.not. is_directive(k)) then
-        call copy_statement(k)
+        call copy_statement(k, 0)
         k = k + 1
         cycle
       end if
@@ -225,14 +227,18 @@ contains
       else if (is_word(t, w_end) .and. is_word(t + 1, w_metadirective)) then
         call reject_old(t, 'an end without its beginning')
       end if
-      if (.not. is_without_effect(k)) call copy_statement(k)
+      if (is_declaration(k)) then
+        call copy_statement(k, w_declaration)
+      else if (.not. is_without_effect(k)) then
+        call copy_statement(k, 0)
+      end if
       call note_construct(t)
       k = k + 1
     end do
   end subroutine write_statements
 
-  subroutine copy_statement(k)
-    integer, intent(in) :: k
+  subroutine copy_statement(k, word)                 ! word: instead of the first one, 0: none
+    integer, intent(in) :: k, word
     integer :: t
     type(source_token) :: new
     call begin_statement(label_in_copy((label(k))))
@@ -241,6 +247,7 @@ contains
       if (copies > 0 .and. new%kind == k_integer) then
         if (is_label(first(k), t)) new%value = label_in_copy((new%value))
       end if
+      if (t == first(k) .and. word > 0) new%value = word
       call put_token(new)
     end do
   end subroutine copy_statement
@@ -335,7 +342,22 @@ contains
     end do
   end function end_of
 
-  !> nothing, a warning of the compiler, and allocate among the declarations, which names a place in memory for the variables
+  !> allocate (a, b) without the statement allocate behind it
+  function is_declaration(k) result(answer)
+    integer, intent(in) :: k
+    logical :: answer
+    integer :: i
+    answer = .false.
+    if (.not. is_word(first(k) + 1, w_allocate) .or. k == old_statements) return
+    i = k + 1
+    do while (i < old_statements .and. is_directive(i))
+      if (.not. is_word(first(i) + 1, w_allocate)) exit
+      i = i + 1
+    end do
+    answer = .not. is_word(first(i), w_allocate) .and. is_symbol(first(k) + 2, open_paren)
+  end function is_declaration
+
+  !> nothing and a warning of the compiler
   function is_without_effect(k) result(answer)
     integer, intent(in) :: k
     logical :: answer
@@ -343,14 +365,6 @@ contains
     logical :: is_warning
     t = first(k) + 1
     answer = is_word(t, w_nothing) .and. old(t + 1)%kind == k_end
-    if (is_word(t, w_allocate) .and. k < old_statements) then
-      i = k + 1
-      do while (i < old_statements .and. is_directive(i))
-        if (.not. is_word(first(i) + 1, w_allocate)) exit
-        i = i + 1
-      end do
-      answer = .not. is_word(first(i), w_allocate) .and. is_symbol(t + 1, open_paren)
-    end if
     if (.not. is_word(t, w_error)) return
     is_warning = .false.
     answer = .true.

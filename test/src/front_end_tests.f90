@@ -23,7 +23,7 @@ module front_end_tests
     type(text_t), allocatable :: messages(:)     ! of the items that are not as expected
     type(string_list_t) :: paths
     logical, allocatable :: is_valid(:), is_read(:)
-    character(len=:), allocatable :: reader, folder, many
+    character(len=:), allocatable :: reader, folder, many, first_line, options
 
 contains
 
@@ -38,6 +38,7 @@ contains
         call test_programs('meaning.txt', 'check_fortran')
         call test_programs('types.txt', 'check_fortran')
         call test_programs('contracts.txt', 'check_fortran')
+        call test_programs('openmp.txt', 'check_fortran', '!$fo directives(openmp) language(gnu)' // LINE_END, '-fopenmp -fopenmp-allocators ')
         call test_languages()
         call test_places()
         call test_many_names()
@@ -135,13 +136,19 @@ contains
 
     ! programs with the answer of gfortran
 
-    subroutine test_programs(name, program)
+    subroutine test_programs(name, program, first, option)
         !! Blocks behind --- valid: TITLE, --- open: TITLE, --- invalid: TITLE, --- invalid LINE: TITLE or --- broken LINE: TITLE.
         !! An open program is valid, but uses files that are not there, so that gfortran cannot judge it.
         !! The mistake of a broken one stands in a comment, which gfortran does not read.
         !! --- newer LINE: TITLE is invalid, but gfortran 14, which runs in CI, does not find the mistake. gfortran 16 does.
+        !! `first` stands before each program for the front end only and is no line of it.
         character(*), intent(in) :: name, program
+        character(*), intent(in), optional :: first, option
         integer :: i, valid
+        first_line = ''
+        options = ''
+        if (present(first)) first_line = first // '# 1 "program.f90"' // LINE_END
+        if (present(option)) options = option
         call read_blocks(tests // '/' // name, blocks)
         reader = program
         folder = work // '/' // name
@@ -170,10 +177,12 @@ contains
                     if (is_valid_by_gfortran(place // '/program.f90', place, 'gnu') .neqv. kind /= 'invalid') &
                         call fail('gfortran disagrees: ' // title)
                 end if
-                call read_source(reader, source // LINE_END, accepted, text)
+                call read_source(reader, first_line // source // LINE_END, accepted, text)
                 is_right = accepted .eqv. (kind == 'valid' .or. kind == 'open')
             end associate
-            if (words%n > 1) is_right = is_right .and. starts_with(text, 'line ' // words%items(2)%s // ':')
+            if (words%n > 1 .and. first_line == '') is_right = is_right .and. starts_with(text, 'line ' // words%items(2)%s // ':')
+            if (words%n > 1 .and. first_line /= '') &
+                is_right = is_right .and. starts_with(text, 'program.f90:' // words%items(2)%s // ':')
             if (.not. is_right) call fail(title // ': ' // beginning(text))
         end associate
     end subroutine test_program
@@ -181,7 +190,8 @@ contains
     recursive logical function is_valid_by_gfortran(path, modules, standard) result(answer)
         character(*), intent(in) :: path, modules, standard
         type(run_t) :: done
-        done = run('gfortran -fsyntax-only -w -fcoarray=single -std=' // standard // ' -J ' // modules // ' -I ' // &
+        done = run('gfortran -fsyntax-only ' // options // &
+            '-w -fcoarray=single -std=' // standard // ' -J ' // modules // ' -I ' // &
             path(:index(path, '/', back=.true.) - 1) // ' ' // path)
         answer = done%status /= 124 .and. index(done%error, 'Error') == 0
     end function is_valid_by_gfortran
