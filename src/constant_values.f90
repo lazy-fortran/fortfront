@@ -11,7 +11,7 @@ module constant_values
   use exact_functions, only: find_power
   use real_functions, only: read_number, round_to_kind, apply_function, apply_to_complex, multiply_complex, divide_complex, &
                             raise_complex, set_property
-  use messages, only: reject, has_escapes, is_extended, wraps_numbers
+  use messages, only: reject, has_escapes, is_extended, wraps_numbers, lacks_real_10
   use tree, only: node, e_name, e_literal, e_unary, e_binary, e_member, e_section, e_empty, e_named, e_constructor, e_typed, &
                   e_implied_do, e_complex, e_choice, e_parentheses, e_element, e_part, e_substring, e_intrinsic, e_structure
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
@@ -1120,6 +1120,7 @@ contains
     end do
     value = digits
     call select_real(value, range)
+    if (value == 10 .and. lacks_real_10) value = 16
     if (.not. is_binary) value = -5
   end subroutine find_real_kind
 

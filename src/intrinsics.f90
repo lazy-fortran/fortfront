@@ -3,7 +3,7 @@ module intrinsics
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling
   use names, only: enter_name, enter_text
-  use messages, only: is_extended, newest_standard, runs_on_arm64, runs_on_macos
+  use messages, only: is_extended, newest_standard, runs_on_arm64, runs_on_macos, lacks_real_10
   use symbols, only: b_derived, b_any, get_type, enter, symbol, s_intrinsic, s_module, s_constant, s_type, t_integer, &
                      t_character, open_scope, leave_scope, current_scope, enter_alias, scope, entry, find_in, &
                      access_private, s_generic, s_function, s_variable, t_logical, intent_in, enter_at, add_specific
@@ -673,7 +673,11 @@ contains
     call add_list('character_kinds', 2, 0401_int64)
     call add_list('integer_kinds', 5, 1608040201_int64)
     call add_list('logical_kinds', 5, 1608040201_int64)
-    call add_list('real_kinds', 4, 16100804_int64)
+    if (runs_on_arm64) then                          ! 10 is the last one, so that the array of the library serves both
+      call add_list('real_kinds', merge(3, 4, lacks_real_10), 10160804_int64)
+    else
+      call add_list('real_kinds', 4, 16100804_int64)
+    end if
     call add_type('event_type')
     call add_type('lock_type')
     call add_type('notify_type')
