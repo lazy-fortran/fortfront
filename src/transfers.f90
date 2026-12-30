@@ -13,6 +13,7 @@ module transfers
   use references, only: is_variable, is_in_pure, find_component, is_hidden, is_unknown
   use expression_types, only: find_types, find_items
   use labels, only: use_label, wait_for_labels
+  use transfer_checks, only: check_transfer
   implicit none
   private
   public :: open_transfers, find_transfer, is_given
@@ -121,6 +122,7 @@ contains
       end if
       child = node(child)%next
     end do
+    call check_transfer(n)
     if (is_in_pure(0) .and. .not. is_internal) call reject(node(n)%token, 'no input and output in a pure procedure')
   end subroutine find_transfer
 
