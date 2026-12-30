@@ -7,7 +7,7 @@ module references
   use names, only: enter_name, enter_text, put_name
   use messages, only: reject, is_linked, is_extended, add_detail, detail, default_integer, default_real, default_double
   use tree, only: e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, e_images, &
-                  e_section
+                  e_section, e_choice, e_empty
   use expressions, only: operator_at, op_defined
   use array_sizes, only: count_elements
   use intrinsics, only: intrinsic
@@ -26,8 +26,8 @@ module references
   public :: is_unknown, result_of
   public :: open_references, operator_name, n_assignment, find_component, is_extension, interface_of, procedure_named, &
             first_binding, replaced_binding, find_replacement, find_bound_specific, &
-            choose_specific, check_arguments, types_fit, same_types, is_variable, intrinsic_named, is_procedure_value, &
-            can_be_allocated, has_attribute, n_kind, n_len, n_re, n_im
+            choose_specific, check_arguments, types_fit, takes_any, same_types, is_variable, intrinsic_named, is_procedure_value, &
+            can_be_allocated, has_attribute, next_choice, n_kind, n_len, n_re, n_im
 
   integer :: operator_names(20), n_assignment
   integer :: n_kind, n_len, n_re, n_im
@@ -220,6 +220,13 @@ contains
     if (types(dummy)%is_class) answer = is_extension(types(actual)%symbol, types(dummy)%symbol) .or. &
                                         symbol(types(actual)%symbol)%is_incomplete
   end function types_fit
+
+  function takes_any(actual, pointer) result(answer) ! class(*) as target of a pointer to a type with sequence (10.2.2.2)
+    integer, intent(in) :: actual, pointer
+    logical :: answer
+    answer = types(actual)%base == b_any .and. types(pointer)%base == b_derived
+    if (answer) answer = symbol(types(pointer)%symbol)%is_sequence
+  end function takes_any
 
   ! ------ Procedures
 
@@ -544,6 +551,10 @@ contains
     misfit_rank = node(actual)%rank
     misfit_dummy = dummy
     if (base == b_unknown) return
+    if (can_be_absent(actual) .and. .not. symbol(dummy)%is_optional) then
+      call miss(f_missing, t)
+      return
+    end if
     if (symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) then
       if (base /= b_procedure .and. base /= b_nothing) call miss(f_procedure, t)
       if (base == b_procedure) then
@@ -724,7 +735,7 @@ contains
     if (node(n)%type > 0) answer = types(node(n)%type)%base == b_unknown
   end function is_unknown
 
-  function has_attribute(n, wants_pointer) result(answer)        ! pointer or allocatable, of the last part of n
+  recursive function has_attribute(n, wants_pointer) result(answer)        ! pointer or allocatable, of the last part of n
     integer, intent(in) :: n
     logical, intent(in) :: wants_pointer
     logical :: answer
@@ -732,6 +743,17 @@ contains
     answer = is_unknown(n)
     if (answer) return
     a = n
+    if (node(a)%kind == e_choice) then               ! an argument (c ? x : y): that of all values
+      a = node(node(a)%child)%next
+      answer = .true.
+      do while (a > 0)
+        if (node(a)%kind /= e_empty) then
+          if (.not. has_attribute(a, wants_pointer)) answer = .false.
+        end if
+        a = next_choice(a)
+      end do
+      return
+    end if
     if (node(a)%kind == e_images) a = node(a)%child
     if (node(a)%kind /= e_name .and. node(a)%kind /= e_member .and. node(a)%kind /= e_call) return
     s = node(a)%symbol
@@ -744,6 +766,27 @@ contains
     if (wants_pointer) answer = symbol(s)%is_pointer
     if (.not. wants_pointer) answer = symbol(s)%is_allocatable
   end function has_attribute
+
+  function next_choice(value) result(next)           ! behind this value of (c ? x : d ? y : z). 0: none
+    integer, intent(in) :: value
+    integer :: next
+    next = node(value)%next
+    if (next == 0) return
+    if (node(next)%next > 0) next = node(next)%next
+  end function next_choice
+
+  function can_be_absent(n) result(answer)           ! (c ? x : .nil.)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a
+    answer = .false.
+    if (node(n)%kind /= e_choice) return
+    a = node(node(n)%child)%next
+    do while (a > 0)
+      if (node(a)%kind == e_empty) answer = .true.
+      a = next_choice(a)
+    end do
+  end function can_be_absent
 
   function can_be_allocated(n) result(answer)
     integer, intent(in) :: n
@@ -857,6 +900,15 @@ contains
       answer = is_variable(node(n)%child)
     case (e_call)
       answer = has_attribute(n, .true.)
+    case (e_choice)
+      s = node(node(n)%child)%next
+      answer = .true.
+      do while (s > 0)
+        if (node(s)%kind /= e_empty) then
+          if (.not. is_variable(s)) answer = .false.
+        end if
+        s = next_choice(s)
+      end do
     end select
   end function is_variable
 

@@ -9,7 +9,8 @@ module constant_values
   use expressions, only: w_true, op_power, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal, op_and, op_or, op_equivalent, op_different
   use symbols, only: b_derived, &
-                     symbol, types, scope, entry, is_unsigned, b_integer, b_real, b_complex, b_logical, b_typeless, s_constant, &
+                     symbol, types, scope, entry, is_unsigned, b_integer, b_real, b_complex, b_logical, b_typeless, b_nothing, &
+                     s_constant, &
                s_variable, s_component, &
                s_parameter, s_function, &
                      s_subroutine, a_explicit, a_implied, b_unknown, s_unknown
@@ -1529,6 +1530,8 @@ contains
       number = intrinsic(node(n)%symbol)%rule
       if (intrinsic(number)%class == c_inquiry .or. number == i_shape .or. number == i_lbound .or. number == i_ubound) then
         answer = number /= i_allocated .and. number /= i_associated .and. number /= i_present
+      else if (types(node(n)%type)%base == b_nothing) then       ! null(p)
+        answer = .true.
       else
         answer = are_constant(node(node(n)%child)%next)
       end if

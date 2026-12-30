@@ -27,7 +27,7 @@ contains
 
   subroutine make_free_form(source)
     type(buffer), intent(inout) :: source
-    integer :: at, line, lines, i, behind
+    integer :: at, line, lines, i, behind, hint
     lines = 0
     do i = 1, source%length
       if (source%c(i) == achar(10)) lines = lines + 1
@@ -55,6 +55,9 @@ contains
         call keep_mark(source, at, behind, line)
       else if (is_directive(source, at)) then
         call read_directive(source, at, behind, line)
+      else if (is_later_hint(source, at, behind)) then
+        hint = first_character(source, at)
+        call read_directive(source, hint, behind, line)
       else if (.not. is_comment(source, at, behind)) then
         call read_line(source, at, behind, line)
       end if
@@ -79,13 +82,47 @@ contains
     integer :: i
     r = .true.
     if (index('Cc*!', source%c(first)) > 0) return
+    i = first_character(source, first)
+    if (i >= behind) return
+    r = source%c(i) == '!' .and. i - first /= 5
+  end function is_comment
+
+  function first_character(source, first) result(i)  ! that is not blank
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: first
+    integer :: i
     i = first
     do while (is_blank(source%c(i)))
       i = i + 1
     end do
-    if (i >= behind) return
-    r = source%c(i) == '!' .and. i - first /= 5
-  end function is_comment
+  end function first_character
+
+  function is_later_hint(source, first, behind) result(r)        ! !DIR$ ignore_tkr behind column 1, or what follows a hint with &
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: first, behind
+    logical :: r
+    integer :: i
+    r = .false.
+    i = first_character(source, first)
+    if (i + 5 >= behind .or. i - first == 5) return
+    if (source%c(i) /= '!' .or. source%c(i + 4) /= '$') return
+    r = goes_on()
+    if (.not. r) r = is_hint(source, i)
+  end function is_later_hint
+
+  function goes_on() result(r)                       ! the hint ends with &
+    logical :: r
+    integer :: i
+    r = .false.
+    i = directive%length
+    do while (i > 0)
+      if (directive%c(i) /= ' ') then
+        r = directive%c(i) == '&'
+        return
+      end if
+      i = i - 1
+    end do
+  end function goes_on
 
   function is_directive(source, first) result(r)     ! C$OMP, !$OMP or *$OMP in the first columns
     type(buffer), intent(in) :: source
@@ -138,7 +175,7 @@ contains
     character(len=1) :: column
     column = ' '
     if (first + 5 < behind) column = source%c(first + 5)
-    if (is_blank(column) .or. column == '0') then
+    if ((is_blank(column) .or. column == '0') .and. .not. goes_on()) then
       call end_statement()
       directive_line = line
       call put_text(directive, '!')

@@ -37,7 +37,7 @@ module expression_types
                      s_intrinsic, s_type, s_generic, s_operator, s_type_name, s_deferred, change_scope, s_binding, &
                          s_parameter, any_rank, b_unknown, enter_unknown, s_unknown, &
                      sees_unknown, can_be_unknown, t_unknown, open_scope, find_in, specific, add_specific, a_explicit
-  use intrinsics, only: i_iand, i_ior, i_ieor
+  use intrinsics, only: c_inquiry, i_iand, i_ior, i_ieor
   use value_checks, only: check_values, check_shapes
   use intrinsics, only: t_team, intrinsic, argument, x_first, x_integer, x_kind, x_character, x_logical, x_nothing, x_real, &
                         x_double, x_complex, x_part, x_absolute, x_special, x_derived, x_round, x_text, x_real_first, &
@@ -53,7 +53,7 @@ module expression_types
   use constant_values, only: is_control, get_integer, text_length, find_value, filled_length, is_constant_expression
   use array_sizes, only: count_elements, part
   use references, only: is_variable, operator_name, find_component, interface_of, result_of, choose_specific, check_arguments, &
-               types_fit, same_types, &
+               types_fit, takes_any, same_types, has_attribute, &
                         intrinsic_named, is_procedure_value, can_be_allocated, n_kind, n_len, n_re, n_im, is_extension, &
                         concurrent_loops, is_hidden, is_in_pure, need_pure, is_unknown, procedure_named
   implicit none
@@ -71,7 +71,7 @@ module expression_types
   integer, parameter :: parameter_limit = 100
   integer, parameter :: t_transfer = -2              ! instead of a type: values of input or output
 
-  integer :: n_dim, n_scalar, n_array, w_xor
+  integer :: n_dim, n_scalar, n_array, n_tokens, w_xor
   ! Names of arguments in a second form of an intrinsic procedure, such as atan(x) and atan(y, x)
   integer, parameter :: other_limit = 20
   integer :: others
@@ -88,6 +88,7 @@ module expression_types
   integer :: sized = 0                               ! symbol whose bounds are read, 0: none
   logical :: is_declaring = .false.                  ! names can follow that are not known yet
   logical :: found_argument = .false.                ! the last type is a deferred argument of a template
+  logical :: is_actual = .false.                     ! the next value is an argument
   integer :: found_length = 0                        ! node of the length of the last type, if it is not constant
 
 contains
@@ -115,6 +116,7 @@ contains
     call enter_text(spelling, '.xor.', w_xor)
     call enter_text(spelling, 'dim', n_dim)
     call enter_text(spelling, 'scalar', n_scalar)
+    call enter_text(spelling, 'tokens', n_tokens)
     call enter_text(spelling, 'array', n_array)
     call enter_text(spelling, 'logical', w_logical)
     call enter_text(spelling, 'character', w_character)
@@ -139,6 +141,9 @@ contains
   recursive subroutine find_types(n)
     integer, intent(in) :: n
     integer :: a, type
+    logical :: has_place
+    has_place = is_actual
+    is_actual = .false.
     if (gaps > 0) then
       if (is_gap(gap_values, token(statement(statement_of(node(n)%token))%first)%place)) then
         call set_type(n, t_unknown, 0)
@@ -183,6 +188,13 @@ contains
           call find_types(a)
           call need_scalar(a, b_logical)
           a = node(a)%next
+        end if
+        if (node(a)%kind == e_empty) then            ! .nil.
+          if (.not. has_place) call reject(node(a)%token, 'only for an argument')
+          call set_type(a, t_nothing, 0)
+          if (node(a)%next == 0 .and. type == 0) call reject(node(a)%token, 'there is no value')
+          a = node(a)%next
+          cycle
         end if
         call find_types(a)
         if (type > 0) then
@@ -873,7 +885,12 @@ contains
     bound = node(name)%next
     do while (bound > 0)
       call find_types(bound)
-      call need_scalar(bound, b_integer)
+      if (is_extended .and. type == t_transfer .and. types(node(bound)%type)%base == b_real) then        ! (a(i), i = 1, 4.9)
+        call need_scalar(bound, b_real)
+        call round_down(bound)
+      else
+        call need_scalar(bound, b_integer)
+      end if
       bound = node(bound)%next
     end do
     index_type = 0
@@ -992,6 +1009,9 @@ contains
         end if
         s = 0
         if (number == 1) call find_parent_value(value, symbol(type)%parent, s)
+        if (s > 0) then                              ! the first component can hold it
+          if (types_fit(symbol(s)%type, max(symbol(component(1))%type, 1))) s = 0
+        end if
         if (s > 0) then                              ! t(parent(1, 2), 3)
           call find_types(value)
           number = 0
@@ -1109,7 +1129,8 @@ contains
       return
     end if
     call fit_text(n, (symbol(s)%type))
-    if (.not. can_convert(node(n)%type, symbol(s)%type)) then
+    if (.not. can_convert(node(n)%type, symbol(s)%type) .and. &
+        .not. (symbol(s)%is_pointer .and. takes_any(node(n)%type, symbol(s)%type))) then
       call tell_types((node(n)%type), ' instead of ', (symbol(s)%type))
       call reject(node(n)%token, 'the component has another type')
     end if
@@ -1164,6 +1185,24 @@ contains
     node(n)%type = wanted
     node(n)%symbol = int(symbol(intrinsic_named(name))%value)
   end subroutine fit_logical
+
+  subroutine round_down(n)                           ! the value n becomes int(n)
+    integer, intent(in) :: n
+    integer :: name, next, inner, head
+    call enter_text(spelling, 'int', name)
+    call new_node(e_empty, (node(n)%token), inner)
+    next = node(n)%next
+    node(inner) = node(n)
+    node(inner)%next = 0
+    call new_node(e_name, (node(n)%token), head)
+    node(head)%next = inner
+    node(n)%kind = e_intrinsic
+    node(n)%child = head
+    node(n)%last = inner
+    node(n)%next = next
+    node(n)%symbol = int(symbol(intrinsic_named(name))%value)
+    call get_type(b_integer, default_integer, 0, 0, node(n)%type)
+  end subroutine round_down
 
   function can_convert(from, to) result(answer)      ! by an assignment that the language defines
     integer, intent(in) :: from, to
@@ -1704,7 +1743,7 @@ contains
   subroutine check_call(n, s, object)
     integer, intent(in) :: n, s, object
     integer :: procedure, actual
-    logical :: fits
+    logical :: fits, is_beyond
     procedure = interface_of(s)
     if (procedure == 0) then
       if (.not. has_unknown_target(s)) call reject(node(n)%token, 'the interface is not known')
@@ -1720,8 +1759,9 @@ contains
     do while (actual > 0)
       if (node(actual)%kind == e_named) call reject(node(actual)%token, 'the interface has to be known for this')
       if (node(actual)%type > 0) then
-        if (types(node(actual)%type)%is_class .or. types(node(actual)%type)%base == b_any) &
-          call reject(node(actual)%token, 'class needs a procedure with a known interface')
+        is_beyond = types(node(actual)%type)%base == b_any .or. node(actual)%rank < 0
+        if (types(node(actual)%type)%is_class) is_beyond = .not. is_extended .or. node(actual)%rank < 0
+        if (is_beyond) call reject(node(actual)%token, 'class needs a procedure with a known interface')
       end if
       actual = node(actual)%next
     end do
@@ -1854,7 +1894,7 @@ contains
       s = find(token(node(n)%token)%value)
       if (s > 0) then
         node(n)%symbol = s
-        if (is_procedure_value(n)) then
+        if (is_procedure_value(n) .and. .not. is_only_generic(s)) then
           if (symbol(s)%is_elemental .and. symbol(s)%kind /= s_intrinsic) &
             call reject(node(n)%token, 'an elemental procedure is not possible here')
           call set_type(n, t_procedure, 0)
@@ -1862,8 +1902,47 @@ contains
         end if
       end if
     end if
+    is_actual = .true.
     call find_types(n)
+    is_actual = .false.
   end subroutine find_actual
+
+  ! call f(scale): an intrinsic function without a specific name is no argument (F2018 16.8), so this is a variable without
+  ! a declaration
+  function is_only_generic(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: name
+    answer = .false.
+    if (symbol(s)%kind /= s_intrinsic) return
+    name = symbol(s)%name
+    if (usual_type(unit_scope(current_scope), name) <= 0) return
+    answer = .true.
+    call look_among('abs acos aint alog alog10 anint asin atan cos cosh exp sin sinh sqrt tan tanh dabs dacos dint dlog ', &
+                    name, answer)
+    call look_among('dlog10 dnint dasin datan dcos dcosh dexp dsin dsinh dsqrt dtan dtanh aimag cabs ccos cexp clog ', &
+                    name, answer)
+    call look_among('conjg csin csqrt amod atan2 dim sign dmod datan2 ddim dsign dprod iabs mod idim isign nint idnint ', &
+                    name, answer)
+    call look_among('len index acosh dacosh asinh dasinh atanh datanh dimag dconjg zcos zexp zlog zsin zsqrt cdcos ', &
+                    name, answer)
+    call look_among('cdexp cdlog cdsin cdsqrt zabs cdabs ', &
+                    name, answer)
+  end function is_only_generic
+
+  subroutine look_among(names, name, is_missing)     ! a blank behind each
+    character(len=*), intent(in) :: names
+    integer, intent(in) :: name
+    logical, intent(inout) :: is_missing
+    integer :: first, i, another
+    first = 1
+    do i = 1, len(names)
+      if (names(i:i) /= ' ') cycle
+      call enter_text(spelling, names(first:i - 1), another)
+      if (another == name) is_missing = .false.
+      first = i + 1
+    end do
+  end subroutine look_among
 
   ! ------ Intrinsic procedures
 
@@ -1927,9 +2006,29 @@ contains
     if (number == i_size) then
       if (node(slot(1))%rank == 0) call reject(node(slot(1))%token, 'no array')
     end if
+    if (intrinsic(number)%count == 4) then
+      if (argument(intrinsic(number)%first + 2)%name == n_tokens) call check_tokens(slot(3), slot(4))
+    end if
     call check_values(number, slot)
     call set_intrinsic_result(n, s, number, slot)
   end subroutine find_intrinsic
+
+  subroutine check_tokens(first, last)               ! texts of any length and their separators, or two positions
+    integer, intent(in) :: first, last               ! last can be 0
+    integer :: base
+    base = types(node(first)%type)%base
+    if (.not. has_attribute(first, .false.)) call reject(node(first)%token, 'is not allocatable')
+    if (base == b_character .and. types(node(first)%type)%length /= l_deferred) &
+      call reject(node(first)%token, 'needs a length with a colon')
+    if (last == 0) then
+      if (base == b_integer) call reject(node(first)%token, 'the last positions are missing')
+      return
+    end if
+    if (.not. has_attribute(last, .false.)) call reject(node(last)%token, 'is not allocatable')
+    if (types(node(last)%type)%base /= base) call reject(node(last)%token, 'other type than the tokens')
+    if (base == b_character .and. types(node(last)%type)%length /= l_deferred) &
+      call reject(node(last)%token, 'needs a length with a colon')
+  end subroutine check_tokens
 
   ! f(x=a, y=b) becomes f(a, b), unless an argument between them is missing
   subroutine leave_out_names(n, count, slot)
@@ -2112,6 +2211,9 @@ contains
       if (kind == 0) kind = default_integer
       call get_type(b_integer, max(kind, 0), 1, 0, type)
     case (x_long)
+      if (first > 0 .and. intrinsic(number)%class == c_inquiry .and. intrinsic(number)%rule /= i_c_sizeof) then        ! loc(a)
+        if (node(first)%kind == e_name) symbol(node(first)%symbol)%is_target = .true.
+      end if
       call get_type(b_integer, 8, 0, 0, type)
     case (x_short)
       call get_type(b_integer, 2, 0, 0, type)
@@ -2948,6 +3050,7 @@ contains
       if (node(n)%type == 0) return
       call find_value(n, value, is_known)
       if (.not. is_known) return
+      if (value > 2147483647) return                 ! for allocate, which then finds no memory
       length = int(max(value, 0_int64))
       found_length = 0
     end select

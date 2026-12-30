@@ -28,7 +28,8 @@ module statements_meaning
                           r_association, r_selector, r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, &
                           r_implicit_part, r_namelist_group_object, r_stmt_function_stmt, r_data_stmt_object
   use constant_values, only: find_value, is_constant_expression
-  use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, n_assignment, need_pure, &
+  use references, only: fits_procedure, is_variable, has_attribute, is_procedure_value, types_fit, takes_any, n_assignment, &
+                        need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown
   use value_checks, only: check_shapes
   use storage_checks, only: check_allocate, check_equivalence
@@ -236,6 +237,10 @@ contains
       call find_types((node(child)%next))
       call need_scalar((node(child)%next), b_integer)
     case (r_assigned_goto_stmt)
+      if (node(child)%kind == e_arguments) then      ! go to label (10, 20) looks like an array element
+        child = node(child)%child
+        node(n)%child = child
+      end if
       call find_types(child)
       call need_scalar(child, b_integer)
       if (node(child)%next == 0) call wait_for_labels(n)
@@ -355,7 +360,7 @@ contains
 
   subroutine find_pointer_assignment(n)
     integer, intent(in) :: n
-    integer :: a, b, rank, s
+    integer :: a, b, rank
     logical :: has_bounds
     a = node(n)%child
     b = node(a)%next
@@ -382,14 +387,8 @@ contains
     end if
     if (.not. has_attribute(a, .true.) .or. .not. is_changeable_pointer(a)) call reject(node(a)%token, 'no pointer')
     if (types(node(b)%type)%base == b_nothing) return
-    if (.not. types_fit(node(b)%type, node(a)%type)) then
-      s = 0
-      if (types(node(b)%type)%base == b_any .and. types(node(a)%type)%base == b_derived) s = types(node(a)%type)%symbol
-      if (s > 0) then
-        if (.not. symbol(s)%is_sequence) s = 0
-      end if
-      if (s == 0) call reject(node(n)%token, 'the types do not fit together')
-    end if
+    if (.not. types_fit(node(b)%type, node(a)%type) .and. .not. takes_any(node(b)%type, node(a)%type)) &
+      call reject(node(n)%token, 'the types do not fit together')
     if (.not. is_target(b)) call reject(node(b)%token, 'no target')
     if (node(b)%rank /= rank .and. .not. has_bounds) call reject(node(n)%token, 'the arrays do not fit together')
   end subroutine find_pointer_assignment

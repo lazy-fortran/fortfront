@@ -789,3 +789,23 @@ subroutine s(p)
   call c_f_pointer(p, b)
   call c_f_pointer(p, a)
 end subroutine s
+--- newer 6: tokenize gives texts or numbers, not both
+subroutine s(c)
+  character(len=*), intent(in) :: c
+  integer, allocatable :: first(:)
+  character(len=:), allocatable :: tokens(:)
+  call tokenize(c, ' ', tokens)
+  call tokenize(c, ' ', tokens, first)
+end subroutine s
+--- newer 4: tokenize gives both positions
+subroutine s(c)
+  character(len=*), intent(in) :: c
+  integer, allocatable :: first(:)
+  call tokenize(c, ' ', first)
+end subroutine s
+--- valid: scale is no specific name of an intrinsic function, so it is a variable here
+subroutine s(n)
+  integer :: n
+  call b(n, scale, sin)
+  call b(n, 1.0, sin)
+end subroutine s
