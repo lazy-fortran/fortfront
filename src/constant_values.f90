@@ -1804,7 +1804,8 @@ contains
     if (s == 0) return
     if (symbol(s)%kind /= s_variable .or. symbol(s)%argument == 0) return
     number = intrinsic(node(n)%symbol)%rule
-    if (number == i_len) answer = types(symbol(s)%type)%length == l_assumed
+    if (number == i_len .or. number == i_storage) answer = types(symbol(s)%type)%length == l_assumed .and. &
+      types(symbol(s)%type)%base == b_character
     if (number == i_size .or. number == i_shape .or. number == i_ubound) &
       answer = symbol(s)%rank /= 0 .and. symbol(s)%shape == a_assumed
   end function takes_size

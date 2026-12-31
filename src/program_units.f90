@@ -9,6 +9,8 @@ module program_units
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
                           r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix, r_contains_stmt
   use constant_values, only: forget_numbers
+  use variant_rules, only: forget_variants
+  use requires_rules, only: compare_units
   use symbols, only: forget_names, hides_procedures, forget_procedure, last_entry, find_module_in
   use symbols, only: is_block_data
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
@@ -78,6 +80,7 @@ contains
     file_searched = 1
     file_has_program = .false.
     call open_symbols()
+    call forget_variants()
     call open_outer_calls()
     call open_generic_names()
     call forget_numbers()
@@ -128,6 +131,7 @@ contains
     call check_generic_calls()
     call check_outer_calls()
     call check_global_names(program)
+    call compare_units()
     call check_tree()
   end subroutine find_meaning
 

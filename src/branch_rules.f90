@@ -2,6 +2,7 @@
 module branch_rules
   use fortran_tokens, only: token, statement, statement_of, k_name, k_format
   use messages, only: complain
+  use clause_rules, only: is_one_of
   use tree, only: node
   use rule_numbers, only: r_exit_stmt, r_cycle_stmt, r_do_construct, r_directive_construct
   use clause_rules, only: is_mark
@@ -52,6 +53,8 @@ contains
   subroutine check_goto(t, target)                   ! t: the label in use, target: the statement with it
     integer, intent(in) :: t, target
     integer :: i, s, here, there
+    if (is_one_of(statement(target)%first, 'else elseif case ')) &
+      call complain(statement(target)%first, 'no statement can go here')
     if (blocks == 0) return
     if (token(statement(target)%first + 1)%kind == k_format) return
     s = statement_of(t)

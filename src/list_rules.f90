@@ -2,6 +2,9 @@
 ! The lists are read here once more from the tokens, so that the tree of the directive does not change.
 module list_rules
   use, intrinsic :: iso_fortran_env, only: int64
+  use symbols, only: scope
+  use symbols, only: entry
+  use symbols, only: b_derived
   use fortran_tokens, only: token, k_end, k_name
   use messages, only: complain
   use tree, only: node, e_name, e_member, e_part, e_element, e_substring, e_section, e_empty
@@ -13,6 +16,7 @@ module list_rules
   use expression_types, only: find_types
   use clause_rules, only: is_word, is_mark, is_one_of, behind_brackets, colon_before
   use directive_constructs, only: read_node, read_name, name_words, part_limit
+  use variant_rules, only: local_way
   implicit none
   private
   public :: check_lists, clause_with_name
@@ -336,9 +340,37 @@ contains
     end if
     if (is_word(c, 'map') .and. types(symbol(s)%type)%base == b_any .and. types(symbol(s)%type)%is_class) &
       call complain(t, 'the type is only known when the program runs')
+    if (is_word(c, 'map') .and. local_way(s) > 0) call complain(t, 'the device has a variable of its own')
+    if (is_word(c, 'map')) then
+      if (has_any((symbol(s)%type), 0)) call complain(t, 'the type of a component is only known when the program runs')
+    end if
     if (is_target .and. is_one_of(c, 'private firstprivate ') .and. types(symbol(s)%type)%is_class) &
       call complain(t, 'polymorphic on a device')
   end subroutine check_openmp
+
+  !> A component class (*), also in a component
+  recursive function has_any(type, depth) result(answer)
+    integer, intent(in) :: type, depth
+    logical :: answer
+    integer :: e, c, s
+    answer = .false.
+    if (type <= 0 .or. depth > 10) return
+    if (types(type)%base /= b_derived) return
+    s = types(type)%symbol
+    if (symbol(s)%inner == 0) return
+    e = scope(symbol(s)%inner)%first
+    do while (e > 0 .and. .not. answer)
+      c = entry(e)%symbol
+      if (symbol(c)%kind == s_component .and. .not. symbol(c)%is_procedure .and. symbol(c)%type > 0) then
+        if (types(symbol(c)%type)%base == b_any .and. types(symbol(c)%type)%is_class) then
+          answer = .true.
+        else if (.not. symbol(c)%is_pointer) then
+          answer = has_any((symbol(c)%type), depth + 1)
+        end if
+      end if
+      e = entry(e)%next
+    end do
+  end function has_any
 
   ! ------ The same variable twice
 

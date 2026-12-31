@@ -529,7 +529,7 @@ contains
       if (.not. is_symbol(next, ',', ' ')) exit
       here = next + 1
     end do
-    if (.not. is_symbol(next, '}', ' ')) return
+    if (.not. is_symbol(next, '}', ' ') .or. token(next)%length /= token(at)%length) return
     behind = next + 1
     node(n)%behind = behind
   end subroutine read_constructor

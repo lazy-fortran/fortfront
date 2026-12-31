@@ -1,6 +1,7 @@
 ! What the standard forbids although every single name and type is right: attributes that exclude each other, types whose procedures do not
 ! fit, generic names that mean two procedures at once.
 module constraints
+  use references, only: has_lock
   use fortran_tokens, only: is_lost, token, spelling, statement, statements, statement_of, symbol_code, k_name, k_symbol, &
                             k_end
   use names, only: put_name, enter_text
@@ -26,7 +27,7 @@ module constraints
   use type_checks, only: check_finals, check_host_types
   implicit none
   private
-  public :: check_symbols, check_following_calls, check_outer_call, has_first_value
+  public :: check_symbols, check_following_calls, check_outer_call, check_explicit, has_first_value
 
 contains
 
@@ -129,6 +130,9 @@ contains
       return
     end if
     call check_storage(s)
+    if (symbol(s)%corank == 0 .and. symbol(s)%kind == s_variable .and. .not. symbol(s)%is_pointer) then
+      if (has_lock(symbol(s)%type)) call complain(t, 'a lock or event is a coarray')
+    end if
     if (symbol(s)%rank == any_rank .and. symbol(s)%corank > 0) &
       call complain(max(t, symbol(s)%declared), 'an array of any number of dimensions is no coarray')
     if (symbol(s)%is_allocatable .and. (symbol(s)%rank == 0 .or. is_dummy)) &
@@ -214,7 +218,7 @@ contains
   !> A procedure of the same file that is called without an interface, although it needs one (Fortran 2023, 15.4.2.2)
   subroutine check_outer_call(s, t, caller)
     integer, intent(in) :: s, t, caller
-    integer :: f, e, i, d, place, r
+    integer :: f, e, place, r
     if (.not. is_procedure_kind(s) .or. symbol(s)%argument > 0) return
     f = s
     if (symbol(s)%scope /= global_scope) then
@@ -231,6 +235,13 @@ contains
       if (scope(place)%owner == f .or. symbol(r)%scope == place .or. symbol(f)%scope == place) return
       place = scope(place)%outer
     end do
+    call check_explicit(f, t)
+  end subroutine check_outer_call
+
+  subroutine check_explicit(f, t)                    ! what has to be known about the procedure f that is used at t
+    integer, intent(in) :: f, t
+    integer :: i, d, r
+    r = result_of(f)
     do i = 1, symbol(f)%arguments
       d = dummy_at(f, i)
       if (symbol(d)%is_star) cycle
@@ -256,7 +267,7 @@ contains
     end if
     if (symbol(f)%is_elemental) call need_interface(t, 'an elemental procedure')
     if (symbol(f)%is_bound) call need_interface(t, 'a procedure with bind(c)')
-  end subroutine check_outer_call
+  end subroutine check_explicit
 
   subroutine need_interface(t, reason)
     integer, intent(in) :: t
@@ -549,11 +560,19 @@ contains
       if (symbol(type)%is_bound .and. types(symbol(c)%type)%base == b_character .and. types(symbol(c)%type)%length /= 1) &
         call complain(t, 'needs length 1 for C')
     end if
+    if (symbol(c)%is_pointer .and. symbol(c)%corank == 0 .and. .not. symbol(c)%is_procedure) then
+      if (has_lock(symbol(c)%type)) call complain(t, 'no pointer can lead to a lock or event')
+    end if
     if (symbol(type)%parent > 0) then
       if (find_component(symbol(type)%parent, symbol(c)%name) > 0) call complain(t, 'the extended type has this name already')
     end if
     if (symbol(c)%is_procedure) then
       if (.not. symbol(c)%is_pointer) call complain(t, 'needs pointer')
+      s = 0
+      if (.not. symbol(c)%has_no_pass .and. symbol(c)%target > 0) s = interface_of(c)
+      if (s > 0) then
+        if (symbol(s)%arguments == 0) call complain(t, 'needs an argument for the object')
+      end if
       return
     end if
     call check_storage(c)

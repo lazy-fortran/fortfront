@@ -1811,3 +1811,132 @@ program p
   character(len=3), parameter :: a(0) = 'abc'
   print a, 1
 end program p
+--- invalid 9: a pointer to a procedure with another result
+module m
+contains
+  integer function f(x)
+    integer, intent(in) :: x
+    f = x
+  end function f
+  subroutine s
+    procedure(real), pointer :: p
+    p => f
+  end subroutine s
+end module m
+--- invalid 3: a component procedure pointer without an argument for the object
+module m
+  type t
+    procedure(s), pointer :: p
+  end type t
+contains
+  subroutine s
+  end subroutine s
+end module m
+--- invalid 6: a pointer to a procedure of each element of an array
+subroutine s(a)
+  type t
+    procedure(), pointer, nopass :: p
+  end type t
+  type(t) :: a(3)
+  a%p => null()
+end subroutine s
+--- invalid 5: do concurrent with default (none)
+subroutine s(a, n)
+  integer :: n, i, k
+  real :: a(n)
+  do concurrent (i = 1:n) default(none) shared(a)
+    k = i
+    a(i) = 1
+  end do
+end subroutine s
+--- valid: do concurrent with default (none) and all names
+subroutine s(a, n)
+  integer :: n, i, k
+  real :: a(n)
+  do concurrent (i = 1:n) default(none) shared(a) local(k)
+    k = i
+    a(i) = k
+  end do
+end subroutine s
+--- invalid 4: a part of the source as the new place
+subroutine s
+  integer, allocatable :: a(:)
+  allocate (a(3))
+  call move_alloc(a, a)
+end subroutine s
+--- invalid 5: a jump to else
+subroutine s(n)
+  integer :: n
+  if (n > 3) then
+    n = 1
+10 else
+    n = 2
+    goto 10
+  end if
+end subroutine s
+--- invalid 3: a number that is too large for its kind
+subroutine s(n)
+  integer :: n
+  n = 3000000000
+end subroutine s
+--- invalid 3: a real number that is too large for its kind
+subroutine s(x)
+  real :: x
+  x = 1.0e40
+end subroutine s
+--- valid: the smallest number of a kind
+program p
+  integer(1) :: i
+  integer :: k
+  i = -127_1 - 1_1
+  k = -2147483647 - 1
+  if (i /= -128) stop 1
+  if (k + 1 /= -2147483647) stop 2
+end program p
+--- invalid 5: a pointer in a pure function to an argument
+pure function f(a) result(p)
+  integer, target, intent(in) :: a
+  integer, pointer :: p
+  integer :: i
+  p => a
+end function f
+--- invalid 4: a lock that is no coarray
+subroutine s
+  use, intrinsic :: iso_fortran_env, only: lock_type
+  implicit none
+  type(lock_type) :: a
+end subroutine s
+--- invalid 4: more images than codimensions
+subroutine s
+  integer, save :: a[2, *]
+  integer :: i
+  i = a[1]
+end subroutine s
+--- invalid 5: a value of another image in associate
+subroutine s
+  integer, save :: a[*]
+  integer :: i
+  i = 1
+  associate (b => a[1])
+    i = b
+  end associate
+end subroutine s
+--- valid: names for coarrays
+program p
+  type t
+    integer :: b = 1
+  end type t
+  type(t) :: x[*]
+  class(t), allocatable :: c[:]
+  allocate (c[*])
+  associate (y => x, z => c)
+    y[1]%b = 3
+    z%b = 4
+    z[1]%b = 5
+  end associate
+  select type (c)
+  type is (t)
+    if (c[1]%b /= 5) stop 1
+  end select
+  if (x%b /= 3) stop 2
+end program p

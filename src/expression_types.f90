@@ -4,6 +4,9 @@
 ! procedure. A defined operator becomes a call. After find_types every expression is correct, so the compiler need not check it again.
 module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
+  use region_rules, only: check_thread_variable
+  use references, only: is_on_other_image
+  use symbols, only: intent_in
   use constraints, only: check_outer_call
   use outer_calls, only: note_call
   use names, only: enter_text
@@ -13,7 +16,7 @@ module expression_types
                             gap_values, is_gap, gaps, statement, statement_of, is_lost, lose_name
   use messages, only: need_standard, need_extension, reject, is_extended, reject_name, default_integer, default_real, &
       default_double, real_of_4, real_of_8, &
-    has_rule, rule_kinds, has_old_formats, complain, year_at
+    has_rule, rule_kinds, has_old_formats, complain, year_at, wraps_numbers
   use tree, only: node, nodes, new_node, e_name, e_literal, e_unary, e_binary, e_member, e_arguments, e_section, e_empty, &
                   e_named, e_passed_value, e_constructor, e_typed, e_implied_do, e_complex, e_choice, e_images, e_alternate, &
                       e_parentheses, &
@@ -58,6 +61,8 @@ module expression_types
                             i_min, i_max, i_mod, i_modulo, i_dim
   use constant_values, only: is_control, get_integer, text_length, find_value, filled_length, is_constant_expression
   use references, only: chosen_variant
+  use constant_values, only: find_number
+  use exact_numbers, only: exact_number, c_infinite
   use array_sizes, only: count_elements, part, same_values, find_extent
   use generic_names, only: note_generic_call
   use specification_checks, only: check_entry_order
@@ -67,13 +72,14 @@ module expression_types
                         is_extension, &
                         concurrent_loops, is_hidden, is_hidden_parent, is_in_pure, need_pure, is_unknown, procedure_named
   use type_checks, only: note_host_type
-  use references, only: is_internal
+  use references, only: is_internal, is_inside, fits_procedure, tell_difference, found_difference, found_dummy
   implicit none
   private
   logical, public :: is_in_statement_function = .false.
+  public :: check_pure_target
   public :: fit_logical, fit_value, is_in_data
   public :: fit_text, open_expression_types, find_types, find_actual, pend_target, find_call, find_object, get_constant, &
-               need_type, &
+               need_type, check_range_of, &
                need_scalar, &
             find_type, find_length, find_operator, find_items, list_components, &
             is_component_of, names_are_known, pend, find_pending, pend_procedure, copy_tree, find_operation_of, &
@@ -268,6 +274,7 @@ contains
     if (symbol(s)%kind == s_variable .and. symbol(s)%type == 0 .and. .not. symbol(s)%is_procedure) call set_usual_type(s, &
       node(n)%token)
     node(n)%symbol = s
+    if (symbol(s)%is_threadprivate) call check_thread_variable(node(n)%token)
     if (scope(symbol(s)%scope)%entry > node(n)%token) call check_entry_order(s, node(n)%token)
     call set_type(n, symbol(s)%type, symbol(s)%rank)
   end subroutine find_name
@@ -491,6 +498,7 @@ contains
     end select
     call set_type(n, type, 0)
     if (token(t)%kind == k_integer) call get_integer(n, value, is_known)   ! checks its size
+    if (token(t)%kind == k_real) call check_literal(n)
   end subroutine find_literal
 
   function has_letter(t, letter) result(answer)      ! 1.0d0, 1.0q0
@@ -965,7 +973,7 @@ contains
     integer, intent(in) :: n
     integer, intent(inout) :: type
     logical, intent(in) :: has_type
-    integer :: a, name, bound, before, index_type
+    integer :: a, name, bound, before, index_type, t
     a = node(n)%child
     name = a
     before = 0
@@ -975,6 +983,12 @@ contains
     end do
     bound = node(name)%next
     do while (bound > 0)
+      if (type /= t_transfer) then
+        do t = node(bound)%token, node(bound)%behind - 1
+          if (token(t)%kind == k_name .and. token(t)%value == token(node(name)%token)%value) &
+            call need_extension(t, 'the limits cannot have an index')
+        end do
+      end if
       call find_types(bound)
       if (is_extended .and. type == t_transfer .and. types(node(bound)%type)%base == b_real) then        ! (a(i), i = 1, 4.9)
         call need_scalar(bound, b_real)
@@ -1213,12 +1227,28 @@ contains
     end do
   end subroutine list_components
 
+  !> The interface of a component stands beside its type, so it is no internal procedure that comes later
+  function knows_interface(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: r
+    answer = .false.
+    r = interface_of(s)
+    if (r > 0) answer = symbol(r)%scope == scope(symbol(s)%scope)%outer
+  end function knows_interface
+
   recursive subroutine find_component_value(n, s)
     integer, intent(in) :: n, s
     if (symbol(s)%is_procedure) then
       call find_actual(n)
       if (types(node(n)%type)%base /= b_procedure .and. types(node(n)%type)%base /= b_nothing) &
         call reject(node(n)%token, 'needs a procedure')
+      if (types(node(n)%type)%base == b_procedure .and. knows_interface(s)) then
+        if (.not. fits_procedure(n, s)) then
+          call tell_difference(found_difference, found_dummy)
+          call reject(node(n)%token, 'a procedure with other arguments or another result is expected')
+        end if
+      end if
       return
     end if
     call find_types(n)
@@ -1238,7 +1268,24 @@ contains
     if (symbol(s)%is_pointer .and. types(symbol(s)%type)%base == b_character .and. types(node(n)%type)%length >= 0 .and. &
         types(symbol(s)%type)%length >= 0 .and. types(node(n)%type)%length /= types(symbol(s)%type)%length) &
       call reject(node(n)%token, 'the texts have different lengths')
+    if (symbol(s)%is_pointer .and. is_in_pure(0)) call check_pure_target(n)
   end subroutine find_component_value
+
+  subroutine check_pure_target(n)                    ! t(x) with a pointer to something that a pure procedure cannot change
+    integer, intent(in) :: n
+    integer :: a, s
+    a = n
+    do while (node(a)%kind == e_member .or. node(a)%kind == e_element .or. node(a)%kind == e_part .or. node(a)%kind == e_substring)
+      if (node(a)%kind == e_member .and. node(a)%symbol > 0) then
+        if (symbol(node(a)%symbol)%is_pointer) return
+      end if
+      a = node(a)%child
+    end do
+    if (node(a)%kind /= e_name) return
+    s = node(a)%symbol
+    if (symbol(s)%kind /= s_variable) return
+    if (symbol(s)%intent == intent_in .or. is_in_pure(s)) call reject(node(n)%token, 'a pure procedure cannot give this away')
+  end subroutine check_pure_target
 
   function is_boz(n) result(answer)                  ! z'ff'
     integer, intent(in) :: n
@@ -1250,11 +1297,97 @@ contains
   subroutine fit_value(n, wanted)                    ! as fit_text, where z'ff' came with Fortran 2023
     integer, intent(in) :: n, wanted
     if (n == 0) return
+    call check_range_of(n, wanted)
     if (node(n)%kind == e_literal .and. .not. takes_any_boz) then
       if (token(node(n)%token)%kind == k_boz) call need_standard(node(n)%token, 2023, 'a constant without a type')
     end if
     call fit_text(n, wanted)
   end subroutine fit_value
+
+  function highest_power(kind) result(power)         ! a number with this power of ten is too large for the kind
+    integer, intent(in) :: kind
+    integer :: power
+    power = 4933
+    if (kind == 4) power = 39
+    if (kind == 8) power = 309
+  end function highest_power
+
+  function power_of_ten(t) result(power)             ! of the first digit of a real number that is no 0
+    integer, intent(in) :: t
+    integer :: power, i, value, sign
+    logical :: has_digit, has_point
+    character(len=1) :: c
+    power = -1
+    has_digit = .false.
+    has_point = .false.
+    do i = token(t)%place, token(t)%place + token(t)%length - 1
+      c = source_text%c(i)
+      if (c == '.') then
+        has_point = .true.
+      else if (c < '0' .or. c > '9') then
+        exit
+      else if (c /= '0' .or. has_digit) then
+        has_digit = .true.
+        if (.not. has_point) power = power + 1
+      else if (has_point) then
+        power = power - 1
+      end if
+    end do
+    if (.not. has_digit) power = -100000
+    if (.not. has_digit .or. i > token(t)%place + token(t)%length - 1) return
+    if (c == '_') return
+    value = 0
+    sign = 1
+    if (source_text%c(i + 1) == '-') sign = -1
+    if (source_text%c(i + 1) == '-' .or. source_text%c(i + 1) == '+') i = i + 1
+    do i = i + 1, token(t)%place + token(t)%length - 1
+      if (source_text%c(i) < '0' .or. source_text%c(i) > '9') exit
+      value = min(100000, 10*value + index('123456789', source_text%c(i)))
+    end do
+    power = power + sign*value
+  end function power_of_ten
+
+  subroutine check_literal(n)                        ! 1d999
+    integer, intent(in) :: n
+    type(exact_number) :: x, y
+    integer :: i, t, digits
+    logical :: is_known
+    if (wraps_numbers) return
+    t = node(n)%token
+    if (power_of_ten(t) >= highest_power(types(node(n)%type)%kind)) then
+      call reject(t, 'number too large')
+      return
+    end if
+    digits = 0
+    do i = token(t)%place, token(t)%place + token(t)%length - 1
+      if (digits > 0) digits = digits + 1
+      if (source_text%c(i) == 'e' .or. source_text%c(i) == 'd' .or. source_text%c(i) == 'q') digits = 1
+      if (source_text%c(i) == 'E' .or. source_text%c(i) == 'D' .or. source_text%c(i) == 'Q') digits = 1
+      if (source_text%c(i) == '-') return
+      if (source_text%c(i) == '_') exit
+    end do
+    if (digits < 3) return
+    call find_number(n, x, y, is_known)
+    if (is_known .and. x%class == c_infinite) call reject(t, 'number too large')
+  end subroutine check_literal
+
+  !> An integer constant that the kind of the variable cannot hold: i = 500 with one byte
+  subroutine check_range_of(n, wanted)
+    integer, intent(in) :: n, wanted
+    integer(int64) :: value
+    integer :: kind
+    logical :: is_known
+    if (wraps_numbers .or. wanted <= 0 .or. node(n)%type <= 0 .or. node(n)%rank /= 0) return
+    if (types(wanted)%base /= b_integer .or. types(node(n)%type)%base /= b_integer) return
+    kind = types(wanted)%kind
+    if (kind == 0 .or. kind > 4 .or. types(node(n)%type)%kind <= kind) return
+    if (is_unsigned(wanted) .or. is_unsigned(node(n)%type)) return
+    if (.not. is_constant_expression(n)) return
+    call find_value(n, value, is_known)
+    if (.not. is_known) return
+    value = ishft(value, -(8*kind - 1))              ! without the bits that fit
+    if (value /= 0 .and. value /= ishft(-1_int64, -(8*kind - 1))) call reject(node(n)%token, 'too large for this kind')
+  end subroutine check_range_of
 
   ! In the dialect gnu a constant text where a number or logical value is expected gives its bytes
   recursive subroutine fit_text(n, wanted)
@@ -1695,22 +1828,35 @@ contains
 
   recursive subroutine find_images(n, a)             ! a[2], a[2, team = t]
     integer, intent(in) :: n, a
-    integer :: i
+    integer :: i, count, corank
     call find_types(a)
     i = node(a)%next
+    count = 0
     do while (i > 0)
       if (node(i)%kind == e_named) then
+        call need_standard(node(i)%token, 2018, 'the image of another team')
         call find_types((node(i)%child))
       else if (node(i)%kind == e_alternate) then
         call reject(node(i)%token, 'needs the number of an image')
       else
         call find_types(i)
         call need_scalar(i, b_integer)
+        count = count + 1
       end if
       i = node(i)%next
     end do
     node(n)%symbol = node(a)%symbol
     call set_type(n, node(a)%type, node(a)%rank)
+    if (is_unknown(a) .or. node(a)%kind == e_call) return
+    corank = 0
+    i = a
+    if (node(i)%kind == e_element .or. node(i)%kind == e_part) i = node(i)%child
+    if (node(i)%symbol > 0) corank = symbol(node(i)%symbol)%corank
+    if (corank == 0 .and. node(i)%symbol > 0) then   ! the name stands for a coarray, or for a component of one
+      if (symbol(node(i)%symbol)%is_associated) return
+    end if
+    if (corank == 0) call reject(node(a)%token, 'no coarray')
+    if (corank /= count) call reject(node(n)%token, 'wrong number of codimensions')
   end subroutine find_images
 
   ! ------ Calls
@@ -1734,6 +1880,8 @@ contains
       if (.not. is_procedure_value(a) .and. symbol(node(a)%symbol)%kind /= s_binding) call reject(node(a)%token, 'no procedure')
       object = node(a)%child
       type = types(node(object)%type)%symbol
+      if (types(node(object)%type)%is_class .and. is_on_other_image(object)) &
+        call reject(node(object)%token, 'a polymorphic value of another image')
     else if (node(a)%kind /= e_name) then
       call reject(node(a)%token, 'no procedure')
     else
@@ -2063,6 +2211,9 @@ contains
           if (symbol(s)%is_elemental .and. symbol(s)%kind /= s_intrinsic) &
             call reject(node(n)%token, 'an elemental procedure is not possible here')
           if (is_function_statement(s)) call reject(node(n)%token, 'a statement function can only be called')
+          if (symbol(s)%scope == global_scope .and. is_procedure_kind(s) .and. symbol(s)%token > node(n)%token) then
+            if (.not. is_inside(symbol(s)%inner)) call reject(node(n)%token, 'needs external')
+          end if
           if (is_internal(s)) call need_standard(node(n)%token, 2008, 'an internal procedure was no argument')
           call set_type(n, t_procedure, 0)
           return

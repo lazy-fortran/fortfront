@@ -1,6 +1,7 @@
 ! Which directives of OpenMP and OpenACC can stand in which constructs. Each part of a combined construct counts as one of its own.
 module region_rules
-  use fortran_tokens, only: token, spelling
+  use fortran_tokens, only: token, spelling, source_text, k_end
+  use requires_rules, only: note_device, check_ancestor, check_order_of_atomic
   use messages, only: complain
   use tree, only: node
   use symbols, only: symbol, scope, current_scope
@@ -10,6 +11,7 @@ module region_rules
   private
   public :: check_region, enter_region, leave_region, has_regions, check_call_in_region, check_critical
   public :: region_clauses, regions, is_in, begins_with_omp, has_any_region
+  public :: check_thread_variable
   public :: l_gang, l_worker, l_vector, l_seq
 
   integer, parameter :: region_limit = 200
@@ -19,8 +21,11 @@ module region_rules
   integer :: region_word(region_limit)
   integer :: region_token(region_limit)              ! the one that says that it is a directive
   integer :: region_clauses(region_limit)            ! first token of the clauses
+  integer :: region_plain(region_limit)              ! a directive ordered for statements in the loop, 0: none
+  logical :: region_waits(region_limit)              ! the loop has ordered doacross
   logical :: is_openacc_region(region_limit)
   integer :: regions = 0
+  integer, public :: own_tokens = 2000000000         ! those behind them were added for the values of variables
   integer, public :: loops = 0                       ! do constructs around the present statement
 
 contains
@@ -52,6 +57,8 @@ contains
       region_word(regions) = name_word(i)
       region_token(regions) = node(n)%token
       region_clauses(regions) = first
+      region_plain(regions) = 0
+      region_waits(regions) = .false.
       is_openacc_region(regions) = is_word(node(n)%token, 'acc$directive')
     end do
   end subroutine enter_region
@@ -101,7 +108,7 @@ contains
 
   subroutine check_openmp(n, first)                  ! first: token of the first clause
     integer, intent(in) :: n, first
-    integer :: t, i, word
+    integer :: t, i, word, c
     t = node(n)%token
     word = name_word(1)
     if (is_name_in(word, 'cancel cancellation ')) then
@@ -120,8 +127,17 @@ contains
     if (is_name_in(word, 'ordered ') .and. is_dependence(first)) then
       if (.not. has_ordered(regions) .or. is_in(regions, 'simd ')) &
         call complain(t, 'needs a loop with the clause ordered around it')
+      if (is_in(regions, 'do ')) call note_waiting()
       return
     end if
+    if (is_name_in(word, 'target ')) call note_device(current_scope)
+    c = find_clause_from(first, 'device')
+    if (c > 0) then
+      if (is_word(c + 2, 'ancestor') .and. is_mark(c + 3, ':')) &
+        call check_ancestor(t, first, c, name_words == 1 .and. is_name_in(word, 'target '))
+    end if
+    if (is_name_in(word, 'atomic ')) call check_order_of_atomic(t, first)
+    if (is_on_ancestor()) call complain(t, 'no construct of OpenMP is possible in target with ancestor')
     if (regions == 0) return
     if (is_openacc_region(regions)) return
     if (is_name_in(word, 'critical ')) call check_same_name(t, first)
@@ -217,6 +233,10 @@ contains
         return
       else if (is_in(i, 'do ')) then
         if (.not. has_ordered(i)) call complain(t, 'the loop around it needs the clause ordered')
+        if (region_plain(i) == 0) region_plain(i) = t
+        if (region_waits(i)) call complain(t, 'the loop has ordered with doacross or depend too')
+        if (number_in((region_clauses(i)), 'ordered') > number_in((region_clauses(i)), 'collapse')) &
+          call complain(t, 'the numbers of ordered and collapse of the loop differ')
         return
       else if (is_in(i, 'parallel target teams distribute ')) then
         if (is_data_region(i)) cycle
@@ -225,6 +245,61 @@ contains
       end if
     end do
   end subroutine check_ordered
+
+  subroutine note_waiting()                          ! ordered doacross in the present loop
+    if (region_plain(regions) > 0) call complain((region_plain(regions)), 'the loop has ordered with doacross or depend too')
+    if (.not. region_waits(regions) .and. find_clause_from(region_clauses(regions), 'linear') > 0) &
+      call complain((region_token(regions)), 'linear is not possible, as an iteration waits for another one')
+    region_waits(regions) = .true.
+  end subroutine note_waiting
+
+  function number_in(first, clause) result(value)    ! ordered (2). Without a number 1
+    integer, intent(in) :: first
+    character(len=*), intent(in) :: clause
+    integer :: value, c
+    value = 1
+    c = find_clause_from(first, clause)
+    if (c == 0) return
+    if (.not. is_mark(c + 1, '(') .or. .not. is_mark(c + 3, ')')) return
+    if (token(c + 2)%length /= 1) return
+    c = index('123456789', source_text%c(token(c + 2)%place))
+    if (c > 0) value = c
+  end function number_in
+
+  function is_on_ancestor() result(answer)           ! target device (ancestor: 1)
+    logical :: answer
+    integer :: i, c
+    answer = .false.
+    do i = 1, regions
+      if (.not. is_in(i, 'target ')) cycle
+      c = find_clause_from(region_clauses(i), 'device')
+      if (c > 0) answer = answer .or. is_word(c + 2, 'ancestor') .and. is_mark(c + 3, ':')
+    end do
+  end function is_on_ancestor
+
+  !> A variable that each thread has for itself stands at the token t
+  subroutine check_thread_variable(t)
+    integer, intent(in) :: t
+    integer :: i, k
+    if (t > own_tokens) return
+    do i = regions, 1, -1
+      if (is_openacc_region(i)) return
+      k = region_clauses(i)
+      do while (k < t .and. token(k)%kind /= k_end)
+        k = k + 1
+      end do
+      if (k == t) return                             ! in a clause
+      if (is_in(i, 'do simd distribute ') .and. is_concurrent(i)) then
+        call complain(t, 'threadprivate in a loop with iterations in any order')
+        return
+      end if
+      if (is_in(i, 'task ')) then
+        if (find_clause_from(region_clauses(i), 'untied') > 0) call complain(t, 'threadprivate in a task that changes its thread')
+        return
+      end if
+      if (is_in(i, 'parallel ')) return
+    end do
+  end subroutine check_thread_variable
 
   subroutine check_same_name(t, first)               ! a thread would wait for itself
     integer, intent(in) :: t, first
@@ -434,6 +509,10 @@ contains
     end if
     if (regions == 0) return
     if (is_openacc_region(regions)) return
+    if (is_on_ancestor() .and. begins_with_omp((symbol(s)%name))) then
+      if (symbol(s)%is_external .or. is_of_openmp(s)) call complain(t, 'a procedure of omp_lib in target with ancestor')
+      return
+    end if
     if (.not. is_of_openmp(s)) return
     if (is_concurrent(regions)) then
       call complain(t, 'a procedure of omp_lib in a loop with iterations in any order')
