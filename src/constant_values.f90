@@ -320,6 +320,11 @@ contains
       end do
       if (value == 0) value = symbol(s)%start
       if (value > 0) call find_start((value), value)
+    else if (node(n)%kind == e_element) then         ! a(1) with a = t(4) for all elements
+      a = node(n)%child
+      if (node(a)%kind /= e_name) return
+      if (.not. is_constant(a) .or. symbol(node(a)%symbol)%start == 0) return
+      if (node(symbol(node(a)%symbol)%start)%rank == 0) call find_start(symbol(node(a)%symbol)%start, value)
     end if
   end subroutine find_start
 
@@ -370,6 +375,11 @@ contains
       is_known = is_constant(n) .and. symbol(node(n)%symbol)%is_known
       if (is_known) value = symbol(node(n)%symbol)%value
     case (e_member)
+      if (node(n)%symbol == 0 .and. is_part(n, 'kind') .and. node(node(n)%child)%type > 0) then
+        value = types(node(node(n)%child)%type)%kind
+        is_known = value > 0
+        return
+      end if
       call find_start(n, start)
       if (start > 0) then
         if (node(start)%kind /= e_member) call find_value(start, value, is_known)
@@ -409,6 +419,15 @@ contains
       end if
     end if
   end subroutine find_value
+
+  function is_part(n, name) result(answer)           ! x%kind, z%re
+    integer, intent(in) :: n
+    character(len=*), intent(in) :: name
+    logical :: answer
+    integer :: word
+    call enter_text(spelling, name, word)
+    answer = token(node(n)%token + 1)%value == word
+  end function is_part
 
   function is_number(n) result(answer)               ! real or complex
     integer, intent(in) :: n
@@ -1766,6 +1785,7 @@ contains
   recursive function is_constant_expression(n) result(answer)
     integer, intent(in) :: n
     logical :: answer
+    character(len=12) :: name
     integer :: number
     select case (node(n)%kind)
     case (e_literal, e_empty, e_typed)
@@ -1789,6 +1809,8 @@ contains
       number = intrinsic(node(n)%symbol)%rule
       if (intrinsic(number)%class == c_inquiry .or. number == i_shape .or. number == i_lbound .or. number == i_ubound) then
         answer = number /= i_allocated .and. number /= i_associated .and. number /= i_present .and. .not. takes_size(n)
+        call find_function_name(n, name)
+        if (name == 'c_loc' .or. name == 'c_funloc') answer = .false.
       else if (types(node(n)%type)%base == b_nothing) then       ! null(p)
         answer = .true.
       else
@@ -1942,6 +1964,11 @@ contains
       if (.not. is_constant(n)) return
       call find_number_of_name(node(n)%symbol, x, y, is_known)
     case (e_member)
+      if (node(n)%symbol == 0 .and. types(node(node(n)%child)%type)%base == b_complex) then
+        call find_number(node(n)%child, x, unused, is_known)
+        if (is_part(n, 'im')) x = unused
+        return
+      end if
       call find_start(n, start)
       if (start == 0) return
       if (node(start)%kind /= e_member .and. node(start)%rank == 0) call find_number(start, x, y, is_known)
@@ -2225,11 +2252,11 @@ contains
     if (.not. is_known) return
     x = a(1)
     y = im(1)
-    if (name == 'real' .or. name == 'dble') return
+    if (name == 'real' .or. name == 'dble' .or. name == 'dreal' .or. name == 'realpart') return
     if (name == 'min' .or. name == 'max') return
-    if (name == 'aimag') then
+    if (name == 'aimag' .or. name == 'dimag' .or. name == 'imag' .or. name == 'imagpart') then
       x = im(1)
-    else if (name == 'conjg') then
+    else if (name == 'conjg' .or. name == 'dconjg') then
       call negate(y)
     else if (name == 'cmplx') then
       if (count == 2) y = a(2)

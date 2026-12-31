@@ -20,7 +20,7 @@ module value_rules
   use list_rules, only: clause_with_name
   implicit none
   private
-  public :: check_values, check_absent
+  public :: check_values, check_absent, check_holds
 
   integer :: words(part_limit), word_count           ! of the directive
   integer :: start                                   ! token of the first clause

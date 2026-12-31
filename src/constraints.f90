@@ -169,7 +169,11 @@ contains
                                   symbol(s)%shape == a_assumed_size)) &
       call complain(place_of(s), 'value excludes another attribute')
     if (is_dummy .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'a dummy argument cannot be saved')
-    if (is_result .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'the result cannot be saved')
+    if (is_result .and. symbol(s)%is_bound) call complain(max(t, symbol(s)%declared), 'the result has no name for C')
+    if (is_result .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) then
+      if (symbol(s)%start == 0 .and. symbol(s)%name /= symbol(scope(symbol(s)%scope)%owner)%name) t = max(t, symbol(s)%declared)
+      call complain(t, 'the result cannot be saved')
+    end if
     if (is_in_pure(0)) then
       if (symbol(s)%start > 0) call complain(t, 'a variable of a pure procedure cannot start with a value')
       if (symbol(s)%is_volatile) call complain(t, 'a variable of a pure procedure cannot be volatile')
@@ -561,6 +565,7 @@ contains
     integer :: s, t
     t = symbol(c)%token
     if (symbol(c)%is_procedure) call check_interface_name(c)
+    if (symbol(c)%is_procedure .and. symbol(c)%target > 0) call check_target(c)
     if (symbol(type)%is_bound .and. (symbol(c)%is_pointer .or. symbol(c)%is_allocatable .or. symbol(c)%is_procedure)) &
       call complain(t, 'bind(c) excludes pointer and allocatable')
     if (symbol(type)%is_bound .and. symbol(c)%type > 0 .and. .not. symbol(c)%is_procedure) then

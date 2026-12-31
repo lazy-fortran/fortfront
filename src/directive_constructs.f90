@@ -946,6 +946,7 @@ contains
     do while (c > 0)
       if (node(c)%type == k_ordered .or. node(c)%type == k_schedule) &
         call reject(node(c)%token, 'not together with inscan')
+      if (node(c)%type == k_linear) call reject(node(c)%token, 'not together with inscan')
       if (node(c)%type == k_reduction) then
         if (token(node(c)%token + 2)%value /= w_inscan) call reject(node(c)%token, 'the other reduction has inscan')
       end if

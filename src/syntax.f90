@@ -630,10 +630,22 @@ contains
       behind = next
       if (has_label(statement_of(next - 1), node(label)%token)) then
         if (is_closed .and. node(child)%kind /= end_do_stmt .and. node(child)%kind /= continue_stmt) behind = 0
+        if (ends_construct(statement_of(next - 1)) .and. node(child)%kind /= end_do_stmt) behind = 0
         return
       end if
     end do
   end subroutine read_labelled
+
+  function ends_construct(s) result(answer)          ! 10 end if: no statement of the loop outside the construct
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: w_end, w_endif, w_do, first
+    call enter_text(spelling, 'end', w_end)
+    call enter_text(spelling, 'endif', w_endif)
+    call enter_text(spelling, 'do', w_do)
+    first = statement(s)%first
+    answer = token(first)%value == w_endif .or. token(first)%value == w_end .and. token(first + 1)%value /= w_do
+  end function ends_construct
 
   function has_label(s, t) result(r)                 ! the same as the digits of token t, without zeros in front
     integer, intent(in) :: s, t

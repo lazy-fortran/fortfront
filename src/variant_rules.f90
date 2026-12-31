@@ -1,5 +1,7 @@
 ! The directives of OpenMP that describe procedures: declare variant, declare simd and declare target
 module variant_rules
+  use fortran_tokens, only: tokens
+  use symbols, only: is_block_data, sees_unknown
   use fortran_tokens, only: token, k_name, k_symbol, k_end, k_text, source_text, spelling
   use names, only: enter_text
   use messages, only: complain
@@ -35,12 +37,37 @@ contains
     if (is_word(t, 'requires') .and. .not. in_interface) call check_requires(t, place)
     if (is_word(t, 'declare') .and. is_word(t + 1, 'target') .and. .not. in_interface) call note_device(place)
     if (is_word(t + 1, 'target') .or. is_word(t, 'groupprivate')) call check_target(t + 1, place, is_word(t, 'groupprivate'))
+    if (is_word(t, 'assumes') .and. .not. in_interface) then
+      if (scope(place)%is_block) call complain(t, 'not possible in a block')
+      if (owner > 0 .and. .not. scope(place)%is_block) then
+        if (symbol(owner)%kind == s_program .and. .not. has_statement(symbol(owner)%token)) &
+          call complain(t, 'not possible in a main program')
+      end if
+    end if
     if (.not. is_word(t, 'declare')) return
+    if (is_word(t + 1, 'simd') .and. is_block_data) call complain(t, 'not possible in block data')
     if (is_word(t + 1, 'variant')) call check_variant(t + 1, place, owner)
     if (is_word(t + 1, 'simd')) call check_simd(t + 1, owner)
   end subroutine check_procedure_directive
 
   ! ------ declare variant (base: variant) match (...) adjust_args (...) append_args (...)
+
+  function has_statement(t) result(answer)           ! program p, t: the name or the word in front of it
+    integer, intent(in) :: t
+    logical :: answer
+    answer = is_word(max(1, t - 1), 'program') .or. is_word(max(1, t), 'program')
+  end function has_statement
+
+  function follows(name) result(answer)              ! a procedure of the file that is not declared yet
+    integer, intent(in) :: name
+    logical :: answer
+    integer :: t
+    answer = .false.
+    do t = 2, tokens
+      if (token(t)%kind /= k_name .or. token(t)%value /= token(name)%value) cycle
+      if (is_word(t - 1, 'subroutine') .or. is_word(t - 1, 'function')) answer = .true.
+    end do
+  end function follows
 
   subroutine check_variant(t, place, owner)
     integer, intent(in) :: t, place, owner
@@ -62,6 +89,10 @@ contains
     if (token(variant)%value == symbol(base)%name) then
       call complain(variant, 'the variant is the base itself')
       return
+    end if
+    if (token(variant)%kind == k_name .and. .not. sees_unknown()) then
+      if (find_outward(place, token(variant)%value) == 0 .and. .not. follows(variant)) &
+        call complain(variant, 'the variant is not known')
     end if
     first = last + 1
     match = 0

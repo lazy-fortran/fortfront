@@ -1,7 +1,7 @@
 !> Names that the whole program shares: those of main programs, modules, external procedures and common blocks, and the names for C.
 !> No two of them can be the same (F2023 19.2), and a name for C needs something that C can see (F2023 8.5.5, 18.10.2).
 module global_names
-  use fortran_tokens, only: token, spelling, statements, statement_of, symbol_code
+  use fortran_tokens, only: token, spelling, statement, statements, statement_of, symbol_code
   use names, only: enter_name
   use buffers, only: buffer, open_buffer, put_byte_to
   use messages, only: complain, year_at
@@ -179,9 +179,19 @@ contains
       place = t
       if (is_common(item(i)%kind) .or. item(i)%kind == g_variable .and. .not. is_common(kind)) place = item(i)%token
     end if
-    if (.not. are_in_same_file((item(i)%token), t)) return         ! gfortran translates each file alone
+    if (.not. are_in_same_file((item(i)%token), t)) then           ! one is in a module of another file
+      if (low == g_unit .or. high == g_interface .or. high == g_call) return
+      place = t
+      if (are_in_same_file((item(i)%token), last_token())) place = item(i)%token
+      if (.not. are_in_same_file(place, last_token())) return
+    end if
     call complain(place, 'the program has this name already')
   end subroutine compare
+
+  function last_token() result(t)                     ! belongs to the file that is translated, the modules it uses stand in front
+    integer :: t
+    t = statement(statements)%first
+  end function last_token
 
   function kind_of(s) result(kind)                   ! subroutine or function, for procedure(x) :: s that of x
     integer, intent(in) :: s

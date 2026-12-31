@@ -584,7 +584,7 @@ contains
   subroutine find_procedure_pointer(s)               ! external and pointer: as with procedure()
     integer, intent(in) :: s
     if (.not. symbol(s)%is_external .or. .not. symbol(s)%is_pointer .or. symbol(s)%inner > 0) return
-    if (this_statement > 0) call need_standard(node(this_statement)%token, 2003, 'a procedure was no pointer')
+    if (this_statement > 0) call need_standard(max(node(this_statement)%token, symbol(s)%token), 2003, 'a procedure was no pointer')
     symbol(s)%kind = s_variable
     symbol(s)%is_external = .false.
     symbol(s)%is_procedure = .true.
@@ -1217,7 +1217,8 @@ contains
       return
     end if
     symbol(s)%value = value
-    symbol(s)%is_known = symbol(s)%kind == s_constant .and. symbol(s)%rank == 0 .and. types(symbol(s)%type)%base == b_integer
+    symbol(s)%is_known = symbol(s)%kind == s_constant .and. symbol(s)%rank == 0 .and. &
+      (types(symbol(s)%type)%base == b_integer .or. types(symbol(s)%type)%base == b_logical)
   end subroutine find_start
 
   recursive subroutine check_own_use(n, s)           ! integer, parameter :: a = a + 1, but kind(a) is possible
@@ -2096,7 +2097,7 @@ contains
     integer, intent(in) :: n, f, result
     integer :: type
     if (symbol(result)%type /= 0 .or. symbol(result)%is_procedure) &
-      call reject(place_of_result(f, result), 'its type is declared twice')
+      call reject(max(place_of_result(f, result), symbol(result)%declared), 'its type is declared twice')
     call find_type(n, type)
     symbol(result)%type = type
     symbol(result)%length = found_length
@@ -2205,6 +2206,12 @@ contains
     child = node(n)%child
     result = node(n)%symbol
     call enter_procedure(word_of(child), (symbol(procedure)%kind), node(child)%token, s)
+    if (symbol(procedure)%inner > 0) then
+      e = find_in(symbol(procedure)%inner, word_of(child))
+      if (e > 0) then
+        if (symbol(entry(e)%symbol)%kind == s_intrinsic) call complain(node(child)%token, 'the name of an intrinsic procedure here')
+      end if
+    end if
     node(n)%symbol = s
     symbol(s)%is_external = symbol(procedure)%is_external
     symbol(s)%is_pure = symbol(procedure)%is_pure
@@ -2246,7 +2253,11 @@ contains
     call compare_values(own, result, difference)
     if (difference == 0 .and. (symbol(own)%is_pointer .eqv. symbol(result)%is_pointer) .and. &
         (symbol(own)%is_allocatable .eqv. symbol(result)%is_allocatable)) return
-    if (types(symbol(own)%type)%base == b_character .and. types(symbol(result)%type)%base == b_character) return
+    if (types(symbol(own)%type)%base == b_character .and. types(symbol(result)%type)%base == b_character) then
+      if (symbol(own)%is_allocatable .neqv. symbol(result)%is_allocatable) &
+        call complain(symbol(procedure)%token, 'an entry statement needs a function with the same or a simple result')
+      return
+    end if
     if (.not. can_share_storage(own)) then
       call complain(symbol(procedure)%token, 'an entry statement needs a function with the same or a simple result')
     else if (.not. can_share_storage(result)) then

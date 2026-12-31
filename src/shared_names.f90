@@ -288,7 +288,7 @@ contains
       do while (e /= 0)
         next = entry(e)%next
         if (entry(e)%access /= access_private) then
-          if (.not. is_renamed(entry(e)%name, first)) call enter_used((entry(e)%name), (entry(e)%symbol), t)
+          call enter_used((entry(e)%name), (entry(e)%symbol), t)            ! b => a gives a one more name
         end if
         e = next
       end do
@@ -378,8 +378,6 @@ contains
       entry(e)%symbol = s
     else if (symbol(old)%kind == s_generic .and. is_procedure_kind(s)) then
       return                                         ! gfortran takes the first one, too: omp_lib and an interface of the program
-    else if (symbol(s)%kind == s_generic .and. is_procedure_kind(old)) then
-      return
     else
       entry(e)%is_ambiguous = .true.
     end if
