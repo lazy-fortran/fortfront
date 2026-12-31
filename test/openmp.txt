@@ -2232,3 +2232,26 @@ common /t/ x
 print *, x
 !$omp end parallel
 end
+--- invalid 3: teams for another device beside a statement in target
+subroutine s(z)
+  integer :: z(3), i
+  !$omp target map(tofrom: z)
+  block
+    !$omp metadirective when(device={arch("nvptx")}: teams loop) default(parallel loop)
+    do i = 1, 3
+      z(i) = i
+    end do
+    z(3) = 4
+  end block
+end subroutine s
+--- valid: teams for another device alone in target
+subroutine s(z)
+  integer :: z(3), i
+  !$omp target map(tofrom: z)
+  block
+    !$omp metadirective when(device={arch("nvptx")}: teams loop) default(parallel loop)
+    do i = 1, 3
+      z(i) = i
+    end do
+  end block
+end subroutine s

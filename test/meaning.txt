@@ -2481,3 +2481,27 @@ contains
     r = r + k
   end procedure f
 end submodule s
+--- invalid 5: an assumed-shape argument keeps the length of its texts
+program p
+  implicit none
+  character(len=4) :: s(1)
+  s = 'abcd'
+  call q(s)
+contains
+  subroutine q(s)
+    character(len=1), intent(in) :: s(:)
+    print *, s
+  end subroutine q
+end program p
+--- valid: an argument with explicit shape can have texts of another length
+program p
+  implicit none
+  character(len=4) :: s(1)
+  s = 'abcd'
+  call q(s)
+contains
+  subroutine q(s)
+    character(len=1), intent(in) :: s(4)
+    if (s(4) /= 'd') stop 1
+  end subroutine q
+end program p

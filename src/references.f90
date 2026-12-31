@@ -72,7 +72,7 @@ module references
   integer :: n_lock_type, n_event_type
   integer, parameter :: f_many = 1, f_name = 2, f_twice = 3, f_missing = 4, f_type = 5, f_rank = 6, f_allocatable = 7, &
                         f_changed = 8, f_procedure = 9, f_pointer = 10, f_kind = 11, f_size = 12, f_length = 13, &
-                        f_interface = 14, f_label = 15, f_no_label = 16, f_order = 17
+                        f_interface = 14, f_label = 15, f_no_label = 16, f_order = 17, f_other_length = 18
   integer :: misfit, misfit_token                    ! reason and place, if the arguments do not fit
   integer :: misfit_type, misfit_rank                ! of the argument
   integer :: misfit_dummy
@@ -720,6 +720,8 @@ contains
       call reject(misfit_token, 'the array has too few elements')
     case (f_length)
       call reject(misfit_token, 'the text is too short')
+    case (f_other_length)
+      call reject(misfit_token, 'the texts have to be as long as those of the argument')
     case (f_label)
       call reject(misfit_token, 'the procedure expects a value, not a label')
     case (f_no_label)
@@ -1461,6 +1463,8 @@ contains
     if (types(node(actual)%type)%base == b_character .and. types(symbol(dummy)%type)%base == b_character) then
       if (node(actual)%rank == 0 .and. symbol(dummy)%rank == 0 .and. length >= 0 .and. length < wanted .and. &
           .not. is_extended) call miss(f_length, node(actual)%token)         ! gfortran only warns
+      if (node(actual)%rank > 0 .and. symbol(dummy)%rank > 0 .and. symbol(dummy)%shape == a_assumed .and. length >= 0 .and. &
+          wanted >= 0 .and. length /= wanted .and. .not. accepts_all) call miss(f_other_length, node(actual)%token) ! F2023 15.5.2.5
       if (length /= wanted) return
     end if
     if (symbol(dummy)%rank <= 0 .or. symbol(dummy)%shape /= a_explicit .or. node(actual)%rank <= 0) return
