@@ -2255,3 +2255,11 @@ subroutine s(z)
     end do
   end block
 end subroutine s
+--- valid: a semicolon stands between allocators, not between statements
+subroutine s()
+  use omp_lib
+  integer(omp_allocator_handle_kind) :: my
+  type(omp_alloctrait), parameter :: t(*) = [omp_alloctrait ::]
+  !$omp target uses_allocators(omp_default_mem_alloc; traits(t) : my)
+  !$omp end target
+end subroutine s

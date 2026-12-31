@@ -416,11 +416,12 @@ module rule_numbers
   integer, parameter :: r_sense_stmt = 1735
   integer, parameter :: r_frequency_stmt = 1736
   integer, parameter :: r_frequency = 1737
-  integer, parameter :: r_automatic_stmt = 1738
-  integer, parameter :: r_static_stmt = 1739
-  integer, parameter :: r_old_initialization = 1740
-  integer, parameter :: r_cray_pointer_stmt = 1741
-  integer, parameter :: r_cray_pointer = 1742
+  integer, parameter :: r_bounds_remapping = 1738
+  integer, parameter :: r_automatic_stmt = 1739
+  integer, parameter :: r_static_stmt = 1740
+  integer, parameter :: r_old_initialization = 1741
+  integer, parameter :: r_cray_pointer_stmt = 1742
+  integer, parameter :: r_cray_pointer = 1743
   integer, parameter :: r_directive_stmt = 1901
   integer, parameter :: r_directive_declaration_stmt = 1902
   integer, parameter :: r_directive_construct = 1903
@@ -1001,6 +1002,7 @@ contains
     call add_rule(1102, 4255, 'associate-construct = associate-stmt block end-associate-stmt')
     call add_rule(1103, 4255, 'associate-stmt = [ associate-construct-name : ] ASSOCIATE ( association-list )')
     call add_rule(1104, 4255, 'association = associate-name => selector')
+    call add_rule(1104, 4096, 'association = associate-name ( bounds-remapping-list ) => selector')
     call add_rule(1105, 4255, 'selector = expr')
     call add_rule(1106, 4255, 'end-associate-stmt = END ASSOCIATE [ associate-construct-name ]')
     call add_rule(1107, 4231, 'block-construct = block-stmt [ block-specification-part ] block end-block-stmt')
@@ -1688,11 +1690,12 @@ contains
     call add_rule(1735, 3072, 'sense-stmt = IF DIVIDE CHECK label , label')
     call add_rule(1736, 3072, 'frequency-stmt = FREQUENCY frequency-list')
     call add_rule(1737, 3072, 'frequency = label ( int-literal-constant-list )')
-    call add_rule(1738, 4096, 'automatic-stmt = AUTOMATIC [ :: ] object-name-list')
-    call add_rule(1739, 4096, 'static-stmt = STATIC [ :: ] object-name-list')
-    call add_rule(1740, 4096, 'old-initialization = / data-stmt-value-list /')
-    call add_rule(1741, 4096, 'cray-pointer-stmt = POINTER cray-pointer-list')
-    call add_rule(1742, 4096, 'cray-pointer = ( scalar-int-variable-name , object-name [ ( array-spec ) ] )')
+    call add_rule(1738, 4096, 'bounds-remapping = lower-bound-expr : upper-bound-expr')
+    call add_rule(1739, 4096, 'automatic-stmt = AUTOMATIC [ :: ] object-name-list')
+    call add_rule(1740, 4096, 'static-stmt = STATIC [ :: ] object-name-list')
+    call add_rule(1741, 4096, 'old-initialization = / data-stmt-value-list /')
+    call add_rule(1742, 4096, 'cray-pointer-stmt = POINTER cray-pointer-list')
+    call add_rule(1743, 4096, 'cray-pointer = ( scalar-int-variable-name , object-name [ ( array-spec ) ] )')
     call add_rule(1901, 8191, 'directive-stmt = OMP$DIRECTIVE rest-of-statement')
     call add_rule(1901, 8191, 'directive-stmt = ACC$DIRECTIVE rest-of-statement')
     call add_rule(1902, 8191, 'directive-declaration-stmt = OMP$DECLARATION rest-of-statement')

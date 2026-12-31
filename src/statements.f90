@@ -39,13 +39,15 @@ module statements_meaning
                           r_end_select_stmt, r_cycle_stmt, r_exit_stmt, r_continue_stmt, r_pointer_assignment_stmt, &
                           r_nullify_stmt, r_where_stmt, r_where_construct_stmt, r_masked_elsewhere_stmt, r_associate_construct, &
                           r_block_construct, r_select_type_construct, r_select_rank_construct, r_critical_construct, &
-                          r_change_team_construct, r_change_team_stmt, r_team_value, r_data_stmt, r_equivalence_stmt, &
+                          r_change_team_construct, r_change_team_stmt, r_coarray_association, r_team_value, r_data_stmt, &
+                          r_equivalence_stmt, &
                           r_namelist_stmt, r_include_stmt, r_arithmetic_if_stmt, r_format_stmt, r_entry_stmt, r_elsewhere_stmt, &
                           r_end_where_stmt, r_end_forall_stmt, r_end_critical_stmt, r_sync_stat, r_read_stmt, &
                           r_write_stmt, r_print_stmt, r_open_stmt, r_close_stmt, r_inquire_stmt, r_backspace_stmt, &
                           r_endfile_stmt, r_rewind_stmt, r_flush_stmt, r_wait_stmt, r_error_stop_stmt, r_stop_code, r_pause_stmt, &
                           r_concurrent_header, r_concurrent_control, r_integer_type_spec, r_concurrent_locality, r_case_value, &
-                          r_association, r_selector, r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, &
+                          r_association, r_bounds_remapping, r_selector, &
+                          r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, &
                           r_implicit_part, r_namelist_group_object, r_stmt_function_stmt, r_data_stmt_object
   use constant_values, only: find_value, is_constant_expression
   use references, only: fits_procedure, tell_difference, found_difference, found_dummy, is_variable, is_index_name, has_attribute, &
@@ -69,7 +71,7 @@ module statements_meaning
   use transfers, only: find_transfer
   use branch_rules, only: check_return
   use body_rules, only: check_atomic, check_workshare, check_teams
-  use declarations, only: declare_all, complete_names
+  use declarations, only: declare_all, complete_names, find_coshape
   use symbols, only: is_procedure_kind, tell_types, s_intrinsic
   use references, only: interface_of
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
@@ -327,9 +329,11 @@ contains
     case (r_select_type_construct, r_select_rank_construct)
       call check_names(n, .false.)
       call find_select_type(n)
-    case (r_critical_construct, r_change_team_construct)
-      if (node(n)%kind == r_critical_construct) call check_critical(node(n)%token)
+    case (r_critical_construct)
+      call check_critical(node(n)%token)
       call find_children(n)
+    case (r_change_team_construct)
+      call find_change_team(n)
     case (r_directive_construct)
       call find_directive(n)
     case (r_directive_declaration_stmt)
@@ -1083,8 +1087,9 @@ contains
     association = node(node(n)%child)%child
     do while (association > 0)                       ! the expressions do not know the names
       if (node(association)%kind == r_association) then
-        selector = node(node(node(association)%child)%next)%child
+        selector = node(child_of_kind(association, r_selector))%child
         call find_types(selector)
+        call find_bounds((node(node(association)%child)%next))
         if (is_on_other_image(selector)) call reject(node(selector)%token, 'on another image')
       end if
       association = node(association)%next
@@ -1093,8 +1098,9 @@ contains
     association = node(node(n)%child)%child
     do while (association > 0)
       if (node(association)%kind == r_association) then
-        selector = node(node(node(association)%child)%next)%child
+        selector = node(child_of_kind(association, r_selector))%child
         call enter_associate(node(node(association)%child)%token, selector, s)
+        call set_remapped(s, (node(node(association)%child)%next))
         node(association)%symbol = s
       end if
       association = node(association)%next
@@ -1102,6 +1108,92 @@ contains
     call find_statement_list((node(node(n)%child)%next))
     call leave_scope()
   end subroutine find_associate
+
+  recursive subroutine find_bounds(first)            ! associate (a(0:n) => b)
+    integer, intent(in) :: first
+    integer :: pair, bound
+    pair = first
+    do while (pair > 0)
+      if (node(pair)%kind == r_bounds_remapping) then
+        bound = node(pair)%child
+        do while (bound > 0)
+          call find_types(bound)
+          call need_scalar(bound, b_integer)
+          bound = node(bound)%next
+        end do
+      end if
+      pair = node(pair)%next
+    end do
+  end subroutine find_bounds
+
+  subroutine set_remapped(s, first)                  ! as many dimensions as there are pairs of bounds
+    integer, intent(in) :: s, first
+    integer :: pair, rank
+    pair = first
+    rank = 0
+    do while (pair > 0)
+      if (node(pair)%kind == r_bounds_remapping) rank = rank + 1
+      pair = node(pair)%next
+    end do
+    if (rank == 0) return
+    if (symbol(s)%rank == 0) call reject(symbol(s)%token, 'the selector is no array')
+    if (symbol(s)%is_fixed) call reject(symbol(s)%token, 'the selector is no variable')
+    symbol(s)%rank = rank
+    symbol(s)%elements = -1
+  end subroutine set_remapped
+
+  recursive subroutine find_change_team(n)           ! change team (t, a[*] => b)
+    integer, intent(in) :: n
+    integer :: association, selector, coarray, s
+    call find_statements(node(n)%child)
+    association = node(node(n)%child)%child
+    do while (association > 0)                       ! the coarrays do not know the names
+      if (node(association)%kind == r_coarray_association) then
+        selector = node(node(node(association)%child)%next)%child
+        call find_types(selector)
+        coarray = selector
+        if (is_extended .and. node(selector)%kind == e_element) coarray = node(selector)%child               ! as gfortran
+        if (node(coarray)%kind /= e_name) then
+          call reject(node(selector)%token, 'has to be the name of a coarray')
+        else if (symbol(node(coarray)%symbol)%corank == 0) then
+          call reject(node(selector)%token, 'no coarray')
+        end if
+        call check_team_names(association, (node(coarray)%token))
+      end if
+      association = node(association)%next
+    end do
+    call open_block()
+    association = node(node(n)%child)%child
+    do while (association > 0)
+      if (node(association)%kind == r_coarray_association) then
+        selector = node(node(node(association)%child)%next)%child
+        call enter_associate(node(node(association)%child)%token, selector, s)
+        call find_coshape(s, node(association)%child)
+        node(association)%symbol = s
+      end if
+      association = node(association)%next
+    end do
+    call find_statement_list((node(node(n)%child)%next))
+    call leave_scope()
+  end subroutine find_change_team
+
+  subroutine check_team_names(association, selector) ! the names in front of it are other ones
+    integer, intent(in) :: association, selector     ! selector: the token
+    integer :: other, name, token_there
+    name = token(node(node(association)%child)%token)%value
+    if (name == token(selector)%value) call reject(selector, 'the coarray needs another name')
+    other = association
+    do while (node(other)%next > 0)
+      other = node(other)%next
+      if (node(other)%kind /= r_coarray_association) cycle
+      token_there = node(node(other)%child)%token
+      if (token(token_there)%value == name .or. token(token_there)%value == token(selector)%value) &
+        call reject(token_there, 'the name is given already')
+      token_there = node(node(child_of_kind(other, r_selector))%child)%token
+      if (token(token_there)%value == name .or. token(token_there)%value == token(selector)%value) &
+        call reject(token_there, 'the coarray is given already')
+    end do
+  end subroutine check_team_names
 
   recursive subroutine find_block(n)
     integer, intent(in) :: n

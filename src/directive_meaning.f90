@@ -1238,7 +1238,11 @@ contains
       return
     end if
     if (node(n)%kind == r_association) then          ! the associate name is another variable
-      call collect_names((node(child)%next), is_inner)
+      name = child
+      do while (node(name)%next > 0)                 ! its bounds and the selector
+        name = node(name)%next
+        call collect_names(name, is_inner)
+      end do
       call hide_name(token(node(child)%token)%value)
       return
     end if

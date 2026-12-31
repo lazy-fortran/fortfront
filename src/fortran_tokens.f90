@@ -402,6 +402,8 @@ contains
           cycle
         end if
         call read_number(source, i)
+      else if (c == ';' .and. sentinel /= ' ') then  ! between the allocators of uses_allocators
+        call read_symbol(source, i)
       else if (c == achar(10) .or. c == ';') then
         if (at_start .and. label > 0) call add_token(k_symbol, 0, i, 0)        ! a label alone, not allowed
         call end_statement(i)
