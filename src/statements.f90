@@ -1,7 +1,16 @@
 ! The meaning of the statements: the types of all their expressions, and the names that are only known in a construct.
 module statements_meaning
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: k_name, statement, statement_of
+  use expression_types, only: check_pure_target
+  use references, only: same_types
+  use symbols, only: s_function
+  use references, only: result_of
+  use rule_numbers, only: r_event_wait_stmt
+  use rule_numbers, only: r_event_post_stmt
+  use rule_numbers, only: r_unlock_stmt
+  use rule_numbers, only: r_lock_stmt
+  use references, only: has_lock
+  use fortran_tokens, only: k_name, k_end, statement, statement_of
   use fortran_tokens, only: spelling, token, symbol_code
   use names, only: enter_text
   use messages, only: year_at, complain, need_standard
@@ -36,7 +45,8 @@ module statements_meaning
                         need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown, dispatching, is_on_other_image, &
                         has_list_of_indices
-  use references, only: is_target, is_coarray
+  use references, only: is_target, is_coarray, is_within
+  use expression_types, only: check_range_of
   use value_checks, only: check_shapes, check_lengths, has_gaps
   use part_checks, only: check_whole
   use storage_checks, only: check_allocate, check_equivalence
@@ -52,11 +62,12 @@ module statements_meaning
   use branch_rules, only: check_return
   use body_rules, only: check_atomic, check_workshare, check_teams
   use declarations, only: declare_all, complete_names
-  use symbols, only: is_procedure_kind, tell_types
+  use symbols, only: is_procedure_kind, tell_types, s_intrinsic
+  use references, only: interface_of
   use symbols, only: intent_in, a_assumed_size, a_deferred, any_rank, b_character, b_derived, b_integer, b_logical, b_nothing, &
                      b_procedure, enter, find, leave_scope, make_class, open_block, resume_scope, s_variable, symbol, types, &
                      b_any, b_unknown, s_unknown, sees_unknown, b_real, current_scope, s_operator, change_scope
-  use constraints, only: check_symbols
+  use constraints, only: check_symbols, check_explicit
   use rule_numbers, only: r_directive_construct, r_directive_private, r_directive_declaration_stmt
   use directive_constructs, only: d_barrier, d_error, d_other, d_atomic, d_workshare, d_target
   use directive_meaning, only: open_region, close_region, find_clauses, find_placements, next_private, &
@@ -74,7 +85,7 @@ module statements_meaning
   integer, allocatable :: label_of(:), scope_of(:)   ! the names of constructs: their tokens, and where they stand
   integer :: names_used = 0
   integer :: w_stat, w_mold
-  integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_rank, w_do
+  integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_none, w_rank, w_do
 
 contains
 
@@ -89,6 +100,7 @@ contains
     call enter_text(spelling, 'mold', w_mold)
     call enter_text(spelling, 'local', w_local)
     call enter_text(spelling, 'default', w_default)
+    call enter_text(spelling, 'none', w_none)
     call enter_text(spelling, 'rank', w_rank)
     call enter_text(spelling, 'do', w_do)
   end subroutine open_statements
@@ -342,6 +354,12 @@ contains
         if (is_in_pure(0)) call need_standard(node(n)%token, 2018, 'a pure procedure had no error stop')
       end if
       if (child > 0) call find_stop(child)
+    case (r_lock_stmt, r_unlock_stmt, r_event_post_stmt, r_event_wait_stmt)
+      call find_parts(n)
+      if (node(child)%kind < e_name) child = node(child)%child
+      if (child == 0) return
+      if (node(child)%kind < e_name .or. is_unknown(child)) return
+      if (.not. has_lock(node(child)%type)) call reject(node(child)%token, 'needs a lock or event')
     case default
       call find_parts(n)
     end select
@@ -437,6 +455,8 @@ contains
     call find_types(b)
     if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
     if (is_unknown(a) .or. is_unknown(b)) return
+    if (has_lock(node(a)%type)) call reject(node(a)%token, 'only lock, unlock, event and notify change this')
+    if (node(a)%kind == e_call) call need_standard(node(a)%token, 2008, 'the result of a function as a variable')
     call check_whole(a)
     call check_whole(b)
     if (types(node(b)%type)%base /= b_character) call fit_value(b, (node(a)%type))
@@ -501,12 +521,17 @@ contains
       if (.not. symbol(node(a)%symbol)%is_pointer) call reject(node(a)%token, 'no pointer')
       if (types(node(b)%type)%base /= b_procedure .and. types(node(b)%type)%base /= b_nothing) &
         call reject(node(b)%token, 'needs a procedure')
+      if (node(a)%kind == e_member) then
+        if (node(node(a)%child)%rank /= 0) call reject(node(a)%token, 'the pointer of one object only')
+      end if
       if (types(node(b)%type)%base == b_procedure) then
         if (is_abstract_interface(b)) call reject(node(b)%token, 'only an interface')
         if (.not. fits_procedure(b, node(a)%symbol)) then
           call tell_difference(found_difference, found_dummy)
           call reject(node(b)%token, 'a procedure with other arguments or another result is expected')
         end if
+        call check_known(a, b)
+        call check_result(node(a)%symbol, b)
       end if
       return
     end if
@@ -519,6 +544,7 @@ contains
       call reject(node(n)%token, 'the types do not fit together')
     if (.not. is_target(b)) call reject(node(b)%token, 'no target')
     if (is_on_other_image(b)) call reject(node(b)%token, 'on another image')
+    if (is_in_pure(0)) call check_pure_target(b)
     if (node(b)%kind == e_part) then
       if (has_list_of_indices(b)) call reject(node(b)%token, 'a list of indices gives no target')
     end if
@@ -527,6 +553,36 @@ contains
     if (node(a)%symbol == 0) return
     if (symbol(node(a)%symbol)%is_contiguous .and. has_gaps(b)) call reject(node(b)%token, 'the elements do not follow each other')
   end subroutine find_pointer_assignment
+
+  subroutine check_result(p, b)                      ! procedure(real), pointer :: p
+    integer, intent(in) :: p, b
+    integer :: u, type
+    if (node(b)%kind /= e_name .or. symbol(p)%type <= 0) return
+    if (types(symbol(p)%type)%base == b_procedure) return
+    u = interface_of(p)
+    if (u > 0) then
+      if (symbol(u)%arguments >= 0) return
+    end if
+    if (symbol(node(b)%symbol)%kind /= s_function) return
+    u = result_of(node(b)%symbol)
+    type = symbol(u)%type
+    if (type <= 0) return
+    if (.not. same_types(type, symbol(p)%type)) call reject(node(b)%token, 'a function with another type is expected')
+  end subroutine check_result
+
+  !> One of two procedures has no interface. The other one cannot have what needs one
+  subroutine check_known(a, b)
+    integer, intent(in) :: a, b
+    integer :: s, u
+    if (node(b)%kind /= e_name .and. node(b)%kind /= e_member) return
+    if (symbol(node(b)%symbol)%kind == s_intrinsic) return
+    s = interface_of(node(a)%symbol)
+    u = interface_of(node(b)%symbol)
+    if (s == 0 .or. u == 0) return
+    if (.not. is_procedure_kind(s) .or. .not. is_procedure_kind(u)) return
+    if (symbol(s)%arguments < 0 .and. symbol(u)%arguments >= 0) call check_explicit(u, node(b)%token)
+    if (symbol(u)%arguments < 0 .and. symbol(s)%arguments >= 0) call check_explicit(s, node(b)%token)
+  end subroutine check_known
 
   subroutine check_mold(mold, a)                     ! a => null(mold)
     integer, intent(in) :: mold, a                   ! mold = 0: none
@@ -640,13 +696,44 @@ contains
       return
     end if
     call find_header(header)
+    call check_header_locals(header, control)
     call find_localities(control)
     concurrent_loops = concurrent_loops + 1
     call find_statement_list((node(node(n)%child)%next))
     concurrent_loops = concurrent_loops - 1
+    if (says_none(control)) call check_listed((node(node(n)%child)%next), current_scope)
     call leave_scope()
     loops = loops - 1
   end subroutine find_do_construct
+
+  function says_none(control) result(answer)         ! default (none)
+    integer, intent(in) :: control
+    logical :: answer
+    integer :: t
+    answer = .false.
+    t = node(control)%token
+    do while (token(t)%kind /= k_end .and. .not. answer)
+      if (token(t)%value == w_default) answer = token(t + 2)%value == w_none
+      t = t + 1
+    end do
+  end function says_none
+
+  !> The variables from outside of a loop with default (none) that no list has. Those with a list have a symbol in the loop
+  recursive subroutine check_listed(first, place)
+    integer, intent(in) :: first, place
+    integer :: n, k
+    n = first
+    do while (n > 0)
+      if (node(n)%kind == e_name .and. node(n)%symbol > 0) then
+        k = node(n)%symbol
+        if (symbol(k)%kind == s_variable .and. .not. symbol(k)%is_procedure) then
+          if (.not. is_within(symbol(k)%scope, place)) call complain(node(n)%token, 'needs local or shared in the loop')
+        end if
+      end if
+      call check_listed((node(n)%child), place)
+      n = node(n)%next
+    end do
+  end subroutine check_listed
 
   recursive subroutine find_counted(n)               ! the variable of the loop cannot be changed in it
     integer, intent(in) :: n
@@ -739,6 +826,35 @@ contains
     end do
   end subroutine find_header
 
+  subroutine check_header_locals(header, control)    ! do concurrent (i = 1:j) local (j)
+    integer, intent(in) :: header, control
+    integer :: locality, child
+    if (child_of_kind(control, r_concurrent_locality) == 0) return
+    locality = node(child_of_kind(control, r_concurrent_locality))%child
+    do while (locality > 0)
+      child = 0
+      if (token(node(locality)%token)%value == w_local) child = node(locality)%child
+      do while (child > 0)
+        if (node(child)%kind == 0) call refuse_name(node(header)%child, token(node(child)%token)%value)
+        child = node(child)%next
+      end do
+      locality = node(locality)%next
+    end do
+  end subroutine check_header_locals
+
+  recursive subroutine refuse_name(first, name)
+    integer, intent(in) :: first, name
+    integer :: n
+    n = first
+    do while (n > 0)
+      if (node(n)%kind == e_name) then
+        if (token(node(n)%token)%value == name) call complain(node(n)%token, 'the variable is local in the loop')
+      end if
+      call refuse_name((node(n)%child), name)
+      n = node(n)%next
+    end do
+  end subroutine refuse_name
+
   subroutine find_localities(control)                ! local (a) reduce (+: b)
     integer, intent(in) :: control
     integer :: locality, child, s, outside, place
@@ -770,7 +886,7 @@ contains
 
   subroutine find_loop(n)                            ! while (a), i = first, last, step
     integer, intent(in) :: n
-    integer :: child
+    integer :: child, type
     child = node(n)%child
     if (node(n)%kind /= r_loop_control .or. child == 0) call reject(node(n)%token, 'not supported')
     if (node(child)%next == 0) then
@@ -781,9 +897,11 @@ contains
     if (node(child)%kind /= e_name) call reject(node(child)%token, 'no variable')
     if (.not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
     if (.not. is_extended .or. types(node(child)%type)%base /= b_real) call need_type(child, b_integer)
+    type = node(child)%type
     child = node(child)%next
     do while (child > 0)
       call find_types(child)
+      call check_range_of(child, type)
       if (.not. is_extended .or. types(node(child)%type)%base /= b_real) call need_type(child, b_integer)
       child = node(child)%next
     end do
@@ -861,6 +979,7 @@ contains
     if (node(selector)%kind == e_part) then
       if (has_list_of_indices(selector)) symbol(s)%is_fixed = .true.
     end if
+    if (node(selector)%kind == e_call .and. year_at(name) < 2018) symbol(s)%is_fixed = .true.
     symbol(s)%is_associated = .true.
     symbol(s)%is_target = is_target(selector)
   end subroutine enter_associate
@@ -870,7 +989,11 @@ contains
     integer :: association, selector, s
     association = node(node(n)%child)%child
     do while (association > 0)                       ! the expressions do not know the names
-      if (node(association)%kind == r_association) call find_types((node(node(node(association)%child)%next)%child))
+      if (node(association)%kind == r_association) then
+        selector = node(node(node(association)%child)%next)%child
+        call find_types(selector)
+        if (is_on_other_image(selector)) call reject(node(selector)%token, 'on another image')
+      end if
       association = node(association)%next
     end do
     call open_block()
@@ -919,6 +1042,7 @@ contains
     selector = child_of_kind(stmt, r_selector)
     selector = node(selector)%child
     call find_types(selector)
+    if (is_on_other_image(selector)) call reject(node(selector)%token, 'on another image')
     name = 0
     guard = node(stmt)%child
     do while (guard > 0)                             ! the name in front of =>, not that of the construct
@@ -931,6 +1055,7 @@ contains
     end if
     if (node(n)%kind == r_select_type_construct .and. .not. types(node(selector)%type)%is_class .and. .not. is_unknown(selector)) &
       call reject(node(selector)%token, 'needs class')
+    if (node(n)%kind == r_select_rank_construct) call check_star_rank(selector, (node(stmt)%next))
     if (node(n)%kind == r_select_rank_construct .and. node(selector)%rank /= any_rank .and. .not. is_unknown(selector)) &
       call reject(node(selector)%token, 'the rank is known')
     guard = node(stmt)%next
@@ -960,6 +1085,20 @@ contains
       end if
     end do
   end subroutine find_select_type
+
+  subroutine check_star_rank(selector, first)        ! rank (*): the selector has no size
+    integer, intent(in) :: selector, first
+    integer :: guard
+    if (.not. has_attribute(selector, .true.) .and. .not. has_attribute(selector, .false.)) return
+    guard = first
+    do while (guard > 0)
+      if (node(guard)%kind == r_select_rank_case_stmt) then
+        if (token(node(guard)%token + 2)%value == symbol_code('*', ' ')) &
+          call reject(node(guard)%token, 'a pointer or allocatable variable has a size')
+      end if
+      guard = node(guard)%next
+    end do
+  end subroutine check_star_rank
 
   subroutine set_guarded_type(n, declared, s)        ! type is (t), class is (t), class default
 
@@ -1162,6 +1301,7 @@ contains
     object = node(n)%child
     if (node(object)%kind == e_images) then
       call find_images_of((node(object)%child))
+      call check_codimensions(object)
       object = node(object)%child
     end if
     if (node(object)%kind /= e_arguments) then
@@ -1187,6 +1327,23 @@ contains
         node(node(object)%child)%rank >= 0) &
       call reject(node(object)%token, 'wrong number of dimensions')
   end subroutine find_allocation
+
+  subroutine check_codimensions(n)                   ! allocate (a[2, *])
+    integer, intent(in) :: n
+    integer :: i, count, a
+    count = 0
+    i = node(node(n)%child)%next
+    do while (i > 0)
+      count = count + 1
+      if (node(i)%kind == e_alternate .and. node(i)%next > 0) call reject(node(i)%token, 'only for the last codimension')
+      i = node(i)%next
+    end do
+    a = node(n)%child
+    if (node(a)%kind == e_arguments) a = node(a)%child
+    call find_types(a)
+    if (is_unknown(a) .or. node(a)%symbol == 0) return
+    if (symbol(node(a)%symbol)%corank /= count) call reject(node(n)%token, 'wrong number of codimensions')
+  end subroutine check_codimensions
 
   subroutine find_size(n)
     integer, intent(in) :: n
@@ -1349,6 +1506,7 @@ contains
         else
           call find_types(item)
           if (.not. is_variable(item)) call reject(node(item)%token, 'cannot have a value here')
+          if (is_on_other_image(item)) call reject(node(item)%token, 'on another image')
           call check_data_object(item)
         end if
       else

@@ -29,8 +29,8 @@ module references
   use region_rules, only: check_call_in_region, has_regions
   implicit none
   private
-  public :: concurrent_loops, is_inside, is_in_pure, need_pure, is_hidden, is_hidden_parent, is_protected
-  public :: fits_procedure, dummy_number
+  public :: concurrent_loops, is_inside, is_within, is_in_pure, need_pure, is_hidden, is_hidden_parent, is_protected
+  public :: fits_procedure, dummy_number, has_lock, n_lock_type, n_event_type
   public :: note_variant, chosen_variant, dispatching
   public :: is_unknown, result_of, is_target, is_coarray, is_on_other_image, has_list_of_indices
   public :: is_internal, checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
@@ -61,9 +61,10 @@ module references
   integer :: dispatching = 0                         ! 1: dispatch stands in front of the statement, 2: and forbids variants
 
   integer, parameter :: slot_limit = 1000
+  integer :: n_lock_type, n_event_type
   integer, parameter :: f_many = 1, f_name = 2, f_twice = 3, f_missing = 4, f_type = 5, f_rank = 6, f_allocatable = 7, &
                         f_changed = 8, f_procedure = 9, f_pointer = 10, f_kind = 11, f_size = 12, f_length = 13, &
-                        f_interface = 14, f_label = 15, f_no_label = 16
+                        f_interface = 14, f_label = 15, f_no_label = 16, f_order = 17
   integer :: misfit, misfit_token                    ! reason and place, if the arguments do not fit
   integer :: misfit_type, misfit_rank                ! of the argument
   integer :: misfit_dummy
@@ -77,6 +78,29 @@ module references
 
 contains
 
+  !> A variable of lock_type, event_type or with such a part, which has to be a coarray (F2023 C1603, C1608)
+  recursive function has_lock(type) result(answer)
+    integer, intent(in) :: type
+    logical :: answer
+    integer :: e, c, s
+    answer = .false.
+    if (type <= 0) return
+    if (types(type)%base /= b_derived) return
+    s = types(type)%symbol
+    if (symbol(s)%token == 0) then
+      answer = symbol(s)%name == n_lock_type .or. symbol(s)%name == n_event_type
+      return
+    end if
+    if (symbol(s)%inner == 0) return
+    e = scope(symbol(s)%inner)%first
+    do while (e > 0 .and. .not. answer)
+      c = entry(e)%symbol
+      if (symbol(c)%kind == s_component .and. .not. symbol(c)%is_procedure .and. .not. symbol(c)%is_pointer .and. &
+          .not. symbol(c)%is_allocatable .and. symbol(c)%corank == 0) answer = has_lock(symbol(c)%type)
+      e = entry(e)%next
+    end do
+  end function has_lock
+
   subroutine open_references()                       ! behind open_syntax and before the tokens are read
     integer :: i
     variants = 0
@@ -86,6 +110,8 @@ contains
     call enter_text(spelling, 'len', n_len)
     call enter_text(spelling, 're', n_re)
     call enter_text(spelling, 'im', n_im)
+    call enter_text(spelling, 'lock_type', n_lock_type)
+    call enter_text(spelling, 'event_type', n_event_type)
     call enter_text(spelling, '.**.', operator_names(1))
     call enter_text(spelling, '.*.', operator_names(2))
     call enter_text(spelling, './.', operator_names(3))
@@ -254,10 +280,24 @@ contains
     if (.not. answer .and. types(a)%base == b_derived .and. types(b)%base == b_derived) then
       answer = symbol(types(a)%symbol)%is_sequence .and. symbol(types(b)%symbol)%is_sequence .and. &
                symbol(types(a)%symbol)%name == symbol(types(b)%symbol)%name
+      if (answer) answer = .not. (has_private_part(types(a)%symbol) .or. has_private_part(types(b)%symbol))
     end if
     if (answer) answer = is_unsigned(a) .eqv. is_unsigned(b)
     if (answer) answer = types(a)%kind == types(b)%kind .or. types(a)%kind == 0 .or. types(b)%kind == 0
   end function same_types
+
+  function has_private_part(type) result(answer)
+    integer, intent(in) :: type
+    logical :: answer
+    integer :: e
+    answer = .false.
+    if (symbol(type)%inner == 0) return
+    e = scope(symbol(type)%inner)%first
+    do while (e > 0 .and. .not. answer)
+      answer = entry(e)%access == access_private
+      e = entry(e)%next
+    end do
+  end function has_private_part
 
   function types_fit(actual, dummy) result(answer)   ! the first one where the second one is expected
     integer, intent(in) :: actual, dummy
@@ -468,12 +508,22 @@ contains
         call need_standard(t, 2008, 'an internal procedure as argument')
     end if
     if (types(node(actual)%type)%base == b_nothing .or. types(node(actual)%type)%base == b_procedure) return
+    if (node(actual)%kind == e_call .and. symbol(dummy)%intent > intent_in .and. .not. symbol(dummy)%is_pointer) &
+      call need_standard(t, 2008, 'the result of a function as a variable')
     if (symbol(dummy)%is_pointer .and. .not. symbol(dummy)%is_procedure .and. .not. has_attribute(actual, .true.)) &
       call need_standard(t, 2008, 'a target for an argument that is a pointer')
     if (types(node(actual)%type)%base == b_character .and. node(actual)%rank == 0 .and. symbol(dummy)%rank > 0) then
       is_first = node(actual)%kind == e_element
       if (is_first) is_first = has_order(node(actual)%child)
       if (.not. is_first) call need_standard(t, 2003, 'a text for an array')
+    end if
+    if (symbol(dummy)%corank == 0 .and. symbol(dummy)%is_allocatable .and. symbol(dummy)%intent == intent_out) then
+      if (is_coarray(actual)) call reject(t, 'an allocatable coarray stays allocated')
+    end if
+    if (types(node(actual)%type)%is_class .and. is_on_other_image(actual)) then
+      if (symbol(dummy)%type > 0) then
+        if (types(symbol(dummy)%type)%is_class) call reject(t, 'a polymorphic value of another image')
+      end if
     end if
     if (symbol(dummy)%corank > 0 .and. symbol(dummy)%kind /= s_intrinsic) then
       if (.not. is_coarray(actual) .or. is_on_other_image(actual)) call reject(t, 'needs a coarray')
@@ -578,6 +628,8 @@ contains
       call reject(misfit_token, 'no pointer')
     case (f_changed)
       call reject(misfit_token, 'the procedure changes this argument, it has to be a variable')
+    case (f_order)
+      call reject(misfit_token, 'an argument with volatile or asynchronous takes no part of an array without its shape')
     case (f_size)
       call reject(misfit_token, 'the array has too few elements')
     case (f_length)
@@ -627,7 +679,33 @@ contains
       if (misfit > 0) return
       e = entry(e)%next
     end do
+    if (symbol(procedure)%is_elemental .and. symbol(procedure)%result == 0) call check_changed_slots(procedure, count, slot)
   end subroutine check_slots
+
+  subroutine check_changed_slots(procedure, count, slot)         ! call sub(i, [1, 2]) changes i for each element (F2023 15.9.3)
+    integer, intent(in) :: procedure, count
+    integer, intent(in) :: slot(:)
+    integer :: i, k, dummy
+    logical :: has_array
+    has_array = .false.
+    do i = 1, count
+      if (slot(i) > 0) then
+        if (node(slot(i))%rank > 0) has_array = .true.
+      end if
+    end do
+    if (.not. has_array .or. symbol(procedure)%inner == 0) return
+    do i = 1, count
+      k = slot(i)
+      dummy = dummy_at(procedure, i)
+      if (k > 0 .and. symbol(dummy)%intent > intent_in .and. misfit == 0) then
+        if (node(k)%rank == 0) then
+          misfit_dummy = dummy
+          misfit_rank = 0
+          call miss(f_rank, node(k)%token)
+        end if
+      end if
+    end do
+  end subroutine check_changed_slots
 
   subroutine check_argument(actual, dummy, is_elemental)
     integer, intent(in) :: actual, dummy
@@ -668,7 +746,10 @@ contains
       if (.not. (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable .or. symbol(dummy)%is_optional)) call miss(f_pointer, t)
       return
     end if
-    if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none .and. .not. is_choice) return
+    if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none .and. .not. is_choice) then
+      if (is_known_pointer(actual)) call miss(f_type, t)
+      return
+    end if
     if (checks_outer .and. is_hollerith(actual)) return
     if (is_typeless(node(actual)%type) .and. .not. symbol(dummy)%has_any_type) then
       if (.not. is_typeless(wanted)) call miss(f_type, t)
@@ -686,6 +767,7 @@ contains
     if (symbol(dummy)%is_volatile .or. symbol(dummy)%is_asynchronous) then
       if (node(actual)%kind == e_part .and. .not. is_elemental) then
         if (has_list_of_indices(actual)) call miss(f_changed, t)
+        if (symbol(dummy)%rank > 0 .and. symbol(dummy)%shape /= a_assumed) call miss(f_order, t)
         if (misfit > 0) return
       end if
     end if
@@ -711,6 +793,19 @@ contains
       if (has_list_of_indices(actual)) call miss(f_changed, t)
     end if
   end subroutine check_argument
+
+  function is_known_pointer(n) result(answer)        ! to a procedure with these arguments
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    answer = .false.
+    if (node(n)%kind /= e_name .and. node(n)%kind /= e_member) return
+    s = node(n)%symbol
+    if (s == 0) return
+    if (.not. symbol(s)%is_pointer) return
+    s = interface_of(s)
+    if (s > 0) answer = symbol(s)%arguments >= 0
+  end function is_known_pointer
 
   function is_typeless(type) result(answer)          ! type(*)
     integer, intent(in) :: type
@@ -806,6 +901,10 @@ contains
     b = interface_of(s)
     if (symbol(node(n)%symbol)%kind == s_intrinsic) then
       if (b == 0) return
+      if (symbol(b)%arguments < 0 .and. symbol(result_of(s))%type > 0) answer = gives_type(node(n)%symbol, &
+        symbol(result_of(s))%type)
+      if (.not. answer) found_difference = d_type
+      if (.not. answer) found_dummy = 0
       if (symbol(b)%arguments < 0 .or. .not. is_procedure_kind(b)) return
       a = int(symbol(node(n)%symbol)%value)
       answer = symbol(b)%result > 0 .and. symbol(b)%arguments >= intrinsic(a)%fewest .and. symbol(b)%arguments <= intrinsic(a)%most
@@ -821,12 +920,29 @@ contains
       answer = symbol(a)%result > 0                  ! real(8), external :: f
       if (answer) answer = same_types(symbol(symbol(a)%result)%type, symbol(result_of(s))%type)
     end if
+    if (symbol(a)%arguments < 0 .and. symbol(b)%arguments < 0 .and. symbol(a)%is_pointer .and. symbol(b)%is_pointer) then
+      if (symbol(a)%type > 0 .and. symbol(b)%type > 0) answer = same_types(symbol(a)%type, symbol(b)%type)
+      if (.not. answer) found_difference = d_type
+      if (.not. answer) found_dummy = 0
+    end if
     if (symbol(a)%arguments < 0 .or. symbol(b)%arguments < 0) return
     if (.not. is_procedure_kind(a) .or. .not. is_procedure_kind(b)) return
     if (symbol(node(n)%symbol)%kind == s_component .and. .not. symbol(node(n)%symbol)%is_procedure) return
     call compare_interfaces(a, b, found_difference, found_dummy)
     answer = found_difference == 0
   end function fits_procedure
+
+  !> Whether the name of an intrinsic function belongs to one that gives this type. .true. if that is not known
+  function gives_type(s, type) result(answer)
+    integer, intent(in) :: s, type
+    logical :: answer
+    integer :: first
+    answer = .true.
+    first = spelling%first(symbol(s)%name)
+    if (spelling%first(symbol(s)%name + 1) - first /= 4) return
+    if (spelling%text%c(first) == 'i' .and. spelling%text%c(first + 1) == 'a' .and. spelling%text%c(first + 2) == 'b') &
+      answer = types(type)%base == b_integer .and. types(type)%kind == default_integer
+  end function gives_type
 
   !> external :: a, where the text of a stands elsewhere in the file, for a dummy procedure b whose use shows what it is
   subroutine compare_outer(a, b, fits)
@@ -1269,7 +1385,8 @@ contains
   function fits_pointer(actual, dummy) result(answer)            ! a pointer, or a target for a pointer that stays as it is
     integer, intent(in) :: actual, dummy
     logical :: answer
-    answer = has_attribute(actual, .true.) .or. symbol(dummy)%intent == intent_in
+    answer = has_attribute(actual, .true.)
+    if (.not. answer .and. symbol(dummy)%intent == intent_in) answer = is_target(actual)
   end function fits_pointer
 
   function is_inside(place) result(answer)           ! whether the current scope is this one or in it

@@ -54,6 +54,8 @@ It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md),
 | `branch_rules.f90` | branches into and out of the constructs of directives |
 | `body_rules.f90` | the statements in atomic, workshare and target |
 | `declared_directives.f90` | the directives routine and declare of OpenACC |
+| `variant_rules.f90` | the directives declare variant, declare simd, declare target and groupprivate of OpenMP |
+| `requires_rules.f90` | the directive requires of OpenMP, and what is only possible with it |
 | `directive_meaning.f90` | the variables that a construct has for itself, with the statements for their first and last values |
 | `comments.f90` | the comments between the tokens, for formatters and other tools. The compiler does not use it |
 | `contracts.f90` | conditions in comments, such as `!$fo require(n > 0)`, with names and types, for checking tools. The compiler does not use it |

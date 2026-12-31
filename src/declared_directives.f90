@@ -7,6 +7,7 @@ module declared_directives
   use tree, only: node
   use rule_numbers, only: r_implicit_part, r_directive_declaration_stmt
   use clause_rules, only: is_word, is_mark, is_one_of, find_clause_from, behind_brackets, check_clauses
+  use variant_rules, only: check_procedure_directive
   use region_rules, only: l_gang, l_worker, l_vector, l_seq
   implicit none
   private
@@ -24,7 +25,10 @@ contains
     integer :: t
     in_interface = is_interface
     t = node(n)%token + 1
-    if (.not. is_word(node(n)%token, 'acc$declaration')) return
+    if (.not. is_word(node(n)%token, 'acc$declaration')) then
+      call check_procedure_directive(t, current_scope, owner_of(current_scope), is_interface)
+      return
+    end if
     if (is_word(t, 'routine')) call check_routine(t)
     if (is_word(t, 'declare')) call check_declare(t)
   end subroutine check_declared

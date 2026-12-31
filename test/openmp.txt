@@ -1914,3 +1914,237 @@ subroutine s(n)
     a(i) = i
   end do
 end subroutine s
+--- invalid 3: a clause of requires that stands there twice
+subroutine s
+  !$omp requires unified_address
+  !$omp requires reverse_offload, reverse_offload
+end subroutine s
+--- invalid 3: two orders of memory for one program unit
+subroutine s
+  !$omp requires atomic_default_mem_order(seq_cst)
+  !$omp requires atomic_default_mem_order(relaxed)
+end subroutine s
+--- invalid 4: requires in a procedure of a module
+module m
+contains
+  subroutine s
+    !$omp requires unified_address
+  end subroutine s
+end module m
+--- invalid 9: a program unit with a device that lacks a requirement
+module m
+  !$omp requires reverse_offload
+contains
+  subroutine s
+    !$omp target
+    !$omp end target
+  end subroutine s
+end module m
+subroutine t
+  !$omp target
+  !$omp end target
+end subroutine t
+--- valid: a program unit that takes the requirement from a module
+module m
+  !$omp requires reverse_offload
+  integer :: k
+end module m
+subroutine t
+  use m
+  !$omp target
+  !$omp end target
+end subroutine t
+--- invalid 4: atomic read with the order release of requires
+subroutine s(x, z)
+  real :: x, z
+  !$omp requires atomic_default_mem_order(release)
+  !$omp atomic read
+  z = x
+end subroutine s
+--- valid: atomic read with an order of its own
+subroutine s(x, z)
+  real :: x, z
+  !$omp requires atomic_default_mem_order(release)
+  !$omp atomic read acquire
+  z = x
+end subroutine s
+--- invalid 2: ancestor without requires
+subroutine s
+  !$omp target device(ancestor: 1)
+  !$omp end target
+end subroutine s
+--- newer 5: ordered for statements in a loop with ordered doacross
+subroutine s
+  integer :: i
+  !$omp do ordered
+  do i = 1, 64
+    !$omp ordered
+    !$omp end ordered
+    !$omp ordered doacross(source:)
+    !$omp ordered doacross(sink: i - 1)
+  end do
+end subroutine s
+--- newer 6: ordered for statements in one of two loops
+subroutine s
+  integer :: i, j
+  !$omp do ordered(2)
+  do i = 1, 8
+    do j = 1, 8
+      !$omp ordered
+      !$omp end ordered
+    end do
+  end do
+end subroutine s
+--- valid: ordered for statements in the inner one of two loops
+subroutine s
+  integer :: i, j
+  !$omp do ordered(2) collapse(2)
+  do i = 1, 8
+    do j = 1, 8
+      !$omp ordered
+      !$omp end ordered
+    end do
+  end do
+end subroutine s
+--- newer 6: a threadprivate variable in a loop in any order
+subroutine s
+  integer, save :: t
+  !$omp threadprivate(t)
+  !$omp do order(concurrent)
+  do i = 1, 64
+    t = t + 1
+  end do
+end subroutine s
+--- valid: a threadprivate variable in a clause of such a loop
+subroutine s
+  integer, save :: t
+  !$omp threadprivate(t)
+  !$omp parallel do copyin(t) order(concurrent)
+  do i = 1, 64
+  end do
+end subroutine s
+--- newer 5: a threadprivate variable in an untied task
+subroutine s
+  integer, save :: t
+  !$omp threadprivate(t)
+  !$omp task untied
+  t = t + 1
+  !$omp end task
+end subroutine s
+--- newer 4: defaultmap (none) and a variable in no clause
+subroutine s
+  integer :: a
+  !$omp target defaultmap(none)
+  a = 1
+  !$omp end target
+end subroutine s
+--- valid: defaultmap (none) and the counter of a loop
+subroutine s
+  integer :: i, k
+  !$omp target simd lastprivate(k) defaultmap(none)
+  do i = 1, 64
+    k = i
+  end do
+end subroutine s
+--- newer 3: an array without a known size in target
+subroutine s(x)
+  integer :: x(*)
+  !$omp target
+  x(1) = 1
+  !$omp end target
+end subroutine s
+--- valid: a part of an array without a known size in target
+subroutine s(x)
+  integer :: x(*)
+  !$omp target map(x(1:3))
+  x(1) = 1
+  !$omp end target
+end subroutine s
+--- invalid 3: a private pointer that cannot be changed
+subroutine s(x)
+  integer, pointer, intent(in) :: x
+  !$omp parallel private(x)
+  !$omp end parallel
+end subroutine s
+--- invalid 2: a reduction that the language has
+subroutine s
+  !$omp declare reduction(+: integer: omp_out = omp_out + omp_in)
+end subroutine s
+--- valid: the reduction + for a type of the program
+subroutine s
+  type t
+    integer :: i = 0
+  end type t
+  !$omp declare reduction(+: t: omp_out%i = omp_out%i + omp_in%i)
+end subroutine s
+--- invalid 4: a groupprivate variable that is entered too
+module m
+  integer :: x
+  !$omp groupprivate(x)
+  !$omp declare target enter(x)
+end module m
+--- invalid 2: a groupprivate variable without save
+subroutine s
+  integer :: k
+  !$omp groupprivate(k)
+end subroutine s
+--- invalid 3: a step of declare simd that varies
+integer function f(x, k)
+  integer, value :: x, k
+  !$omp declare simd linear(val(x): k)
+  f = x
+end function f
+--- valid: a step of declare simd that is uniform
+integer function f(x, k)
+  integer, value :: x, k
+  !$omp declare simd linear(x: val, step(k)) uniform(k)
+  f = x
+end function f
+--- invalid 7: two lists of constructs for one variant
+module m
+contains
+  subroutine v
+  end subroutine v
+  subroutine a
+    ! the variant v belongs to parallel here and to do below
+    !$omp declare variant(v) match(construct={parallel})
+  end subroutine a
+  subroutine b
+    !$omp declare variant(v) match(construct={do})
+  end subroutine b
+end module m
+--- valid: two bases with one variant
+module m
+contains
+  subroutine v
+  end subroutine v
+  subroutine a
+    !$omp declare variant(v) match(construct={parallel})
+  end subroutine a
+  subroutine b
+    !$omp declare variant(v) match(construct={parallel}, implementation={vendor(score(3): gnu)})
+  end subroutine b
+end module m
+--- invalid 8: adjust_args without dispatch
+subroutine s(x)
+  integer :: x
+  interface
+    subroutine v(x)
+      integer :: x
+    end subroutine v
+  end interface
+  !$omp declare variant(v) match(construct={parallel}) adjust_args(nothing: x)
+end subroutine s
+--- invalid 4: error when a pure procedure runs
+pure subroutine s(a)
+  integer, intent(out) :: a
+  a = 1
+  !$omp error at(execution) severity(warning)
+end subroutine s
+--- invalid 5: a reduction for a type without a first value
+subroutine s
+  type t
+    integer :: i
+  end type t
+  !$omp declare reduction(+: t: omp_out%i = omp_out%i + omp_in%i)
+end subroutine s

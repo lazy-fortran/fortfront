@@ -783,6 +783,7 @@ contains
       symbol(p)%is_address = .true.
       name = node(name)%next
       call get_name(name, s)
+      if (symbol(s)%common /= 0) call complain(node(name)%token, 'a variable of a common block has its place')
       symbol(s)%address = p
       if (node(name)%next > 0) call find_shape((node(name)%next), s)
       child = node(child)%next
@@ -815,6 +816,7 @@ contains
         symbol(s)%common_token = node(name)%token
         node(name)%symbol = s
         if (symbol(s)%argument > 0) call reject(node(name)%token, 'a dummy argument')
+        if (symbol(s)%address > 0) call complain(node(name)%token, 'its place comes from a pointer')
         symbol(s)%is_saved = .true.
         if (node(name)%next > 0) call find_shape((node(name)%next), s)
       end if
@@ -1811,6 +1813,10 @@ contains
       else if (node(child)%kind == r_interface_body .and. is_argument_name(child)) then
         if (generic > 0) call add_specific(generic, word_of(name_of_template(child)), current_scope, 0)
       else if (node(child)%kind == r_interface_body) then
+        s = find_in(current_scope, word_of(name_of_template(child)))
+        if (s > 0) then
+          if (symbol(entry(s)%symbol)%is_module_procedure) call complain(node(child)%token, 'this scope has the name already')
+        end if
         call declare_procedure(child, .true.)
         s = node(child)%symbol
         if (.not. symbol(s)%is_module_procedure) symbol(s)%is_external = .true.

@@ -5,11 +5,12 @@
 ! variable outside, the statement for the first value and the statement for the last one, both perhaps e_empty.
 module directive_meaning
   use, intrinsic :: iso_fortran_env, only: int64
+  use symbols, only: s_function
   use buffers, only: put_text
   use fortran_tokens, only: source_text, token, tokens, spelling, read_more_tokens, copy_token, symbol_code, &
                             k_name, k_symbol, k_dotted, k_end
   use names, only: enter_text
-  use messages, only: reject
+  use messages, only: reject, complain
   use tree, only: node, new_node, child_of_kind, e_name, e_empty, e_member, e_arguments, e_named
   use expressions, only: is_symbol
   use references, only: is_in_pure, operator_name, intrinsic_named
@@ -39,7 +40,8 @@ module directive_meaning
   use branch_rules, only: note_block
   use clause_rules, only: is_word
   use declared_directives, only: check_declared
-  use region_rules, only: check_region, enter_region, leave_region
+  use variant_rules, only: local_way, w_group
+  use region_rules, only: own_tokens, check_region, enter_region, leave_region
   implicit none
   private
   public :: open_directive_meaning, open_region, close_region, find_clauses, find_placements, next_private, &
@@ -111,6 +113,7 @@ contains
 
   subroutine read_texts()
     if (text_of(1) > 0) return
+    own_tokens = tokens
     call add_text(s_copy, 'omp_priv=omp_orig')
     call add_text(s_point, 'omp_priv=>omp_orig')
     call add_text(s_point_back, 'omp_orig=>omp_priv')
@@ -571,12 +574,15 @@ contains
       if (.not. symbol(s)%is_threadprivate) call reject(t, 'needs a threadprivate variable')
       return
     end if
-    if (ways == f_copyprivate) return
+    if (ways == f_copyprivate) then
+      if (symbol(s)%intent == intent_in) call reject(t, 'cannot be changed')
+      return
+    end if
     if (symbol(s)%is_threadprivate) call reject(t, 'a threadprivate variable')
     if (symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0 .and. ways /= f_reduction) call reject(t, &
       'the size of the array is not known')
     if (symbol(s)%intent == intent_in .and. ways /= f_first) then
-      if (.not. symbol(s)%is_pointer) call reject(t, 'cannot be changed')
+      call reject(t, 'cannot be changed')
     end if
     if (ways == f_reduction .and. symbol(s)%is_pointer .and. symbol(s)%rank < 0) call reject(t, 'not possible here')
   end subroutine check_private
@@ -780,6 +786,7 @@ contains
       i = find_outward(current_scope, word)          ! ior can have another name here
       if (i > 0) then
         if (symbol(i)%kind == s_intrinsic) word = symbol(i)%name
+        if (symbol(i)%kind == s_function) call reject(t, 'no operator for a reduction')
       end if
     end if
     do i = 1, 9
@@ -956,6 +963,11 @@ contains
       if (ways == 0 .and. given == w_none) then
         if (code /= d_target .or. is_openacc(n)) call check_listed(seen_token(i), s)
       end if
+      if (ways == 0 .and. code == d_target .and. .not. is_openacc(n)) then
+        if (needs_map(n) .and. .not. seen_loop(i)) call check_listed(seen_token(i), s)
+        if (symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) &
+          call check_size_there(s)
+      end if
       if (ways == 0 .and. code == d_task .and. is_private_there(s)) ways = f_first
       if (ways == 0 .and. code == d_target .and. is_copied_there(n, s)) ways = f_first
       if (ways == f_first .and. symbol(s)%is_optional .and. .not. (code == d_target .and. symbol(s)%is_pointer)) ways = 0
@@ -965,6 +977,22 @@ contains
       if (ways > 0) call add_private(n, 0, seen_token(i), s, 0, ways)
     end do
   end subroutine find_others
+
+  function needs_map(n) result(answer)               ! defaultmap (none)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: c, t
+    answer = .false.
+    c = node(n)%child
+    do while (c > 0)
+      if (node(c)%kind == r_directive_clause) then
+        t = node(c)%token
+        if (is_word(t, 'defaultmap')) answer = is_word(t + 2, 'none') .and. is_symbol(t + 3, ')', ' ')
+      end if
+      if (answer) return
+      c = node(c)%next
+    end do
+  end function needs_map
 
   function is_own_within(name) result(answer)        ! a construct within this one has a variable of its own with the name
     integer, intent(in) :: name
@@ -1029,6 +1057,15 @@ contains
     s = node(name)%symbol
     call change_scope(here)
   end subroutine declare_usual
+
+  subroutine check_size_there(s)                     ! the device needs the size of the array
+    integer, intent(in) :: s
+    integer :: i
+    do i = 1, arounds
+      if (is_listed(around(i), s)) return
+    end do
+    call complain(node(around(arounds))%token, 'the size of an array is not known, so it cannot be copied')
+  end subroutine check_size_there
 
   subroutine check_listed(t, s)                      ! default (none)
     integer, intent(in) :: t, s
@@ -1205,6 +1242,7 @@ contains
     call enter_text(spelling, 'reduction', w_reduction)
     call enter_text(spelling, 'allocate', w_allocate)
     call check_declared(n, .false.)
+    if (is_word(node(n)%token + 1, 'groupprivate')) call check_groupprivate(node(n)%token + 2)
     if (is_word(node(n)%token, 'acc$declaration')) return
     t = node(n)%token + 1
     if (token(t)%value == w_declare .and. token(t + 1)%value == w_reduction .and. token(t)%kind == k_name) then
@@ -1227,12 +1265,29 @@ contains
         s = node(item)%symbol
         if (symbol(s)%kind /= s_variable) call reject(node(item)%token, 'needs a variable')
         if (symbol(s)%argument > 0) call reject(node(item)%token, 'a dummy argument')
+        if (local_way(s) == w_group) call reject(node(item)%token, 'groupprivate already')
         symbol(s)%is_threadprivate = .true.
         symbol(s)%is_saved = .true.
       end if
       item = node(item)%next
     end do
   end subroutine find_directive_declaration
+
+  subroutine check_groupprivate(open)                ! open: token (
+    integer, intent(in) :: open
+    integer :: t, s
+    if (.not. is_symbol(open, '(', ' ')) return
+    do t = open + 1, closing_of(open) - 1
+      if (token(t)%kind /= k_name .or. is_symbol(t - 1, '/', ' ')) cycle
+      s = find_outward(current_scope, token(t)%value)
+      if (s == 0) cycle
+      if (symbol(s)%kind /= s_variable .or. symbol(s)%type == 0) cycle
+      if (symbol(s)%is_threadprivate) call complain(t, 'threadprivate already')
+      if (symbol(s)%start > 0) call complain((symbol(s)%token), 'groupprivate needs a variable without a first value')
+      if (.not. is_kept(s) .and. .not. scope(symbol(s)%scope)%saves_all) &
+        call complain((symbol(s)%token), 'groupprivate needs the attribute save')
+    end do
+  end subroutine check_groupprivate
 
   !> allocate (a, b) allocator (...) align (...): the place in memory changes no result, so only the rules are checked
   subroutine check_allocate(t)
@@ -1404,7 +1459,12 @@ contains
       call copy_statement(last + 3, t - 1, .true., start, start_end)
       if (types(list(1))%base /= b_character) call mark_procedures(start, start_end)
     end if
+    call check_combiner(second + 1, last)
     do i = 1, count
+      if (start == 0 .and. types(list(i))%base == b_derived) then
+        if (.not. has_first_value(list(i), 0)) call complain(name, 'needs initializer, as the type has no first value')
+      end if
+      if (is_known_reduction(name, list(i))) call complain(name, 'the language already has this reduction')
       do t = 1, reductions
         if (reduction(t)%name == operator_value .and. reduction(t)%type == list(i) .and. reduction(t)%scope == current_scope) &
           call reject(name, 'declared twice')
@@ -1420,6 +1480,58 @@ contains
       reduction(reductions)%start_end = start_end
     end do
   end subroutine declare_reduction
+
+  subroutine check_combiner(first, last)             ! omp_out (omp_in) calls no procedure
+    integer, intent(in) :: first, last
+    integer :: t
+    if (token(first)%value == w_out .and. is_symbol(first + 1, '(', ' ')) then
+      if (closing_of(first + 1) + 1 == last) call complain(first, 'needs an assignment or a call')
+    end if
+    t = last + 3
+    if (token(last + 1)%kind /= k_name .or. token(t)%kind /= k_name) return
+    if (token(t)%value == w_priv .and. is_symbol(t + 1, '(', ' ')) then
+      if (is_symbol(closing_of(t + 1) + 1, ')', ' ')) call complain(t, 'needs an assignment or a call')
+    end if
+  end subroutine check_combiner
+
+  recursive function has_first_value(type, depth) result(answer)  ! a component of a derived type
+    integer, intent(in) :: type, depth
+    logical :: answer
+    integer :: e, c
+    answer = depth > 10
+    if (answer .or. type <= 0) return
+    if (types(type)%base /= b_derived) return
+    c = types(type)%symbol
+    if (symbol(c)%inner == 0) return
+    e = scope(symbol(c)%inner)%first
+    do while (e > 0 .and. .not. answer)
+      c = entry(e)%symbol
+      if (symbol(c)%kind == s_component .and. symbol(c)%start > 0) answer = .true.
+      if (symbol(c)%kind == s_component .and. .not. symbol(c)%is_pointer .and. .not. symbol(c)%is_allocatable) then
+        if (.not. answer) answer = has_first_value((symbol(c)%type), depth + 1)
+      end if
+      e = entry(e)%next
+    end do
+  end function has_first_value
+
+  function is_known_reduction(name, type) result(answer)          ! + for integer
+    integer, intent(in) :: name, type
+    logical :: answer
+    integer :: base, i
+    base = types(type)%base
+    answer = .false.
+    if (token(name)%kind == k_symbol) then
+      if (is_symbol(name, '+', ' ') .or. is_symbol(name, '-', ' ') .or. is_symbol(name, '*', ' ')) &
+        answer = base == b_integer .or. base == b_real .or. base == b_complex
+    else
+      do i = 1, 9
+        if (token(name)%value /= w_operator(i)) cycle
+        if ((token(name)%kind == k_dotted) .neqv. i <= 4) cycle
+        if (i <= 4) answer = base == b_logical
+        if (i >= 5) answer = base == b_integer .or. i >= 8 .and. base == b_real
+      end do
+    end if
+  end function is_known_reduction
 
   subroutine mark_procedures(first, last)            ! omp_out(...) is a call, since a variable that is no text has no parts
     integer, intent(in) :: first, last

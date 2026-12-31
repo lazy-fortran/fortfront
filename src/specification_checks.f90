@@ -3,9 +3,9 @@
 module specification_checks
   use fortran_tokens, only: token, spelling, statement, statements, statement_of, k_name
   use names, only: enter_text
-  use messages, only: complain, first_action, last_action
+  use messages, only: complain, first_action, last_action, need_standard
   use tree, only: node, e_name, e_call, e_intrinsic, e_arguments, e_member
-  use intrinsics, only: intrinsic, c_inquiry, i_present, i_shape, i_lbound, i_ubound, i_coshape, i_lcobound, i_ucobound
+  use intrinsics, only: intrinsic, c_inquiry, i_present, i_len, i_shape, i_lbound, i_ubound, i_coshape, i_lcobound, i_ucobound
   use symbols, only: symbol, types, b_character, b_derived, entry, scope, is_procedure_kind, s_variable, s_module, &
       s_program, intent_out, &
                      a_explicit, unit_scope, global_scope
@@ -66,7 +66,10 @@ contains
     case (e_name)
       if (s > 0) call check_name(n, s, place)
     case (e_intrinsic)
-      if (asks_only(s)) return
+      if (asks_only(s)) then
+        if (intrinsic(s)%rule == i_len) call refuse_optional(node(n)%child)
+        return
+      end if
       call check_arguments_of(n, place)
     case (e_call)
       if (s > 0) call check_function(n, s)
@@ -84,6 +87,18 @@ contains
       call check_parts(n, place)
     end select
   end subroutine check_expression
+
+  subroutine refuse_optional(name)                   ! len(a), where only the caller knows the length
+    integer, intent(in) :: name
+    integer :: a, s
+    a = node(name)%next
+    if (a == 0) return
+    if (node(a)%kind /= e_name) return
+    s = node(a)%symbol
+    if (s == 0) return
+    if (symbol(s)%argument == 0 .or. .not. symbol(s)%is_optional .or. symbol(s)%type == 0) return
+    if (types(symbol(s)%type)%length < 0) call complain(node(a)%token, 'an optional argument has not always a value')
+  end subroutine refuse_optional
 
   function asks_only(i) result(answer)               ! an intrinsic function whose arguments need no value
     integer, intent(in) :: i
@@ -113,6 +128,9 @@ contains
     if (symbol(s)%argument > 0) then
       if (symbol(s)%is_optional) call complain(node(n)%token, 'an optional argument has not always a value')
       if (symbol(s)%intent == intent_out) call complain(node(n)%token, 'an argument with intent(out) has no value yet')
+      if (scope(place)%owner > 0) then
+        if (symbol(scope(place)%owner)%is_elemental) call need_standard(node(n)%token, 2008, 'no size in an elemental procedure')
+      end if
       return
     end if
     if (symbol(s)%scope /= place .or. symbol(s)%common /= 0 .or. symbol(s)%is_fixed) return

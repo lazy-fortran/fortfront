@@ -1,21 +1,22 @@
 ! The statements for input and output: the types of their specifiers, and what can be read or written.
 module transfers
   use, intrinsic :: iso_fortran_env, only: int64
+  use tree, only: e_intrinsic
   use array_sizes, only: count_elements
   use fortran_tokens, only: spelling, token, k_integer, k_symbol, symbol_code, reads_structures, takes_any_boz
   use names, only: enter_text
-  use messages, only: reject, need_standard, is_extended, default_integer
+  use messages, only: reject, need_standard, need_extension, is_extended, default_integer
   use tree, only: node, e_name, e_literal, e_implied_do, e_element
   use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
                           r_open_stmt, &
                           r_write_stmt
   use symbols, only: symbol, types, entry, scope, find, s_group, s_component, b_integer, b_character, b_logical, b_derived, &
-                     get_type, b_any, b_nothing, b_procedure, b_typeless, sees_unknown
+                     get_type, b_any, b_nothing, b_procedure, b_typeless, sees_unknown, a_assumed
   use part_checks, only: check_whole
   use references, only: is_variable, is_in_pure, find_component, is_hidden, is_unknown
   use expression_types, only: find_types, find_items
   use labels, only: use_label, wait_for_labels
-  use transfer_checks, only: check_transfer
+  use transfer_checks, only: check_transfer, names_variable
   implicit none
   private
   public :: open_transfers, find_transfer, is_given
@@ -253,7 +254,14 @@ contains
       return
     end if
     if (is_extended .and. types(node(child)%type)%base <= b_logical .and. &
-        (node(child)%rank > 0 .or. node(child)%kind == e_element)) return                    ! 4habcd in numbers
+        (node(child)%rank > 0 .or. node(child)%kind == e_element)) then                      ! 4habcd in numbers
+      if (node(child)%kind == e_intrinsic) call reject(node(child)%token, 'needs a text')
+      if (node(child)%kind == e_element) then
+        if (symbol(node(node(child)%child)%symbol)%shape == a_assumed .or. symbol(node(node(child)%child)%symbol)%is_pointer) &
+          call reject(node(child)%token, 'the elements behind this one can stand elsewhere')
+      end if
+      return
+    end if
     if (types(node(child)%type)%base /= b_character) call reject(node(child)%token, 'needs a text')
     if (types(node(child)%type)%kind > 1) call reject(node(child)%token, 'needs a text of the usual kind')
     if (node(child)%rank <= 0) return
@@ -304,6 +312,10 @@ contains
       if (has_defined_transfer(types(type)%symbol)) return
     end if
     if (types(type)%is_class) call reject(node(n)%token, 'class needs a procedure for input and output')
+    if (types(type)%base == b_derived) then
+      if (symbol(types(type)%symbol)%token == 0 .and. symbol(types(type)%symbol)%is_bound) &
+        call need_extension(node(n)%token, 'an address of C has private parts')
+    end if
     if (types(type)%base == b_derived) call check_parts(types(type)%symbol, node(n)%token)
   end subroutine find_item
 

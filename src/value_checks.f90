@@ -15,7 +15,7 @@ module value_checks
                         i_ucobound, i_selected_real, i_iand, i_ior, i_ieor
   use constant_values, only: find_value, find_element, find_range, find_number
   use exact_numbers, only: exact_number, c_zero
-  use array_sizes, only: count_elements, count_dimension, bytes_of, part
+  use array_sizes, only: count_elements, count_dimension, bytes_of, part, same_values
   use references, only: has_attribute, is_target, is_unknown, is_variable, same_types, types_fit, is_coarray, is_on_other_image
   use part_checks, only: check_constant_part
   implicit none
@@ -562,11 +562,18 @@ contains
 
   subroutine check_moved(from, to)                   ! move_alloc
     integer, intent(in) :: from, to
+    integer :: k
     if (node(from)%kind == e_images) call reject(node(from)%token, 'on another image')
     if (node(to)%kind == e_images) call reject(node(to)%token, 'on another image')
     if (.not. is_variable(from)) call reject(node(from)%token, 'cannot be changed')
     if (.not. is_variable(to)) call reject(node(to)%token, 'cannot be changed')
     if (is_unknown(to)) return
+    k = to
+    do while (node(k)%kind == e_member .and. node(k)%symbol > 0)
+      k = node(k)%child
+      if (same_values(from, k)) call reject(node(from)%token, 'the target is a part of it')
+    end do
+    if (same_values(from, to)) call reject(node(from)%token, 'source and target are the same')
     if (node(from)%rank /= node(to)%rank) call reject(node(to)%token, 'the arrays do not fit together')
     if (corank_of(from) /= corank_of(to)) call reject(node(to)%token, 'other codimensions than the first argument')
     if (types(node(from)%type)%is_class .and. .not. types(node(to)%type)%is_class) &

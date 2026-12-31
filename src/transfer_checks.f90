@@ -8,11 +8,11 @@ module transfer_checks
   use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
                           r_write_stmt, r_open_stmt, r_close_stmt, r_print_stmt, r_wait_stmt
   use symbols, only: symbol, types, b_character, b_integer, b_logical, s_group, s_variable, sees_unknown
-  use constant_values, only: find_value, filled_length, find_character
+  use constant_values, only: find_value, filled_length, find_character, is_constant_expression
   use references, only: is_variable, is_unknown
   implicit none
   private
-  public :: open_transfer_checks, check_transfer
+  public :: open_transfer_checks, check_transfer, names_variable
 
   integer, parameter :: s_unit = 1, s_format = 2, s_group_name = 3, s_newunit = 4, s_file = 5, s_status = 6, s_access = 7, &
                         s_action = 8, s_advance = 9, s_asynchronous = 10, s_blank = 11, s_decimal = 12, s_delim = 13, &
@@ -74,6 +74,7 @@ contains
     integer, intent(in) :: n
     logical :: is_short
     call collect(n, is_short)
+    if (is_short .and. node(n)%kind == r_print_stmt) call check_print(node(n)%child)
     if (is_short) return
     call check_kinds()
     if (node(n)%kind == r_inquire_stmt) then
@@ -89,6 +90,16 @@ contains
     if (node(n)%kind == r_close_stmt) call check_choice(s_status, 'keep delete')
     if (node(n)%kind == r_read_stmt .or. node(n)%kind == r_write_stmt) call check_data_transfer(n, node(n)%kind == r_read_stmt)
   end subroutine check_transfer
+
+  subroutine check_print(n)                          ! print group
+    integer, intent(in) :: n
+    integer :: a
+    if (n == 0) return
+    a = node(n)%child
+    if (a == 0) return
+    if (node(a)%kind /= e_name .or. node(a)%symbol == 0) return
+    if (symbol(node(a)%symbol)%kind == s_group) call need_extension(node(a)%token, 'print has no namelist')
+  end subroutine check_print
 
   subroutine collect(n, is_short)                    ! is_short: print and read without a unit
     integer, intent(in) :: n
@@ -365,7 +376,7 @@ contains
     end if
     call check_choice(s_asynchronous, 'yes no')
     if (value(s_asynchronous) > 0) then
-      if (.not. is_unknown(value(s_asynchronous)) .and. is_variable(value(s_asynchronous))) &
+      if (.not. is_unknown(value(s_asynchronous)) .and. .not. is_constant_expression(value(s_asynchronous))) &
         call refuse(s_asynchronous, 'has to be constant')
     end if
     if (has(s_id) .and. (.not. has(s_asynchronous) .or. choice(s_asynchronous, 'yes no') == 2)) &

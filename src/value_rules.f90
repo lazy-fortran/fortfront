@@ -2,6 +2,7 @@
 ! of them.
 module value_rules
   use, intrinsic :: iso_fortran_env, only: int64
+  use references, only: is_in_pure
   use fortran_tokens, only: token, k_end, k_name, spelling
   use names, only: enter_text
   use messages, only: complain
@@ -50,6 +51,12 @@ contains
     if (has_word('taskwait ') .and. find_clause_from(start, 'nowait') > 0 .and. find_clause_from(start, 'depend') == 0) &
       call complain(node(n)%token, 'nowait needs the clause depend')
     if (has_word('interop ')) call check_interop()
+    if (has_word('error ')) then
+      c = find_clause_from(start, 'at')
+      if (c > 0 .and. is_in_pure(0)) then
+        if (is_word(c + 2, 'execution')) call complain(node(n)%token, 'only possible at compilation in a pure procedure')
+      end if
+    end if
     if (is_name_in(words(1), 'do sections single scope distribute ')) call check_outer_variables(n)
   end subroutine check_values
 
