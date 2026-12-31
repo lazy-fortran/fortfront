@@ -323,7 +323,7 @@ contains
     is_free = has(s_group_name)                      ! nml = group or fmt = *
     if (has(s_format)) is_free = is_free .or. value(s_format) == 0
     is_formatted = has(s_format) .or. has(s_group_name)
-    if (has(s_group_name)) call check_group()
+    if (has(s_group_name)) call check_group(n, is_read)
     if (is_internal) call check_internal(n, is_formatted, is_read)
     call check_choice(s_advance, 'yes no')
     advance = choice(s_advance, 'yes no')
@@ -372,10 +372,14 @@ contains
       call refuse(s_id, 'needs asynchronous=''yes''')
   end subroutine check_modes
 
-  subroutine check_group()                           ! nml = group
+  subroutine check_group(n, is_read)                 ! nml = group
+    integer, intent(in) :: n
+    logical, intent(in) :: is_read
     integer :: s
     s = node(value(s_group_name))%symbol
     if (s > 0) then
+      if (symbol(s)%kind == s_group .and. symbol(s)%is_fixed .and. is_read) &
+        call reject(node(n)%token, 'an object of the namelist cannot be changed')
       if (symbol(s)%kind == s_group) return
     end if
     if (.not. sees_unknown()) call refuse(s_group_name, 'no namelist has this name')

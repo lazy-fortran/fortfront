@@ -2,18 +2,18 @@
 module storage_checks
   use fortran_tokens, only: source_text, token, spelling, symbol_code, k_symbol, k_name
   use names, only: enter_text
-  use messages, only: reject
-  use tree, only: node, e_name, e_images, e_arguments
+  use messages, only: reject, need_extension, default_integer, default_real, default_double
+  use tree, only: node, e_name, e_images, e_arguments, e_member, e_element, e_part, e_substring
   use rule_numbers, only: r_allocation, r_alloc_opt, r_dealloc_opt, r_allocate_object
   use symbols, only: symbol, types, entry, scope, current_scope, find_in, tell_types, b_derived, b_any, b_character, b_integer, &
-                     b_unknown, s_component
+                     b_unknown, s_component, b_real, b_complex, b_logical
   use references, only: types_fit, is_unknown, is_in_pure
   use constraints, only: has_first_value
   implicit none
   private
   public :: open_storage_checks, check_allocate, check_equivalence
 
-  integer :: w_source, w_mold, w_stat
+  integer :: w_source, w_mold, w_stat, w_errmsg
 
 contains
 
@@ -21,6 +21,7 @@ contains
     call enter_text(spelling, 'source', w_source)
     call enter_text(spelling, 'mold', w_mold)
     call enter_text(spelling, 'stat', w_stat)
+    call enter_text(spelling, 'errmsg', w_errmsg)
   end subroutine open_storage_checks
 
   ! ------ allocate and deallocate, with the types of all parts
@@ -80,10 +81,10 @@ contains
       end if
       other = node(other)%next
     end do
-    if (word_at(option) /= w_stat) return
+    if (word_at(option) /= w_stat .and. word_at(option) /= w_errmsg) return
     value = node(option)%child
     if (is_unknown(value)) return
-    if (types(node(value)%type)%base /= b_integer .or. node(value)%rank /= 0) &
+    if (word_at(option) == w_stat .and. (types(node(value)%type)%base /= b_integer .or. node(value)%rank /= 0)) &
       call reject(node(value)%token, 'needs one integer variable')
     other = node(n)%child
     do while (other > 0)
@@ -99,21 +100,33 @@ contains
     integer, intent(in) :: part, a
     logical, intent(in) :: takes_parts
     logical :: answer
-    integer :: object, length, i, t
+    integer :: object, length, i, t, first
     answer = .false.
     object = node(a)%child
     if (node(object)%kind == e_images) object = node(object)%child
     if (node(object)%kind == e_arguments .and. node(a)%kind == r_allocation) object = node(object)%child
     length = node(object)%behind - node(a)%token
-    if (node(part)%behind - node(part)%token < length) return
+    first = first_token(part)
+    if (node(part)%behind - first < length) return
     do i = 0, length - 1
-      if (.not. is_same_token(node(a)%token + i, node(part)%token + i)) return
+      if (.not. is_same_token(node(a)%token + i, first + i)) return
     end do
-    t = node(part)%token + length
+    t = first + length
     answer = t >= node(part)%behind
     if (answer .or. .not. takes_parts) return
     answer = token(t)%kind == k_symbol .and. (token(t)%value == symbol_code('(', ' ') .or. token(t)%value == symbol_code('%', ' '))
   end function is_part_of
+
+  function first_token(n) result(t)                  ! a%b(1): the node has the token of its last part
+    integer, intent(in) :: n
+    integer :: t, a
+    a = n
+    do while (node(a)%kind == e_member .or. node(a)%kind == e_element .or. node(a)%kind == e_part .or. &
+              node(a)%kind == e_substring .or. node(a)%kind == e_images)
+      a = node(a)%child
+    end do
+    t = node(a)%token
+  end function first_token
 
   function is_same_token(t, u) result(answer)
     integer, intent(in) :: t, u
@@ -167,14 +180,21 @@ contains
 
   subroutine check_equivalence(set)                  ! with the types of its objects
     integer, intent(in) :: set
-    integer :: child, s, common, first_values
+    integer :: child, s, common, first_values, kind, other
     common = 0
+    other = 0
     first_values = 0
     child = node(set)%child
     do while (child > 0)
       s = variable_in(child)
       if (s > 0) then
         call check_shared(s, (node(child)%token))
+        if (symbol(s)%type > 0) then
+          kind = memory_kind((symbol(s)%type))
+          if (other == 0) other = symbol(s)%type
+          if (kind /= memory_kind(other) .or. (kind == 0 .and. other /= symbol(s)%type)) &
+            call need_extension(node(child)%token, 'these types cannot share their memory')
+        end if
         if (symbol(s)%common /= 0) common = child
         if (symbol(s)%type > 0) then
           if (types(symbol(s)%type)%base == b_derived) then
@@ -187,6 +207,38 @@ contains
     if (common > 0 .and. first_values > 0) call reject(node(first_values)%token, &
       'a type with first values cannot share the memory of a common block')
   end subroutine check_equivalence
+
+  !> 1: numbers and logical values of the usual kinds or a type made of them, 2: texts, 0: all others, which share their memory only
+  !> with the same type (F2023 8.10.1.1)
+  recursive function memory_kind(type) result(kind)
+    integer, intent(in) :: type
+    integer :: kind, e, c, other
+    kind = 0
+    select case (types(type)%base)
+    case (b_character)
+      if (types(type)%kind == 1) kind = 2
+    case (b_integer, b_logical)
+      if (types(type)%kind == default_integer) kind = 1
+    case (b_real)
+      if (types(type)%kind == default_real .or. types(type)%kind == default_double) kind = 1
+    case (b_complex)
+      if (types(type)%kind == default_real) kind = 1
+    case (b_derived)
+      if (symbol(types(type)%symbol)%inner == 0) return
+      e = scope(symbol(types(type)%symbol)%inner)%first
+      do while (e > 0)
+        c = entry(e)%symbol
+        if (symbol(c)%kind == s_component) then
+          other = 0
+          if (symbol(c)%type > 0) other = memory_kind((symbol(c)%type))
+          if (kind > 0 .and. other /= kind) other = 0
+          kind = other
+          if (kind == 0) return
+        end if
+        e = entry(e)%next
+      end do
+    end select
+  end function memory_kind
 
   function variable_in(n) result(s)
     integer, intent(in) :: n
@@ -211,7 +263,8 @@ contains
     if (symbol(s)%common /= 0) then
       if (is_in_pure(0)) call reject(t, 'a variable of a common block cannot share its memory in a pure procedure')
     end if
-    e = find_in(current_scope, symbol(s)%name)
+    if (symbol(s)%is_bound) call reject(t, 'a variable with bind(c) cannot share its memory')
+    e = find_in(current_scope, token(t)%value)
     if (e > 0) then
       if (entry(e)%is_used) call reject(t, 'comes from a module')
     end if

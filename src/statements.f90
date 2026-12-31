@@ -6,6 +6,7 @@ module statements_meaning
   use names, only: enter_text
   use messages, only: year_at, complain, need_standard
   use messages, only: reject, reject_end, is_extended, last_action
+  use tree, only: e_intrinsic
   use tree, only: node, nodes, new_node, child_of_kind, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, &
                e_alternate, &
                e_unary, &
@@ -35,8 +36,8 @@ module statements_meaning
                         need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown, dispatching, is_on_other_image, &
                         has_list_of_indices
-  use references, only: is_target
-  use value_checks, only: check_shapes
+  use references, only: is_target, is_coarray
+  use value_checks, only: check_shapes, check_lengths, has_gaps
   use part_checks, only: check_whole
   use storage_checks, only: check_allocate, check_equivalence
   use expression_types, only: find_types, find_actual, find_call, find_object, need_type, need_scalar, find_type, find_operator, &
@@ -44,7 +45,7 @@ module statements_meaning
                               is_in_statement_function
   use expression_types, only: is_in_data, fit_value
   use data_checks, only: open_data_checks, check_data, check_first_values
-  use symbols, only: is_block_data
+  use symbols, only: is_block_data, l_assumed
   use array_sizes, only: count_elements
   use labels, only: use_label, assign_label, wait_for_labels
   use transfers, only: find_transfer
@@ -70,16 +71,22 @@ module statements_meaning
   public :: open_statements, find_statements, find_late, check_names
 
   integer :: dispatched = 0, dispatched_way = 0      ! the statement behind the directive dispatch
+  integer, allocatable :: label_of(:), scope_of(:)   ! the names of constructs: their tokens, and where they stand
+  integer :: names_used = 0
+  integer :: w_stat, w_mold
   integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_rank, w_do
 
 contains
 
   subroutine open_statements()                       ! before the tokens are read
     dispatched = 0
+    names_used = 0
     call enter_text(spelling, 'concurrent', w_concurrent)
     call enter_text(spelling, 'class', w_class)
     call enter_text(spelling, 'source', w_source)
     call enter_text(spelling, 'errmsg', w_errmsg)
+    call enter_text(spelling, 'stat', w_stat)
+    call enter_text(spelling, 'mold', w_mold)
     call enter_text(spelling, 'local', w_local)
     call enter_text(spelling, 'default', w_default)
     call enter_text(spelling, 'rank', w_rank)
@@ -96,6 +103,9 @@ contains
     name = child_of_kind(child, 0)
     if (node(child)%kind == r_select_type_stmt .or. node(child)%kind == r_select_rank_stmt) call find_construct_name(child, name)
     if (is_construct .and. name > 0) call check_host_types(token(node(name)%token)%value)
+    if (name > 0 .and. (is_construct .or. node(n)%kind == r_where_construct .or. node(n)%kind == r_forall_construct .or. &
+                        node(n)%kind == r_select_type_construct .or. node(n)%kind == r_select_rank_construct)) &
+      call note_name(node(name)%token)
     if (node(child)%kind == r_label_do_stmt) return
     do while (node(child)%next > 0)
       child = node(child)%next
@@ -109,6 +119,33 @@ contains
     end do
     if (is_construct .and. name > 0 .and. other == 0) call reject(node(child)%token, 'needs the name of the construct')
   end subroutine check_names
+
+  subroutine note_name(t)                            ! no two constructs of a scope have the same one (F2023 19.3.1)
+    integer, intent(in) :: t
+    integer, allocatable :: more(:)
+    integer :: i
+    if (token(t)%kind /= k_name) return              ! do 10 i = 1, n
+    do i = 1, names_used
+      if (scope_of(i) /= current_scope .or. label_of(i) == t) cycle
+      if (token(label_of(i))%value == token(t)%value) call complain(t, 'another construct has this name')
+    end do
+    if (.not. allocated(label_of)) allocate (label_of(100), scope_of(100))
+    if (names_used == size(label_of)) then
+      allocate (more(2*names_used))
+      do i = 1, names_used
+        more(i) = label_of(i)
+      end do
+      call move_alloc(more, label_of)
+      allocate (more(2*names_used))
+      do i = 1, names_used
+        more(i) = scope_of(i)
+      end do
+      call move_alloc(more, scope_of)
+    end if
+    names_used = names_used + 1
+    label_of(names_used) = t
+    scope_of(names_used) = current_scope
+  end subroutine note_name
 
   function is_construct_part(n) result(answer)       ! and no statement in it, which can have other names
     integer, intent(in) :: n
@@ -276,6 +313,7 @@ contains
       call assign_label(node(child)%token)
       call find_types((node(child)%next))
       call need_scalar((node(child)%next), b_integer)
+      if (.not. is_variable(node(child)%next)) call reject(node(node(child)%next)%token, 'cannot be changed')
     case (r_assigned_goto_stmt)
       if (node(child)%kind == e_arguments) then      ! go to label (10, 20) looks like an array element
         child = node(child)%child
@@ -300,6 +338,9 @@ contains
           r_rewind_stmt, r_flush_stmt, r_wait_stmt)
       call find_transfer(n)
     case (r_error_stop_stmt, r_pause_stmt)
+      if (node(n)%kind == r_error_stop_stmt .and. year_at(node(n)%token) < 2018) then
+        if (is_in_pure(0)) call need_standard(node(n)%token, 2018, 'a pure procedure had no error stop')
+      end if
       if (child > 0) call find_stop(child)
     case default
       call find_parts(n)
@@ -320,10 +361,28 @@ contains
         call find_types(child)
       else if (node(child)%kind > 0) then
         call find_parts(child)
+        if (node(child)%kind == r_sync_stat) call check_sync_stat(child, node(n)%child)
       end if
       child = node(child)%next
     end do
   end subroutine find_parts
+
+  subroutine check_sync_stat(n, first)               ! stat=i or errmsg=t of an image control statement. first: node of its parts
+    integer, intent(in) :: n, first
+    integer :: other, value, word
+    word = token(node(n)%token)%value
+    other = first
+    do while (other /= n)
+      if (node(other)%kind == r_sync_stat .and. token(node(other)%token)%value == word) call reject(node(n)%token, 'given twice')
+      other = node(other)%next
+    end do
+    value = node(n)%child
+    if (value == 0) return
+    if (is_unknown(value)) return
+    if (.not. is_variable(value)) call reject(node(value)%token, 'cannot be changed')
+    if (word == w_stat) call need_scalar(value, b_integer)
+    if (word == w_errmsg) call need_scalar(value, b_character)
+  end subroutine check_sync_stat
 
   subroutine find_condition(n)
     integer, intent(in) :: n
@@ -405,6 +464,10 @@ contains
     if (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) call reject(node(n)%token, 'the arrays do not fit together')
     if (types(node(a)%type)%is_class .and. .not. has_attribute(a, .false.)) &
       call reject(node(a)%token, 'class needs allocatable for an assignment')
+    if (types(node(a)%type)%is_class) then
+      call need_standard(node(a)%token, 2008, 'a polymorphic variable had no assignment')
+      if (is_coarray(a)) call reject(node(a)%token, 'a polymorphic coarray has no assignment')
+    end if
     if (.not. has_attribute(a, .false.)) call check_shapes(a, b, node(n)%token)
   end subroutine find_assignment_in
 
@@ -448,7 +511,10 @@ contains
       return
     end if
     if (.not. has_attribute(a, .true.) .or. .not. is_changeable_pointer(a)) call reject(node(a)%token, 'no pointer')
-    if (types(node(b)%type)%base == b_nothing) return
+    if (types(node(b)%type)%base == b_nothing) then
+      if (node(b)%kind == e_intrinsic) call check_mold(node(node(b)%child)%next, a)
+      return
+    end if
     if (.not. types_fit(node(b)%type, node(a)%type) .and. .not. takes_any(node(b)%type, node(a)%type)) &
       call reject(node(n)%token, 'the types do not fit together')
     if (.not. is_target(b)) call reject(node(b)%token, 'no target')
@@ -457,7 +523,18 @@ contains
       if (has_list_of_indices(b)) call reject(node(b)%token, 'a list of indices gives no target')
     end if
     if (node(b)%rank /= rank .and. .not. has_bounds) call reject(node(n)%token, 'the arrays do not fit together')
+    call check_lengths(a, b)
+    if (node(a)%symbol == 0) return
+    if (symbol(node(a)%symbol)%is_contiguous .and. has_gaps(b)) call reject(node(b)%token, 'the elements do not follow each other')
   end subroutine find_pointer_assignment
+
+  subroutine check_mold(mold, a)                     ! a => null(mold)
+    integer, intent(in) :: mold, a                   ! mold = 0: none
+    if (mold == 0) return
+    if (is_unknown(mold)) return
+    if (.not. types_fit(node(mold)%type, node(a)%type)) call reject(node(mold)%token, 'other type than the pointer')
+    if (node(mold)%rank /= node(a)%rank) call reject(node(mold)%token, 'other rank than the pointer')
+  end subroutine check_mold
 
   function has_upper(n) result(answer)               ! p(1:2) => q
     integer, intent(in) :: n
@@ -504,6 +581,7 @@ contains
     integer, intent(in) :: n
     logical :: answer
     answer = node(n)%kind /= e_call
+    if (node(n)%kind == e_member) answer = is_variable(node(n)%child)
     if (node(n)%kind == e_name) answer = .not. is_protected(node(n)%symbol) .and. .not. is_in_pure(node(n)%symbol) .and. &
                                          symbol(node(n)%symbol)%intent /= intent_in
   end function is_changeable_pointer
@@ -780,6 +858,9 @@ contains
     symbol(s)%elements = -1
     if (symbol(s)%rank > 0) call count_elements(selector, symbol(s)%elements)
     symbol(s)%is_fixed = .not. is_variable(selector)
+    if (node(selector)%kind == e_part) then
+      if (has_list_of_indices(selector)) symbol(s)%is_fixed = .true.
+    end if
     symbol(s)%is_associated = .true.
     symbol(s)%is_target = is_target(selector)
   end subroutine enter_associate
@@ -941,6 +1022,8 @@ contains
     integer, intent(in) :: n
     integer :: child, type, source
     logical :: has_shape                             ! from source= or mold=
+    logical :: is_mold
+    is_mold = .false.
     has_shape = child_of_kind(n, r_alloc_opt) > 0
     source = 0
     type = 0
@@ -952,6 +1035,10 @@ contains
         if (node(child)%kind == r_alloc_opt) then
           call find_parts(child)
           if (token(node(child)%token)%value == w_source) source = node(child)%child
+          if (token(node(child)%token)%value == w_mold) then
+            source = node(child)%child
+            is_mold = .true.
+          end if
           if (token(node(child)%token)%value == w_errmsg .and. types(node(node(child)%child)%type)%kind > 1) &
             call reject(node(child)%token, 'needs a text of the usual kind')
         else if (child == node(n)%child) then
@@ -963,28 +1050,103 @@ contains
       child = node(child)%next
     end do
     call check_allocate(n, type)
+    if (type > 0) call check_sizes_of_texts(n, type)
+    call check_own_sizes(n)
     if (source == 0) return
     child = node(n)%child
     do while (child > 0)
-      if (node(child)%kind == r_allocation) call check_source(node(child)%child, source)
+      if (node(child)%kind == r_allocation) call check_source(node(child)%child, source, is_mold)
       child = node(child)%next
     end do
   end subroutine find_allocate
 
-  subroutine check_source(n, source)                 ! allocate (n, source=...)
+  subroutine check_source(n, source, is_mold)        ! allocate (n, source=...)
     integer, intent(in) :: n, source
+    logical, intent(in) :: is_mold
     integer :: object
+    logical :: has_sizes
     object = n
     if (node(object)%kind == e_images) object = node(object)%child
+    has_sizes = node(object)%kind == e_arguments
     if (node(object)%kind == e_arguments) object = node(object)%child
     if (is_unknown(source) .or. is_unknown(object)) return
     if (.not. types_fit(node(source)%type, node(object)%type)) then
       call tell_types((node(source)%type), ' instead of ', (node(object)%type))
       call reject(node(source)%token, 'other type than the variable')
     end if
+    if (is_mold .and. (has_sizes .or. node(object)%rank == 0)) return
     if (node(source)%rank > 0 .and. node(source)%rank /= node(object)%rank) &
       call reject(node(source)%token, 'the arrays do not fit together')
+    if (types(node(object)%type)%base == b_character) call check_lengths(object, source)
   end subroutine check_source
+
+  !> allocate (character(len=5) :: t), where t has another length already (F2023 9.7.1.1)
+  subroutine check_sizes_of_texts(n, type)
+    integer, intent(in) :: n, type
+    integer :: child, object, own, wanted
+    if (types(type)%base /= b_character) return
+    wanted = types(type)%length
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == r_allocation) then
+        object = node(child)%child
+        if (node(object)%kind == e_images) object = node(object)%child
+        if (node(object)%kind == e_arguments) object = node(object)%child
+        if (.not. is_unknown(object) .and. types(node(object)%type)%base == b_character) then
+          own = types(node(object)%type)%length
+          if ((own == l_assumed .neqv. wanted == l_assumed) .or. (own >= 0 .and. wanted >= 0 .and. own /= wanted)) &
+            call reject(node(object)%token, 'the length of these texts is another one')
+        end if
+      end if
+      child = node(child)%next
+    end do
+  end subroutine check_sizes_of_texts
+
+  !> allocate (a(5), b(size(a))): the order is not known (F2023 9.7.1.2)
+  subroutine check_own_sizes(n)
+    integer, intent(in) :: n
+    integer :: child, other, object, size
+    child = node(n)%child
+    do while (child > 0)
+      object = 0
+      if (node(child)%kind == r_allocation) object = node(child)%child
+      if (object > 0) then
+        if (node(object)%kind == e_images) object = node(object)%child
+        if (node(object)%kind == e_arguments) object = node(object)%child
+        if (node(object)%kind /= e_name) object = 0
+      end if
+      other = 0
+      if (object > 0) other = node(n)%child
+      do while (other > 0)
+        size = 0
+        if (node(other)%kind == r_allocation) size = node(other)%child
+        if (size > 0) then
+          if (node(size)%kind == e_images) size = node(size)%child
+          if (node(size)%kind /= e_arguments) size = 0
+        end if
+        if (size > 0) size = node(node(size)%child)%next
+        do while (size > 0)
+          if (has_name(size, node(object)%symbol)) call reject(node(size)%token, 'the statement allocates what stands in this size')
+          size = node(size)%next
+        end do
+        other = node(other)%next
+      end do
+      child = node(child)%next
+    end do
+  end subroutine check_own_sizes
+
+  recursive function has_name(n, s) result(answer)   ! the variable s in an expression
+    integer, intent(in) :: n, s
+    logical :: answer
+    integer :: child
+    answer = .false.
+    if (node(n)%kind == e_name) answer = node(n)%symbol == s
+    child = node(n)%child
+    do while (child > 0 .and. .not. answer)
+      answer = has_name(child, s)
+      child = node(child)%next
+    end do
+  end function has_name
 
   subroutine find_allocated(n)                       ! an allocatable variable or pointer
     integer, intent(in) :: n

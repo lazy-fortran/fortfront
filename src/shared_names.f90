@@ -99,6 +99,11 @@ contains
       call enter_unknown_module(word_of(child), node(child)%token, module)
     end if
     name = word_of(child)
+    if (scope(current_scope)%owner > 0) then
+      if (is_procedure_kind(scope(current_scope)%owner) .and. symbol(scope(current_scope)%owner)%name == name) &
+        call complain(node(child)%token, 'the procedure that uses it has this name')
+    end if
+    call check_other_nature(n, first_use, module)
     call note_module(node(child)%token)
     module = symbol(module)%inner
     first = node(child)%next
@@ -110,6 +115,23 @@ contains
       call use_names(module, first, hides_procedures)
     end if
   end subroutine use_module
+
+  !> use, intrinsic :: m and use, non_intrinsic :: m are not possible together (F2023 C1406)
+  subroutine check_other_nature(n, first_use, module)
+    integer, intent(in) :: n, first_use, module
+    integer :: other, child, nature, s, own
+    call find_module_name(n, own, nature)
+    other = first_use
+    do while (other > 0 .and. other /= n)
+      if (node(other)%kind /= r_use_stmt) return
+      call find_module_name(other, child, nature)
+      if (nature > 0 .and. word_of(child) == word_of(own)) then
+        call find_module(word_of(child), word_of(nature) == w_intrinsic, word_of(nature) /= w_intrinsic, s)
+        if (s > 0 .and. s /= module) call complain(node(own)%token, 'another module of this name is in use')
+      end if
+      other = node(other)%next
+    end do
+  end subroutine check_other_nature
 
   subroutine find_module_name(n, name, nature)       ! of a use statement. nature: intrinsic or non_intrinsic, 0: none
     integer, intent(in) :: n
@@ -395,6 +417,8 @@ contains
               call enter_undeclared(id)
             e = find_in(current_scope, name)
             if (e > 0) entry(e)%access = access
+            if (e == 0 .and. is_listed(node(specification)%child, id, name)) &
+              call complain(node(id)%token, 'this name is public or private already')
           else
             if (entry(e)%is_ambiguous) call reject(node(id)%token, 'two modules have different things with this name')
             if (entry(e)%access /= access_usual) call complain(node(id)%token, 'this name is public or private already')
@@ -411,6 +435,25 @@ contains
       e = entry(e)%next
     end do
   end subroutine set_access
+
+  function is_listed(first, last, name) result(answer)           ! in an access statement in front of the node last
+    integer, intent(in) :: first, last, name
+    logical :: answer
+    integer :: n, id, other
+    answer = .false.
+    n = first
+    do while (n > 0)
+      id = 0
+      if (node(n)%kind == r_access_stmt) id = node(node(n)%child)%next
+      do while (id > 0)
+        if (id == last) return
+        call generic_name(id, other)
+        if (other == name) answer = .true.
+        id = node(id)%next
+      end do
+      n = node(n)%next
+    end do
+  end function is_listed
 
   subroutine enter_undeclared(n)                     ! public :: x, for a variable that nothing else declares
     integer, intent(in) :: n

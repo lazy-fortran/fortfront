@@ -4,26 +4,28 @@ module value_checks
   use fortran_tokens, only: spelling, token, takes_any_boz
   use names, only: enter_text
   use messages, only: reject, need_standard, year_at, default_integer
-  use tree, only: node, e_name, e_images, e_member, e_element, e_part, e_named, e_implied_do, e_intrinsic
+  use tree, only: node, e_name, e_images, e_member, e_element, e_part, e_named, e_implied_do, e_intrinsic, e_call, e_section
   use symbols, only: scope, find_outward
   use symbols, only: symbol, types, b_character, b_integer, b_real, b_derived, b_any, b_procedure, b_nothing, b_typeless, &
-                     b_unknown, a_assumed_size, a_explicit, s_constant, s_function, s_variable, is_unsigned
+                     b_unknown, a_assumed_size, a_explicit, s_constant, s_function, s_variable, is_unsigned, &
+                     any_rank, is_procedure_kind
   use intrinsics, only: intrinsic, argument, i_ishft, c_elemental, c_reduction, i_reshape, i_eoshift, i_unpack, i_pack, &
       i_transfer, &
                         i_present, i_associated, i_move_alloc, i_c_sizeof, i_storage, i_lcobound, &
                         i_ucobound, i_selected_real, i_iand, i_ior, i_ieor
   use constant_values, only: find_value, find_element, find_range, find_number
   use exact_numbers, only: exact_number, c_zero
-  use array_sizes, only: count_elements, count_dimension, bytes_of
+  use array_sizes, only: count_elements, count_dimension, bytes_of, part
   use references, only: has_attribute, is_target, is_unknown, is_variable, same_types, types_fit, is_coarray, is_on_other_image
   use part_checks, only: check_constant_part
   implicit none
   private
+  public :: check_lengths, has_gaps
   public :: open_value_checks, check_values, check_shapes, check_loops, is_function_statement
 
   integer :: n_dim, n_pos, n_len, n_shift, n_size, n_array, n_source, n_p, n_c, n_fsource, n_mask, n_vector_b, n_matrix_b, n_i, &
              n_fptr, n_frompos, n_topos, w_maskl, w_maskr, w_ishftc, w_mvbits, w_complex, w_system_clock, w_random_seed, &
-             w_c_loc, w_nearest, w_repeat
+             w_c_loc, w_nearest, w_repeat, w_c_f_pointer, w_c_funloc
   integer, parameter :: room = 12                    ! for arguments
   integer(int64) :: rounds = 0                       ! of the loops of one constant
   integer(int64), parameter :: element_limit = 1000  ! more of them are not looked at
@@ -56,6 +58,8 @@ contains
     call enter_text(spelling, 'system_clock', w_system_clock)
     call enter_text(spelling, 'random_seed', w_random_seed)
     call enter_text(spelling, 'c_loc', w_c_loc)
+    call enter_text(spelling, 'c_f_pointer', w_c_f_pointer)
+    call enter_text(spelling, 'c_funloc', w_c_funloc)
     call enter_text(spelling, 'nearest', w_nearest)
     call enter_text(spelling, 'repeat', w_repeat)
   end subroutine open_value_checks
@@ -69,6 +73,10 @@ contains
     if (name == w_system_clock) call check_clock(slot)
     if (name == w_random_seed) call check_seed(n, slot)
     if (name == w_c_loc .and. slot(1) > 0) call check_address(slot(1))
+    if (name == w_c_f_pointer .and. slot(2) > 0) call check_pointer_for_c(slot(2), slot(3))
+    if (name == w_c_funloc .and. slot(1) > 0) then
+      if (year_at(node(n)%token) < 2018) call check_procedure_for_c(slot(1))
+    end if
     first = slot(1)
     if (first == 0) return
     class = intrinsic(number)%class
@@ -78,6 +86,8 @@ contains
       if (a == 0) cycle
       if (is_unknown(a)) return
       own = argument(intrinsic(number)%first + i - 1)%name
+      if (node(a)%rank == any_rank .and. (class == c_reduction .or. class == c_elemental)) &
+        call reject(node(a)%token, 'the number of its dimensions is not known')
       if (name == w_complex) then
         if (is_unsigned(node(a)%type)) call reject(node(a)%token, 'an unsigned number is not possible here')
       end if
@@ -283,12 +293,72 @@ contains
     if (is_unknown(n) .or. node(n)%type <= 0) return
     if (types(node(n)%type)%is_class) call reject(node(n)%token, 'the type is not known before the program runs')
     if (is_on_other_image(n)) call reject(node(n)%token, 'on another image')
+    if (.not. is_target(n)) call reject(node(n)%token, 'neither a target nor a pointer')
+    if (types(node(n)%type)%base == b_derived .and. node(n)%rank /= 0) then
+      s = types(node(n)%type)%symbol
+      if (.not. symbol(s)%is_bound .and. symbol(s)%token > 0) &
+        call need_standard(node(n)%token, 2018, 'an array of a type without bind(c) had no address')
+    end if
     if (node(n)%kind /= e_name .or. node(n)%rank == 0) return
     s = node(n)%symbol
     if (s == 0) return
     if (.not. symbol(s)%is_allocatable .and. symbol(s)%shape /= a_assumed_size .and. symbol(s)%shape /= a_explicit) &
       call need_standard(node(n)%token, 2008, 'the address of an array that can have gaps')
   end subroutine check_address
+
+  subroutine check_pointer_for_c(n, shape)           ! c_f_pointer (cptr, n, shape)
+    integer, intent(in) :: n, shape
+    if (is_unknown(n) .or. node(n)%type <= 0) return
+    if (types(node(n)%type)%base == b_procedure) return
+    if (node(n)%kind == e_call .or. .not. has_attribute(n, .true.)) call reject(node(n)%token, 'no pointer')
+    if (types(node(n)%type)%is_class) call reject(node(n)%token, 'the type is not known before the program runs')
+    if (shape > 0 .and. node(n)%rank == 0) call reject(node(shape)%token, 'the pointer is no array')
+  end subroutine check_pointer_for_c
+
+  subroutine check_procedure_for_c(n)                ! c_funloc (n)
+    integer, intent(in) :: n
+    integer :: s
+    if (node(n)%kind /= e_name) return
+    s = node(n)%symbol
+    if (s == 0) return
+    if (.not. is_procedure_kind(s)) return
+    if (.not. symbol(s)%is_bound) call need_standard(node(n)%token, 2018, 'a procedure without bind(c) had no address')
+  end subroutine check_procedure_for_c
+
+  !> A section whose elements do not follow each other for certain: a(::3), a(1:2, :). It answers false if something is not known
+  function has_gaps(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: i, k, seen
+    integer(int64) :: extent, whole, step
+    logical :: is_known, is_split
+    answer = .false.
+    if (node(n)%kind /= e_part) return
+    is_split = .false.
+    k = 0
+    seen = 0
+    i = node(node(n)%child)%next
+    do while (i > 0)
+      k = k + 1
+      extent = 1
+      if (node(i)%kind /= e_section .and. node(i)%rank /= 0) return
+      if (node(i)%kind == e_section) then
+        seen = seen + 1
+        call count_dimension(n, seen, extent)
+        step = 1
+        is_known = .true.
+        if (part(i, 3) > 0) call find_value(part(i, 3), step, is_known)
+        if (.not. is_known) return
+        if (extent > 1 .and. step /= 1) answer = .true.
+        if (extent > 1 .and. is_split) answer = .true.
+      end if
+      if (answer .or. extent < 0) return
+      call count_dimension(node(n)%child, k, whole)
+      if (whole < 0) return
+      if (extent /= whole) is_split = .true.
+      i = node(i)%next
+    end do
+  end function has_gaps
 
   subroutine check_circle(shift, size_node)          ! ishftc(i, shift, size)
     integer, intent(in) :: shift, size_node
@@ -484,6 +554,7 @@ contains
     base = types(node(target_node)%type)%base
     if (base == b_unknown .or. base == b_nothing .or. base == b_procedure) return
     if (types(node(a)%type)%base == b_procedure) return
+    if (node(target_node)%rank == any_rank) call reject(node(target_node)%token, 'the number of its dimensions is not known')
     if (.not. is_target(target_node)) call reject(node(target_node)%token, 'neither a target nor a pointer')
     if (node(a)%rank >= 0 .and. node(target_node)%rank >= 0 .and. node(a)%rank /= node(target_node)%rank) &
       call reject(node(target_node)%token, 'other rank than the pointer')
