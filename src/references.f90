@@ -2,6 +2,10 @@
 ! of a call fit. The types of the arguments are known before.
 module references
   use, intrinsic :: iso_fortran_env, only: int64
+  use symbols, only: usual_type
+  use symbols, only: unit_scope
+  use symbols, only: sees_unknown
+  use symbols, only: l_deferred
   use symbols, only: s_module, s_parameter, intent_out, l_assumed
   use messages, only: complain, year_at, allows_recursion, need_standard
   use fortran_tokens, only: spelling, source_text, token, is_lost, statement, statements, statement_of, symbol_code, &
@@ -32,6 +36,7 @@ module references
   public :: concurrent_loops, is_inside, is_within, is_in_pure, need_pure, is_hidden, is_hidden_parent, is_protected
   public :: fits_procedure, dummy_number, has_lock, n_lock_type, n_event_type
   public :: note_variant, chosen_variant, dispatching
+  public :: has_unknown_target, has_no_specific_name
   public :: is_unknown, result_of, is_target, is_coarray, is_on_other_image, has_list_of_indices
   public :: is_internal, checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
   public :: compare_values, compare_attributes, compare_dummies
@@ -344,6 +349,49 @@ contains
     if (s == 0) return
     if (symbol(s)%kind == s_generic) s = symbol(s)%result
   end function procedure_named
+
+  function has_unknown_target(s) result(answer)      ! procedure(f), pointer :: p with f from an unknown module
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: place, target
+    answer = .false.
+    if (symbol(s)%target == 0) return
+    place = symbol(s)%scope
+    if (symbol(s)%kind == s_binding .or. symbol(s)%kind == s_component) place = scope(place)%outer
+    target = procedure_named(place, symbol(s)%target)
+    answer = target == 0 .and. sees_unknown()
+    if (target > 0) answer = symbol(target)%kind == s_unknown
+  end function has_unknown_target
+
+  function has_no_specific_name(name) result(answer)
+    integer, intent(in) :: name
+    logical :: answer
+    answer = .true.
+    call look_among('abs acos aint alog alog10 anint asin atan cos cosh exp sin sinh sqrt tan tanh dabs dacos dint dlog ', &
+                    name, answer)
+    call look_among('dlog10 dnint dasin datan dcos dcosh dexp dsin dsinh dsqrt dtan dtanh aimag cabs ccos cexp clog ', &
+                    name, answer)
+    call look_among('conjg csin csqrt amod atan2 dim sign dmod datan2 ddim dsign dprod iabs mod idim isign nint idnint ', &
+                    name, answer)
+    call look_among('len index acosh dacosh asinh dasinh atanh datanh dimag dconjg zcos zexp zlog zsin zsqrt cdcos ', &
+                    name, answer)
+    call look_among('cdexp cdlog cdsin cdsqrt zabs cdabs ', &
+                    name, answer)
+  end function has_no_specific_name
+
+  subroutine look_among(names, name, is_missing)     ! a blank behind each
+    character(len=*), intent(in) :: names
+    integer, intent(in) :: name
+    logical, intent(inout) :: is_missing
+    integer :: first, i, another
+    first = 1
+    do i = 1, len(names)
+      if (names(i:i) /= ' ') cycle
+      call enter_text(spelling, names(first:i - 1), another)
+      if (another == name) is_missing = .false.
+      first = i + 1
+    end do
+  end subroutine look_among
 
   function result_of(s) result(r)                    ! the symbol with the type of what the function s gives
     integer, intent(in) :: s
@@ -787,6 +835,10 @@ contains
     if (symbol(dummy)%is_pointer .and. symbol(dummy)%intent > intent_in) then
       if (keeps_pointer(actual)) call miss(f_changed, t)
     end if
+    if (types(wanted)%base == b_character .and. base == b_character .and. .not. checks_outer .and. &
+        (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable .and. can_be_allocated(actual))) then
+      if ((types(wanted)%length == l_deferred) .neqv. (types(node(actual)%type)%length == l_deferred)) call miss(f_length, t)
+    end if
     if (symbol(dummy)%intent == intent_in .or. symbol(dummy)%intent == intent_none .or. symbol(dummy)%is_pointer) return
     if (.not. is_variable(actual)) call miss(f_changed, t)
     if (node(actual)%kind == e_part .and. .not. is_elemental) then
@@ -912,6 +964,19 @@ contains
     end if
     a = interface_of(node(n)%symbol)
     if (a == 0 .or. b == 0) return
+    if (.not. checks_outer .and. .not. is_choice .and. is_procedure_kind(a) .and. is_procedure_kind(b) .and. &
+        symbol(a)%arguments < 0 .and. symbol(a)%inner == 0) then
+      if (symbol(b)%arguments < 0 .and. symbol(a)%type > 0 .and. symbol(b)%type > 0 .and. &
+          symbol(a)%is_external .and. symbol(b)%is_external) then
+        answer = same_types(symbol(a)%type, symbol(b)%type)
+        found_difference = d_type
+      else if (symbol(b)%arguments >= 0 .and. symbol(b)%result > 0 .and. symbol(a)%is_external .and. symbol(a)%type == 0) then
+        answer = usual_type(unit_scope(symbol(a)%scope), symbol(a)%name) > 0
+        found_difference = d_sort
+      end if
+      found_dummy = 0
+      if (.not. answer) return
+    end if
     if (checks_outer .and. symbol(a)%arguments < 0 .and. symbol(a)%argument == 0) then
       call compare_outer(a, b, answer)
       return
@@ -1419,7 +1484,7 @@ contains
         if (symbol(s)%scope == p) return
         e = find_in(p, symbol(s)%name)               ! arguments of a procedure whose interface stands elsewhere
         if (e > 0) then
-          if (entry(e)%symbol == s) return
+          if (entry(e)%symbol == s .and. .not. entry(e)%is_used) return
         end if
       end if
       if (scope(p)%owner > 0 .and. .not. scope(p)%is_block) then

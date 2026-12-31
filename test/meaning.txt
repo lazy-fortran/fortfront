@@ -1940,3 +1940,353 @@ program p
   end select
   if (x%b /= 3) stop 2
 end program p
+--- invalid 2: abs(-huge(1)-1) has no result
+integer :: r
+r = abs(-huge(1)-1)
+print *, r
+end
+--- invalid 2: int(1e10) has no result
+integer :: r
+r = int(1e10)
+print *, r
+end
+--- invalid 2: int(3000000000_8) has no result
+integer :: r
+r = int(3000000000_8)
+print *, r
+end
+--- invalid 2: sum([huge(1),1]) has no result
+integer :: r
+r = sum([huge(1),1])
+print *, r
+end
+--- invalid 2: dim(huge(1),-1) has no result
+integer :: r
+r = dim(huge(1),-1)
+print *, r
+end
+--- invalid 2: 1.0/0.0 has no result
+real :: r
+r = 1.0/0.0
+print *, r
+end
+--- invalid 2: exp(1000.) has no result
+real :: r
+r = exp(1000.)
+print *, r
+end
+--- invalid 2: sqrt(-1.) has no result
+real :: r
+r = sqrt(-1.)
+print *, r
+end
+--- invalid 2: log(0.) has no result
+real :: r
+r = log(0.)
+print *, r
+end
+--- invalid 2: real(1d300) has no result
+real :: r
+r = real(1d300)
+print *, r
+end
+--- invalid 2: product([1e30,1e30]) has no result
+real :: r
+r = product([1e30,1e30])
+print *, r
+end
+--- invalid 2: gamma(0.) has no result
+real :: r
+r = gamma(0.)
+print *, r
+end
+--- invalid 2: atan2(0.,0.) has no result
+real :: r
+r = atan2(0.,0.)
+print *, r
+end
+--- invalid 2: mod(1.,0.) has no result
+real :: r
+r = mod(1.,0.)
+print *, r
+end
+--- invalid 2: asin(2.) has no result
+real :: r
+r = asin(2.)
+print *, r
+end
+--- invalid 2: acosh(0.5) has no result
+real :: r
+r = acosh(0.5)
+print *, r
+end
+--- valid: arguments and results at the ends of their ranges
+real :: a = asin(1.), b = acos(-1.), c = acosh(1.), d = atanh(-.5), e = atan2(0.,-1.), f = atan2(1.,0.)
+double precision :: x = dim(huge(1), 1), y = int(3000000000_8, 8), z = real(1e300_8, 8)
+print *, a, b, c, d, e, f, x, y, z
+end
+--- valid: infinity as the result of operators
+real, parameter :: x = huge(1.)*2, y = 10.**39
+integer, parameter :: i = huge(1)+1
+print *, x, y, i
+end
+--- valid: constants at the ends of their kinds
+integer :: i(20)
+real :: r(24)
+i(1) = -huge(1)-1
+i(2) = 2**30
+i(3) = (-2)**31
+i(4) = -2147483647-1
+i(5) = int(-2.0**31)
+i(6) = int(2.0**30)
+i(7) = sum([huge(1),0])
+i(8) = 2**(-1)
+i(9) = 0**0
+i(10) = int(huge(1_8)/huge(1_8))
+i(11) = ieor(huge(1),-1)
+i(12) = ishft(1,31)
+i(13) = not(huge(1))
+i(14) = huge(1)-1
+i(15) = int(127_1,1)+1
+i(16) = (-1)**huge(1)
+i(17) = int(-huge(1_8)-1_8+1_8+huge(1_8))
+i(18) = iand(-1,1)
+i(19) = nint(2147483000.)
+i(20) = int(-129.9_4+3)
+r(1) = tiny(1.)/2
+r(2) = sqrt(-0.)
+r(3) = sqrt(0.)
+r(4) = huge(1.)*0.5
+r(5) = huge(1.)+1.
+r(6) = 1e-30*1e-30
+r(7) = exp(88.)
+r(8) = 0.**2
+r(9) = 0.**0
+r(10) = 0./1.
+r(11) = real(tiny(1d0))
+r(12) = log(1.)
+r(13) = maxval([1.,2.])
+r(14) = gamma(30.)
+r(15) = atan2(0.,1.)
+r(16) = abs((3.,4.))
+r(17) = real(sqrt((-1.,0.)))
+r(18) = 2.**(-140)
+r(19) = 2.**127
+r(20) = real(log((-1.,0.)))
+r(21) = merge(1.,2.,.true.)
+r(22) = real((0.,0.)**2)
+r(23) = real((1.,0.)/(2.,0.))
+r(24) = epsilon(1.)**10
+print *, i, r
+end
+--- invalid 3: a loop with the step 0
+real :: a(3)
+integer :: i
+do i = 1, 3, 0
+  a(i) = i
+end do
+print *, a
+end
+--- valid: loops that count down
+integer :: i
+do i = 3, 1, -1
+  print *, i
+end do
+end
+--- invalid 1: a saved common block that is not there
+save /b/
+end
+--- valid: a saved common block
+common /b/ x
+save /b/
+x = 1
+end
+--- invalid 5: a component with another shape
+type t
+  integer :: a(2), b(2, 2)
+end type
+type(t) :: x
+x = t([1, 2, 3], 0)
+print *, x
+end
+--- valid: shapes of components
+type t
+  integer :: a(2), b(2, 2)
+  integer, allocatable :: c(:)
+end type
+type(t) :: x
+type(t) :: y = t(0, 1, null())
+integer, parameter :: k(2, 2) = 3
+x = t([1, 2], k, [1, 2, 3])
+x = t(a=[1, 2], b=reshape([1, 2, 3, 4], [2, 2]), c=null())
+print *, x%a, y%a
+end
+--- invalid 4: a constant with an allocated component
+type t
+  integer, allocatable :: c(:)
+end type
+type(t) :: x = t([1, 2, 3])
+end
+--- invalid 1: max as an interface
+procedure(max) :: g
+end
+--- invalid 2: a text allocated without a length
+character(len=:), allocatable :: s
+allocate (s)
+end
+--- valid: texts with and without lengths, allocated
+character(len=:), allocatable :: s, t
+allocate (character(3) :: s)
+s = 'abc'
+allocate (t, source=s)
+print *, t
+end
+--- invalid 3: a text with a deferred length for one with an assumed length
+character(len=:), allocatable :: s
+allocate (character(3) :: s)
+call a(s)
+contains
+subroutine a(x)
+  character(len=*), allocatable :: x
+end subroutine
+end
+--- invalid 3: a pointer to a text of fixed length for one with a deferred length
+character(len=3), pointer :: s
+allocate (s)
+call a(s)
+contains
+subroutine a(x)
+  character(len=:), pointer :: x
+end subroutine
+end
+--- valid: texts with deferred and assumed lengths as arguments
+character(len=:), allocatable :: s
+character(len=3), allocatable :: t
+allocate (character(3) :: s)
+allocate (t)
+call a(s)
+call b(t)
+contains
+subroutine a(x)
+  character(len=:), allocatable :: x
+end subroutine
+subroutine b(x)
+  character(len=*), allocatable :: x
+end subroutine
+end
+--- invalid 7: a variable of a module in a pure procedure that uses it
+module m
+  integer :: x
+end module m
+pure subroutine s()
+  use m
+  integer :: y
+  x = 1
+  y = 1
+end subroutine
+--- invalid 2: an interface that is not there
+implicit none
+procedure(nothere), pointer :: p
+end
+--- valid: interfaces that follow later
+module m
+  implicit none
+  procedure(f), pointer :: p
+  type t
+    procedure(f), pointer, nopass :: q
+  end type
+  abstract interface
+    subroutine f()
+    end subroutine
+  end interface
+end module
+end
+--- valid: interfaces from procedures of the module
+module m
+  implicit none
+  procedure(g), pointer :: p
+  type t
+    procedure(g), pointer, nopass :: q
+  end type
+contains
+  subroutine g()
+  end subroutine
+end module
+end
+--- invalid 8: an external function with another type
+type t
+  integer g
+end type
+type u
+  integer g
+end type
+type(u), external :: f
+call s(f)
+contains
+subroutine s(x)
+  type(t), external :: x
+end subroutine
+end
+--- invalid 3: an external name without a type as a function
+implicit none
+external f
+call s(f)
+contains
+subroutine s(x)
+  interface
+    real function x(y)
+      real :: y
+    end function
+  end interface
+end subroutine
+end
+--- valid: an external name with the usual type as a function
+external f
+call s(f)
+contains
+subroutine s(x)
+  interface
+    real function x(y)
+      real :: y
+    end function
+  end interface
+end subroutine
+end
+--- valid: characters of kind 4
+character, parameter :: c = char(255,4)
+character(kind=4) :: d = char(256,4)
+print *, c
+end
+--- invalid 4: two common blocks joined
+common /a/ x
+common /b/ y
+equivalence (x, z)
+equivalence (y, z)
+x = 1
+end
+--- valid: two variables of a common block with the memory of others
+common /a/ x, y
+equivalence (x, z)
+equivalence (y, w)
+x = 1
+end
+--- invalid 1: a label with seven digits
+0056780 continue
+end
+--- valid: a label with five digits
+00567 continue
+end
+--- invalid 2: a list of indices for a collective procedure
+integer :: a(3)
+call co_sum(a([1, 1, 2]))
+end
+--- invalid 8: a pointer to a function with an array where nothing is known
+interface
+  function f()
+    real :: f(2)
+  end function
+end interface
+procedure(), pointer :: p
+procedure(f), pointer :: q
+p => q
+end

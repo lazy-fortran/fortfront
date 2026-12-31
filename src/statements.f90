@@ -1,6 +1,11 @@
 ! The meaning of the statements: the types of all their expressions, and the names that are only known in a construct.
 module statements_meaning
   use, intrinsic :: iso_fortran_env, only: int64
+  use symbols, only: scope
+  use rule_numbers, only: r_save_stmt
+  use symbols, only: entry
+  use constant_values, only: find_number
+  use exact_numbers, only: exact_number, c_zero, cut_fraction
   use expression_types, only: check_pure_target
   use references, only: same_types
   use symbols, only: s_function
@@ -308,7 +313,7 @@ contains
         if (node(child)%kind == r_sync_stat) call find_parts(child)
         child = node(child)%next
       end do
-    case (r_data_stmt, r_equivalence_stmt, r_namelist_stmt)
+    case (r_data_stmt, r_equivalence_stmt, r_namelist_stmt, r_save_stmt)
       call find_late_statement(n)
     case (r_include_stmt)
     case (r_arithmetic_if_stmt)
@@ -578,6 +583,11 @@ contains
     if (symbol(node(b)%symbol)%kind == s_intrinsic) return
     s = interface_of(node(a)%symbol)
     u = interface_of(node(b)%symbol)
+    if (s > 0 .and. symbol(node(b)%symbol)%is_procedure .and. symbol(node(b)%symbol)%target == 0) then
+      if (is_procedure_kind(s) .and. symbol(s)%arguments >= 0) call check_explicit(s, node(b)%token)
+    else if (u > 0 .and. symbol(node(a)%symbol)%is_procedure .and. symbol(node(a)%symbol)%target == 0) then
+      if (is_procedure_kind(u) .and. symbol(u)%arguments >= 0) call check_explicit(u, node(b)%token)
+    end if
     if (s == 0 .or. u == 0) return
     if (.not. is_procedure_kind(s) .or. .not. is_procedure_kind(u)) return
     if (symbol(s)%arguments < 0 .and. symbol(u)%arguments >= 0) call check_explicit(u, node(b)%token)
@@ -886,7 +896,7 @@ contains
 
   subroutine find_loop(n)                            ! while (a), i = first, last, step
     integer, intent(in) :: n
-    integer :: child, type
+    integer :: child, type, count
     child = node(n)%child
     if (node(n)%kind /= r_loop_control .or. child == 0) call reject(node(n)%token, 'not supported')
     if (node(child)%next == 0) then
@@ -898,14 +908,33 @@ contains
     if (.not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
     if (.not. is_extended .or. types(node(child)%type)%base /= b_real) call need_type(child, b_integer)
     type = node(child)%type
+    count = 0
     child = node(child)%next
     do while (child > 0)
       call find_types(child)
       call check_range_of(child, type)
       if (.not. is_extended .or. types(node(child)%type)%base /= b_real) call need_type(child, b_integer)
+      count = count + 1
+      if (count == 3 .and. types(type)%base == b_integer) call check_step(child)
       child = node(child)%next
     end do
   end subroutine find_loop
+
+  subroutine check_step(n)                           ! do i = 1, 3, 0.5: the step becomes 0
+    integer, intent(in) :: n
+    type(exact_number) :: x, y
+    integer(int64) :: value
+    logical :: is_known
+    if (is_unknown(n)) return
+    if (types(node(n)%type)%base == b_integer) then
+      call find_value(n, value, is_known)
+      if (is_known .and. value == 0) call reject(node(n)%token, 'the step is 0')
+    else if (types(node(n)%type)%base == b_real .and. is_constant_expression(n)) then
+      call find_number(n, x, y, is_known)
+      if (is_known) call cut_fraction(x)
+      if (is_known .and. x%class == c_zero) call reject(node(n)%token, 'the step is 0')
+    end if
+  end subroutine check_step
 
   ! ------ Selections
 
@@ -1402,6 +1431,18 @@ contains
     end do
   end subroutine check_shared_values
 
+  subroutine check_saved_common(t)                   ! save /b/
+    integer, intent(in) :: t
+    integer :: e, s
+    e = scope(current_scope)%first
+    do while (e > 0)
+      s = entry(e)%symbol
+      if (symbol(s)%common == token(t)%value) return
+      e = entry(e)%next
+    end do
+    call complain(t, 'no common block with this name')
+  end subroutine check_saved_common
+
   subroutine find_late_statement(n)
     integer, intent(in) :: n
     integer :: child
@@ -1411,6 +1452,11 @@ contains
       do while (child > 0)
         call find_data(child)
         call check_data(child, node(n)%token)
+        child = node(child)%next
+      end do
+    case (r_save_stmt)
+      do while (child > 0)
+        if (token(node(child)%token)%value == symbol_code('/', ' ')) call check_saved_common(node(child)%token + 1)
         child = node(child)%next
       end do
     case (r_equivalence_stmt)

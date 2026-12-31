@@ -1,6 +1,9 @@
 ! What the standard forbids although every single name and type is right: attributes that exclude each other, types whose procedures do not
 ! fit, generic names that mean two procedures at once.
 module constraints
+  use references, only: has_no_specific_name
+  use symbols, only: find_outward
+  use references, only: has_unknown_target
   use references, only: has_lock
   use fortran_tokens, only: is_lost, token, spelling, statement, statements, statement_of, symbol_code, k_name, k_symbol, &
                             k_end
@@ -47,6 +50,7 @@ contains
     do while (e > 0)
       s = entry(e)%symbol
       if (name > 0 .and. entry(e)%name == name) call check_own_name(s, owner)
+      if (symbol(s)%is_procedure .and. symbol(s)%target > 0 .and. symbol(s)%scope == current_scope) call check_target(s)
       if (entry(e)%is_used) then
         if (symbol(s)%kind == s_generic .and. symbol(s)%scope == current_scope) call check_generic(s, 0)     ! joined here
       else if (symbol(s)%scope == current_scope) then
@@ -72,6 +76,17 @@ contains
     call check_bound_operators()
     call check_host_types(0)
   end subroutine check_symbols
+
+  subroutine check_target(s)                         ! procedure(f) :: s
+    integer, intent(in) :: s
+    integer :: t
+    if (has_unknown_target(s)) return
+    if (find_outward(current_scope, symbol(s)%target) == 0) call complain(symbol(s)%token, 'the interface is not known')
+    t = find_outward(current_scope, symbol(s)%target)
+    if (t == 0) return
+    if (symbol(t)%kind /= s_intrinsic .or. find_in(current_scope, symbol(s)%target) > 0) return
+    if (has_no_specific_name(symbol(s)%target)) call complain(symbol(s)%token, 'this intrinsic procedure has no interface')
+  end subroutine check_target
 
   !> In a program unit or procedure its name means nothing else (F2023 19.3.1)
   subroutine check_own_name(s, owner)

@@ -119,7 +119,8 @@ contains
     case (i_pack)
       if (slot(3) > 0) call check_true(slot(2), slot(3), slot(1))
     case (i_transfer)
-      if (slot(3) == 0 .and. bytes_of(node(slot(2))%type) == 0 .and. bytes_of(node(slot(1))%type) > 0) &
+      if ((slot(3) == 0 .or. node(slot(2))%rank > 0) .and. &
+          bytes_of(node(slot(2))%type) == 0 .and. bytes_of(node(slot(1))%type) > 0) &
         call reject(node(slot(2))%token, 'a type without memory cannot take the value')
     end select
   end subroutine check_values

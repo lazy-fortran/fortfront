@@ -584,6 +584,7 @@ contains
   subroutine find_procedure_pointer(s)               ! external and pointer: as with procedure()
     integer, intent(in) :: s
     if (.not. symbol(s)%is_external .or. .not. symbol(s)%is_pointer .or. symbol(s)%inner > 0) return
+    if (this_statement > 0) call need_standard(node(this_statement)%token, 2003, 'a procedure was no pointer')
     symbol(s)%kind = s_variable
     symbol(s)%is_external = .false.
     symbol(s)%is_procedure = .true.
