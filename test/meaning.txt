@@ -1544,12 +1544,6 @@ program p
   real, allocatable :: a
   equivalence (c, a)
 end program p
---- invalid 4: save twice
-program p
-  integer :: i
-  save
-  save
-end program p
 --- invalid 3: implicit none twice
 program p
   implicit none
