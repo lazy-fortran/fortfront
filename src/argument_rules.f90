@@ -60,7 +60,6 @@ contains
     call set_year(2008, 0, 'selected_real_kind radix')
     call set_year(2008, b_complex, 'acos x asin x atan y cosh x sinh x tan x tanh x')
     call set_year(2018, 0, 'move_alloc stat move_alloc errmsg')
-    call set_year(2023, 0, 'c_f_pointer lower')
   end subroutine enter_argument_rules
 
   ! ------ The tables

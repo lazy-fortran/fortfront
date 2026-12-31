@@ -63,7 +63,7 @@ program p
   integer :: i
   logical :: i
 end program p
---- invalid 3: its type is declared twice
+--- invalid 4: its type is declared twice
 module m
 contains
   integer function f() result(r)
@@ -2289,4 +2289,121 @@ end interface
 procedure(), pointer :: p
 procedure(f), pointer :: q
 p => q
+end
+--- invalid 1: result of an entry with a text of open length
+function f() result(a)
+character(3) :: a
+entry g() result(b)
+character(:), allocatable :: b
+a = 'abc'
+end
+--- valid: results of entries with the same length
+function f() result(a)
+character(3) :: a, b
+entry g() result(b)
+a = 'abc'
+end
+--- invalid 9: component that needs defined output in a namelist
+module m
+  type t
+    integer, allocatable :: a
+  end type
+end module
+use m
+type(t) :: x
+namelist /g/ x
+write (*, g)
+end
+--- valid: namelist with components without allocation
+type t
+  integer :: a
+end type
+type(t) :: x = t(1)
+namelist /g/ x
+write (*, g)
+end
+--- invalid 4: dummy argument of a statement function as function
+real f, x, y
+real, external :: g
+y = 1
+f(x) = x(2) + g(1.)
+print *, f(y)
+end
+--- valid: function in a statement function
+real f, x
+real, external :: g
+f(x) = x + g(1.)
+print *, f(1.)
+end
+--- invalid 4: procedure instead of a pointer to data
+use iso_c_binding
+type(c_ptr) :: c
+procedure(), pointer :: p
+call c_f_pointer(c, p)
+end
+--- valid: pointer to data
+use iso_c_binding
+type(c_ptr) :: c
+integer, pointer :: p
+integer, target :: i
+c = c_loc(i)
+call c_f_pointer(c, p)
+print *, associated(p)
+end
+--- invalid 3: address in an initial value
+use iso_c_binding
+integer, target :: i
+type(c_ptr) :: c = c_loc(i)
+print *, c_associated(c)
+end
+--- invalid 3: unknown interface of a component
+type t
+  integer :: i
+  procedure(unknown), pointer, nopass :: p
+end type
+end
+--- invalid 21: procedure of one module and generic name of another
+module a
+contains
+subroutine foo
+end subroutine
+end module
+module b
+interface foo
+  module procedure bar
+end interface
+contains
+subroutine bar(i)
+integer i
+end subroutine
+end module
+program p
+use a
+use b
+implicit none
+integer :: k
+k = 1
+call foo
+end program
+--- valid: kind from a logical constant
+logical, parameter :: l = 1.0 < 2.0
+integer, parameter :: k = merge(4, 8, l)
+real(kind=k) :: x
+integer(kind=merge(8, 4, l)) :: i
+x = 1.5
+i = 2_8**40
+print *, kind(x), kind(i), x, i
+end
+--- valid: kinds from parts of constants
+type u
+  integer :: i
+end type
+type(u), parameter :: a(2) = u(4)
+complex(8), parameter :: z = (1.d0, 4.d0)
+integer, parameter :: k = nint(z%im), m = nint(real(z))*8
+real(z%re%kind) :: x
+integer(k) :: i
+integer(m) :: l
+real(a(2)%i) :: y
+print *, kind(x), kind(i), kind(l), kind(y)
 end

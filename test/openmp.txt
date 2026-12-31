@@ -2148,3 +2148,87 @@ subroutine s
   end type t
   !$omp declare reduction(+: t: omp_out%i = omp_out%i + omp_in%i)
 end subroutine s
+--- invalid 5: variant that is not known
+implicit none
+contains
+subroutine s
+  implicit none
+  !$omp declare variant(missing) match(construct={parallel})
+end subroutine
+end
+--- valid: variant of the module
+module m
+contains
+subroutine other
+end subroutine
+subroutine s
+  !$omp declare variant(other) match(construct={parallel})
+end subroutine
+end module
+--- invalid 2: declare simd in block data
+block data
+!$omp declare simd
+integer i
+common /c/ i
+data i /1/
+end block data
+--- invalid 1: assumes in a main program
+!$omp assumes no_openmp
+end
+--- valid: assumes in a module
+module m
+!$omp assumes no_openmp
+end module
+--- invalid 2: threadprivate without save
+subroutine s
+integer :: i
+!$omp threadprivate(i)
+i = 1
+end subroutine
+--- valid: threadprivate with save
+subroutine s
+integer, save :: i
+!$omp threadprivate(i)
+i = 1
+end subroutine
+--- valid: threadprivate where all is saved
+subroutine s
+save
+integer :: i
+!$omp threadprivate(i)
+i = 1
+end subroutine
+--- invalid 4: saved variable in the memory of a team
+use omp_lib
+integer, save :: i
+integer :: j
+!$omp allocate(i) allocator(omp_cgroup_mem_alloc)
+i = 1
+end
+--- newer 3: linear with inscan
+integer :: i, l, r
+r = 0
+!$omp simd linear(l) reduction(inscan, +: r)
+do i = 1, 3
+  r = r + i
+  !$omp scan inclusive(r)
+  l = r
+end do
+end
+--- invalid 5: common block of the host
+integer :: x
+common /t/ x
+contains
+subroutine s
+  !$omp parallel copyin(/t/)
+  !$omp end parallel
+end subroutine
+end
+--- valid: common block of this unit
+integer :: x
+common /t/ x
+!$omp threadprivate(/t/)
+!$omp parallel copyin(/t/)
+print *, x
+!$omp end parallel
+end

@@ -1419,6 +1419,20 @@ contains
     end if
     if (.not. is_extended) return
     if (types(node(n)%type)%base /= b_character .or. types(node(n)%type)%kind /= 1) return
+    if (node(n)%kind == e_constructor .and. base /= b_character) then
+      a = node(n)%child
+      do while (a > 0)
+        if (.not. is_hollerith(a)) return
+        a = node(a)%next
+      end do
+      a = node(n)%child
+      do while (a > 0)
+        node(a)%type = wanted
+        a = node(a)%next
+      end do
+      node(n)%type = wanted
+      return
+    end if
     if (base /= b_character .and. .not. converts_texts .and. is_quoted(n)) return
     if (node(n)%kind == e_name) then
       if (symbol(node(n)%symbol)%kind /= s_constant .or. symbol(node(n)%symbol)%start == 0 .or. node(n)%rank > 0) return
@@ -2793,6 +2807,24 @@ contains
 
   ! ------ Types in the source
 
+  recursive function has_parameter(n) result(answer)           ! of a type or template, whose value comes later
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: child
+    answer = is_unknown(n)
+    if (node(n)%kind == e_name .and. node(n)%symbol > 0) then
+      answer = symbol(node(n)%symbol)%start == 0
+      if (scope(symbol(node(n)%symbol)%scope)%owner > 0) then      ! kind parameters can start with a value
+        if (symbol(scope(symbol(node(n)%symbol)%scope)%owner)%kind == s_type) answer = .true.
+      end if
+    end if
+    child = node(n)%child
+    do while (child > 0)
+      if (.not. answer) answer = has_parameter(child)
+      child = node(child)%next
+    end do
+  end function has_parameter
+
   recursive subroutine get_kind(n, base, kind)                 ! 0: a parameter of a derived type
     integer, intent(in) :: n, base
     integer, intent(out) :: kind
@@ -2804,6 +2836,7 @@ contains
     kind = 0
     if (.not. is_known) then
       if (.not. is_constant_expression(n)) call reject(node(n)%token, 'has to be constant')
+      if (.not. sees_unknown() .and. .not. has_parameter(n)) call reject(node(n)%token, 'the value of this kind is not known')
       return
     end if
     if (value > 0 .and. value < 1000) kind = int(value)

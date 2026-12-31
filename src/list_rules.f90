@@ -2,6 +2,7 @@
 ! The lists are read here once more from the tokens, so that the tree of the directive does not change.
 module list_rules
   use, intrinsic :: iso_fortran_env, only: int64
+  use symbols, only: sees_unknown, unit_scope
   use symbols, only: scope
   use symbols, only: entry
   use symbols, only: b_derived
@@ -104,7 +105,7 @@ contains
       if (is_word(c, 'linear') .or. is_word(c, 'aligned')) then
         last = colon                                 ! linear (a: 2)
       else
-        if ((is_word(c, 'depend') .or. is_word(c, 'affinity') .or. is_word(c, 'map')) .and. has_word_before(t, colon, 'iterator')) &
+        if ((is_word(c, 'depend') .or. is_word(c, 'map')) .and. has_word_before(t, colon, 'iterator')) &
           return
         t = colon + 1                                ! map (to: a)
       end if
@@ -125,6 +126,7 @@ contains
           t = t + 1
         end if
       end do
+      if (is_openacc) call check_images(start, t - 1)
       if (is_mark(start, '/')) then
         call add_common(c, start)
       else
@@ -155,9 +157,24 @@ contains
     item_symbol(items) = s
   end subroutine add_item
 
+  subroutine check_images(first, last)               ! a[2]
+    integer, intent(in) :: first, last
+    integer :: t
+    do t = first, last
+      if (is_mark(t, '[')) call complain(first, 'a variable of another image')
+    end do
+  end subroutine check_images
+
   subroutine add_common(c, start)                    ! the variables of /name/
     integer, intent(in) :: c, start
     integer :: s
+    logical :: is_found
+    if (is_openacc .and. is_one_of(c, 'present deviceptr ')) call complain(start, 'no common block is possible here')
+    is_found = is_openacc .or. .not. is_word(c, 'copyin') .or. sees_unknown()
+    do s = 1, symbols_used
+      if (symbol(s)%common == token(start + 1)%value .and. symbol(s)%scope == unit_scope(current_scope)) is_found = .true.
+    end do
+    if (.not. is_found) call complain(start, 'no common block of this program unit')
     do s = 1, symbols_used
       if (symbol(s)%common /= token(start + 1)%value .or. symbol(s)%name == 0) cycle
       if (find_outward(current_scope, symbol(s)%name) == s) call add_item(c, start, start, s)
@@ -188,6 +205,7 @@ contains
       end if
     end if
     if (s == 0) return
+    if (is_openacc .and. symbol(s)%corank > 0 .and. is_word(c, 'reduction')) call complain(t, 'a coarray')
     if (symbol(s)%kind == s_unknown) return
     if (symbol(s)%kind /= s_variable .or. symbol(s)%is_procedure .and. .not. symbol(s)%is_pointer) then
       if (has_place(c)) call complain(t, 'needs a variable')

@@ -34,6 +34,7 @@ contains
     if (types(type)%base == b_character .and. types(type)%length < 0) &
       call need_standard(t, 2003, 'a text in a namelist had a constant length')
     if (types(type)%base /= b_derived) return
+    if (types(type)%is_class .or. has_address(types(type)%symbol)) symbol(group)%address = type                ! see find_group
     if (has_hidden(types(type)%symbol, 0)) call complain(t, 'the type has components that are private in another module')
     if (has_address(types(type)%symbol)) call need_standard(t, 2003, 'a type in a namelist had no pointers')
   end subroutine check_group_object

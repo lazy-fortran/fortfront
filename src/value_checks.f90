@@ -74,6 +74,7 @@ contains
     if (name == w_random_seed) call check_seed(n, slot)
     if (name == w_c_loc .and. slot(1) > 0) call check_address(slot(1))
     if (name == w_c_f_pointer .and. slot(2) > 0) call check_pointer_for_c(slot(2), slot(3))
+    if (name == w_c_f_pointer .and. slot(4) > 0) call need_standard(node(slot(4))%token, 2023, 'lower')
     if (name == w_c_funloc .and. slot(1) > 0) then
       if (year_at(node(n)%token) < 2018) call check_procedure_for_c(slot(1))
     end if
@@ -310,7 +311,7 @@ contains
   subroutine check_pointer_for_c(n, shape)           ! c_f_pointer (cptr, n, shape)
     integer, intent(in) :: n, shape
     if (is_unknown(n) .or. node(n)%type <= 0) return
-    if (types(node(n)%type)%base == b_procedure) return
+    if (types(node(n)%type)%base == b_procedure) call reject(node(n)%token, 'no pointer')
     if (node(n)%kind == e_call .or. .not. has_attribute(n, .true.)) call reject(node(n)%token, 'no pointer')
     if (types(node(n)%type)%is_class) call reject(node(n)%token, 'the type is not known before the program runs')
     if (shape > 0 .and. node(n)%rank == 0) call reject(node(shape)%token, 'the pointer is no array')

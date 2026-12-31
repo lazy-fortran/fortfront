@@ -25,6 +25,7 @@ module transfers
   integer :: word(specifiers), base(specifiers), defined
   logical :: is_result(specifiers)                   ! it is given a value
   integer :: defined_transfer(4)
+  logical :: is_reading = .false.
   integer :: w_id, w_carriagecontrol, w_share, w_shared, w_noshared, w_readonly
 
 contains
@@ -102,6 +103,7 @@ contains
     logical :: is_internal, has_unit
     is_internal = .false.
     has_unit = .false.
+    is_reading = node(n)%kind == r_read_stmt
     child = node(n)%child
     if (child > 0) call check_specifiers(n)
     do while (child > 0)
@@ -279,7 +281,9 @@ contains
     integer :: s
     s = find(token(node(n)%token)%value)
     if (s == 0) return
-    if (symbol(s)%kind == s_group) node(n)%symbol = s
+    if (symbol(s)%kind /= s_group) return
+    node(n)%symbol = s
+    call check_group_types(s, node(n)%token)
   end subroutine find_group
 
   function is_group(n) result(answer)                ! read (5, group)
@@ -291,7 +295,23 @@ contains
     s = find(token(node(n)%token)%value)
     if (s > 0) answer = symbol(s)%kind == s_group
     if (answer) node(n)%symbol = s
+    if (answer) call check_group_types(s, node(n)%token)
   end function is_group
+
+  subroutine check_group_types(s, t)                 ! an object of the namelist s, which is used at t, can need a procedure
+    integer, intent(in) :: s, t
+    integer :: i, first
+    logical :: is_found
+    if (symbol(s)%address == 0 .or. sees_unknown()) return
+    first = 3
+    if (is_reading) first = 1
+    is_found = .false.
+    do i = first, first + 1
+      if (find_component(types(symbol(s)%address)%symbol, defined_transfer(i)) > 0) is_found = .true.
+      if (find(defined_transfer(i)) > 0) is_found = .true.
+    end do
+    if (.not. is_found) call reject(t, 'an object of the namelist needs a procedure for input and output')
+  end subroutine check_group_types
 
   ! ------ What is read or written
 
@@ -318,7 +338,7 @@ contains
     end if
     if (types(type)%is_class) call reject(node(n)%token, 'class needs a procedure for input and output')
     if (types(type)%base == b_derived) then
-      if (symbol(types(type)%symbol)%token == 0 .and. symbol(types(type)%symbol)%is_bound) &
+      if (symbol(types(type)%symbol)%token == 0) &
         call need_extension(node(n)%token, 'an address of C has private parts')
     end if
     if (types(type)%base == b_derived) call check_parts(types(type)%symbol, node(n)%token)

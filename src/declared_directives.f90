@@ -199,7 +199,7 @@ contains
       call complain(i, 'needs a variable')
       return
     end if
-    if (symbol(s)%scope /= current_scope .and. .not. scope(current_scope)%is_block) call complain(i, 'declared elsewhere')
+    if (symbol(s)%scope /= current_scope) call complain(i, 'declared elsewhere')
     if (is_word(c, 'link') .and. symbol(s)%common /= 0) call complain(i, 'stands in a common block, which has to be named')
     if (symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) call complain(i, 'the size of the array is not known')
     call note_variable(i, s)

@@ -1634,9 +1634,26 @@ contains
     call find_types(value)
     is_in_statement_function = .false.
     symbol(s)%is_pure = .true.
+    call check_dummies_of_statement(value, symbol(s)%inner)
     call leave_scope()
     if (.not. can_convert(node(value)%type, symbol(s)%type) .or. node(value)%rank > 0) &
       call reject(node(value)%token, 'other type than the function')
   end subroutine find_statement_function
+
+  recursive subroutine check_dummies_of_statement(n, place)      ! f(n) = n(2.0): the arguments are simple variables
+    integer, intent(in) :: n, place
+    integer :: a
+    a = node(n)%child
+    if (node(n)%kind == e_call .and. a > 0) then
+      if (node(a)%kind == e_name .and. node(a)%symbol > 0) then
+        if (symbol(node(a)%symbol)%scope == place .and. symbol(node(a)%symbol)%argument > 0) &
+          call reject(node(a)%token, 'this argument is no function')
+      end if
+    end if
+    do while (a > 0)
+      call check_dummies_of_statement(a, place)
+      a = node(a)%next
+    end do
+  end subroutine check_dummies_of_statement
 
 end module statements_meaning

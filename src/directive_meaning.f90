@@ -5,6 +5,9 @@
 ! variable outside, the statement for the first value and the statement for the last one, both perhaps e_empty.
 module directive_meaning
   use, intrinsic :: iso_fortran_env, only: int64
+  use region_rules, only: has_any_region
+  use rule_numbers, only: r_save_stmt, r_data_stmt
+  use value_rules, only: check_holds
   use symbols, only: s_function
   use buffers, only: put_text
   use fortran_tokens, only: source_text, token, tokens, spelling, read_more_tokens, copy_token, symbol_code, &
@@ -1242,9 +1245,18 @@ contains
     call enter_text(spelling, 'reduction', w_reduction)
     call enter_text(spelling, 'allocate', w_allocate)
     call check_declared(n, .false.)
-    if (is_word(node(n)%token + 1, 'groupprivate')) call check_groupprivate(node(n)%token + 2)
+    if (is_word(node(n)%token + 1, 'groupprivate')) call check_groupprivate(n, node(n)%token + 2)
     if (is_word(node(n)%token, 'acc$declaration')) return
     t = node(n)%token + 1
+    if (is_word(t, 'assumes')) then
+      s = t + 1
+      do while (token(s)%kind /= k_end)
+        if (is_word(s, 'holds') .and. is_symbol(s + 1, '(', ' ')) call check_holds(s)
+        s = s + 1
+        if (is_symbol(s, '(', ' ')) s = closing_of(s) + 1
+      end do
+      return
+    end if
     if (token(t)%value == w_declare .and. token(t + 1)%value == w_reduction .and. token(t)%kind == k_name) then
       call declare_reduction(t + 2)
       return
@@ -1266,6 +1278,9 @@ contains
         if (symbol(s)%kind /= s_variable) call reject(node(item)%token, 'needs a variable')
         if (symbol(s)%argument > 0) call reject(node(item)%token, 'a dummy argument')
         if (local_way(s) == w_group) call reject(node(item)%token, 'groupprivate already')
+        if (symbol(s)%address > 0) call reject(node(item)%token, 'the variable has the address of a pointer')
+        if (.not. is_kept(s) .and. .not. scope(symbol(s)%scope)%saves_all .and. .not. is_saved_later(n, symbol(s)%name)) &
+          call reject(symbol(s)%token, 'threadprivate needs the attribute save')
         symbol(s)%is_threadprivate = .true.
         symbol(s)%is_saved = .true.
       end if
@@ -1273,8 +1288,27 @@ contains
     end do
   end subroutine find_directive_declaration
 
-  subroutine check_groupprivate(open)                ! open: token (
-    integer, intent(in) :: open
+  function is_saved_later(n, name) result(answer)    ! by a statement save or data behind the directive n
+    integer, intent(in) :: n, name
+    logical :: answer
+    integer :: m, t
+    answer = .false.
+    m = node(n)%next
+    do while (m > 0)
+      if (node(m)%kind == r_save_stmt .or. node(m)%kind == r_data_stmt) then
+        if (node(m)%kind == r_save_stmt .and. node(m)%child == 0) answer = .true.
+        t = node(m)%token
+        do while (token(t)%kind /= k_end)
+          if (token(t)%kind == k_name .and. token(t)%value == name) answer = .true.
+          t = t + 1
+        end do
+      end if
+      m = node(m)%next
+    end do
+  end function is_saved_later
+
+  subroutine check_groupprivate(n, open)             ! open: token (
+    integer, intent(in) :: n, open
     integer :: t, s
     if (.not. is_symbol(open, '(', ' ')) return
     do t = open + 1, closing_of(open) - 1
@@ -1284,7 +1318,7 @@ contains
       if (symbol(s)%kind /= s_variable .or. symbol(s)%type == 0) cycle
       if (symbol(s)%is_threadprivate) call complain(t, 'threadprivate already')
       if (symbol(s)%start > 0) call complain((symbol(s)%token), 'groupprivate needs a variable without a first value')
-      if (.not. is_kept(s) .and. .not. scope(symbol(s)%scope)%saves_all) &
+      if (.not. is_kept(s) .and. .not. scope(symbol(s)%scope)%saves_all .and. .not. is_saved_later(n, symbol(s)%name)) &
         call complain((symbol(s)%token), 'groupprivate needs the attribute save')
     end do
   end subroutine check_groupprivate
@@ -1349,11 +1383,34 @@ contains
           call read_constant(allocator, value, is_known)
           if (.not. is_known .or. value < 1 .or. value > 8 .and. value /= 200 .and. value /= 201) &
             call reject(allocator, 'needs one of the allocators of OpenMP, as the variable is saved')
+          call check_shared_place(value, allocator)
         end if
+        if (allocator == 0 .and. has_any_region('target ') .and. .not. has_word(t, 'dynamic_allocators')) &
+          call reject(symbol(s)%token, 'needs an allocator within target')
+      else if (allocator > 0) then
+        call read_constant(allocator, value, is_known)
+        if (is_known) call check_shared_place(value, allocator)
       end if
       item = node(item)%next
     end do
   end subroutine check_allocate
+
+  subroutine check_shared_place(allocator, t)        ! omp_cgroup_mem_alloc and those of smaller groups lose it with their group
+    integer(int64), intent(in) :: allocator
+    integer, intent(in) :: t
+    if (allocator >= 6 .and. allocator <= 8) call reject(t, 'a saved variable cannot stand in the memory of a group of threads')
+  end subroutine check_shared_place
+
+  function has_word(last, word) result(answer)       ! in front of a token, for a clause of the directive requires
+    integer, intent(in) :: last
+    character(len=*), intent(in) :: word
+    logical :: answer
+    integer :: t
+    answer = .false.
+    do t = 1, last
+      if (is_word(t, word)) answer = .true.
+    end do
+  end function has_word
 
   function is_kept(s) result(answer)
     integer, intent(in) :: s
