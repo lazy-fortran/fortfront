@@ -14,6 +14,7 @@ module body_rules
   use expressions, only: operator_at, op_add, op_subtract, op_multiply, op_divide, op_and, op_or, op_equal, op_equivalent, &
                          op_different
   use clause_rules, only: is_name_in, is_word, find_clause_from
+  use chosen_directives, only: is_choice_with_teams
   implicit none
   private
   public :: check_atomic, check_workshare, check_teams
@@ -366,7 +367,7 @@ contains
     if (s > 0) then
       if (is_teams(s)) return
     end if
-    if (depth > 1) teams = n
+    if (depth > 1 .or. is_choice_with_teams(node(teams)%token)) teams = n
     call complain(node(teams)%token, 'teams has to be the only statement in target')
   end subroutine check_teams
 
@@ -398,7 +399,7 @@ contains
     integer, intent(in) :: s
     logical :: answer
     answer = node(s)%kind == r_directive_construct
-    if (answer) answer = is_word(node(s)%token + 1, 'teams')
+    if (answer) answer = is_word(node(s)%token + 1, 'teams') .or. is_choice_with_teams(node(s)%token)       ! for another device
   end function is_teams
 
   recursive subroutine find_teams(first, teams, depth)           ! the first one, 0: none. depth: of the constructs around it

@@ -7,7 +7,7 @@ module chosen_directives
   use messages, only: reject
   implicit none
   private
-  public :: choose_directives
+  public :: choose_directives, is_choice_with_teams
 
   integer, parameter :: candidate_limit = 20, context_limit = 60
   type :: candidate_record
@@ -19,6 +19,9 @@ module chosen_directives
   type(source_token), allocatable :: old(:)
   integer, allocatable :: first(:), label(:)         ! of the statements. An entry behind the last one is their end
   integer :: old_statements
+  integer, parameter :: choice_limit = 1000
+  integer :: choice(choice_limit), choices = 0       ! tokens of the directives in the place of a metadirective that also offers teams
+  logical :: offers_teams = .false.                  ! the metadirective that was read last
   integer, parameter :: copy_limit = 60, new_limit = 2000
   integer :: new_copy(new_limit), new_label(new_limit), new_value(new_limit), new_labels = 0, last_label = 99999
   integer :: copy_from(copy_limit), copy_to(copy_limit), copy_number(copy_limit), copies = 0, last_copy = 0   ! being written
@@ -31,10 +34,20 @@ module chosen_directives
              w_severity, w_warning, w_at, w_execution, w_do, w_enddo, w_if, w_then, w_else, w_true, w_false, w_construct, &
              w_device, w_target_device, w_implementation, w_user, w_condition, w_kind, w_arch, w_isa, w_vendor, w_score, &
              w_host, w_any, w_cpu, w_x86_64, w_x86, w_sse, w_sse2, w_gnu, w_extension, w_requires, w_device_num, &
-             w_dispatch, w_nocontext, w_novariants, w_parallel, w_for, w_use, w_import, w_implicit
+             w_dispatch, w_nocontext, w_novariants, w_parallel, w_for, w_use, w_import, w_implicit, w_teams
   integer :: open_paren, close_paren, open_brace, close_brace, comma, colon, equals
 
 contains
+
+  function is_choice_with_teams(t) result(answer)    ! t: token of a directive
+    integer, intent(in) :: t
+    logical :: answer
+    integer :: i
+    answer = .false.
+    do i = 1, choices
+      if (choice(i) == t) answer = .true.
+    end do
+  end function is_choice_with_teams
 
   !> From this token and statement on
   subroutine choose_directives(start, start_statement)
@@ -110,6 +123,7 @@ contains
     call enter_text(spelling, 'use', w_use)
     call enter_text(spelling, 'import', w_import)
     call enter_text(spelling, 'implicit', w_implicit)
+    call enter_text(spelling, 'teams', w_teams)
     call enter_text(spelling, 'severity', w_severity)
     call enter_text(spelling, 'warning', w_warning)
     call enter_text(spelling, 'at', w_at)
@@ -564,7 +578,9 @@ contains
     integer, intent(out) :: behind
     type(candidate_record) :: list(candidate_limit), one
     integer :: count, i, j, best, before, last
+    logical :: has_teams
     call read_candidates(t, list, count)
+    has_teams = offers_teams
     do i = 2, count                                  ! the highest score first, among equal ones the first
       one = list(i)
       j = i - 1
@@ -593,6 +609,10 @@ contains
         call begin_statement(0)
         call put_name(w_else, first(k))
         call put_end(first(k))
+      end if
+      if (has_teams .and. list(i)%first <= list(i)%last .and. choices < choice_limit) then
+        choices = choices + 1
+        choice(choices) = tokens + 1
       end if
       call write_directive(k, list(i))
       if (last >= body) then
@@ -739,6 +759,7 @@ contains
     integer :: t, behind, middle
     logical :: fits
     count = 0
+    offers_teams = .false.
     last%first = 1                                   ! no directive
     last%last = 0
     last%condition = 0
@@ -753,6 +774,7 @@ contains
         middle = colon_in(t + 2, behind - 2)
         if (middle == 0) call reject_old(t, 'needs a selector and :')
         one%first = middle + 1
+        if (is_word(one%first, w_teams)) offers_teams = .true.
         one%last = behind - 2
         one%condition = 0
         one%condition_end = 0
@@ -765,6 +787,7 @@ contains
         end if
       else if (is_word(t, w_default) .or. is_word(t, w_otherwise)) then
         last%first = t + 2
+        if (is_word(last%first, w_teams)) offers_teams = .true.
         last%last = behind - 2
       else
         call reject_old(t, 'unknown clause')
