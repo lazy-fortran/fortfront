@@ -2505,3 +2505,44 @@ contains
     if (s(4) /= 'd') stop 1
   end subroutine q
 end program p
+--- open: other names of coarrays in change team
+program p
+  use, intrinsic :: iso_fortran_env, only: team_type
+  implicit none
+  type(team_type) :: t
+  integer :: a(2)[*]
+  form team (1, t)
+  change team (t, b[2:*] => a)
+    b(1)[2] = lcobound(b, 1)
+  end team
+end program p
+--- invalid 7: a coarray in change team needs another name
+program p
+  use, intrinsic :: iso_fortran_env, only: team_type
+  implicit none
+  type(team_type) :: t
+  integer :: a[*], c[*]
+  form team (1, t)
+  change team (t, a[*] => a)
+  end team
+end program p
+--- invalid 7: two coarrays have one name in change team
+program p
+  use, intrinsic :: iso_fortran_env, only: team_type
+  implicit none
+  type(team_type) :: t
+  integer :: a[*], c[*]
+  form team (1, t)
+  change team (t, b[*] => a, b[*] => c)
+  end team
+end program p
+--- invalid 7: one coarray has two names in change team
+program p
+  use, intrinsic :: iso_fortran_env, only: team_type
+  implicit none
+  type(team_type) :: t
+  integer :: a[*], c[*]
+  form team (1, t)
+  change team (t, b[*] => a, d[*] => a)
+  end team
+end program p

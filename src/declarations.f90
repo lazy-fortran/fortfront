@@ -93,7 +93,7 @@ module declarations
   use declared_directives, only: check_described
   implicit none
   private
-  public :: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, declare_contained, &
+  public :: open_declarations, find_coshape, declare_all, declare_procedure, declare_entries, complete_names, declare_contained, &
             move_declarations, make_instance_of
 
   integer :: w_only, w_end, w_contains
