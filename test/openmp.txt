@@ -2263,3 +2263,33 @@ subroutine s()
   !$omp target uses_allocators(omp_default_mem_alloc; traits(t) : my)
   !$omp end target
 end subroutine s
+--- open: allocators of the construct with their memory and traits
+subroutine s()
+  use omp_lib
+  integer(omp_allocator_handle_kind) :: my, other, third
+  type(omp_alloctrait), parameter :: t(*) = [omp_alloctrait(omp_atk_alignment, 128)]
+  !$omp target uses_allocators(memspace(omp_large_cap_mem_space), traits(t): my; other; omp_default_mem_alloc)
+  my = other
+  !$omp end target
+  !$omp target uses_allocators(third(t), omp_default_mem_alloc, my)
+  my = third
+  !$omp end target
+end subroutine s
+--- invalid 5: traits for an allocator that has them
+subroutine s()
+  use omp_lib
+  type(omp_alloctrait), parameter :: t(*) = [omp_alloctrait(omp_atk_alignment, 128)]
+  integer :: k
+  !$omp target uses_allocators(traits(t): omp_default_mem_alloc)
+  k = 1
+  !$omp end target
+end subroutine s
+--- invalid 5: traits that are no traits
+subroutine s()
+  use omp_lib
+  integer(omp_allocator_handle_kind) :: my
+  integer, parameter :: t(1) = 1
+  !$omp target uses_allocators(traits(t): my)
+  my = 1
+  !$omp end target
+end subroutine s
