@@ -169,6 +169,7 @@ module symbols
     logical :: has_unknown                           ! uses all names of a module whose source is not there
     logical :: needs_external                        ! procedures have to be declared
     logical :: saves_all                             ! save without names
+    logical :: has_no_types                          ! implicit none, in this scope itself
     integer :: body                                  ! the innermost interface body, which sees outside only what it imports. 0: none
     integer :: entry                                 ! token of the last entry statement between the statements, 0: none
     logical :: is_instance                           ! of a template, whose arguments nobody has checked yet
@@ -317,6 +318,7 @@ contains
     if (current_scope == 0) scope(scopes)%is_instance = .false.
     if (current_scope == 0) scope(scopes)%import = 0
     scope(scopes)%saves_all = .false.                ! holds for the variables of one scope (8.6.14)
+    scope(scopes)%has_no_types = .false.
     current_scope = scopes
   end subroutine add_scope
 

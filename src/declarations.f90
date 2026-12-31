@@ -4,7 +4,8 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
-  use tree, only: e_unary
+  use tree, only: e_unary, e_call, e_member, e_element, e_part, e_substring
+  use references, only: is_target
   use tree, only: e_parentheses
   use tree, only: e_binary
   use tree, only: e_named
@@ -15,7 +16,7 @@ module declarations
   use fortran_tokens, only: hints, k_name, k_boz, takes_any_boz, add_name, spelling, token, symbol_code, is_lost, statement, &
                             statements, statement_of
   use names, only: enter_text, enter_name
-  use messages, only: complain, reject, reject_name, need_standard
+  use messages, only: complain, reject, reject_name, need_standard, need_extension
   use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
   use rule_numbers, only: r_directive_declaration_stmt
   use value_checks, only: check_loops
@@ -177,7 +178,7 @@ contains
         call declare_all(n)
       case (r_implicit_stmt)
         call set_implicit(n)
-      case (r_import_stmt)                           ! see scope%import
+      case (r_import_stmt)                           ! see scope%import and check_imported
       case (r_access_stmt)                           ! set_access comes last
         call need_module(node(n)%token)
       case (r_type_declaration_stmt)
@@ -201,7 +202,27 @@ contains
       before = n
       n = node(n)%next
     end do
+    n = node(specification)%child
+    do while (n > 0)
+      if (node(n)%kind == r_import_stmt) call check_imported(n)
+      n = node(n)%next
+    end do
   end subroutine declare_all
+
+  subroutine check_imported(n)                       ! import a, b: none of them can mean something else here
+    integer, intent(in) :: n
+    integer :: child, e, t
+    child = node(n)%child
+    do while (child > 0)
+      if (node(child)%kind == 0 .and. token(node(child)%token)%kind == k_name) then
+        e = find_in(current_scope, word_of(child))
+        t = node(child)%token
+        if (e > 0) t = max(t, symbol(entry(e)%symbol)%token)
+        if (e > 0) call complain(t, 'this scope has the name already')
+      end if
+      child = node(child)%next
+    end do
+  end subroutine check_imported
 
   recursive subroutine declare_parts(n)              ! names of an equivalence statement never mean variables of the host
     integer, intent(in) :: n
@@ -240,7 +261,10 @@ contains
     case (r_dimension_stmt, r_allocatable_stmt, r_pointer_stmt, r_target_stmt, r_optional_stmt, r_value_stmt, r_protected_stmt, &
           r_contiguous_stmt, r_codimension_stmt, r_intent_stmt, r_save_stmt, r_volatile_stmt, r_asynchronous_stmt, r_bind_stmt, &
           r_static_stmt, r_automatic_stmt)
-      if (node(n)%kind == r_save_stmt .and. node(n)%child == 0) scope(current_scope)%saves_all = .true.
+      if (node(n)%kind == r_save_stmt .and. node(n)%child == 0) then
+        if (scope(current_scope)%saves_all) call need_extension(node(n)%token, 'save is given already')
+        scope(current_scope)%saves_all = .true.
+      end if
       call set_attributes(n)
     case (r_cray_pointer_stmt)
       call declare_cray_pointers(n)
@@ -345,7 +369,8 @@ contains
       return
     end if
     s = entry(e)%symbol
-    answer = symbol(s)%kind == s_variable .and. symbol(s)%rank == 0 .and. .not. symbol(s)%is_allocatable .and. &
+    answer = symbol(s)%kind == s_variable .and. symbol(s)%rank == 0 .and. symbol(s)%argument == 0 .and. &
+             .not. symbol(s)%is_allocatable .and. &
              .not. symbol(s)%is_pointer .and. .not. symbol(s)%is_procedure .and. .not. entry(e)%is_used
   end function is_statement_function
 
@@ -357,6 +382,7 @@ contains
     outside = scope(current_scope)%owner
     if (outside > 0) then
       if (symbol(outside)%result == s) call complain(node(child)%token, 'the function that this stands in has this name')
+      if (symbol(outside)%kind == s_module) call reject(node(child)%token, 'no statement function in a module')
     end if
     if (symbol(s)%type == 0) call set_usual_type(s, node(child)%token)
     symbol(s)%kind = s_function
@@ -416,6 +442,8 @@ contains
       spec = node(spec)%next
     end do
     if (.not. clears_types) return
+    if (scope(current_scope)%has_no_types) call complain(node(n)%token, 'implicit none is given already')
+    scope(current_scope)%has_no_types = .true.
     do letter = 1, 26
       scope(current_scope)%usual_type(letter) = 0
     end do
@@ -689,10 +717,15 @@ contains
             call complain(node(child)%token, 'a common block cannot be saved in a block')
         else if ((node(n)%kind == r_volatile_stmt .or. node(n)%kind == r_asynchronous_stmt) .and. find(word_of(name)) > 0) then
           shape = 0                                  ! also for a variable of a module or the host
+          s = symbol(find(word_of(name)))%kind
+          if (s == s_subroutine .or. s == s_program .or. s == s_module .or. s == s_type) &
+            call reject(node(name)%token, 'no variable')
           if (node(n)%kind == r_volatile_stmt) symbol(find(word_of(name)))%is_volatile = .true.
           if (node(n)%kind == r_asynchronous_stmt) symbol(find(word_of(name)))%is_asynchronous = .true.
         else
           call get_name(name, s)
+          if (symbol(s)%kind == s_function .and. symbol(s)%inner > 0 .and. .not. symbol(s)%is_external .and. &
+              .not. symbol(s)%is_module_procedure) call reject(node(child)%token, 'a statement function has no attributes')
           call add_attributes(s, attributes)
           if (node(child)%kind == r_bind_entity) node(child)%symbol = s
           before = s
@@ -800,6 +833,8 @@ contains
           call enter(word_of(child), s_group, node(child)%token, s)
         else if (symbol(entry(e)%symbol)%kind /= s_group) then
           call reject(node(child)%token, 'declared twice')
+        else if (entry(e)%is_used) then
+          call need_extension(node(child)%token, 'a namelist of this name comes from a module')
         end if
       end if
       child = node(child)%next
@@ -1265,14 +1300,47 @@ contains
       return
     end if
     call find_actual(n)
-    if (types(node(n)%type)%base == b_nothing .or. is_unknown(n)) return
+    if (is_unknown(n)) return
+    if (types(node(n)%type)%base == b_nothing) then
+      if (node(n)%kind == e_intrinsic) then
+        if (node(node(n)%child)%next > 0) call reject(node(n)%token, 'null has no argument here')
+      end if
+      return
+    end if
     if (symbol(s)%is_procedure .neqv. types(node(n)%type)%base == b_procedure) call reject(node(n)%token, 'the target does not fit')
     if (symbol(s)%is_procedure) return
     if (.not. types_fit(node(n)%type, symbol(s)%type)) then
       call tell_types((node(n)%type), ' instead of ', (symbol(s)%type))
       call reject(node(n)%token, 'the value has another type')
     end if
+    call check_start_target(n)
   end subroutine find_start_target
+
+  !> The target of a pointer that starts with it exists all the time, and its place is known (F2023 8.5.4)
+  subroutine check_start_target(n)
+    integer, intent(in) :: n
+    integer :: a, i, s
+    if (.not. is_target(n)) call reject(node(n)%token, 'neither a target nor a pointer')
+    a = n
+    do while (node(a)%kind /= e_name)
+      if (node(a)%kind == e_call .or. node(a)%child == 0) return
+      if (node(a)%kind == e_member .and. node(a)%symbol > 0) then
+        if (symbol(node(a)%symbol)%is_pointer) call reject(node(n)%token, 'the target is not known before the program runs')
+      end if
+      i = 0
+      if (node(a)%kind == e_element .or. node(a)%kind == e_part .or. node(a)%kind == e_substring) i = node(node(a)%child)%next
+      do while (i > 0)
+        if (.not. is_constant_expression(i)) call reject(node(i)%token, 'has to be constant')
+        i = node(i)%next
+      end do
+      a = node(a)%child
+    end do
+    s = node(a)%symbol
+    if (symbol(s)%kind /= s_variable) return
+    if (symbol(s)%is_pointer) call reject(node(n)%token, 'the target is not known before the program runs')
+    if (.not. symbol(s)%is_saved .and. symbol(s)%common == 0 .and. .not. scope(symbol(s)%scope)%saves_all) &
+      call reject(node(n)%token, 'the target needs save')
+  end subroutine check_start_target
 
   ! ------ Types
 
@@ -1659,6 +1727,7 @@ contains
         if (s == 0) then
           call find_declared(name, s)
           if (s == 0) call reject(node(name)%token, 'declared twice')
+          if (is_procedure_kind(s) .and. symbol(s)%is_external) call reject(node(name)%token, 'declared twice')
           symbol(s)%type = type
         end if
         symbol(s)%target = interface_name
@@ -2242,6 +2311,7 @@ contains
       call reject(t, 'the host has this name')
     e = find_in(current_scope, name)
     if (e > 0) then
+      if (symbol(entry(e)%symbol)%argument > 0) call reject(t, 'an argument of the host has this name')
       if (symbol(entry(e)%symbol)%kind == s_generic) then
         if (has_body(entry(e)%symbol)) call reject(t, 'a generic name for other procedures')
       end if

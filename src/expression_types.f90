@@ -871,6 +871,7 @@ contains
     type = 0
     has_type = node(a)%kind == e_typed
     if (has_type) then
+      call need_standard(node(a)%token, 2003, 'the type of the values')
       call find_typed(a, type)
       a = node(a)%next
     end if
@@ -891,6 +892,8 @@ contains
     call read_rule(r_type_spec, (node(n)%token), behind)
     if (behind == 0) call reject(node(n)%token, 'type not known')
     call find_type(spec, type)
+    if (types(type)%base == b_character .and. types(type)%length == l_assumed) &
+      call reject(node(n)%token, 'an array of values needs a length')
     node(n)%type = type
     node(n)%symbol = found_length
   end subroutine find_typed
@@ -1028,6 +1031,7 @@ contains
       if (old > 0) then
         if (symbol(old)%kind == s_variable) type = symbol(old)%type
         if (symbol(old)%kind == s_unknown) type = t_integer
+        if (symbol(old)%kind == s_constant) call reject(node(n)%token, 'a constant is no index')
       end if
       if (type == 0) type = usual_type(unit_scope(current_scope), name)
       if (type == 0) call reject(node(n)%token, 'not declared')
@@ -1231,6 +1235,9 @@ contains
     end if
     if (node(n)%rank /= symbol(s)%rank .and. (node(n)%rank > 0 .or. symbol(s)%is_pointer .or. symbol(s)%is_allocatable)) &
       call reject(node(n)%token, 'the component has another rank')
+    if (symbol(s)%is_pointer .and. types(symbol(s)%type)%base == b_character .and. types(node(n)%type)%length >= 0 .and. &
+        types(symbol(s)%type)%length >= 0 .and. types(node(n)%type)%length /= types(symbol(s)%type)%length) &
+      call reject(node(n)%token, 'the texts have different lengths')
   end subroutine find_component_value
 
   function is_boz(n) result(answer)                  ! z'ff'
@@ -1366,6 +1373,7 @@ contains
     base = types(node(a)%type)%base
     name = token(node(node(a)%next)%token)%value
     node(n)%symbol = 0
+    if (node(a)%kind == e_call .and. base /= b_unknown) call reject(node(a)%token, 'the result of a function has no parts here')
     if (base == b_unknown) then
       call set_type(n, t_unknown, 0)
       return
@@ -1693,7 +1701,9 @@ contains
     do while (i > 0)
       if (node(i)%kind == e_named) then
         call find_types((node(i)%child))
-      else if (node(i)%kind /= e_alternate) then
+      else if (node(i)%kind == e_alternate) then
+        call reject(node(i)%token, 'needs the number of an image')
+      else
         call find_types(i)
         call need_scalar(i, b_integer)
       end if

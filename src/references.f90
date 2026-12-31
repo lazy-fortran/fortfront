@@ -2,7 +2,7 @@
 ! of a call fit. The types of the arguments are known before.
 module references
   use, intrinsic :: iso_fortran_env, only: int64
-  use symbols, only: s_module
+  use symbols, only: s_module, s_parameter, intent_out, l_assumed
   use messages, only: complain, year_at, allows_recursion, need_standard
   use fortran_tokens, only: spelling, source_text, token, is_lost, statement, statements, statement_of, symbol_code, &
       k_name, k_symbol, k_end, &
@@ -459,6 +459,7 @@ contains
   subroutine check_standard(actual, dummy)           ! what is right only since some year, and coarrays
     integer, intent(in) :: actual, dummy
     integer :: t
+    logical :: is_first                              ! element of an array whose others follow
     t = node(actual)%token
     if (dummy == 0 .or. node(actual)%type <= 0) return
     if (is_unknown(actual)) return
@@ -470,7 +471,9 @@ contains
     if (symbol(dummy)%is_pointer .and. .not. symbol(dummy)%is_procedure .and. .not. has_attribute(actual, .true.)) &
       call need_standard(t, 2008, 'a target for an argument that is a pointer')
     if (types(node(actual)%type)%base == b_character .and. node(actual)%rank == 0 .and. symbol(dummy)%rank > 0) then
-      if (node(actual)%kind /= e_element) call need_standard(t, 2003, 'a text for an array')
+      is_first = node(actual)%kind == e_element
+      if (is_first) is_first = has_order(node(actual)%child)
+      if (.not. is_first) call need_standard(t, 2003, 'a text for an array')
     end if
     if (symbol(dummy)%corank > 0 .and. symbol(dummy)%kind /= s_intrinsic) then
       if (.not. is_coarray(actual) .or. is_on_other_image(actual)) call reject(t, 'needs a coarray')
@@ -653,6 +656,8 @@ contains
     if (base == b_nothing) then
       if (node(actual)%kind == e_intrinsic) then     ! null(x) has the type and the rank of x
         t = node(node(actual)%child)%next
+        if (t == 0 .and. symbol(dummy)%rank == any_rank) call miss(f_rank, node(actual)%token)
+        if (t == 0 .and. types(wanted)%length == l_assumed) call miss(f_length, node(actual)%token)
         if (t > 0) then
           if (.not. types_fit(node(t)%type, wanted)) call miss(f_type, node(actual)%token)
           if (node(t)%rank /= symbol(dummy)%rank .and. symbol(dummy)%rank >= 0) call miss(f_rank, node(actual)%token)
@@ -665,6 +670,25 @@ contains
     end if
     if (base == b_procedure .and. symbol(dummy)%rank == 0 .and. symbol(dummy)%intent == intent_none .and. .not. is_choice) return
     if (checks_outer .and. is_hollerith(actual)) return
+    if (is_typeless(node(actual)%type) .and. .not. symbol(dummy)%has_any_type) then
+      if (.not. is_typeless(wanted)) call miss(f_type, t)
+      if (symbol(dummy)%rank == any_rank .and. .not. has_shape(actual)) call miss(f_rank, t)
+      if (misfit > 0) return
+    end if
+    if (is_typeless(wanted) .and. base == b_derived) then
+      if (has_procedures(types(node(actual)%type)%symbol)) call miss(f_type, t)
+      if (misfit > 0) return
+    end if
+    if (symbol(dummy)%rank == any_rank .and. symbol(dummy)%intent == intent_out .and. base /= b_unknown) then
+      if (needs_shape(node(actual)%type) .and. hides_shape(actual)) call miss(f_rank, t)
+      if (misfit > 0) return
+    end if
+    if (symbol(dummy)%is_volatile .or. symbol(dummy)%is_asynchronous) then
+      if (node(actual)%kind == e_part .and. .not. is_elemental) then
+        if (has_list_of_indices(actual)) call miss(f_changed, t)
+        if (misfit > 0) return
+      end if
+    end if
     if (.not. types_fit(node(actual)%type, wanted)) then
       if (types(wanted)%base == base .and. base /= b_derived) then
         if (.not. symbol(dummy)%has_any_kind) call miss(f_kind, t)
@@ -678,12 +702,86 @@ contains
     if (misfit > 0) return
     if (symbol(dummy)%is_allocatable .and. .not. can_be_allocated(actual)) call miss(f_allocatable, t)
     if (symbol(dummy)%is_pointer .and. .not. fits_pointer(actual, dummy)) call miss(f_pointer, t)
+    if (symbol(dummy)%is_pointer .and. symbol(dummy)%intent > intent_in) then
+      if (keeps_pointer(actual)) call miss(f_changed, t)
+    end if
     if (symbol(dummy)%intent == intent_in .or. symbol(dummy)%intent == intent_none .or. symbol(dummy)%is_pointer) return
     if (.not. is_variable(actual)) call miss(f_changed, t)
     if (node(actual)%kind == e_part .and. .not. is_elemental) then
       if (has_list_of_indices(actual)) call miss(f_changed, t)
     end if
   end subroutine check_argument
+
+  function is_typeless(type) result(answer)          ! type(*)
+    integer, intent(in) :: type
+    logical :: answer
+    answer = types(type)%base == b_any .and. .not. types(type)%is_class
+  end function is_typeless
+
+  function has_shape(n) result(answer)               ! an array that knows all of its dimensions
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    answer = node(n)%rank /= 0
+    if (node(n)%kind /= e_name) return
+    s = node(n)%symbol
+    if (symbol(s)%kind /= s_variable .or. symbol(s)%rank == 0) return
+    answer = symbol(s)%shape /= a_assumed_size
+  end function has_shape
+
+  function has_procedures(type) result(answer)       ! or parameters
+    integer, intent(in) :: type
+    logical :: answer
+    integer :: e, s
+    s = symbol(type)%result
+    answer = symbol(type)%first_specific > 0 .or. s > 0
+    if (symbol(type)%inner == 0) return
+    e = scope(symbol(type)%inner)%first
+    do while (e > 0 .and. .not. answer)
+      s = symbol(entry(e)%symbol)%kind
+      answer = s == s_binding .or. s == s_generic .or. s == s_parameter
+      e = entry(e)%next
+    end do
+  end function has_procedures
+
+  function hides_shape(n) result(answer)             ! a(*), or a(..) that is no pointer and not allocatable
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    answer = .false.
+    if (node(n)%kind /= e_name) return
+    s = node(n)%symbol
+    if (symbol(s)%kind /= s_variable) return
+    if (symbol(s)%is_pointer .or. symbol(s)%is_allocatable) return
+    answer = symbol(s)%rank == any_rank .or. (symbol(s)%rank > 0 .and. symbol(s)%shape == a_assumed_size)
+  end function hides_shape
+
+  !> Something happens to each element when a procedure with intent(out) begins, so it has to know all of them (F2023 C839)
+  function needs_shape(type) result(answer)
+    integer, intent(in) :: type
+    logical :: answer
+    answer = types(type)%is_class
+    if (.not. answer .and. types(type)%base == b_derived) answer = is_cleared(types(type)%symbol)
+  end function needs_shape
+
+  recursive function is_cleared(type) result(answer)
+    integer, intent(in) :: type
+    logical :: answer
+    integer :: e, c
+    answer = symbol(type)%first_specific > 0
+    if (symbol(type)%inner == 0) return
+    e = scope(symbol(type)%inner)%first
+    do while (e > 0 .and. .not. answer)
+      c = entry(e)%symbol
+      if (symbol(c)%kind == s_component) then
+        answer = symbol(c)%start > 0 .or. symbol(c)%is_allocatable
+        if (.not. answer .and. symbol(c)%type > 0 .and. .not. symbol(c)%is_pointer) then
+          if (types(symbol(c)%type)%base == b_derived) answer = is_cleared(types(symbol(c)%type)%symbol)
+        end if
+      end if
+      e = entry(e)%next
+    end do
+  end function is_cleared
 
   function has_list_of_indices(n) result(answer)     ! a([3, 1, 1])
     integer, intent(in) :: n
@@ -1320,6 +1418,17 @@ contains
     if (answer) answer = .not. is_inside(symbol(s)%scope)
   end function is_protected
 
+  function keeps_pointer(n) result(answer)           ! which no procedure can let point to something else
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    answer = .false.
+    if (node(n)%kind /= e_name) return
+    s = node(n)%symbol
+    if (symbol(s)%kind /= s_variable) return
+    answer = symbol(s)%intent == intent_in .or. is_protected(s) .or. is_in_pure(s)
+  end function keeps_pointer
+
   recursive function is_variable(n) result(answer)   ! something that may be changed
     integer, intent(in) :: n
     logical :: answer
@@ -1334,8 +1443,9 @@ contains
       if (is_in_pure(s)) return
       answer = symbol(s)%intent /= intent_in .or. symbol(s)%is_pointer
     case (e_member)
-      if (s == 0) then                               ! x%re
-        answer = is_variable(node(n)%child)
+      if (s == 0) then                               ! x%re, but not x%len
+        s = token(node(node(node(n)%child)%next)%token)%value
+        if (s /= n_len .and. s /= n_kind) answer = is_variable(node(n)%child)
       else
         answer = symbol(s)%is_pointer
         if (.not. answer) answer = is_variable(node(n)%child)

@@ -7,7 +7,7 @@ module constraints
   use buffers, only: open_buffer
   use messages, only: need_standard, need_extension, detail, add_detail, complain, keeps_locals, has_rule, rule_locals, year_at
   use tree, only: node, e_name
-  use symbols, only: is_block_data
+  use symbols, only: is_block_data, b_logical
   use symbols, only: symbol, types, entry, scope, specific, current_scope, place_of, place_of_result, &
                      is_procedure_kind, b_derived, b_any, b_character, &
                      any_rank, l_assumed, l_deferred, symbols_used, global_scope, find_in, &
@@ -15,6 +15,7 @@ module constraints
                      s_module, s_program, s_intrinsic, intent_none, intent_in, s_parameter, b_unknown, s_unknown, sees_unknown, &
                      s_function, s_subroutine, intent_out
   use references, only: replaced_binding, find_replacement, find_bound_specific, note_functions, is_for_procedure, dummy_at
+  use references, only: is_internal, is_in_pure
   use references, only: is_unknown, interface_of, result_of, find_component, same_types, is_extension, procedure_named, &
       is_protected, &
       compare_attributes, &
@@ -128,6 +129,8 @@ contains
       return
     end if
     call check_storage(s)
+    if (symbol(s)%rank == any_rank .and. symbol(s)%corank > 0) &
+      call complain(max(t, symbol(s)%declared), 'an array of any number of dimensions is no coarray')
     if (symbol(s)%is_allocatable .and. (symbol(s)%rank == 0 .or. is_dummy)) &
       call need_standard(t, 2003, 'only a local array was allocatable')
     if (symbol(s)%start > 0 .and. symbol(s)%kind == s_variable) call check_value_place(s, t)
@@ -148,6 +151,12 @@ contains
       call complain(place_of(s), 'value excludes another attribute')
     if (is_dummy .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'a dummy argument cannot be saved')
     if (is_result .and. (symbol(s)%start > 0 .or. symbol(s)%is_saved)) call complain(t, 'the result cannot be saved')
+    if (is_in_pure(0)) then
+      if (symbol(s)%start > 0) call complain(t, 'a variable of a pure procedure cannot start with a value')
+      if (symbol(s)%is_volatile) call complain(t, 'a variable of a pure procedure cannot be volatile')
+      if (symbol(s)%is_saved .and. .not. symbol(s)%is_kept .and. symbol(s)%common == 0) &
+        call complain(t, 'a variable of a pure procedure cannot be saved')
+    end if
     if (symbol(s)%common /= 0) call check_common(s, is_result)
     if (is_dummy .or. symbol(s)%is_allocatable .or. symbol(s)%is_pointer) return
     if (symbol(s)%type == 0) return
@@ -283,6 +292,7 @@ contains
     t = symbol(s)%token
     type = symbol(s)%type
     if (is_result) call complain(t, 'the result cannot be in a common block')
+    if (symbol(s)%common > 0) call check_block_name(s)
     if (symbol(s)%is_allocatable) call complain(t, 'an allocatable variable cannot be in a common block')
     if (type == 0) return
     if (types(type)%base == b_character .and. types(type)%length < 0) call complain(t, &
@@ -291,6 +301,17 @@ contains
     if (.not. symbol(types(type)%symbol)%is_sequence) call complain(t, 'a type in a common block needs sequence')
     if (has_first_value(types(type)%symbol)) call complain(t, 'a type with first values cannot be in a common block')
   end subroutine check_common
+
+  subroutine check_block_name(s)                     ! of the common block with the variable s
+    integer, intent(in) :: s
+    integer :: e, other
+    e = find_in(current_scope, symbol(s)%common)
+    if (e == 0) return
+    other = entry(e)%symbol
+    if (symbol(other)%kind == s_constant) call complain(symbol(s)%common_token, 'the common block has the name of a constant')
+    if (symbol(other)%kind == s_intrinsic .or. is_procedure_kind(other) .and. symbol(other)%is_external) &
+      call complain(symbol(s)%common_token, 'the common block has the name of a procedure')
+  end subroutine check_block_name
 
   recursive function has_first_value(type) result(answer)
     integer, intent(in) :: type
@@ -313,9 +334,15 @@ contains
 
   subroutine check_interface_name(s)                 ! procedure(x) :: s, where x can be generic if it is a procedure, too
     integer, intent(in) :: s
+    integer :: e
     if (symbol(s)%target == 0) return
     if (procedure_named((symbol(s)%scope), (symbol(s)%target)) == 0 .and. is_name_of_generic(s)) &
       call complain(symbol(s)%token, 'a generic name is no interface')
+    e = find_in((symbol(s)%scope), (symbol(s)%target))
+    if (e == 0) return
+    if (entry(e)%is_used .or. .not. symbol(entry(e)%symbol)%is_procedure) return
+    if (symbol(entry(e)%symbol)%token > symbol(s)%token) &
+      call complain(symbol(s)%token, 'the interface has its own declaration below')
   end subroutine check_interface_name
 
   function is_name_of_generic(s) result(answer)
@@ -371,6 +398,8 @@ contains
     result = symbol(s)%result
     if (symbol(s)%is_elemental .and. symbol(s)%is_bound) &
       call complain(symbol(s)%token, 'an elemental procedure cannot have bind(c)')
+    if (symbol(s)%is_bound .and. symbol(s)%argument == 0 .and. is_internal(s)) &
+      call need_standard(symbol(s)%token, 2008, 'an internal procedure had no bind(c)')
     if (symbol(s)%is_elemental .and. result > 0) then
       if (symbol(result)%is_pointer .or. symbol(result)%is_allocatable) &
         call complain(place_of_result(s, result), 'the result of an elemental function is one value')
@@ -388,6 +417,7 @@ contains
         call complain(place_of(result), 'the result cannot be a coarray')
       end if
     end if
+    if (symbol(s)%is_bound .and. result > 0) call check_bound_result(s, result)
     if (symbol(s)%is_elemental .and. symbol(s)%is_recursive) return
     e = scope(symbol(s)%inner)%first
     do i = 1, symbol(s)%arguments
@@ -415,12 +445,52 @@ contains
     end do
   end subroutine check_procedure
 
+  subroutine check_bound_result(s, result)           ! C gets one value of a type that it has, too
+    integer, intent(in) :: s, result
+    integer :: t, type
+    t = symbol(s)%token
+    type = symbol(result)%type
+    if (symbol(result)%is_pointer .or. symbol(result)%is_allocatable) &
+      call complain(t, 'a pointer or allocatable result is not possible for C')
+    if (type == 0) return
+    if (types(type)%is_class) call complain(t, 'a polymorphic result is not possible for C')
+    if (types(type)%base == b_logical .and. types(type)%kind /= 1) &
+      call need_extension(t, 'a logical result for C has the kind c_bool')
+    if (types(type)%base /= b_derived) return
+    if (.not. symbol(types(type)%symbol)%is_bound .and. symbol(types(type)%symbol)%token > 0) &
+      call complain(t, 'a type without bind(c) is not possible for C')
+  end subroutine check_bound_result
+
+  !> An argument for C that comes with a description of its memory
+  function is_described(s) result(answer)
+    integer, intent(in) :: s
+    logical :: answer
+    answer = symbol(s)%is_pointer .or. symbol(s)%is_allocatable .or. symbol(s)%rank == any_rank .or. &
+      (symbol(s)%rank > 0 .and. symbol(s)%shape == a_assumed)
+  end function is_described
+
   subroutine check_bound_dummy(s, dummy)             ! what C can give to the procedure s
     integer, intent(in) :: s, dummy
     integer :: t, type
     t = symbol(s)%token
     type = symbol(dummy)%type
     if (symbol(dummy)%corank > 0) call complain(t, 'a coarray is not possible for C')
+    if (symbol(dummy)%is_optional .and. symbol(dummy)%is_value) call complain(t, &
+      'optional and value are not possible together for C')
+    if (type > 0) then
+      if (types(type)%is_class) call complain(t, 'a polymorphic argument is not possible for C')
+      if (types(type)%base == b_derived .and. .not. is_described(dummy)) then
+        if (.not. symbol(types(type)%symbol)%is_bound .and. symbol(types(type)%symbol)%token > 0) &
+          call complain(t, 'a type without bind(c) is not possible for C')
+      end if
+    end if
+    if (type > 0 .and. (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable)) then
+      if (types(type)%base == b_derived) then
+        if (has_first_value(types(type)%symbol)) call complain(t, 'first values are not possible for C')
+      end if
+      if (types(type)%base == b_character .and. types(type)%length /= l_deferred) call complain(t, &
+        'needs a deferred length for C')
+    end if
     if (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable) &
       call need_standard(t, 2018, 'an argument for C was no pointer and not allocatable')
     if (type == 0 .or. symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable) return
@@ -441,6 +511,9 @@ contains
       if (symbol(s)%parent > 0) call complain(symbol(symbol(s)%parent)%token, &
         'a type with bind(c) extends this one')
       if (symbol(s)%is_abstract) call complain(symbol(s)%token, 'a type with bind(c) cannot be abstract')
+      if (symbol(s)%inner > 0) then
+        if (scope(symbol(s)%inner)%first == 0) call need_extension(symbol(s)%token, 'a type with bind(c) needs a component')
+      end if
     end if
     if (symbol(s)%first_specific > 0) call check_finals(s)
     if (symbol(s)%inner == 0) return

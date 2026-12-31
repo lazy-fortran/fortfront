@@ -1497,3 +1497,317 @@ program p
   integer :: k
   read (text, *) k
 end program p
+--- invalid 3: a common block with the name of a constant
+program p
+  integer, parameter :: c = 1
+  common /c/ i
+end program p
+--- valid: a structure and its component, a procedure and a construct may share a letter
+program p
+  type t
+    integer :: p
+  end type t
+  type(t) :: x
+  a: do i = 1, 2
+    x%p = i
+  end do a
+  b: do i = 1, 2
+    x%p = i
+  end do b
+  if (x%p /= 2) stop 1
+end program p
+--- invalid 6: a name for two constructs
+program p
+  integer :: i
+  a: do i = 1, 2
+  end do a
+  b: if (i > 2) then
+  a: do i = 1, 2
+  end do a
+  end if b
+end program p
+--- invalid 3: volatile in a pure procedure
+pure subroutine s(a)
+  integer, intent(inout) :: a
+  integer, volatile :: b
+  a = a + 1
+end subroutine s
+--- invalid 3: a first value in a pure procedure
+pure subroutine s(a)
+  integer, intent(inout) :: a
+  integer :: b = 3
+  a = a + b
+end subroutine s
+--- invalid 4: numbers and texts in the same memory
+program p
+  character(len=4) :: c
+  real, allocatable :: a
+  equivalence (c, a)
+end program p
+--- invalid 3: implicit none twice
+program p
+  implicit none
+  implicit none
+end program p
+--- invalid 3: a statement function in a module
+module m
+  integer :: i
+  f(i) = i + 1
+end module m
+--- invalid 7: an internal procedure and an argument of the same name
+subroutine s(f)
+  integer :: f
+  f = 1
+contains
+  subroutine g()
+  end subroutine g
+  subroutine f()
+  end subroutine f
+end subroutine s
+--- invalid 6: an imported name has a declaration here
+program p
+  integer, parameter :: k = 4
+  interface
+    subroutine s(a)
+      import :: k
+      integer :: k
+      integer :: a
+    end subroutine s
+  end interface
+end program p
+--- invalid 3: an operator is public twice
+module m
+  public :: operator(+)
+  private :: operator(+)
+end module m
+--- invalid 4: a constant is changed
+program p
+  integer, parameter :: k = 1
+  integer :: i
+  do k = 1, 3
+  end do
+end program p
+--- invalid 4: a namelist with an argument that cannot be changed
+subroutine s(k)
+  integer, intent(in) :: k
+  namelist /n/ k
+  read (5, nml=n)
+end subroutine s
+--- valid: a namelist with an argument that cannot be changed is written
+subroutine s(k)
+  integer, intent(in) :: k
+  namelist /n/ k
+  write (6, nml=n)
+end subroutine s
+--- invalid 5: part of the result of a function
+program p
+  type t
+    integer :: k
+  end type t
+  print *, f()%k
+contains
+  function f()
+    type(t) :: f
+    f%k = 1
+  end function f
+end program p
+--- invalid 4: the length of a text is no variable
+program p
+  character(len=3) :: c
+  integer :: k
+  read *, c%len
+end program p
+--- invalid 9: a pointer that the procedure cannot change
+subroutine s(q)
+  integer, pointer, intent(in) :: q
+  interface
+    subroutine t(q)
+      integer, pointer, intent(inout) :: q
+    end subroutine t
+  end interface
+  q = 1
+  call t(q)
+end subroutine s
+--- valid: a pointer that the procedure only reads, and one whose target it changes
+subroutine s(q)
+  integer, pointer, intent(in) :: q
+  interface
+    subroutine t(q)
+      integer, pointer, intent(in) :: q
+    end subroutine t
+  end interface
+  q = 1
+  call t(q)
+end subroutine s
+--- invalid 4: null of another type
+program p
+  integer, pointer :: a
+  real, pointer :: b
+  a => null(b)
+end program p
+--- invalid 4: null of another rank
+program p
+  integer, pointer :: a
+  integer, pointer :: b(:)
+  a => null(b)
+end program p
+--- invalid 4: a pointer to a text of another length
+program p
+  character(len=4), target :: a
+  character(len=5), pointer :: b
+  b => a
+end program p
+--- valid: gaps that only the program knows
+program p
+  integer, target :: a(5, 5)
+  integer, target, allocatable :: c(:)
+  integer, pointer, contiguous :: b(:), d(:, :)
+  integer :: n
+  n = 1
+  allocate (c(3))
+  b => a(::n, 1)
+  b => a(2:3, 4)
+  b => a(::7, 2)
+  b => c(::5)
+  d => a(:, 2:3)
+  if (size(d) /= 10) stop 1
+end program p
+--- invalid 4: gaps between the elements of a contiguous pointer
+program p
+  integer, target :: a(5, 5)
+  integer, pointer, contiguous :: b(:), d(:, :)
+  b => a(::2, 1)
+end program p
+--- invalid 4: gaps between the columns of a contiguous pointer
+program p
+  integer, target :: a(5, 5)
+  integer, pointer, contiguous :: b(:), d(:, :)
+  d => a(2:, :)
+end program p
+--- invalid 5: the elements of a list of indices are not changed through a name
+program p
+  integer :: a(5)
+  a = 1
+  associate (b => a([1, 3]))
+    b(1) = 2
+  end associate
+end program p
+--- invalid 3: an array with the size of another one of the same statement
+program p
+  integer, allocatable :: a(:), b(:)
+  allocate (a(5), b(size(a)))
+end program p
+--- invalid 3: the length of an allocated text is another one
+program p
+  character(len=4), allocatable :: a
+  allocate (character(len=5) :: a)
+end program p
+--- valid: an array as large as this, where the mold has other dimensions
+program p
+  integer, allocatable :: a(:), b(:, :), c
+  allocate (b(2, 2))
+  allocate (a(3), mold=b(:, 1))
+  allocate (c, mold=b(1, 1))
+  if (size(a) /= 3) stop 1
+end program p
+--- invalid 4: an array like a mold of other dimensions
+program p
+  integer, allocatable :: a(:), b(:, :)
+  allocate (b(2, 2))
+  allocate (a, mold=b)
+end program p
+--- invalid 5: the shape of a pointer without dimensions
+subroutine s(c)
+  use iso_c_binding
+  type(c_ptr), value :: c
+  integer(c_int), pointer :: q
+  call c_f_pointer(c, q, [2])
+end subroutine s
+--- invalid 5: the address of a variable without target
+program p
+  use iso_c_binding
+  type(c_ptr) :: c
+  integer(c_int) :: k
+  c = c_loc(k)
+end program p
+--- invalid 1: a polymorphic argument for C
+subroutine s(x) bind(c)
+  class(*) :: x
+end subroutine s
+--- invalid 1: optional and value for C
+subroutine s(x) bind(c)
+  integer, optional, value :: x
+end subroutine s
+--- invalid 1: a type that C does not know
+subroutine s(x) bind(c)
+  type t
+    integer :: k
+  end type t
+  type(t) :: x
+end subroutine s
+--- valid: types that C only sees through a description
+subroutine s(x, y, z) bind(c)
+  type t
+    integer :: k
+  end type t
+  type(t), pointer :: x
+  type(t), allocatable :: y(:)
+  type(t), allocatable :: z(..)
+end subroutine s
+--- valid: scalars and allocatable objects for an argument of any rank that begins anew
+program p
+  type t
+    integer :: k
+  end type t
+  class(t), allocatable :: a
+  type(t) :: b, c(2)
+  interface
+    subroutine u(x)
+      import :: t
+      class(t), intent(out) :: x(..)
+    end subroutine u
+  end interface
+  call s(a)
+  call u(b)
+  call u(c)
+contains
+  subroutine s(x)
+    class(t), allocatable, intent(out) :: x(..)
+  end subroutine s
+end program p
+--- invalid 6: an array of unknown size for an argument of any rank that begins anew
+subroutine s(a)
+  type t
+    integer :: k = 1
+  end type t
+  type(t) :: a(*)
+  call u(a)
+contains
+  subroutine u(x)
+    class(t), intent(out) :: x(..)
+  end subroutine u
+end subroutine s
+--- invalid 3: an argument of any type goes to one of a type
+subroutine s(a)
+  type(*) :: a
+  call u(a)
+contains
+  subroutine u(x)
+    integer :: x
+  end subroutine u
+end subroutine s
+--- invalid 3: a pointer starts at a target that is not saved
+subroutine s()
+  integer, target :: k
+  integer, pointer :: q => k
+end subroutine s
+--- invalid 3: the type of values has a length of its own
+program p
+  character(len=3) :: a(2)
+  a = [character(len=*) :: 'a', 'b']
+end program p
+--- invalid 3: an empty array of formats
+program p
+  character(len=3), parameter :: a(0) = 'abc'
+  print a, 1
+end program p

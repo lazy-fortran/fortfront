@@ -1,8 +1,10 @@
 ! The statements for input and output: the types of their specifiers, and what can be read or written.
 module transfers
+  use, intrinsic :: iso_fortran_env, only: int64
+  use array_sizes, only: count_elements
   use fortran_tokens, only: spelling, token, k_integer, k_symbol, symbol_code, reads_structures, takes_any_boz
   use names, only: enter_text
-  use messages, only: reject, is_extended
+  use messages, only: reject, need_standard, is_extended, default_integer
   use tree, only: node, e_name, e_literal, e_implied_do, e_element
   use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
                           r_open_stmt, &
@@ -111,6 +113,8 @@ contains
       else if (node(child)%kind >= e_name) then
         call find_types(child)
         call need(child, b_integer)
+        if (node(n)%kind == r_inquire_stmt .and. types(node(child)%type)%kind /= default_integer) &
+          call need_standard(node(child)%token, 2003, 'a length had the usual kind')
       else
         if (node(child)%child > 0) then
           if (node(node(child)%child)%kind == r_io_unit) then
@@ -230,6 +234,7 @@ contains
 
   subroutine find_format(n)
     integer, intent(in) :: n
+    integer(int64) :: elements
     integer :: child
     child = node(n)%child
     if (child == 0) return
@@ -243,6 +248,7 @@ contains
     call find_types(child)
     if (is_unknown(child)) return
     if (is_extended .and. types(node(child)%type)%base == b_integer .and. node(child)%rank == 0) then
+      if (.not. is_variable(child)) call reject(node(child)%token, 'needs a text')
       call wait_for_labels(n)                        ! assign 10 to i
       return
     end if
@@ -250,6 +256,9 @@ contains
         (node(child)%rank > 0 .or. node(child)%kind == e_element)) return                    ! 4habcd in numbers
     if (types(node(child)%type)%base /= b_character) call reject(node(child)%token, 'needs a text')
     if (types(node(child)%type)%kind > 1) call reject(node(child)%token, 'needs a text of the usual kind')
+    if (node(child)%rank <= 0) return
+    call count_elements(child, elements)
+    if (elements == 0) call reject(node(child)%token, 'the array has no text')
   end subroutine find_format
 
   subroutine find_group(n)                           ! nml=group
