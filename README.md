@@ -25,6 +25,7 @@ It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md),
 | `fortran_tokens.f90` | characters to tokens and statements |
 | `tree.f90` | the nodes: rule, token, parts |
 | `expressions.f90` | expressions and variables, by precedence |
+| `loose_statements.f90` | spellings that other compilers take beside the rules, such as `doi = 1, 3`, written anew before the syntax |
 | `syntax.f90` | the parser. It follows the rules and knows no statement by itself |
 | `syntax_rules.f90` | the rules, a generated file |
 | `front_end.f90` | input to tree |
@@ -43,6 +44,9 @@ It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md),
 | `declarations.f90` | specification parts and interfaces |
 | `statements.f90` | statements and the names that constructs add |
 | `program_units.f90` | modules, programs and procedures |
+| `unit_order.f90` | modules before the program units that use them |
+| `loop_calls.f90` | calls in a loop that change its variable |
+| `pointer_uses.f90` | whether all uses of a procedure pointer agree on function or subroutine |
 | `clause_rules.f90` | tables with the clauses that each directive of OpenMP and OpenACC takes |
 | `directive_constructs.f90` | the constructs and clauses of OpenMP and OpenACC, if the first line has `directives(openmp,openacc)`: `!$omp parallel do` becomes two constructs in each other |
 | `old_structures.f90` | structures, unions, records and TYPE as PRINT of DEC Fortran, if the first line has `structures(dec)`: they become derived types before the syntax is read |

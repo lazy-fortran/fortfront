@@ -9,8 +9,9 @@ module real_functions
                            round_bits, get_limbs, get_int64
   use exact_functions, only: find_pi, find_exp, find_log, find_log_of_base, find_sine, find_tangent, find_arcsine, &
                              find_arccosine, find_arctangent, find_arctangent_of_two, find_sinh, find_tanh, find_arsinh, &
-                             find_arcosh, find_artanh, find_power, find_gamma, find_log_gamma, find_erf, find_hypot, u_radian, &
-                             u_degree, u_pi
+                             find_arcosh, find_artanh, find_power, find_gamma, find_log_gamma, find_bessel, &
+                             find_erf, find_hypot, u_radian, &
+                             u_degree, u_pi, is_small
   implicit none
   private
   public :: read_number, round_to_kind, apply_function, apply_to_complex, multiply_complex, divide_complex, raise_complex, &
@@ -225,6 +226,13 @@ contains
       else
         call find_log_gamma(a(1), y)
       end if
+    case ('bessel_j0')
+      call find_bessel(0_int64, a(1), y)
+    case ('bessel_j1')
+      call find_bessel(1_int64, a(1), y)
+    case ('bessel_jn')
+      call get_int64(a(1), places)
+      if (count == 2) call find_bessel(places, a(2), y)
     case ('erf')
       call find_erf(a(1), .false., .false., y)
     case ('erfc')
@@ -379,7 +387,14 @@ contains
     type(exact_number), intent(out) :: x, y
     type(exact_number) :: s, t, u, v
     integer(int64) :: n
-    if (is_whole) then
+    logical :: is_product
+    is_product = is_whole
+    if (.not. is_whole .and. d%class == c_zero .and. c%class /= c_nan .and. c%class /= c_infinite) then
+      s = c                                          ! (3, 3)**4.0 is exact, too
+      call cut_fraction(s)
+      if (compare(s, c) == 0 .and. is_small(s, 20)) is_product = .true.
+    end if
+    if (is_product) then
       call get_int64(c, n)
       call set_integer(x, 1_int64)
       call set_special(y, c_zero, .false.)

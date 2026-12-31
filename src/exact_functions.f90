@@ -9,8 +9,8 @@ module exact_functions
   private
   public :: find_pi, find_exp, find_log, find_log_of_base, find_sine, find_tangent, find_arcsine, find_arccosine, find_arctangent, &
             find_arctangent_of_two, find_sinh, find_tanh, find_arsinh, find_arcosh, find_artanh, find_power, find_gamma, &
-            find_log_gamma, find_erf, find_hypot
-  public :: u_radian, u_degree, u_pi
+            find_log_gamma, find_bessel, find_erf, find_hypot
+  public :: u_radian, u_degree, u_pi, is_small
 
   integer, parameter :: u_radian = 1, u_degree = 2, u_pi = 3         ! what an angle is measured in
   integer, parameter :: most_terms = 75
@@ -674,6 +674,36 @@ contains
   end subroutine find_log_gamma
 
   ! ------ Error function
+
+  !> J of the order n: (x/2)**n/n! (1 - (x/2)**2/(1 (n + 1)) + (x/2)**4/(1 2 (n + 1)(n + 2)) - ...)
+  subroutine find_bessel(n, x, y)
+    integer(int64), intent(in) :: n
+    type(exact_number), intent(in) :: x
+    type(exact_number), intent(out) :: y
+    type(exact_number) :: half, square, term
+    integer(int64) :: i
+    call prepare()
+    call set_special(y, c_nan, .false.)
+    if (.not. is_small(x, 5) .or. n < 0 .or. n > 100) return           ! the terms of a large x cancel each other
+    half = x
+    if (x%class == c_finite) call scale_bits(half, -1)
+    call set_integer(term, 1_int64)
+    do i = 1, n
+      call multiply_by(term, half)
+      call divide_small(term, i)
+    end do
+    y = term
+    call multiply(half, half, square)
+    i = 1
+    do while (matters(term, y) .or. i < 40)
+      call multiply_by(term, square)
+      call divide_small(term, i)
+      call divide_small(term, n + i)
+      call negate(term)
+      call add_to(y, term)
+      i = i + 1
+    end do
+  end subroutine find_bessel
 
   subroutine find_erf(x, is_rest, is_scaled, y)      ! erf(x), erfc(x) = 1 - erf(x) or erfc(x)*exp(x*x)
     type(exact_number), intent(in) :: x

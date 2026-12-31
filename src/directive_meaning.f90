@@ -13,20 +13,23 @@ module directive_meaning
   use fortran_tokens, only: source_text, token, tokens, spelling, read_more_tokens, copy_token, symbol_code, &
                             k_name, k_symbol, k_dotted, k_end
   use names, only: enter_text
-  use messages, only: reject, complain
-  use tree, only: node, new_node, child_of_kind, e_name, e_empty, e_member, e_arguments, e_named
+  use messages, only: object_to, reject, complain, is_extended
+  use tree, only: e_implied_do, node, nodes, new_node, child_of_kind, e_name, e_empty, e_member, e_arguments, e_named
   use expressions, only: is_symbol
   use references, only: is_in_pure, operator_name, intrinsic_named
   use syntax, only: read_rule
   use rule_numbers, only: r_directive_construct, r_directive_clause, r_directive_private, r_block, r_do_construct, &
                           r_loop_control, &
                           r_assignment_stmt, r_if_stmt, r_pointer_assignment_stmt, r_call_stmt, r_block_construct, &
-                          r_declaration_type_spec, r_association, r_concurrent_control, r_allocate_stmt
+                          r_declaration_type_spec, r_association, r_concurrent_control, r_allocate_stmt, &
+                          r_namelist_stmt, r_namelist_group_object, r_io_control_spec, r_forall_construct, r_forall_stmt, &
+                            r_associate_construct, r_select_type_construct, &
+                          r_select_rank_construct
   use symbols, only: symbol, symbols_used, scope, types, enter, enter_alias, enter_at, find_outward, open_block, &
                      current_scope, unit_scope, change_scope, s_variable, s_unknown, s_intrinsic, s_type, s_generic, &
-                                             s_component, entry, usual_type, &
+                                             s_component, s_group, s_function, entry, usual_type, &
                      b_integer, b_real, b_complex, b_logical, b_derived, b_character, a_assumed_size, a_deferred, &
-                     intent_none, intent_in
+                     intent_none, intent_in, is_procedure_kind, find
   use constant_values, only: find_value
   use expression_types, only: find_types, need_scalar, find_type
   use directive_constructs, only: clause_of, read_items, d_parallel, d_do, d_task, d_taskloop, d_target, d_teams, &
@@ -84,7 +87,12 @@ module directive_meaning
 
   integer, parameter :: seen_limit = 5000
   integer :: seen_token(seen_limit), seen_count      ! names in a construct
-  logical :: seen_excluded(seen_limit), seen_loop(seen_limit)
+  logical :: seen_used(seen_limit)                   ! somewhere the name means the variable outside
+  logical :: seen_excluded(seen_limit)               ! somewhere it means one of an inner construct
+  logical :: seen_loop(seen_limit)
+  integer :: hidden(seen_limit), hidden_count = 0    ! values of the names that mean one of an inner construct here
+  logical :: seen_simd(seen_limit)                   ! variable of a loop with simd
+  logical :: seen_inner(seen_limit)                  ! variable of a loop within another parallel construct or an array
 
 contains
 
@@ -187,6 +195,7 @@ contains
       c = node(c)%next
     end do
     if (code == d_do .or. code == d_taskloop .or. code == d_distribute .or. code == d_loop) call find_loop_variables(n, outside)
+    if (code == d_simd .and. .not. is_inner_part(n)) call find_loop_variables(n, outside)
     if (code == d_parallel .or. code == d_task .or. code == d_target .or. code == d_teams) call find_others(n, code, outside)
     c = node(n)%child
     do while (c > 0)
@@ -391,16 +400,23 @@ contains
 
   subroutine find_common(n, c, item, ways, outside)              ! all variables of /name/ that are known here
     integer, intent(in) :: n, c, item, ways, outside
-    integer :: s, last, name
-    logical :: is_found
+    integer :: s, last, name, seen
+    logical :: is_found, is_own
     name = token(node(item)%token)%value
     is_found = .false.
+    is_own = .false.
     last = symbols_used
     do s = 1, last
+      if (symbol(s)%common == name .and. symbol(s)%scope == unit_scope(outside)) is_own = .true.
+    end do
+    do s = 1, last
       if (symbol(s)%common /= name .or. symbol(s)%scope == current_scope) cycle
-      if (find_outward(outside, symbol(s)%name) /= s) cycle
+      if (is_own .and. symbol(s)%scope /= unit_scope(outside)) cycle       ! that of a module with the same name
+      seen = find_outward(outside, symbol(s)%name)
+      if (seen == 0) cycle
+      if (seen /= s .and. scope(symbol(seen)%scope)%region == 0) cycle             ! otherwise it is private around the construct
       is_found = .true.
-      if (ways > 0) call add_private(n, c, (node(item)%token), s, 0, ways)
+      if (ways > 0) call add_private(n, c, (node(item)%token), seen, 0, ways)
     end do
     if (.not. is_found) call reject(node(item)%token, 'no common block')
   end subroutine find_common
@@ -595,7 +611,7 @@ contains
 
   subroutine set_statements(p, c, outside, own)
     integer, intent(in) :: p, c, outside, own
-    integer :: first, last, ways, outer, more, i
+    integer :: first, last, ways, outer, more
     ways = node(p)%type
     first = 0
     last = 0
@@ -620,14 +636,6 @@ contains
     end if
     if (ways == f_reduction) call find_reduction(c, own, first, last, more)
     outer = node(p)%child
-    if (ways /= f_copyin .and. ways /= f_copyprivate .and. iand(ways, f_first) == 0 .and. ways /= f_linear) then
-      if (needs_structure((symbol(own)%type)) .and. .not. symbol(own)%is_pointer) then         ! allocated like those outside
-        i = text_of(s_copy)
-        if (symbol(own)%is_allocatable) i = text_of(s_copy_allocated)
-        call add_part_for(outer, i, own, outside, 0)
-        outer = node(outer)%next
-      end if
-    end if
     call add_part_for(outer, first, own, outside, more)
     call add_part_for((node(outer)%next), last, own, outside, more)
   end subroutine set_statements
@@ -643,29 +651,6 @@ contains
     node(part)%last = more                           ! scope of the declaration of a reduction, 0: none
     node(before)%next = part
   end subroutine add_part_for
-
-  recursive function needs_structure(type) result(answer)        ! components are allocatable, and none has an initial value
-    integer, intent(in) :: type
-    logical :: answer
-    integer :: e, s
-    answer = .false.
-    if (types(type)%base /= b_derived .or. types(type)%is_class) return
-    if (symbol(types(type)%symbol)%inner == 0) return
-    e = scope(symbol(types(type)%symbol)%inner)%first
-    do while (e > 0)
-      s = entry(e)%symbol
-      e = entry(e)%next
-      if (symbol(s)%kind /= s_component) cycle
-      if (symbol(s)%start > 0) then
-        answer = .false.
-        return
-      end if
-      if (symbol(s)%is_allocatable) answer = .true.
-      if (.not. symbol(s)%is_allocatable .and. .not. symbol(s)%is_pointer .and. symbol(s)%type > 0) then
-        if (needs_structure((symbol(s)%type))) answer = .true.
-      end if
-    end do
-  end function needs_structure
 
   ! The next one of these texts in the node p, 0: none
   function next_private(p) result(part)
@@ -790,6 +775,9 @@ contains
       if (i > 0) then
         if (symbol(i)%kind == s_intrinsic) word = symbol(i)%name
         if (symbol(i)%kind == s_function) call reject(t, 'no operator for a reduction')
+        if (symbol(i)%kind == s_variable) then       ! integer :: ior only gives the function its type
+          if (symbol(i)%rank > 0 .or. .not. is_called_behind(t)) call reject(t, 'no operator for a reduction')
+        end if
       end if
     end if
     do i = 1, 9
@@ -809,6 +797,31 @@ contains
     end do
     if (last == 0) call reject(t, 'no operator for a reduction')
   end subroutine find_reduction
+
+  function is_called_behind(t) result(answer)        ! ior (i, 3) in the statements that follow in this unit
+    integer, intent(in) :: t
+    logical :: answer
+    integer :: i, w_end, unit, w_unit(3)
+    call enter_text(spelling, 'end', w_end)
+    call enter_text(spelling, 'program', w_unit(1))
+    call enter_text(spelling, 'subroutine', w_unit(2))
+    call enter_text(spelling, 'function', w_unit(3))
+    answer = .false.
+    i = t + 2
+    do while (i < size(token) - 1)
+      if (token(i)%kind == k_end .and. token(i + 1)%kind == k_name .and. token(i + 1)%value == w_end) then
+        if (token(i + 2)%kind == k_end) return
+        do unit = 1, 3
+          if (token(i + 2)%value == w_unit(unit) .and. token(i + 2)%kind == k_name) return
+        end do
+      end if
+      if (token(i)%kind == k_name .and. token(i)%value == token(t)%value .and. is_symbol(i + 1, '(', ' ')) then
+        answer = .true.
+        return
+      end if
+      i = i + 1
+    end do
+  end function is_called_behind
 
   ! omp_out(1:2) means a part of each element of the array: omp_out(:, :)(1:2)
   subroutine copy_for_elements(first, rank)
@@ -880,12 +893,20 @@ contains
           ways = f_private + f_loop
           if (combined_part(n) > 0 .and. is_listed(n, s)) ways = 0           ! lastprivate of an inner part
           if (keeps_last .and. ways > 0) ways = f_last + f_loop
+          if (node(n)%type == d_simd .and. ways > 0) ways = f_first + f_last + f_loop
           if (ways > 0) call add_private(n, 0, (node(name)%token), s, 0, ways)
         end if
       end if
       loop = node(node(loop)%child)%next             ! in it
     end do
   end subroutine find_loop_variables
+
+  function is_inner_part(n) result(answer)           ! simd of do simd
+    integer, intent(in) :: n
+    logical :: answer
+    answer = .false.
+    if (arounds > 1) answer = node(around(arounds - 1))%token == node(n)%token
+  end function is_inner_part
 
   function combined_part(n) result(inner)            ! the next construct of the same directive, 0: none
     integer, intent(in) :: n
@@ -932,20 +953,24 @@ contains
 
   subroutine find_others(n, code, outside)
     integer, intent(in) :: n, code, outside
-    integer :: i, s, ways, w_none, w_private, w_firstprivate, clause, given
+    integer :: i, s, ways, w_none, w_private, w_firstprivate, w_shared, clause, given
     seen_count = 0
+    hidden_count = 0
     call collect_names(node(n)%last, .false.)
+    call collect_members(outside)
     clause = clause_of(n, k_default)
     given = 0
     if (clause > 0) given = token(node(clause)%rank)%value
     call enter_text(spelling, 'none', w_none)
     call enter_text(spelling, 'private', w_private)
     call enter_text(spelling, 'firstprivate', w_firstprivate)
+    call enter_text(spelling, 'shared', w_shared)
     do i = 1, seen_count
-      if (seen_excluded(i)) cycle
+      if (.not. seen_used(i)) cycle
       s = find_outward(outside, token(seen_token(i))%value)
       if (s == 0) then
         if (.not. seen_loop(i) .and. given /= w_private .and. given /= w_firstprivate) cycle
+        if (is_called(seen_token(i), outside)) cycle
         call declare_usual(seen_token(i), outside, s)
         if (s == 0) cycle
       end if
@@ -959,19 +984,19 @@ contains
           is_symbol(seen_token(i) + 1, '(', ' ')) cycle        ! a function that is only known by its type
       if (private_of(n, s) > 0) cycle
       ways = 0
-      if (seen_loop(i) .and. code /= d_target) ways = f_private + f_loop
+      if (seen_loop(i) .and. code /= d_target .and. .not. is_listed(n, s)) ways = f_private + f_loop
       if (ways == 0 .and. is_listed(n, s)) cycle
       if (ways == 0 .and. given == w_private) ways = f_private
       if (ways == 0 .and. given == w_firstprivate) ways = f_first
       if (ways == 0 .and. given == w_none) then
-        if (code /= d_target .or. is_openacc(n)) call check_listed(seen_token(i), s)
+        if ((code /= d_target .or. is_openacc(n)) .and. .not. seen_inner(i)) call check_listed(seen_token(i), s)
       end if
       if (ways == 0 .and. code == d_target .and. .not. is_openacc(n)) then
-        if (needs_map(n) .and. .not. seen_loop(i)) call check_listed(seen_token(i), s)
+        if (needs_map(n) .and. .not. (seen_loop(i) .or. seen_simd(i) .or. seen_inner(i))) call check_listed(seen_token(i), s)
         if (symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) &
           call check_size_there(s)
       end if
-      if (ways == 0 .and. code == d_task .and. is_private_there(s)) ways = f_first
+      if (ways == 0 .and. code == d_task .and. given /= w_shared .and. is_private_there(s)) ways = f_first
       if (ways == 0 .and. code == d_target .and. is_copied_there(n, s)) ways = f_first
       if (ways == f_first .and. symbol(s)%is_optional .and. .not. (code == d_target .and. symbol(s)%is_pointer)) ways = 0
       if (ways == f_private .and. symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) ways = 0
@@ -980,6 +1005,45 @@ contains
       if (ways > 0) call add_private(n, 0, seen_token(i), s, 0, ways)
     end do
   end subroutine find_others
+
+  ! The variables behind the names of namelists and statement functions
+  subroutine collect_members(outside)
+    integer, intent(in) :: outside
+    integer :: i, s, n, child
+    logical :: is_group
+    i = 0
+    do while (i < seen_count)
+      i = i + 1
+      if (.not. seen_used(i)) cycle
+      s = find_outward(outside, token(seen_token(i))%value)
+      if (s == 0) cycle
+      if (symbol(s)%kind == s_function .and. symbol(s)%start > 0) then
+        hidden_count = 0
+        child = node(symbol(s)%start)%child
+        child = node(child)%next
+        do while (node(child)%next > 0)              ! its arguments
+          call hide_name(token(node(child)%token)%value)
+          child = node(child)%next
+        end do
+        call collect_names(child, .false.)
+        hidden_count = 0
+      end if
+      if (symbol(s)%kind /= s_group) cycle
+      do n = 1, nodes
+        if (node(n)%kind /= r_namelist_stmt) cycle
+        is_group = .false.
+        child = node(n)%child
+        do while (child > 0)
+          if (node(child)%kind /= r_namelist_group_object) then
+            is_group = token(node(child)%token)%value == symbol(s)%name
+          else if (is_group) then
+            call note_name((node(child)%token), .false.)
+          end if
+          child = node(child)%next
+        end do
+      end do
+    end do
+  end subroutine collect_members
 
   function needs_map(n) result(answer)               ! defaultmap (none)
     integer, intent(in) :: n
@@ -1046,6 +1110,18 @@ contains
     if (symbol(s)%is_target .or. symbol(s)%is_allocatable .or. symbol(s)%is_pointer) answer = .false.
   end function is_plain_scalar
 
+  function is_called(t, outside) result(answer)      ! f(...) without a declaration
+    integer, intent(in) :: t, outside
+    logical :: answer
+    integer :: type
+    call enter_text(spelling, 'call', type)
+    answer = token(t - 1)%kind == k_name .and. token(t - 1)%value == type
+    if (answer) return
+    if (.not. is_symbol(t + 1, '(', ' ')) return
+    type = usual_type(outside, token(t)%value)
+    if (type > 0) answer = types(type)%base /= b_character
+  end function is_called
+
   subroutine declare_usual(t, outside, s)            ! a variable without a declaration is known outside of the construct
     integer, intent(in) :: t, outside
     integer, intent(out) :: s
@@ -1074,14 +1150,14 @@ contains
     integer, intent(in) :: t, s
     integer :: i
     if (symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) return
-    if (symbol(s)%token == 0) return
+    if (symbol(s)%token == 0 .or. is_procedure_kind(s)) return
     if (is_openacc(around(arounds))) then            ! a construct data around it names the variable
       do i = 1, arounds
         if (is_listed(around(i), s)) return
       end do
     end if
     if (scope(symbol(s)%scope)%is_block .and. scope(symbol(s)%scope)%region == 0) return         ! associate names
-    call reject(t, 'stands in no clause, but default (none) needs it')
+    call object_to(t, 'stands in no clause, but default (none) needs it')
   end subroutine check_listed
 
   function is_private_there(s) result(answer)        ! in the construct around a task, or in the procedure if there is none
@@ -1089,7 +1165,8 @@ contains
     logical :: answer
     integer :: place
     answer = .false.
-    if (symbol(s)%is_saved .or. symbol(s)%argument > 0) return
+    if (symbol(s)%is_associated) return
+    if (symbol(s)%is_saved .and. (.not. symbol(s)%is_kept .or. scope(symbol(s)%scope)%saves_all)) return
     place = scope(current_scope)%outer
     do while (place > 0)
       if (place == symbol(s)%scope) then
@@ -1148,11 +1225,11 @@ contains
   recursive subroutine collect_names(n, is_inner)
     integer, intent(in) :: n
     logical, intent(in) :: is_inner
-    integer :: child, name, i, count, loop
+    integer :: child, name, before
     logical :: is_own
     if (n == 0) return
     if (node(n)%kind == e_name) then
-      call note_name(node(n)%token, .false., .false.)
+      call note_name(node(n)%token, .false.)
       return
     end if
     child = node(n)%child
@@ -1161,15 +1238,19 @@ contains
       return
     end if
     if (node(n)%kind == r_association) then          ! the associate name is another variable
-      call note_name((node(child)%token), .true., .false.)
       call collect_names((node(child)%next), is_inner)
+      call hide_name(token(node(child)%token)%value)
       return
     end if
     if (is_transfer(n)) then                         ! only the type of the second argument counts
       call collect_names((node(child)%next), is_inner)
       return
     end if
-    if (node(n)%kind == r_concurrent_control) call note_name((node(child)%token), .true., .false.)
+    if (node(n)%kind == r_io_control_spec .and. child > 0) then          ! nml=group
+      if (node(child)%kind == 0 .and. token(node(child)%token)%kind == k_name) call note_name(node(child)%token, .false.)
+    end if
+    if (node(n)%kind == r_concurrent_control) call hide_name(token(node(child)%token)%value)
+    before = hidden_count
     is_own = is_inner
     if (node(n)%kind == r_assignment_stmt .and. child > 0) then          ! the value comes first
       call collect_names((node(child)%next), is_inner)
@@ -1177,61 +1258,177 @@ contains
       return
     end if
     if (node(n)%kind == r_directive_clause) then
-      if (node(n)%type == k_placement) return
+      if (node(n)%type == k_placement .or. node(n)%type == k_private) return
+      if (is_word(node(n)%token, 'affinity') .or. is_word(node(n)%token, 'depend')) call collect_list(node(n)%token)
       do while (child > 0)
-        if (node(child)%kind == e_name .and. (node(n)%type == k_reduction .or. node(n)%type == k_lastprivate .or. &
-            node(n)%type == k_linear .or. node(n)%type == k_private)) then
-          call note_name(node(child)%token, .true., .false.)
-        else
-          call collect_names(child, is_inner)
-        end if
+        call collect_names(child, is_inner)
         child = node(child)%next
       end do
       return
     end if
     if (node(n)%kind == r_do_construct .and. .not. is_inner) then
       name = variable_of_loop(n)
-      if (name > 0) call note_name(node(name)%token, .false., .true.)
+      if (name > 0) call note_name(node(name)%token, .true.)
+    end if
+    if (node(n)%kind == r_do_construct .and. is_inner) then
+      name = variable_of_loop(n)
+      if (name > 0) call note_inner(node(name)%token)
+    end if
+    if (node(n)%kind == e_implied_do) then
+      name = child
+      do while (name > 0)
+        if (node(name)%kind == e_name .and. is_symbol(node(name)%token + 1, '=', ' ')) call note_inner(node(name)%token)
+        name = node(name)%next
+      end do
     end if
     if (node(n)%kind == r_directive_construct) then
       if (node(n)%type == d_parallel .or. node(n)%type == d_task) is_own = .true.
-      if (node(n)%type == d_do .or. node(n)%type == d_taskloop .or. node(n)%type == d_distribute .or. node(n)%type == d_loop) then
-        if (clause_of(n, k_collapse) > 0) call find_values(clause_of(n, k_collapse))
-        if (clause_of(n, k_ordered) > 0) call find_values(clause_of(n, k_ordered))
-        count = loops_of(n)                          ! these variables belong to the inner construct
-        loop = child_of_kind(n, r_block)
-        if (loop > 0) loop = node(loop)%child
-        do i = 1, count
-          call find_inner_loop(loop)
-          if (loop == 0) exit
-          name = variable_of_loop(loop)
-          if (name > 0) call note_name(node(name)%token, .true., .false.)
-          loop = node(node(loop)%child)%next
-        end do
-      end if
+      do while (child > 0)                           ! the clauses mean the variables outside
+        if (node(child)%kind == r_directive_clause) call collect_names(child, is_own)
+        child = node(child)%next
+      end do
+      call hide_own(n)
+      child = node(n)%child
     end if
     do while (child > 0)
-      call collect_names(child, is_own)
+      if (node(child)%kind /= r_directive_clause) call collect_names(child, is_own)
       child = node(child)%next
     end do
+    select case (node(n)%kind)
+    case (r_directive_construct, r_do_construct, r_forall_construct, r_forall_stmt, r_associate_construct, &
+          r_select_type_construct, r_select_rank_construct)
+      hidden_count = before
+    end select
   end subroutine collect_names
 
-  subroutine note_name(t, is_excluded, is_loop)
+  !> affinity (iterator (i = 1: n): a(i)), t: token of the clause. Its names are only read as tokens
+  subroutine collect_list(t)
     integer, intent(in) :: t
-    logical, intent(in) :: is_excluded, is_loop
+    integer :: k, last, first, i
+    logical :: is_index
+    if (.not. is_symbol(t + 1, '(', ' ')) return
+    last = closing_of(t + 1)
+    first = t + 2
+    k = first
+    do while (k < last)
+      if (is_symbol(k, ':', ' ')) first = k + 1
+      if (is_symbol(k, '(', ' ')) then
+        k = closing_of(k)
+      else
+        k = k + 1
+      end if
+    end do
+    do k = first, last - 1
+      if (token(k)%kind /= k_name .or. is_symbol(k - 1, '%', ' ')) cycle
+      is_index = .false.
+      do i = t + 2, first - 2
+        if (token(i)%value == token(k)%value .and. is_symbol(i + 1, '=', ' ')) is_index = token(i)%kind == k_name
+      end do
+      if (.not. is_index) call note_name(k, .false.)
+    end do
+  end subroutine collect_list
+
+  subroutine hide_own(n)                             ! the variables that belong to the inner construct n
+    integer, intent(in) :: n
+    integer :: c, item, name, i, count, loop
+    c = node(n)%child
+    do while (c > 0)
+      if (node(c)%kind == r_directive_clause) then
+        if (node(c)%type == k_reduction .or. node(c)%type == k_lastprivate .or. node(c)%type == k_linear .or. &
+            node(c)%type == k_private) then
+          item = node(c)%child
+          do while (item > 0)
+            if (node(item)%kind == e_name) call hide_name(token(node(item)%token)%value)
+            if (node(item)%kind == 0 .and. node(c)%type == k_private) call exclude_block(token(node(item)%token)%value)
+            item = node(item)%next
+          end do
+        end if
+      end if
+      c = node(c)%next
+    end do
+    if (node(n)%type /= d_do .and. node(n)%type /= d_taskloop .and. node(n)%type /= d_distribute .and. &
+        node(n)%type /= d_loop .and. node(n)%type /= d_simd) return
+    if (clause_of(n, k_collapse) > 0) call find_values(clause_of(n, k_collapse))
+    if (clause_of(n, k_ordered) > 0) call find_values(clause_of(n, k_ordered))
+    count = loops_of(n)
+    loop = child_of_kind(n, r_block)
+    if (loop > 0) loop = node(loop)%child
+    do i = 1, count
+      call find_inner_loop(loop)
+      if (loop == 0) exit
+      name = variable_of_loop(loop)
+      if (name > 0 .and. node(n)%type == d_simd) then
+        call note_name(node(name)%token, .false.)    ! it gets the last value
+        call note_simd(node(name)%token)
+      end if
+      if (name > 0) call hide_name(token(node(name)%token)%value)
+      loop = node(node(loop)%child)%next
+    end do
+  end subroutine hide_own
+
+  subroutine exclude_block(name)                     ! private (/name/) in an inner construct
+    integer, intent(in) :: name
+    integer :: s
+    do s = 1, symbols_used
+      if (symbol(s)%common == name .and. symbol(s)%token > 0) then
+        if (find_outward(current_scope, symbol(s)%name) == s) call hide_name((symbol(s)%name))
+      end if
+    end do
+  end subroutine exclude_block
+
+  subroutine note_inner(t)
+    integer, intent(in) :: t
+    integer :: i
+    call note_name(t, .false.)
+    do i = 1, seen_count
+      if (token(seen_token(i))%value == token(t)%value) seen_inner(i) = .true.
+    end do
+  end subroutine note_inner
+
+  subroutine hide_name(name)
+    integer, intent(in) :: name
+    if (hidden_count == seen_limit) return
+    hidden_count = hidden_count + 1
+    hidden(hidden_count) = name
+  end subroutine hide_name
+
+  subroutine note_simd(t)
+    integer, intent(in) :: t
     integer :: i
     do i = 1, seen_count
+      if (token(seen_token(i))%value == token(t)%value) seen_simd(i) = .true.
+    end do
+  end subroutine note_simd
+
+  subroutine note_name(t, is_loop)
+    integer, intent(in) :: t
+    logical, intent(in) :: is_loop
+    integer :: i
+    logical :: is_hidden
+    is_hidden = .false.
+    do i = 1, hidden_count
+      if (hidden(i) == token(t)%value) is_hidden = .true.
+    end do
+    do i = 1, seen_count
       if (token(seen_token(i))%value == token(t)%value) then
-        if (is_excluded) seen_excluded(i) = .true.
-        if (is_loop) seen_loop(i) = .true.
+        if (is_hidden) then
+          seen_excluded(i) = .true.
+        else
+          if (.not. seen_used(i)) seen_token(i) = t
+          seen_used(i) = .true.
+          if (is_loop) seen_loop(i) = .true.
+        end if
         return
       end if
     end do
     if (seen_count == seen_limit) return
     seen_count = seen_count + 1
     seen_token(seen_count) = t
-    seen_excluded(seen_count) = is_excluded
-    seen_loop(seen_count) = is_loop
+    seen_used(seen_count) = .not. is_hidden
+    seen_excluded(seen_count) = is_hidden
+    seen_loop(seen_count) = is_loop .and. .not. is_hidden
+    seen_inner(seen_count) = .false.
+    seen_simd(seen_count) = .false.
   end subroutine note_name
 
   ! ------ Declarations
@@ -1273,6 +1470,13 @@ contains
         call set_common(item)
       else
         if (node(item)%kind /= e_name) call reject(node(item)%token, 'needs a variable')
+        s = find(token(node(item)%token)%value)
+        if (s > 0 .and. is_extended) then            ! external :: p has no copy for each thread
+          if (is_procedure_kind(s) .or. symbol(s)%is_external) then
+            item = node(item)%next
+            cycle
+          end if
+        end if
         call find_variable(item)
         s = node(item)%symbol
         if (symbol(s)%kind /= s_variable) call reject(node(item)%token, 'needs a variable')

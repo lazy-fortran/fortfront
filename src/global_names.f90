@@ -4,7 +4,7 @@ module global_names
   use fortran_tokens, only: token, spelling, statement, statements, statement_of, symbol_code
   use names, only: enter_name
   use buffers, only: buffer, open_buffer, put_byte_to
-  use messages, only: complain, year_at
+  use messages, only: object_to, complain, year_at
   use tree, only: node, nodes
   use rule_numbers, only: r_language_binding_spec, r_bind_entity, r_common_stmt, r_common_block_object, r_block_data
   use symbols, only: symbol, scope, symbols_used, global_scope, is_procedure_kind, s_variable, s_module, s_program
@@ -74,6 +74,14 @@ contains
 
   subroutine find_symbols()                          ! by their statements, and the names of program units
     integer :: s, k
+    logical, allocatable :: is_result(:)
+    allocate (is_result(symbols_used))
+    do s = 1, symbols_used
+      is_result(s) = .false.
+    end do
+    do s = 1, symbols_used
+      if (is_procedure_kind(s) .and. symbol(s)%result > 0) is_result(symbol(s)%result) = .true.
+    end do
     do s = 1, symbols_used
       next_symbol(s) = 0
       if (symbol(s)%token == 0) cycle
@@ -83,11 +91,7 @@ contains
         cycle
       end if
       if (.not. is_procedure_kind(s)) then           ! an argument or result can stand in the statement of its procedure
-        if (symbol(s)%argument > 0 .or. symbol(s)%scope == 0) cycle
-        k = scope(symbol(s)%scope)%owner
-        if (k > 0) then
-          if (symbol(k)%result == s) cycle
-        end if
+        if (symbol(s)%argument > 0 .or. symbol(s)%scope == 0 .or. is_result(s)) cycle
       end if
       k = statement_of(symbol(s)%token)
       next_symbol(s) = first_symbol(k)
@@ -158,7 +162,8 @@ contains
         is_wrong = is_module(item(i)%symbol) .or. is_module(s)
       else if (is_used(item(i)%symbol) .or. is_used(s)) then
         is_wrong = low == g_variable
-        if (low >= g_procedure) is_wrong = kind_of(item(i)%symbol) /= kind_of(s)
+        if (low >= g_procedure .and. (are_together((item(i)%symbol), s) .or. is_used(item(i)%symbol) .and. is_used(s))) &
+          is_wrong = kind_of(item(i)%symbol) /= kind_of(s)
       end if
     case (g_procedure, g_variable)
       is_wrong = low /= g_labelled_common
@@ -185,8 +190,15 @@ contains
       if (are_in_same_file((item(i)%token), last_token())) place = item(i)%token
       if (.not. are_in_same_file(place, last_token())) return
     end if
-    call complain(place, 'the program has this name already')
+    call object_to(place, 'the program has this name already')
   end subroutine compare
+
+  function are_together(a, b) result(answer)         ! in one scope
+    integer, intent(in) :: a, b
+    logical :: answer
+    answer = .false.
+    if (a > 0 .and. b > 0) answer = symbol(a)%scope == symbol(b)%scope
+  end function are_together
 
   function last_token() result(t)                     ! belongs to the file that is translated, the modules it uses stand in front
     integer :: t
@@ -263,10 +275,10 @@ contains
       if (node(n)%child > 0) call refuse_name(n, s)
       p = interface_of(s)
       if (p == 0) then
-        call complain(node(n)%token, 'needs an interface with bind(c)')
+        call object_to(node(n)%token, 'needs an interface with bind(c)')
         return
       end if
-      if (.not. symbol(p)%is_bound) call complain(node(n)%token, 'needs an interface with bind(c)')
+      if (.not. symbol(p)%is_bound) call object_to(node(n)%token, 'needs an interface with bind(c)')
     end if
     has_capitals = .false.
     name = symbol(s)%name

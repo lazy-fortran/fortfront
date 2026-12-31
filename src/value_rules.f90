@@ -5,7 +5,7 @@ module value_rules
   use references, only: is_in_pure
   use fortran_tokens, only: token, k_end, k_name, spelling
   use names, only: enter_text
-  use messages, only: complain
+  use messages, only: object_to, complain
   use tree, only: node, e_name
   use rule_numbers, only: r_directive_clause, r_directive_construct
   use symbols, only: symbol, types, scope, current_scope, find_outward, s_variable, s_module, s_program, b_integer, b_logical, &
@@ -15,7 +15,7 @@ module value_rules
   use references, only: is_unknown
   use clause_rules, only: is_word, is_mark, is_one_of, is_name_in, behind_brackets, colon_before, find_clause_from
   use directive_constructs, only: read_node, read_name, name_word, name_words, part_limit, clause_of, k_nowait, k_copyprivate, &
-                                  k_firstprivate, k_lastprivate, k_reduction, d_target
+                                  k_firstprivate, k_lastprivate, k_reduction, d_target, d_parallel, d_teams, d_task, d_taskloop
   use region_rules, only: regions, is_in, has_any_region
   use list_rules, only: clause_with_name
   implicit none
@@ -510,7 +510,7 @@ contains
         if (node(c)%kind == r_directive_clause .and. is_outer_clause((node(c)%type))) then
           item = node(c)%child
           do while (item > 0)
-            if (node(item)%kind == e_name) call check_outer(n, (node(item)%token), node(c)%type == k_copyprivate)
+            if (node(item)%kind == e_name) call check_outer(n, (node(item)%token), (node(c)%type))
             item = node(item)%next
           end do
         end if
@@ -531,11 +531,12 @@ contains
     if (kind == k_reduction .and. .not. is_name_in(words(1), 'distribute ')) answer = .true.
   end function is_outer_clause
 
-  subroutine check_outer(n, t, is_copyprivate)
-    integer, intent(in) :: n, t
-    logical, intent(in) :: is_copyprivate
-    integer :: s, place, owner
+  subroutine check_outer(n, t, clause)
+    integer, intent(in) :: n, t, clause
+    logical :: is_copyprivate
+    integer :: s, place, owner, k
     logical :: is_private, is_static
+    is_copyprivate = clause == k_copyprivate
     s = find_outward(current_scope, token(t)%value)
     if (s == 0) return
     if (symbol(s)%kind /= s_variable .or. symbol(s)%argument > 0 .or. symbol(s)%is_threadprivate) return
@@ -544,6 +545,14 @@ contains
     if (scope(place)%is_block .and. scope(place)%region == 0) return
     if (scope(place)%region == d_target) return      ! teams shares the copy of target
     if (symbol(s)%elements < 0) return
+    k = current_scope                                ! a region between them shares the copy
+    do while (k /= place .and. k > 0)
+      if (is_sharing(scope(k)%region)) then
+        if (is_copyprivate) call complain(node(n)%token, 'copyprivate needs a private variable')
+        return
+      end if
+      k = scope(k)%outer
+    end do
     is_private = scope(place)%is_block
     is_static = .false.
     if (.not. is_private .and. .not. has_any_region('parallel teams task taskloop target ')) then
@@ -553,12 +562,18 @@ contains
         if (symbol(owner)%kind == s_module) is_static = .true.
         if (symbol(owner)%kind == s_program) return             ! saved, but not shared by a clause
       end if
-      is_private = .not. is_static
+      is_private = .not. is_static .and. clause /= k_lastprivate           ! else no construct around it tells it
     else if (.not. is_private .and. has_any_region('target ')) then
       return
     end if
     if (is_copyprivate .and. .not. is_private) call complain(node(n)%token, 'copyprivate needs a private variable')
-    if (.not. is_copyprivate .and. is_private) call complain(t, 'the variable is already private around the construct')
+    if (.not. is_copyprivate .and. is_private) call object_to(t, 'the variable is already private around the construct')
   end subroutine check_outer
+
+  function is_sharing(region) result(answer)
+    integer, intent(in) :: region
+    logical :: answer
+    answer = region == d_parallel .or. region == d_teams .or. region == d_target .or. region == d_task .or. region == d_taskloop
+  end function is_sharing
 
 end module value_rules

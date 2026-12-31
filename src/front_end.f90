@@ -1,17 +1,19 @@
 ! From the bytes of the input to the tree of the program. Node 1 is the program.
 module front_end
+  use loose_statements, only: tidy_statements
+  use unit_order, only: put_modules_first
   use, intrinsic :: iso_fortran_env, only: int64
   use messages, only: needs_types
   use messages, only: allows_recursion
   use buffers, only: buffer, open_buffer, put_byte_to
   use names, only: open_names
   use fortran_tokens, only: statement, statements, statement_of, source_text, token, tokens, spelling, read_tokens, open_tokens, &
-                            read_part, k_end, reads_openmp, reads_openacc, reads_structures, joins_stop, &
-                            takes_any_boz, converts_texts, add_gap
+                            read_part, k_end, reads_openmp, reads_openacc, reads_structures, joins_words, joins_lines, &
+                            takes_any_boz, converts_texts, add_gap, takes_dollar
   use old_structures, only: rewrite_structures
   use chosen_directives, only: choose_directives
   use construct_ends, only: find_wrong_end
-  use messages, only: most_elements, reject, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
+  use messages, only: most_elements, reject, complain, reject_place, forget_places, is_extended, has_escapes, has_old_formats, &
                       is_linked, is_repeated, add_detail, detail, &
     default_integer, default_real, default_double, real_of_4, real_of_8, wraps_numbers, add_file, file_limit, &
     rule_shapes, rule_bounds, &
@@ -21,21 +23,23 @@ module front_end
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
     unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros, newest_standard, hides_names, &
-        takes_mismatches
+        takes_mismatches, accepts_all
   use tree, only: open_tree, node, nodes, new_node, set_end
   use expressions, only: open_expressions
-  use syntax, only: fits_alone, open_syntax, close_syntax, read_rule, farthest, program_rule
+  use syntax, only: fits_alone, add_rule, open_syntax, close_syntax, read_rule, farthest, program_rule
   use syntax_rules, only: add_all_rules
-  use rule_numbers, only: r_main_program
+  use rule_numbers, only: r_main_program, r_execution_part_construct
   use directive_constructs, only: open_directives, group_directives, has_directives
   use languages, only: fortran_2028, fortran_2023, fortran_2018, fortran_2008, fortran_2003, fortran_1995, fortran_1990, &
                        fortran_1977, fortran_1966, fortran_1958, fortran_1956, lfortran, gnu
-  use fixed_form, only: make_free_form, keeps_openmp, keeps_openacc, has_long_lines
+  use fixed_form, only: make_free_form, forget_moves, shift_moves, notes_moves, keeps_openmp, keeps_openacc, has_long_lines
   implicit none
   private
   public :: open_front_end, read_program
 
   integer :: parts, part_language(file_limit), part_end(file_limit)            ! last place in source_text
+  integer, parameter :: line_limit = 132
+  logical :: part_short(file_limit)                  ! its lines are not longer
   logical :: part_openmp(file_limit), part_openacc(file_limit)
   type(buffer) :: part, whole
 
@@ -69,7 +73,7 @@ contains
     do k = 1, parts
       wanted = part_language(k)
       if (wanted >= fortran_2008 .and. wanted <= fortran_1990) then ! rules with other names, later steps know those of gnu
-        joins_stop = wanted >= fortran_2003 .and. wanted <= fortran_1990
+        joins_words = wanted >= fortran_2003 .and. wanted <= fortran_1990
         call use_language(wanted, language)
         old_nodes = nodes
         old_tokens = tokens
@@ -87,7 +91,7 @@ contains
         statements = old_statements
         wanted = gnu
       else
-        joins_stop = wanted == gnu
+        joins_words = wanted == gnu
       end if
       call use_language(wanted, language)
       reads_openmp = part_openmp(k)
@@ -95,8 +99,35 @@ contains
       call read_units(first, part_end(k), parts > 1)
       first = part_end(k) + 1
     end do
+    if (accepts_all) call put_modules_first(1)
+    call check_lines()
     if (has_directives(1, nodes)) call group_directives(1)
   end subroutine read_program
+
+  !> In free form a line had at most 132 characters until Fortran 2023. Comments are not looked at
+  subroutine check_lines()
+    integer :: t, k, i, last
+    last = 0                                         ! where the last line with a message ends
+    k = 1
+    do t = 1, tokens
+      if (token(t)%kind == k_end .or. token(t)%place > source_text%length) cycle
+      do while (k < parts .and. token(t)%place > part_end(k))
+        k = k + 1
+      end do
+      if (token(t)%place > part_end(k) .or. .not. part_short(k) .or. token(t)%place <= last) cycle
+      i = token(t)%place + token(t)%length - 1
+      do while (i > max(1, token(t)%place + token(t)%length - 1 - line_limit))
+        if (source_text%c(i) == achar(10)) exit
+        i = i - 1
+      end do
+      if (token(t)%place + token(t)%length - 1 - i < line_limit .or. source_text%c(i) == achar(10)) cycle
+      last = token(t)%place
+      do while (last < source_text%length .and. source_text%c(last) /= achar(10))
+        last = last + 1
+      end do
+      call complain(t, 'the line has more than 132 characters')
+    end do
+  end subroutine check_lines
 
   subroutine use_language(wanted, language)          ! language: the one of the rules until now
     integer, intent(in) :: wanted
@@ -106,6 +137,7 @@ contains
     call open_expressions(language)
     call open_syntax(language)
     call add_all_rules()
+    if (accepts_all) call add_rule(r_execution_part_construct, language, 'execution-part-construct = namelist-stmt')
     call close_syntax()
   end subroutine use_language
 
@@ -137,12 +169,17 @@ contains
         part_openacc(parts) = line_has(first, 'openacc)')
         if (.not. part_openmp(parts)) part_openmp(parts) = line_has(first, 'directives(openmp,openacc)')
       end if
+      part_short(parts) = .not. is_fixed .and. names_language(first) .and. year_of(language) < 2023
+      if (part_short(parts)) part_short(parts) = .not. line_has(first, 'lines(any)')
       keeps_openmp = part_openmp(parts)
       keeps_openacc = part_openacc(parts)
+      if (parts == 1) call forget_moves()
       has_long_lines = names_language(first)
       if (has_long_lines) has_long_lines = line_has(first, 'columns(any)')
       if (parts == 1 .and. last == source_text%length) then
+        notes_moves = .true.
         if (is_fixed) call make_free_form(source_text)
+        notes_moves = .false.
         part_end(1) = source_text%length
         call add_file(source_text%length, rules_of(first), year_of(language))
         return
@@ -154,7 +191,10 @@ contains
       end do
       if (is_fixed) then
         call put_byte_to(part, 10)
+        notes_moves = .true.
         call make_free_form(part)
+        notes_moves = .false.
+        call shift_moves(whole%length)
       end if
       do i = 1, part%length
         call put_byte_to(whole, ichar(part%c(i)))
@@ -178,6 +218,7 @@ contains
     n = statements + 1
     call read_part(source_text, first, last)
     if (reads_openmp) call choose_directives(start, n)
+    if (accepts_all) call tidy_statements(start, n)
     if (reads_structures) call rewrite_structures(start, n)
     if (parts > 1 .and. token(start)%kind == k_end) return       ! nothing but comments
     farthest = 0
@@ -301,6 +342,9 @@ contains
     if (language == fortran_1995 .or. language == fortran_1990) newest_standard = 1995
     if (line_has(first, 'intrinsics(all)')) newest_standard = 10000
     if (line_has(first, 'mistakes(')) call find_gaps(first)
+    if (line_has(first, 'extensions(all)')) accepts_all = .true.
+    takes_dollar = accepts_all
+    joins_lines = accepts_all
     if (line_has(first, 'boz(any)')) takes_any_boz = .true.
     if (line_has(first, 'arguments(any)')) takes_mismatches = .true.
     if (line_has(first, 'texts(numbers)')) converts_texts = .true.

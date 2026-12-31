@@ -1,6 +1,6 @@
 !> What an object of a namelist can be (F2023 8.9). Before Fortran 2003 more was forbidden
 module group_checks
-  use messages, only: complain, need_standard
+  use messages, only: object_to, complain, need_standard
   use symbols, only: symbol, types, entry, scope, current_scope, usual_type, find_in, b_derived, b_character, a_assumed, &
                      a_assumed_size, access_private, s_component, s_type, find_outward, &
                      intent_in
@@ -15,13 +15,14 @@ contains
     integer, intent(in) :: group, s, t
     integer :: type
     if (group == 0 .or. s == 0) return
-    if (symbol(s)%intent == intent_in .or. symbol(s)%is_protected) symbol(group)%is_fixed = .true.             ! see check_group
+    if (symbol(s)%intent == intent_in) symbol(group)%is_fixed = .true.       ! see check_group
+    if (symbol(s)%is_protected) symbol(group)%is_protected = .true.
     if (symbol(s)%scope == current_scope .and. symbol(s)%declared > t .and. symbol(s)%argument == 0) then
       type = find_outward(scope(current_scope)%outer, symbol(s)%name)
       if (type > 0) then
         if (symbol(type)%kind == s_type) call complain(symbol(type)%token, 'a namelist uses the name for a variable')
       end if
-      if (usual_type(current_scope, symbol(s)%name) == 0) call complain(t, 'its declaration has to stand in front of the namelist')
+      if (usual_type(current_scope, symbol(s)%name) == 0) call object_to(t, 'its declaration has to stand in front of the namelist')
     end if
     if (is_private(s) .and. .not. is_private(group)) call complain(t, 'the namelist is public, but this object is private')
     if (symbol(s)%rank /= 0) then

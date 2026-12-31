@@ -7,7 +7,7 @@ module argument_rules
   use references, only: has_list_of_indices
   use fortran_tokens, only: spelling
   use names, only: enter_text
-  use messages, only: reject, need_standard, year_at, default_integer, default_real, default_double
+  use messages, only: object_to, accepts_all, reject, need_standard, year_at, default_integer, default_real, default_double
   use tree, only: node
   use symbols, only: symbol, types, entry, find_in, s_intrinsic, b_character, b_complex, b_integer, b_real
   use intrinsics, only: intrinsic, argument, kinds_default, kinds_double, kinds_same
@@ -203,7 +203,7 @@ contains
     else
       call count_elements(a, count)
     end if
-    if (count >= 0 .and. count < elements) call reject(node(a)%token, 'too small for what the procedure puts there')
+    if (count >= 0 .and. count < elements) call object_to(node(a)%token, 'too small for what the procedure puts there')
   end subroutine check_room
 
   subroutine check_kind(number, a, first, place)
@@ -222,9 +222,10 @@ contains
       if (place > 1 .and. first > 0) wanted = types(node(first)%type)%kind
     end select
     if (kind == 0 .or. wanted == 0 .or. kind == wanted) return
+    if (accepts_all) return
     if (types(node(a)%type)%base > b_complex) return
-    if (intrinsic(number)%kinds == kinds_double) call reject(node(a)%token, 'needs double precision')
-    if (intrinsic(number)%kinds == kinds_default) call reject(node(a)%token, 'needs the default kind')
+    if (intrinsic(number)%kinds == kinds_double) call object_to(node(a)%token, 'needs double precision')
+    if (intrinsic(number)%kinds == kinds_default) call object_to(node(a)%token, 'needs the default kind')
     call reject(node(a)%token, 'other kind than the first argument')
   end subroutine check_kind
 

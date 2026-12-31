@@ -5,6 +5,8 @@ module program_units
   use names, only: enter_text, enter_name
   use messages, only: find_file, is_same_file, reject, complain, is_extended, newest_standard, first_action, last_action
   use tree, only: node, nodes, new_node, child_of_kind, e_name, e_instance
+  use argument_hints, only: follow_hints, check_unrolling
+  use fortran_tokens, only: hints
   use rule_numbers, only: r_module, r_main_program, r_function_subprogram, r_subroutine_subprogram, r_submodule, r_block_data, &
                           r_include_stmt, r_specification_part, r_module_subprogram_part, r_program_stmt, &
                           r_internal_subprogram_part, r_execution_part, r_separate_module_subprogram, r_prefix, r_contains_stmt
@@ -12,7 +14,7 @@ module program_units
   use variant_rules, only: forget_variants
   use requires_rules, only: compare_units
   use symbols, only: forget_names, hides_procedures, forget_procedure, last_entry, find_module_in
-  use symbols, only: is_block_data
+  use symbols, only: is_block_data, set_usual_types
   use symbols, only: symbol, symbols_used, entry, find, find_in, enter, enter_at, open_scope, leave_scope, resume_scope, &
                change_scope, enter_alias, is_procedure_kind, &
                      open_symbols, current_scope, global_scope, scope, s_module, s_program, sees_unknown
@@ -30,7 +32,8 @@ module program_units
   use array_sizes, only: open_array_sizes
   use argument_rules, only: enter_argument_rules
   use storage_checks, only: open_storage_checks
-  use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module, &
+  use shared_names, only: open_shared_names, set_access, enter_procedure, enter_unknown_module, is_unknown_module, &
+                          has_other_label, &
                           is_library_module, is_library_part, is_runtime_module, is_omp_include
   use declarations, only: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, &
                           declare_contained, move_declarations, make_instance_of
@@ -109,7 +112,7 @@ contains
         call find_main_program(n)
       case (r_function_subprogram, r_subroutine_subprogram)
         call forget_procedure(name_of_procedure(n), file_entries)
-        if (has_other_label(n)) call forget_procedure(name_of_procedure(n), last_entry())
+        if (has_other_label(name_of_procedure(n), node(n)%token)) call forget_procedure(name_of_procedure(n), last_entry())
         call declare_procedure(n, .false.)
         symbol(node(n)%symbol)%is_external = .true.
         call declare_entries(n, node(n)%symbol)
@@ -126,6 +129,7 @@ contains
       call find_instances(program)
       n = node(n)%next
     end do
+    if (hints > 0) call check_unrolling()
     call check_symbols()                             ! the procedures outside a module
     call check_following_calls()
     call check_generic_calls()
@@ -153,36 +157,6 @@ contains
   end subroutine leave_file
 
   !> The procedure n and one in front of it have the same name and different binding labels. Then only the labels are global (F2023, 19.2)
-  function has_other_label(n) result(answer)
-    integer, intent(in) :: n
-    logical :: answer
-    integer :: e, s, here, there, i
-    answer = .false.
-    e = find_in(current_scope, name_of_procedure(n))
-    if (e == 0 .or. newest_standard < 2008) return
-    s = entry(e)%symbol
-    if (.not. symbol(s)%is_external .or. .not. symbol(s)%is_bound) return
-    here = label_behind(node(n)%token)
-    there = label_behind(symbol(s)%token)
-    if (here == 0 .or. there == 0) return
-    if (token(here)%length /= token(there)%length) answer = .true.
-    if (answer) return
-    do i = 0, token(here)%length - 1
-      if (source_text%c(token(here)%place + i) /= source_text%c(token(there)%place + i)) answer = .true.
-    end do
-  end function has_other_label
-
-  function label_behind(first) result(t)             ! the text in the statement of this token, 0: none
-    integer, intent(in) :: first
-    integer :: t
-    t = first
-    do while (token(t)%kind /= k_end)
-      if (token(t)%kind == k_text) return
-      t = t + 1
-    end do
-    t = 0
-  end function label_behind
-
   function name_of_procedure(n) result(name)
     integer, intent(in) :: n
     integer :: name, child
@@ -217,9 +191,13 @@ contains
 
   subroutine find_module(n)
     integer, intent(in) :: n
-    integer :: name
+    integer :: name, e
     call check_names(n, .false.)
     name = node(node(node(n)%child)%child)%token
+    e = find_module_in(global_scope, token(name)%value)
+    if (e > 0) then
+      if (is_unknown_module(entry(e)%symbol)) call reject(symbol(entry(e)%symbol)%token, 'the module stands behind its first use')
+    end if
     call enter(token(name)%value, s_module, name, node(n)%symbol)
     call open_scope(node(n)%symbol)
     call find_module_parts(n)
@@ -246,6 +224,7 @@ contains
   subroutine find_submodule(n)                       ! submodule (m:n) s. It is known by its name and that of the module m
     integer, intent(in) :: n
     integer :: parent, module, e, s, name, same
+    logical :: has_unknown
     call check_names(n, .false.)
     parent = node(node(node(n)%child)%child)%child
     e = find_module_in(global_scope, token(node(parent)%token)%value)
@@ -272,6 +251,9 @@ contains
     symbol(s)%name = token(name)%value
     symbol(s)%parent = module
     call open_scope(s)
+    has_unknown = scope(current_scope)%has_unknown
+    call set_usual_types(current_scope)              ! a submodule is a program unit of its own (F2023, 8.7)
+    scope(current_scope)%has_unknown = has_unknown
     call find_module_parts(n)
     do while (current_scope /= global_scope)
       call leave_scope()
@@ -311,6 +293,7 @@ contains
     call enter_templates(procedures)
     call declare_all(specification)
     call complete_names()
+    if (hints > 0) call follow_hints((node(n)%symbol), (node(n)%token), (node(n)%behind))
     call declare_contained(procedures)
     call find_pending()
     call check_symbols()

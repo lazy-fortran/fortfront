@@ -40,10 +40,27 @@ contains
     n = node(part)%child
     do while (n > 0)
       if (node(n)%kind == r_implicit_part) call check_described(n)
-      if (node(n)%kind == r_directive_declaration_stmt) call check_declared(n, .true.)
+      if (node(n)%kind == r_directive_declaration_stmt) then
+        call check_declared(n, .true.)
+        if (is_word(node(n)%token + 1, 'threadprivate')) call mark_commons(node(n)%token + 2)
+      end if
       n = node(n)%next
     end do
   end subroutine check_described
+
+  subroutine mark_commons(open)                      ! threadprivate(/c/) holds in a body of module procedure p too
+    integer, intent(in) :: open
+    integer :: t, s
+    t = open + 1
+    do while (token(t)%kind /= k_end .and. .not. is_mark(t, ')'))
+      if (is_mark(t - 1, '/')) then
+        do s = 1, symbols_used
+          if (symbol(s)%common == token(t)%value .and. symbol(s)%scope == current_scope) symbol(s)%is_threadprivate = .true.
+        end do
+      end if
+      t = t + 1
+    end do
+  end subroutine mark_commons
 
   subroutine check_late_directive(n)                 ! one among the statements
     integer, intent(in) :: n

@@ -52,6 +52,7 @@ module module_interfaces
   integer :: marks, local_marks                      ! names that were found to be needed
   logical :: has_bodies                              ! short procedures keep them
   logical :: is_writing                              ! otherwise names are marked
+  logical :: is_directive                            ! the line begins with !$omp
   integer :: line_length, last_token                 ! of the output, last_token: 0 at the start of a line
   integer, parameter :: line_limit = 100
   integer, parameter :: body_limit = 300            ! tokens of a procedure that keeps its body
@@ -879,11 +880,13 @@ contains
     integer, intent(in) :: t
     integer :: i, byte, before
     logical :: is_text
+    if (last_token == 0) is_directive = source_text%c(token(t)%place) == '!'
     if (last_token > 0) then
       if (line_length > line_limit .and. .not. is_symbol(t, ',', ' ')) then
         call put_text(b, ' &')
         call put_byte_to(b, 10)
-        call put_text(b, '  ')
+        if (is_directive) call put_text(b, '!$omp& ')
+        if (.not. is_directive) call put_text(b, '  ')
         line_length = 2
       else if (needs_blank(last_token, t)) then
         call put_text(b, ' ')

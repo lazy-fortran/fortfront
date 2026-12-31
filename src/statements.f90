@@ -1,9 +1,11 @@
 ! The meaning of the statements: the types of all their expressions, and the names that are only known in a construct.
 module statements_meaning
   use, intrinsic :: iso_fortran_env, only: int64
+  use pointer_uses, only: note_target
+  use loop_calls, only: open_counter, close_counter, note_change
   use symbols, only: scope
   use rule_numbers, only: r_save_stmt
-  use symbols, only: entry
+  use symbols, only: entry, find_in
   use constant_values, only: find_number
   use exact_numbers, only: exact_number, c_zero, cut_fraction
   use expression_types, only: check_pure_target
@@ -15,12 +17,13 @@ module statements_meaning
   use rule_numbers, only: r_unlock_stmt
   use rule_numbers, only: r_lock_stmt
   use references, only: has_lock
-  use fortran_tokens, only: k_name, k_end, statement, statement_of
+  use fortran_tokens, only: tokens, k_name, k_end, statement, statement_of
   use fortran_tokens, only: spelling, token, symbol_code
   use names, only: enter_text
-  use messages, only: year_at, complain, need_standard
+  use messages, only: object_to, year_at, complain, need_standard
   use messages, only: reject, reject_end, is_extended, last_action
   use tree, only: e_intrinsic
+  use messages, only: accepts_all
   use tree, only: node, nodes, new_node, child_of_kind, e_name, e_arguments, e_call, e_empty, e_member, e_section, e_images, &
                e_alternate, &
                e_unary, &
@@ -45,7 +48,7 @@ module statements_meaning
                           r_association, r_selector, r_type_guard_stmt, r_select_rank_case_stmt, r_alloc_opt, r_allocation, &
                           r_implicit_part, r_namelist_group_object, r_stmt_function_stmt, r_data_stmt_object
   use constant_values, only: find_value, is_constant_expression
-  use references, only: fits_procedure, tell_difference, found_difference, found_dummy, is_variable, has_attribute, &
+  use references, only: fits_procedure, tell_difference, found_difference, found_dummy, is_variable, is_index_name, has_attribute, &
       is_procedure_value, types_fit, takes_any, n_assignment, &
                         need_pure, &
                         is_in_pure, is_protected, concurrent_loops, is_unknown, dispatching, is_on_other_image, &
@@ -90,6 +93,8 @@ module statements_meaning
   integer, allocatable :: label_of(:), scope_of(:)   ! the names of constructs: their tokens, and where they stand
   integer :: names_used = 0
   integer :: w_stat, w_mold
+  integer :: w_out                                   ! of a combination, omp_out
+  integer :: w_outside                               ! the variable outside in the text of a clause
   integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_none, w_rank, w_do
 
 contains
@@ -98,6 +103,8 @@ contains
     dispatched = 0
     names_used = 0
     call enter_text(spelling, 'concurrent', w_concurrent)
+    call enter_text(spelling, 'omp_orig', w_outside)
+    call enter_text(spelling, 'omp_out', w_out)
     call enter_text(spelling, 'class', w_class)
     call enter_text(spelling, 'source', w_source)
     call enter_text(spelling, 'errmsg', w_errmsg)
@@ -137,6 +144,21 @@ contains
     if (is_construct .and. name > 0 .and. other == 0) call reject(node(child)%token, 'needs the name of the construct')
   end subroutine check_names
 
+  function first_use(t) result(at)                  ! name: block hides a variable, so its uses in the construct are wrong
+    integer, intent(in) :: t
+    integer :: at, k, w_block
+    at = t
+    call enter_text(spelling, 'block', w_block)
+    if (token(t + 2)%kind /= k_name .or. token(t + 2)%value /= w_block) return
+    do k = t + 3, tokens
+      if (token(k)%kind /= k_name .or. token(k)%value /= token(t)%value) cycle
+      if (token(k - 1)%kind == k_name .and. token(k - 1)%value == w_block) return
+      if (token(k - 1)%kind == k_name) cycle         ! exit i
+      at = k
+      return
+    end do
+  end function first_use
+
   subroutine note_name(t)                            ! no two constructs of a scope have the same one (F2023 19.3.1)
     integer, intent(in) :: t
     integer, allocatable :: more(:)
@@ -146,6 +168,11 @@ contains
       if (scope_of(i) /= current_scope .or. label_of(i) == t) cycle
       if (token(label_of(i))%value == token(t)%value) call complain(t, 'another construct has this name')
     end do
+    i = find_in(current_scope, token(t)%value)
+    if (i > 0) then
+      if (symbol(entry(i)%symbol)%kind == s_variable .and. symbol(entry(i)%symbol)%scope == current_scope) &
+        call complain(first_use(t), 'a variable has the name of a construct')
+    end if
     if (.not. allocated(label_of)) allocate (label_of(100), scope_of(100))
     if (names_used == size(label_of)) then
       allocate (more(2*names_used))
@@ -267,6 +294,7 @@ contains
   recursive subroutine find_other(n)
     integer, intent(in) :: n
     integer :: child
+    logical :: is_right
     child = node(n)%child
     select case (node(n)%kind)
     case (r_pointer_assignment_stmt)
@@ -330,7 +358,11 @@ contains
       call assign_label(node(child)%token)
       call find_types((node(child)%next))
       call need_scalar((node(child)%next), b_integer)
-      if (.not. is_variable(node(child)%next)) call reject(node(node(child)%next)%token, 'cannot be changed')
+      if (.not. is_variable(node(child)%next)) then  ! gfortran also takes the variable of a loop and a protected one
+        is_right = .false.
+        if (node(node(child)%next)%kind == e_name) is_right = symbol(node(node(child)%next)%symbol)%kind == s_variable
+        if (.not. is_extended .or. .not. is_right) call reject(node(node(child)%next)%token, 'cannot be changed')
+      end if
     case (r_assigned_goto_stmt)
       if (node(child)%kind == e_arguments) then      ! go to label (10, 20) looks like an array element
         child = node(child)%child
@@ -458,15 +490,17 @@ contains
     b = node(a)%next
     call find_types(a)
     call find_types(b)
-    if (.not. is_variable(a)) call reject(node(a)%token, 'cannot be changed')
+    if (.not. is_variable(a) .and. .not. (is_index_name(a) .and. (token(node(a)%token)%value == w_outside .or. &
+        token(node(a)%token)%value == w_out))) call reject(node(a)%token, 'cannot be changed')
+    if (node(a)%kind == e_name) call note_change(node(a)%symbol)
     if (is_unknown(a) .or. is_unknown(b)) return
     if (has_lock(node(a)%type)) call reject(node(a)%token, 'only lock, unlock, event and notify change this')
     if (node(a)%kind == e_call) call need_standard(node(a)%token, 2008, 'the result of a function as a variable')
     call check_whole(a)
     call check_whole(b)
     if (types(node(b)%type)%base /= b_character) call fit_value(b, (node(a)%type))
-    if (types(node(a)%type)%base == b_derived .or. .not. can_convert(node(b)%type, node(a)%type) .or. &
-        (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) .or. &
+    if (types(node(a)%type)%base == b_derived .or. types(node(a)%type)%base == b_any .or. &
+        .not. can_convert(node(b)%type, node(a)%type) .or. (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) .or. &
         (types(node(b)%type)%base == b_character .and. types(node(a)%type)%base /= b_character)) then
       here = current_scope
       call change_scope(place)
@@ -487,7 +521,7 @@ contains
       call reject(node(n)%token, 'the types do not fit together')
     end if
     if (node(b)%rank /= 0 .and. node(b)%rank /= node(a)%rank) call reject(node(n)%token, 'the arrays do not fit together')
-    if (types(node(a)%type)%is_class .and. .not. has_attribute(a, .false.)) &
+    if (types(node(a)%type)%is_class .and. .not. has_attribute(a, .false.) .and. .not. names_allocatable(a)) &
       call reject(node(a)%token, 'class needs allocatable for an assignment')
     if (types(node(a)%type)%is_class) then
       call need_standard(node(a)%token, 2008, 'a polymorphic variable had no assignment')
@@ -512,6 +546,15 @@ contains
     b = node(a)%next
     has_bounds = .false.
     if (node(a)%kind == e_arguments) has_bounds = node(node(node(a)%child)%next)%kind == e_section
+    if (has_bounds .and. accepts_all) then           ! p(1:1) => null() is p => null()
+      call find_types(b)
+      if (types(node(b)%type)%base == b_nothing .and. node(b)%kind == e_intrinsic) then
+        a = node(a)%child
+        node(n)%child = a
+        node(a)%next = b
+        has_bounds = .false.
+      end if
+    end if
     if (has_bounds) then
       call find_pointer_bounds(a, rank)
       a = node(a)%child
@@ -531,9 +574,14 @@ contains
       end if
       if (types(node(b)%type)%base == b_procedure) then
         if (is_abstract_interface(b)) call reject(node(b)%token, 'only an interface')
+        if (node(b)%kind == e_name .and. node(b)%symbol > 0) call note_target((node(a)%symbol), (node(b)%symbol), (node(b)%token))
+        if (node(b)%symbol > 0) then
+          if (symbol(node(b)%symbol)%convention /= symbol(node(a)%symbol)%convention) &
+            call reject(node(b)%token, 'called in another way, as !gcc$ attributes says')
+        end if
         if (.not. fits_procedure(b, node(a)%symbol)) then
           call tell_difference(found_difference, found_dummy)
-          call reject(node(b)%token, 'a procedure with other arguments or another result is expected')
+          call object_to(node(b)%token, 'a procedure with other arguments or another result is expected')
         end if
         call check_known(a, b)
         call check_result(node(a)%symbol, b)
@@ -556,7 +604,8 @@ contains
     if (node(b)%rank /= rank .and. .not. has_bounds) call reject(node(n)%token, 'the arrays do not fit together')
     call check_lengths(a, b)
     if (node(a)%symbol == 0) return
-    if (symbol(node(a)%symbol)%is_contiguous .and. has_gaps(b)) call reject(node(b)%token, 'the elements do not follow each other')
+    if (symbol(node(a)%symbol)%is_contiguous .and. has_gaps(b)) &
+      call object_to(node(b)%token, 'the elements do not follow each other')
   end subroutine find_pointer_assignment
 
   subroutine check_result(p, b)                      ! procedure(real), pointer :: p
@@ -755,8 +804,12 @@ contains
       if (node(node(control)%child)%next > 0) s = node(node(control)%child)%symbol
     end if
     if (s > 0) symbol(s)%is_fixed = .true.
+    if (s > 0) symbol(s)%is_counted = .true.
+    if (s > 0) call open_counter(s)
     call find_statement_list((node(node(n)%child)%next))
     if (s > 0) symbol(s)%is_fixed = .false.
+    if (s > 0) symbol(s)%is_counted = .false.
+    if (s > 0) call close_counter()
   end subroutine find_counted
 
   recursive subroutine find_statement_list(first)
@@ -906,6 +959,7 @@ contains
     call find_types(child)
     if (node(child)%kind /= e_name) call reject(node(child)%token, 'no variable')
     if (.not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
+    call note_change(node(child)%symbol)
     if (.not. is_extended .or. types(node(child)%type)%base /= b_real) call need_type(child, b_integer)
     type = node(child)%type
     count = 0
@@ -928,11 +982,11 @@ contains
     if (is_unknown(n)) return
     if (types(node(n)%type)%base == b_integer) then
       call find_value(n, value, is_known)
-      if (is_known .and. value == 0) call reject(node(n)%token, 'the step is 0')
+      if (is_known .and. value == 0) call object_to(node(n)%token, 'the step is 0')
     else if (types(node(n)%type)%base == b_real .and. is_constant_expression(n)) then
       call find_number(n, x, y, is_known)
       if (is_known) call cut_fraction(x)
-      if (is_known .and. x%class == c_zero) call reject(node(n)%token, 'the step is 0')
+      if (is_known .and. x%class == c_zero) call object_to(node(n)%token, 'the step is 0')
     end if
   end subroutine check_step
 
@@ -995,6 +1049,15 @@ contains
   end subroutine find_case_value
 
   ! A name for an expression, in the current scope. s: its symbol
+  function names_allocatable(n) result(answer)       ! associate (a => b) with an allocatable b, as gfortran takes it
+    integer, intent(in) :: n
+    logical :: answer
+    answer = .false.
+    if (node(n)%kind /= e_name .or. .not. is_extended) return
+    answer = symbol(node(n)%symbol)%is_associated .and. symbol(node(n)%symbol)%is_located .or. &
+             token(node(n)%token)%value == w_outside
+  end function names_allocatable
+
   subroutine enter_associate(name, selector, s)      ! name: token
     integer, intent(in) :: name, selector
     integer, intent(out) :: s
@@ -1011,6 +1074,7 @@ contains
     if (node(selector)%kind == e_call .and. year_at(name) < 2018) symbol(s)%is_fixed = .true.
     symbol(s)%is_associated = .true.
     symbol(s)%is_target = is_target(selector)
+    symbol(s)%is_located = has_attribute(selector, .false.)      ! an assignment can change its type
   end subroutine enter_associate
 
   recursive subroutine find_associate(n)
@@ -1146,14 +1210,23 @@ contains
     symbol(s)%type = type
   end subroutine set_guarded_type
 
+  function is_default(guard) result(answer)          ! class default, perhaps with the name of the construct
+    integer, intent(in) :: guard
+    logical :: answer
+    answer = .false.
+    if (node(guard)%child == 0) return
+    if (node(node(guard)%child)%kind == 0) answer = token(node(guard)%token + 1)%value == w_default
+  end function is_default
+
   subroutine check_guards(first, guard)              ! the same type is there twice
     integer, intent(in) :: first, guard
     integer :: other, a, b
     a = symbol(node(guard)%symbol)%type
-    if (a == 0 .or. node(guard)%child == 0) return
+    if (a == 0 .or. node(guard)%child == 0 .or. is_default(guard)) return
     other = first
     do while (other /= guard .and. other > 0)
-      if (node(other)%kind == r_type_guard_stmt .and. node(other)%symbol > 0 .and. node(other)%child > 0) then
+      if (node(other)%kind == r_type_guard_stmt .and. node(other)%symbol > 0 .and. node(other)%child > 0 .and. &
+          .not. is_default(other)) then
         b = symbol(node(other)%symbol)%type
         if (types(a)%base == b_derived .and. types(b)%base == b_derived .and. types(a)%symbol == types(b)%symbol .and. &
             (types(a)%is_class .eqv. types(b)%is_class)) &
@@ -1550,7 +1623,9 @@ contains
           call find_items(item, .false.)
           call check_data_items(item)
         else
+          is_in_data = .true.
           call find_types(item)
+          is_in_data = .false.
           if (.not. is_variable(item)) call reject(node(item)%token, 'cannot have a value here')
           if (is_on_other_image(item)) call reject(node(item)%token, 'on another image')
           call check_data_object(item)

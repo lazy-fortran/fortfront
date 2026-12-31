@@ -9,7 +9,8 @@ module symbols
   use names, only: put_name, enter_text
   implicit none
   private
-  public :: type_record, get_type, get_class, change_length, make_real, make_class, types, t_integer, t_int64, t_logical, &
+  public :: replace_type, type_record, get_type, get_class, change_length, make_real, make_class, types, &
+    t_integer, t_int64, t_logical, &
     t_character, t_real, t_double, t_complex
   public :: t_typeless, t_nothing, t_procedure
   public :: is_unsigned, tell_types
@@ -19,7 +20,7 @@ module symbols
   public :: symbol_record, symbol, symbols_used, open_symbols, open_scope, open_block, leave_scope, resume_scope, current_scope
   public :: scopes
   public :: change_scope, hides_procedures
-  public :: forget_names, forget_procedure, last_entry
+  public :: forget_names, forget_procedure, forget_entry, last_entry
   public :: enter, enter_at, enter_alias, find, entry_behind, find_in, find_module_in, find_outward, scope_record, scope, &
                unit_scope, global_scope, &
     entry_record, entry
@@ -28,7 +29,7 @@ module symbols
   public :: access_usual, access_public, access_private, intent_none, intent_in, intent_out, intent_inout
   public :: a_explicit, a_assumed, a_deferred, a_assumed_size, a_implied, any_rank
   public :: specific_record, specific, add_specific
-  public :: is_ambiguous, specifics, place_of, place_of_result, is_procedure_kind, set_usual_types, usual_type
+  public :: is_ambiguous, specifics, place_of, place_of_result, is_procedure_kind, set_usual_types, usual_type, usual_length
 
   ! ------ Types
   integer, parameter :: b_integer = 1, b_real = 2, b_complex = 3, b_logical = 4, b_character = 5, b_derived = 6
@@ -90,6 +91,7 @@ module symbols
     integer(int64) :: value                          ! of a scalar constant that is no text, or the number of an intrinsic procedure
     integer(int64) :: lower, elements                ! of an array with constant bounds
     integer(int64) :: place                          ! for the use of the compiler
+    integer :: collected                             ! number of the last search that went through this generic name
     integer :: called                                ! token of the first call of an external procedure, 0: none
     logical :: is_allocatable, is_recursive, is_external, is_saved
     logical :: is_pointer, is_target, is_optional, is_value, is_elemental, is_pure, is_protected, is_contiguous
@@ -116,6 +118,7 @@ module symbols
     integer :: cobounds                              ! node explicit-coshape-spec, 0: none or deferred
     integer :: address                               ! symbol of the number with the address in the dialect gnu, 0: none
     logical :: is_address                            ! such a number
+    logical :: is_counted                            ! the variable of a do construct, within it
     logical :: is_associated                         ! a name for an expression or a variable in associate or select type
     logical :: is_of_argument                        ! its type is a deferred argument of a template
     integer :: level                                 ! of loops in a procedure with the directive routine, 0: none
@@ -128,6 +131,11 @@ module symbols
     integer :: pass                                  ! name of the argument that gets the object, 0: the first
     integer :: target                                ! name of the interface or of the procedure of a binding, 0: none
     integer :: parent                                ! symbol of the type that is extended, 0: none
+    integer :: host                                  ! of an entry: the procedure it stands in, 0: none
+    integer :: convention                            ! 0, or stdcall and fastcall of !gcc$ attributes
+    logical :: is_only_called                        ! an external procedure without external, as only calls name it
+    integer :: passed_as                             ! external without a type, as an argument: 0: not yet, s_function, s_subroutine
+    logical :: is_doubled                            ! two modules have a procedure with this generic name
     integer :: generic                               ! symbol of a generic name that is also the name of this type, 0: none
     integer :: first_specific, last_specific         ! of a generic name
   end type symbol_record
@@ -167,6 +175,7 @@ module symbols
     logical :: is_block                              ! within the statements of the owner
     integer :: region                                ! the construct of OpenMP whose scope it is, 0: none
     integer :: usual_type(26)                        ! of names that are not declared, by the first letter. 0: none
+    integer :: usual_length(26)                      ! node of the length of such a text, if it is not constant, else 0
     logical :: has_unknown                           ! uses all names of a module whose source is not there
     logical :: needs_external                        ! procedures have to be declared
     logical :: saves_all                             ! save without names
@@ -223,6 +232,14 @@ contains
     integer, intent(out) :: t
     call find_record(base, kind, length, derived, .false., t)
   end subroutine get_type
+
+  subroutine replace_type(old, new)                  ! by the same one of the host
+    integer, intent(in) :: old, new
+    integer :: t
+    do t = 1, type_count
+      if (types(t)%symbol == old) types(t)%symbol = new
+    end do
+  end subroutine replace_type
 
   subroutine get_class(base, derived, t)
     integer, intent(in) :: base, derived
@@ -328,6 +345,7 @@ contains
     integer :: i
     do i = 1, 26
       scope(s)%usual_type(i) = t_real
+      scope(s)%usual_length(i) = 0
       if (i >= 9 .and. i <= 14) scope(s)%usual_type(i) = t_integer
       if (needs_types) scope(s)%usual_type(i) = 0
     end do
@@ -343,6 +361,14 @@ contains
     letter = ichar(spelling%text%c(spelling%first(name))) - ichar('a') + 1
     if (letter >= 1 .and. letter <= 26) type = scope(place)%usual_type(letter)
   end function usual_type
+
+  function usual_length(place, name) result(n)       ! of such a text
+    integer, intent(in) :: place, name
+    integer :: n, letter
+    n = 0
+    letter = ichar(spelling%text%c(spelling%first(name))) - ichar('a') + 1
+    if (letter >= 1 .and. letter <= 26) n = scope(place)%usual_length(letter)
+  end function usual_length
 
   function unit_scope(s) result(r)                   ! of the program, module or procedure around it
     integer, intent(in) :: s
@@ -408,7 +434,7 @@ contains
     integer :: e
     e = scope(current_scope)%first
     do while (e /= 0)
-      seen(entry(e)%name) = entry(e)%hidden
+      if (entry(e)%name > 0) seen(entry(e)%name) = entry(e)%hidden
       e = entry(e)%next
     end do
     current_scope = scope(current_scope)%outer
@@ -420,8 +446,10 @@ contains
     current_scope = s
     e = scope(s)%first
     do while (e /= 0)
-      entry(e)%hidden = seen(entry(e)%name)
-      seen(entry(e)%name) = e
+      if (entry(e)%name > 0) then
+        entry(e)%hidden = seen(entry(e)%name)
+        seen(entry(e)%name) = e
+      end if
       e = entry(e)%next
     end do
   end subroutine resume_scope
@@ -482,6 +510,7 @@ contains
     symbol(s)%alignment = 0
     symbol(s)%allocator = 0
     symbol(s)%called = 0
+    symbol(s)%collected = 0
     symbol(s)%is_located = .false.
     symbol(s)%is_asynchronous = .false.
     symbol(s)%is_optional = .false.
@@ -505,6 +534,11 @@ contains
     symbol(s)%common = 0
     symbol(s)%common_token = 0
     symbol(s)%is_shared = .false.
+    symbol(s)%host = 0
+    symbol(s)%is_doubled = .false.
+    symbol(s)%passed_as = 0
+    symbol(s)%convention = 0
+    symbol(s)%is_only_called = .false.
     symbol(s)%is_kept = .false.
     symbol(s)%is_of_argument = .false.
     symbol(s)%has_no_pass = .false.
@@ -514,6 +548,7 @@ contains
     symbol(s)%has_any_rank = .false.
     symbol(s)%is_known = .false.
     symbol(s)%is_fixed = .false.
+    symbol(s)%is_counted = .false.
     symbol(s)%shape = a_explicit
     symbol(s)%bounds = 0
     symbol(s)%length = 0
@@ -605,18 +640,22 @@ contains
           cycle
         end if
       end if
+      if (symbol(s)%kind == s_program .and. entry(e)%scope == global_scope) then       ! only known within itself
+        if (.not. is_owner(s)) then
+          e = entry(e)%hidden
+          s = 0
+          cycle
+        end if
+      end if
+      if (is_extended .and. symbol(s)%kind == s_module .and. entry(e)%scope == global_scope) then
+        e = entry(e)%hidden                          ! only use means a module, see can_share
+        s = 0
+        cycle
+      end if
       if (.not. is_part_of_type(s)) exit             ! these are only found behind %
       e = entry(e)%hidden
       s = 0
     end do
-    if (is_extended .and. s > 0) then                ! only use means a module, see can_share
-      if (symbol(s)%kind == s_module .and. entry(e)%scope == global_scope) s = 0
-    end if
-    if (s > 0) then                                  ! the main program is only known within itself
-      if (symbol(s)%kind == s_program .and. entry(e)%scope == global_scope) then
-        if (.not. is_owner(s)) s = 0
-      end if
-    end if
     if (has_lost_names .and. s > 0) then             ! the declaration hid an intrinsic procedure
       if (symbol(s)%kind == s_intrinsic .and. entry(e)%scope == 1 .and. is_lost(name)) s = 0
     end if
@@ -730,9 +769,14 @@ contains
     e = find_in(current_scope, name)
     if (e == 0 .or. e > last) return
     if (.not. symbol(entry(e)%symbol)%is_external) return
-    seen(name) = entry(e)%hidden
-    entry(e)%name = 0
+    call forget_entry(e)
   end subroutine forget_procedure
+
+  subroutine forget_entry(e)                         ! of the current scope
+    integer, intent(in) :: e
+    seen(entry(e)%name) = entry(e)%hidden
+    entry(e)%name = 0
+  end subroutine forget_entry
 
   function last_entry() result(e)
     integer :: e

@@ -4,7 +4,7 @@ module old_structures
   use names, only: enter_text
   use fortran_tokens, only: source_token, token, tokens, statement, statements, spelling, symbol_code, put_token, begin_statement, &
                             remove_tokens, k_name, k_integer, k_text, k_symbol, k_end
-  use messages, only: reject
+  use messages, only: reject, accepts_all
   implicit none
   private
   public :: rewrite_structures, marks, mark_kind, mark_token, mark_owner
@@ -21,8 +21,9 @@ module old_structures
   integer, allocatable :: first(:), label(:)         ! of the statements. An entry behind the last one is their end
   integer :: old_statements
   integer :: w_structure, w_endstructure, w_end, w_union, w_endunion, w_map, w_endmap, w_record, w_fill, w_type, w_sequence, &
-             w_dimension, w_double, w_integer, w_print, w_character, w_if, w_namelist, w_reshape
-  integer :: colons, comma, slash, open_paren, close_paren, equals, star, percent, open_bracket, close_bracket
+             w_dimension, w_double, w_integer, w_print, w_character, w_if, w_namelist, w_reshape, w_endtype, w_contains, &
+             w_is, w_rank
+  integer :: colon, plus, minus, colons, comma, slash, open_paren, close_paren, equals, star, percent, open_bracket, close_bracket
   integer :: fillers = 0
   integer, parameter :: structure_limit = 2000
   integer :: structures = 0, structure(structure_limit), structure_type(structure_limit)
@@ -33,7 +34,9 @@ contains
   subroutine rewrite_structures(start, start_statement)
     integer, intent(in) :: start, start_statement
     integer :: i, k, last
+    logical :: is_in_type
     call enter_words()
+    is_in_type = .false.
     last = tokens
     old_statements = statements - start_statement + 1
     allocate (old(last - start + 1), first(old_statements + 1), label(old_statements))
@@ -55,13 +58,39 @@ contains
         k = end_of(k)
       else if (i == m_record) then
         call write_record(k)
+      else if (is_in_type .and. has_values(k)) then
+        call write_component(k)
       else
+        if (accepts_all) call note_type(k, is_in_type)
         call copy_statement(k)
       end if
       k = k + 1
     end do
     deallocate (old, first, label)
   end subroutine rewrite_structures
+
+  subroutine note_type(k, is_in_type)                ! integer a(3) /3*1/ in TYPE is an extension of its own
+    integer, intent(in) :: k
+    logical, intent(inout) :: is_in_type
+    integer :: t
+    t = first(k)
+    if (is_word(t, w_end) .or. is_word(t, w_endtype) .or. is_word(t, w_contains)) is_in_type = .false.
+    if (is_word(t, w_type) .and. .not. is_symbol(t + 1, open_paren) .and. .not. is_word(t + 1, w_is)) is_in_type = .true.
+  end subroutine note_type
+
+  function has_values(k) result(answer)
+    integer, intent(in) :: k
+    logical :: answer
+    integer :: t, depth
+    answer = .false.
+    depth = 0
+    do t = first(k), first(k + 1) - 1
+      if (is_symbol(t, open_paren)) depth = depth + 1
+      if (is_symbol(t, close_paren)) depth = depth - 1
+      if (depth == 0 .and. is_symbol(t, slash)) answer = .true.
+      if (is_symbol(t, equals)) return
+    end do
+  end function has_values
 
   subroutine enter_words()
     call enter_text(spelling, 'structure', w_structure)
@@ -74,6 +103,13 @@ contains
     call enter_text(spelling, 'record', w_record)
     call enter_text(spelling, 'fill', w_fill)
     call enter_text(spelling, 'type', w_type)
+    call enter_text(spelling, 'endtype', w_endtype)
+    call enter_text(spelling, 'contains', w_contains)
+    call enter_text(spelling, 'is', w_is)
+    call enter_text(spelling, 'rank', w_rank)
+    colon = symbol_code(':', ' ')
+    plus = symbol_code('+', ' ')
+    minus = symbol_code('-', ' ')
     call enter_text(spelling, 'sequence', w_sequence)
     call enter_text(spelling, 'dimension', w_dimension)
     call enter_text(spelling, 'double', w_double)
@@ -531,7 +567,7 @@ contains
     end do
   end subroutine copy_type
 
-  !> The bounds in front of the values: a(2, 3) /6*0/. Lower bounds are left to the check of the shapes
+  !> The bounds in front of the values: a(2, 3) /6*0/
   subroutine find_dimensions(last, start, dimensions)
     integer, intent(in) :: last                      ! the token )
     integer, intent(out) :: start, dimensions        ! start: the token (
@@ -602,12 +638,52 @@ contains
     if (dimensions < 2) return
     call put_symbol(comma, from - 1)
     call put_symbol(open_bracket, from - 1)
-    do t = start + 1, from - 3
-      call put_token(old(t))
+    t = start + 1
+    do while (t <= from - 3)
+      call write_size(t)
     end do
     call put_symbol(close_bracket, from - 1)
     call put_symbol(close_paren, from - 1)
   end subroutine write_values
+
+  subroutine write_size(t)                           ! 0:12 is (12) - (0) + rank([12]). Afterwards t is behind it
+    integer, intent(inout) :: t
+    integer :: i, behind, middle, depth
+    behind = t
+    middle = 0
+    depth = 0
+    do while (.not. is_last(behind))
+      if (is_symbol(behind, open_paren)) depth = depth + 1
+      if (is_symbol(behind, close_paren)) depth = depth - 1
+      if (depth < 0 .or. depth == 0 .and. is_symbol(behind, comma)) exit
+      if (depth == 0 .and. is_symbol(behind, colon)) middle = behind
+      behind = behind + 1
+    end do
+    if (middle > 0) call put_symbol(open_paren, t)
+    do i = max(t, middle + 1), behind - 1
+      call put_token(old(i))
+    end do
+    if (middle > 0) then
+      call put_symbol(close_paren, t)
+      call put_symbol(minus, t)
+      call put_symbol(open_paren, t)
+      do i = t, middle - 1
+        call put_token(old(i))
+      end do
+      call put_symbol(close_paren, t)
+      call put_symbol(plus, t)
+      call put_name(w_rank, t)                       ! 1. A number needs its digits in the source
+      call put_symbol(open_paren, t)
+      call put_symbol(open_bracket, t)
+      do i = middle + 1, behind - 1
+        call put_token(old(i))
+      end do
+      call put_symbol(close_bracket, t)
+      call put_symbol(close_paren, t)
+    end if
+    if (is_symbol(behind, comma)) call put_symbol(comma, t)
+    t = behind + 1
+  end subroutine write_size
 
   subroutine end_repeats(t)                          ! t: the name with the number of values
     integer, intent(in) :: t

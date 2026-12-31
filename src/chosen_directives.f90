@@ -235,6 +235,7 @@ contains
       end if
       t = first(k) + 1
       if (is_word(t, w_metadirective)) then
+        call check_loop_behind(k)
         call write_choice(k, t + 1, k + 1, k, behind)
         k = behind
         cycle
@@ -539,6 +540,25 @@ contains
 
   !> t: the first clause. The body has the statements from body to body_end, none if the metadirective has no end of its own.
   !> behind: the next statement
+  !> Every variant has to fit to what follows, also those that are not chosen: one of a loop needs a loop
+  subroutine check_loop_behind(k)
+    integer, intent(in) :: k
+    integer :: t, i, loops(4)
+    call enter_text(spelling, 'do', loops(1))
+    call enter_text(spelling, 'distribute', loops(2))
+    call enter_text(spelling, 'simd', loops(3))
+    call enter_text(spelling, 'taskloop', loops(4))
+    if (k == old_statements) return
+    if (.not. is_directive(k + 1)) return
+    if (.not. is_word(first(k + 1) + 1, w_metadirective)) return
+    do i = 1, size(loops)
+      do t = first(k), first(k + 1) - 1
+        if (is_word(t, loops(i)) .and. .not. is_symbol(t + 1, equals)) &
+          call reject_old(first(k + 1) + 1, 'a variant of the directive before needs a loop')
+      end do
+    end do
+  end subroutine check_loop_behind
+
   recursive subroutine write_choice(k, t, body, body_end, behind)
     integer, intent(in) :: k, t, body, body_end
     integer, intent(out) :: behind

@@ -13,19 +13,21 @@ module array_sizes
   use rule_numbers, only: r_explicit_shape_spec, r_lower_bound
   use intrinsics, only: intrinsic, argument, c_elemental, c_reduction, i_cshift, i_eoshift, i_spread, i_unpack, i_matmul, &
       i_shape, i_lbound, i_ubound, i_reshape, i_transpose, i_pack, i_transfer, &
-                        i_maxloc, i_minloc, i_findloc
+                        i_maxloc, i_minloc, i_findloc, i_bessel
   use constant_values, only: find_value, find_element, find_range, is_control
   implicit none
   private
   public :: open_array_sizes, argument_of, count_elements, count_dimension, find_bounds_of, part, same_values, find_extent, &
       bytes_of, needs_elements
 
-  integer :: n_dim
+  integer :: n_dim, n_first, n_last
 
 contains
 
   subroutine open_array_sizes()                      ! before the tokens are read
     call enter_text(spelling, 'dim', n_dim)
+    call enter_text(spelling, 'n1', n_first)
+    call enter_text(spelling, 'n2', n_last)
   end subroutine open_array_sizes
 
   function part(n, number) result(child)             ! 0: none
@@ -88,7 +90,11 @@ contains
         call count_dimension(n, 1, count)
         return
       end if
-      if (intrinsic(node(n)%symbol)%class /= c_elemental) return
+      if (rule == i_bessel .and. part(n, 4) > 0) then
+        call count_orders(n, count)
+        return
+      end if
+      if (intrinsic(node(n)%symbol)%class /= c_elemental .and. rule /= i_bessel) return
       do while (child > 0)
         if (node(argument_value(child))%rank > 0) then
           call count_elements(argument_value(child), count)
@@ -133,6 +139,34 @@ contains
     end select
   end subroutine count_elements
 
+  subroutine count_orders(n, count)                  ! bessel_jn(n1, n2, x)
+    integer, intent(in) :: n
+    integer(int64), intent(out) :: count
+    integer :: child, place, number
+    integer(int64) :: value, first, last
+    logical :: is_known
+    count = -1
+    first = 0
+    last = -1
+    child = part(n, 2)
+    do place = 1, 3
+      number = place
+      if (node(child)%kind == e_named) then
+        number = 3
+        if (token(node(child)%token)%value == n_first) number = 1
+        if (token(node(child)%token)%value == n_last) number = 2
+      end if
+      if (number < 3) then
+        call find_value(argument_value(child), value, is_known)
+        if (.not. is_known) return
+        if (number == 1) first = value
+        if (number == 2) last = value
+      end if
+      child = node(child)%next
+    end do
+    count = max(last - first + 1, 0_int64)
+  end subroutine count_orders
+
   function argument_of(n, name) result(a)            ! of an intrinsic function, 0: missing
     integer, intent(in) :: n, name
     integer :: a, row, child, last
@@ -168,7 +202,7 @@ contains
     integer :: rule
     rule = intrinsic(number)%rule
     answer = intrinsic(number)%class == c_elemental .or. has_dimensions(rule) .or. rule == i_transfer .or. rule == i_pack .or. &
-             rule == i_reshape .or. rule == i_transpose
+             rule == i_reshape .or. rule == i_transpose .or. rule == i_bessel
   end function needs_elements
 
   recursive subroutine count_of_intrinsic(n, rule, k, count)     ! dimension k of the result

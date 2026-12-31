@@ -8,9 +8,10 @@ module fortran_tokens
                read_more_tokens, add_name, copy_token, &
             symbol_code, ends_line, skip_continuation, begins_with, reads_openmp, reads_openacc
   public :: source_token, put_token, add_text, begin_statement, remove_tokens, reads_structures, &
-            joins_stop, takes_any_boz, converts_texts
+            joins_lines, joins_words, takes_any_boz, converts_texts
   public :: statement_of, add_gap, is_gap, gaps, has_lost_names, is_lost, lose_name
   public :: gap_statement, gap_declaration, gap_values, gap_name, gap_checked
+  public :: w_omp_directive, w_omp_declaration, w_acc_directive, w_acc_declaration
   public :: k_name, k_integer, k_real, k_text, k_boz, k_symbol, k_dotted, k_format, k_end, k_hollerith
 
   integer, parameter :: k_name = 1, k_integer = 2, k_real = 3, k_text = 4, k_boz = 5
@@ -39,7 +40,8 @@ module fortran_tokens
   logical :: at_start                                ! of a statement
   integer :: label                                   ! in front of the next statement, 0: none
   integer :: w_common, w_format, w_operator, w_stop
-  logical :: joins_stop = .false.                    ! stop1 is stop 1, as until Fortran 2003
+  logical :: joins_lines = .false.                    ! a word goes on in the first column of the next line, also without &
+  logical :: joins_words = .false.                    ! stop1 is stop 1, as until Fortran 2003
   logical :: converts_texts = .false.                ! 'abcd' can become a number as 4habcd does
   logical :: takes_any_boz = .false.                 ! 'ff'z is z'ff', and such a constant can stand where a number can
 
@@ -50,11 +52,13 @@ module fortran_tokens
   integer, parameter :: operator_limit = 200
   integer :: own_operator(operator_limit), own_operators = 0
   character(len=5) :: sentinel = ' '                 ! of the directive that is being read, blank: none
+  integer :: constructors = 0                        ! that are open in this directive
   logical :: is_joined = .false.                     ! the text goes on at once behind it, in the middle of a word
   integer :: w_omp_directive, w_omp_declaration, w_acc_directive, w_acc_declaration
   integer, parameter :: hint_limit = 20000
   integer :: hint(hint_limit), hints = 0             ! places behind !gcc$ and the like
   integer, parameter :: pair_limit = 40
+  integer :: w_module, w_interface, w_procedure
   integer :: pair(pair_limit), first_word(pair_limit), second_word(pair_limit), pairs        ! enddo is end do
   integer :: start_pairs                             ! the first ones are such only at the beginning of a statement
 
@@ -70,6 +74,8 @@ module fortran_tokens
   logical :: has_lost_names = .false.                ! a declaration was left out
   integer :: lost(gap_limit)                         ! the names in it
   integer :: losses = 0                              ! more than gap_limit: any name can be lost
+
+  logical, public :: takes_dollar = .false.          ! as the first letter of a name
 
 contains
 
@@ -226,6 +232,7 @@ contains
     if (.not. at_start) call add_token(k_end, 0, place, 0)
     at_start = .true.
     sentinel = ' '
+    constructors = 0
     if (gaps == 0 .or. statements == 0) return
     first = statement(statements)%first
     if (is_gap(gap_declaration, token(first)%place)) then
@@ -240,6 +247,9 @@ contains
   ! Words that may be written together (table 6.2)
   subroutine enter_pairs()
     pairs = 0
+    call enter_text(spelling, 'module', w_module)
+    call enter_text(spelling, 'interface', w_interface)
+    call enter_text(spelling, 'procedure', w_procedure)
     call enter_pair('else', 'if')
     call enter_pair('end', 'associate')
     call enter_pair('end', 'block')
@@ -262,6 +272,7 @@ contains
     start_pairs = pairs
     call enter_pair('block', 'data')
     call enter_pair('double', 'precision')
+    call enter_pair('double', 'complex')
     call enter_pair('go', 'to')
     call enter_pair('select', 'case')
     call enter_pair('select', 'rank')
@@ -318,7 +329,7 @@ contains
     end do
     if (source%c(i) == '%' .or. (source%c(i) == ':' .and. source%c(i + 1) /= ':')) return   ! a variable or construct with this name
     if (source%c(i) == '=' .and. source%c(i + 1) /= '=') return
-    if (p >= start_pairs + 3 .and. .not. is_letter(source%c(i)) .and. .not. is_digit(source%c(i)) .and. source%c(i) /= '(') return
+    if (p >= start_pairs + 4 .and. .not. is_letter(source%c(i)) .and. .not. is_digit(source%c(i)) .and. source%c(i) /= '(') return
     length = spelling%first(first_word(p) + 1) - spelling%first(first_word(p))
     i = token(tokens)%length
     token(tokens)%value = first_word(p)
@@ -518,7 +529,10 @@ contains
     type(buffer), intent(in) :: source
     integer, intent(inout) :: i
     logical :: goes_on
+    integer :: first
     is_joined = .false.
+    goes_on = .false.
+    first = i
     call skip_line(source, i)
     do while (i <= source%length)
       if (source%c(i) == '!' .and. sentinel /= ' ') then
@@ -537,7 +551,9 @@ contains
       if (source%c(i) /= ' ' .and. source%c(i) /= achar(9) .and. source%c(i) /= achar(10) .and. source%c(i) /= achar(13)) exit
       i = i + 1
     end do
+    if (sentinel /= ' ' .and. .not. goes_on) call add_token(k_symbol, 0, first, 1)           ! the next line is none of the directive
     if (i <= source%length) then
+      if (joins_lines .and. sentinel == ' ') is_joined = source%c(max(i - 1, 1)) == achar(10)        ! as flang does
       if (source%c(i) == '&') i = i + 1
     end if
   end subroutine skip_continuation
@@ -561,7 +577,8 @@ contains
     integer, intent(inout) :: i
     integer :: n, first, length
     if (i > source%length) return
-    if (source%c(i - 1) /= '&' .and. .not. is_joined .or. .not. (is_letter(source%c(i)) .or. is_digit(source%c(i)))) return
+    if (.not. (is_letter(source%c(i)) .or. is_digit(source%c(i)))) return
+    if (source%c(i - 1) /= '&' .and. .not. is_joined) return
     first = token(tokens)%place
     length = token(tokens)%length
     if (token(tokens)%kind /= k_name .and. token(tokens)%kind /= k_integer .and. token(tokens)%kind /= k_real) return
@@ -582,10 +599,41 @@ contains
     if (is_declaration(source, i)) token(tokens)%value = w_omp_declaration       ! threadpri&, and vate in the next line
   end subroutine join_word
 
+  ! .and. and the like can go on in the next line, too: all of it is copied in front of its last point
+  subroutine join_operator(source, i)
+    type(buffer), intent(inout) :: source
+    integer, intent(inout) :: i
+    character(len=1) :: word(100)
+    integer :: n, k, letters
+    logical :: goes_on
+    n = i + 1
+    letters = 0
+    goes_on = .false.
+    do while (letters < 100)
+      if (is_letter(source%c(n))) then
+        letters = letters + 1
+        word(letters) = source%c(n)
+        n = n + 1
+      else if (source%c(n) == '&') then
+        goes_on = .true.
+        call skip_continuation(source, n)
+        if (n > source%length) return
+      else
+        exit
+      end if
+    end do
+    if (.not. goes_on .or. letters == 0 .or. source%c(n) /= '.') return
+    do k = 1, letters
+      source%c(n - letters + k - 1) = word(k)
+    end do
+    i = n - letters - 1
+    source%c(i) = '.'
+  end subroutine join_operator
+
   function is_letter(c) result(r)
     character(len=1), intent(in) :: c
     logical :: r
-    r = (c >= 'a' .and. c <= 'z') .or. (c >= 'A' .and. c <= 'Z') .or. c == '_'
+    r = (c >= 'a' .and. c <= 'z') .or. (c >= 'A' .and. c <= 'Z') .or. c == '_' .or. c == '$' .and. takes_dollar
   end function is_letter
 
   function is_digit(c) result(r)
@@ -621,7 +669,7 @@ contains
   subroutine read_name(source, i)
     type(buffer), intent(in) :: source
     integer, intent(inout) :: i
-    integer :: behind, n, kind
+    integer :: behind, n, kind, length
     character(len=1) :: next
     behind = word_end(source, i)
     next = source%c(behind)
@@ -644,11 +692,11 @@ contains
       end if
     end if
     call enter_word(source, i, behind, n)
-    if (joins_stop .and. at_start) then
-      if (is_joined_stop(source, i, behind)) then
-        call add_token(k_name, w_stop, i, 4)
-        i = i + 4
-        return
+    if (joins_words .and. tokens > 0) then
+      length = joined_length(source, i, behind)
+      if (length > 0) then
+        call enter_word(source, i, i + length, n)
+        behind = i + length
       end if
     end if
     call add_token(k_name, n, i, behind - i)
@@ -671,23 +719,96 @@ contains
     i = i + 1
   end subroutine note_letter_behind
 
-  function is_joined_stop(source, i, behind) result(answer)      ! the word is a whole statement, and no name can be one
+  function joined_length(source, i, behind) result(length)       ! of the keyword that begins a word, as in goto10. 0: none
     type(buffer), intent(in) :: source
     integer, intent(in) :: i, behind
-    logical :: answer
-    character(len=4), parameter :: small = 'stop', large = 'STOP'
-    integer :: k
-    answer = behind > i + 4
-    if (.not. answer) return
-    do k = 1, 4
-      if (source%c(i + k - 1) /= small(k:k) .and. source%c(i + k - 1) /= large(k:k)) answer = .false.
-    end do
+    integer :: length, k
+    length = 0
     k = behind
+    if (.not. at_start) then                         ! if (...) goto10
+      if ((token(tokens)%value /= symbol_code(')', ' ') .or. token(tokens)%kind /= k_symbol) .and. &
+          .not. (token(tokens)%value == w_module .and. token(tokens)%kind == k_name)) return
+      k = statement(statements)%first
+      if (k == tokens .and. token(k)%value == w_module .and. follows_interface()) &
+        call note_joined(source, i, behind, 'procedure', length)
+      if (length > 0) then                           ! module procedurep
+        k = behind
+        do while (source%c(k) == ' ')
+          k = k + 1
+        end do
+        if (source%c(k) /= '!' .and. source%c(k) /= achar(10) .and. source%c(k) /= achar(13)) length = 0
+        return
+      end if
+      if (token(k)%value /= first_word(1) .and. token(k)%value /= second_word(1)) return
+      k = behind
+      call note_joined(source, i, behind, 'then', length)
+    else
+      call note_joined(source, i, behind, 'else', length)
+      call note_joined(source, i, behind, 'external', length)
+      call note_joined(source, i, behind, 'intrinsic', length)
+      call note_joined(source, i, behind, 'module', length)
+      call note_joined(source, i, behind, 'optional', length)
+      call note_joined(source, i, behind, 'procedure', length)
+      call note_joined(source, i, behind, 'save', length)
+      call note_joined(source, i, behind, 'target', length)
+      if (length == 0) then
+        call note_joined(source, i, behind, 'allocatable', length)
+        call note_joined(source, i, behind, 'dimension', length)
+        if (length > 0 .and. source%c(k) == '(') k = index_behind_brackets(source, k)
+      end if
+    end if
+    call note_joined(source, i, behind, 'stop', length)
+    if (length == 0) then
+      call note_joined(source, i, behind, 'goto', length)
+      call note_joined(source, i, behind, 'rewind', length)
+      if (length > 0) then
+        if (.not. is_digit(source%c(i + length))) length = 0
+      end if
+    end if
     do while (source%c(k) == ' ')
       k = k + 1
     end do
-    if (answer) answer = source%c(k) == ';' .or. source%c(k) == '!' .or. source%c(k) == achar(10) .or. source%c(k) == achar(13)
-  end function is_joined_stop
+    if (source%c(k) /= ';' .and. source%c(k) /= '!' .and. source%c(k) /= achar(10) .and. source%c(k) /= achar(13)) length = 0
+  end function joined_length
+
+  function follows_interface() result(answer)        ! the statement before is interface or module procedure
+    logical :: answer
+    integer :: t
+    answer = .false.
+    if (statements < 2) return
+    t = statement(statements - 1)%first
+    if (token(t)%kind /= k_name) return
+    answer = token(t)%value == w_interface .or. token(t)%value == w_module .and. token(t + 1)%value == w_procedure
+  end function follows_interface
+
+  subroutine note_joined(source, i, behind, word, length)        ! the word at i begins with this one
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i, behind
+    character(len=*), intent(in) :: word
+    integer, intent(inout) :: length
+    integer :: k, code
+    if (behind <= i + len(word)) return
+    do k = 1, len(word)
+      code = ichar(source%c(i + k - 1))
+      if (code >= 65 .and. code <= 90) code = code + 32
+      if (code /= ichar(word(k:k))) return
+    end do
+    length = len(word)
+  end subroutine note_joined
+
+  function index_behind_brackets(source, i) result(k)            ! i: the ( of a list in one line
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i
+    integer :: k, depth
+    k = i
+    depth = 0
+    do while (source%c(k) /= achar(10))
+      if (source%c(k) == '(') depth = depth + 1
+      if (source%c(k) == ')') depth = depth - 1
+      k = k + 1
+      if (depth == 0) return
+    end do
+  end function index_behind_brackets
 
   subroutine read_format(source, i)                  ! a format is not made of tokens: 1pe10.3, 3habc
     type(buffer), intent(in) :: source
@@ -695,7 +816,7 @@ contains
     integer :: n, start, depth, behind
     character(len=1) :: quote
     start = i
-    do while (source%c(start) == ' ')
+    do while (source%c(start) == ' ' .or. source%c(start) == achar(9))
       start = start + 1
     end do
     if (source%c(start) /= '(') return
@@ -724,7 +845,7 @@ contains
       n = n + 1
     end do
     depth = n + 1                                    ! nothing may follow, otherwise format is a variable
-    do while (source%c(depth) == ' ')
+    do while (source%c(depth) == ' ' .or. source%c(depth) == achar(9))
       depth = depth + 1
     end do
     if (source%c(depth) /= '!' .and. source%c(depth) /= ';' .and. source%c(depth) /= achar(10) .and. &
@@ -734,9 +855,9 @@ contains
   end subroutine read_format
 
   subroutine read_number(source, i)
-    type(buffer), intent(in) :: source
+    type(buffer), intent(inout) :: source
     integer, intent(inout) :: i
-    integer :: start, kind, next, n
+    integer :: start, kind, next, n, behind
     start = i
     kind = k_integer
     call skip_digits(source, i)
@@ -747,6 +868,17 @@ contains
         i = n
         return
       end if
+    end if
+    behind = i
+    if (source%c(i) == '.') call join_operator(source, behind)
+    if (behind > i) then                             ! 1.a&, and nd. in the next line
+      n = 0
+      do next = start, min(i - 1, start + 8)
+        n = 10*n + ichar(source%c(next)) - ichar('0')
+      end do
+      call add_token(k_integer, n, start, i - start)
+      i = behind
+      return
     end if
     if (source%c(i) == '.' .and. .not. operator_follows(source, i)) then
       kind = k_real
@@ -929,19 +1061,26 @@ contains
   end subroutine enter_operators
 
   subroutine read_symbol(source, i)
-    type(buffer), intent(in) :: source
+    type(buffer), intent(inout) :: source
     integer, intent(inout) :: i
     character(len=1) :: a, b
     integer :: n, length, code
     a = source%c(i)
     b = source%c(i + 1)
     length = 1
-    if (sentinel /= ' ' .and. (a == '(' .and. b == '/' .or. a == '/' .and. b == ')')) b = ' '   ! copyin (/block/)
+    if (sentinel /= ' ' .and. a == '(' .and. b == '/') then      ! copyin (/block/) or if (all(a == (/1, 2/)))
+      if (names_block(source, i + 2)) b = ' '
+      if (b == '/') constructors = constructors + 1
+    else if (sentinel /= ' ' .and. a == '/' .and. b == ')') then
+      if (constructors == 0) b = ' '
+      if (b == ')') constructors = constructors - 1
+    end if
     if (a == '.') then
       if (is_digit(b)) then
         call read_fraction(source, i)
         return
       end if
+      call join_operator(source, i)
       n = i + 1
       do while (is_letter(source%c(n)))
         n = n + 1
@@ -996,6 +1135,24 @@ contains
     i = i + length
   end subroutine read_symbol
 
+  function names_block(source, i) result(answer)     ! i: behind (/
+    type(buffer), intent(in) :: source
+    integer, intent(in) :: i
+    logical :: answer
+    integer :: k
+    k = i
+    do while (source%c(k) == ' ')
+      k = k + 1
+    end do
+    answer = is_letter(source%c(k)) .or. source%c(k) == '&'
+    if (.not. answer) return
+    k = word_end(source, k)
+    do while (source%c(k) == ' ')
+      k = k + 1
+    end do
+    answer = source%c(k) == '/' .or. source%c(k) == '&'
+  end function names_block
+
   function closes(source, i) result(r)               ! operator (/), (/=) and (//)
     type(buffer), intent(in) :: source
     integer, intent(in) :: i
@@ -1004,7 +1161,7 @@ contains
   end function closes
 
   subroutine read_fraction(source, i)                ! .5
-    type(buffer), intent(in) :: source
+    type(buffer), intent(inout) :: source
     integer, intent(inout) :: i
     integer :: start
     start = i

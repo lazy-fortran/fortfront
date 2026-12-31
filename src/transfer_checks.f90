@@ -3,13 +3,13 @@ module transfer_checks
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token
   use names, only: enter_text
-  use messages, only: reject, need_standard, need_extension
+  use messages, only: reject, need_standard, need_extension, accepts_all
   use tree, only: node, e_name, e_element, e_part, e_section, e_member, e_substring
   use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
                           r_write_stmt, r_open_stmt, r_close_stmt, r_print_stmt, r_wait_stmt
   use symbols, only: symbol, types, b_character, b_integer, b_logical, s_group, s_variable, sees_unknown
   use constant_values, only: find_value, filled_length, find_character, is_constant_expression
-  use references, only: is_variable, is_unknown
+  use references, only: is_variable, is_unknown, is_protected
   implicit none
   private
   public :: open_transfer_checks, check_transfer, names_variable
@@ -207,7 +207,7 @@ contains
     if (is_unknown(value(slot))) return
     if (types(node(value(slot))%type)%base /= b_integer) return
     call find_value(value(slot), number, is_known)
-    if (is_known .and. number < least) call refuse(slot, reason)
+    if (is_known .and. number < least .and. .not. (accepts_all .and. slot == s_unit)) call refuse(slot, reason)
   end subroutine check_number
 
   subroutine check_choice(slot, choices)             ! a constant text has to be one of these words
@@ -277,7 +277,11 @@ contains
     call check_choice(s_decimal, 'point comma')
     call check_choice(s_delim, 'apostrophe quote none')
     call check_choice(s_encoding, 'default utf-8')
-    call check_choice(s_form, 'formatted unformatted')
+    if (accepts_all) then
+      call check_choice(s_form, 'formatted unformatted binary')
+    else
+      call check_choice(s_form, 'formatted unformatted')
+    end if
     call check_choice(s_pad, 'yes no')
     call check_choice(s_position, 'asis rewind append')
     call check_choice(s_round, 'up down zero nearest compatible processor_defined')
@@ -302,8 +306,26 @@ contains
     call refuse(s_encoding, 'only for a formatted file')
     call refuse(s_pad, 'only for a formatted file')
     call refuse(s_round, 'only for a formatted file')
-    call refuse(s_sign, 'only for a formatted file')
+    if (accepts_all) call drop_sign(n)
+    if (.not. accepts_all) call refuse(s_sign, 'only for a formatted file')
   end subroutine check_open
+
+  subroutine drop_sign(n)                            ! sign= has no meaning for an unformatted file
+    integer, intent(in) :: n
+    integer :: child, before, w_sign
+    if (value(s_sign) == 0) return
+    call enter_text(spelling, 'sign', w_sign)
+    before = 0
+    child = node(n)%child
+    do while (child > 0)
+      if (token(node(child)%token)%value == w_sign .and. before > 0) then
+        node(before)%next = node(child)%next
+        return
+      end if
+      before = child
+      child = node(child)%next
+    end do
+  end subroutine drop_sign
 
   subroutine check_inquire(n)
     integer, intent(in) :: n
@@ -389,7 +411,7 @@ contains
     integer :: s
     s = node(value(s_group_name))%symbol
     if (s > 0) then
-      if (symbol(s)%kind == s_group .and. symbol(s)%is_fixed .and. is_read) &
+      if (symbol(s)%kind == s_group .and. (symbol(s)%is_fixed .or. is_protected(s)) .and. is_read) &
         call reject(node(n)%token, 'an object of the namelist cannot be changed')
       if (symbol(s)%kind == s_group) return
     end if

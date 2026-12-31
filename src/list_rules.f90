@@ -7,7 +7,7 @@ module list_rules
   use symbols, only: entry
   use symbols, only: b_derived
   use fortran_tokens, only: token, k_end, k_name
-  use messages, only: complain
+  use messages, only: object_to, complain
   use tree, only: node, e_name, e_member, e_part, e_element, e_substring, e_section, e_empty
   use symbols, only: symbol, symbols_used, types, current_scope, find_outward, s_variable, s_component, s_constant, s_unknown, &
                      b_any, a_assumed_size, a_explicit, any_rank
@@ -161,22 +161,27 @@ contains
     integer, intent(in) :: first, last
     integer :: t
     do t = first, last
-      if (is_mark(t, '[')) call complain(first, 'a variable of another image')
+      if (is_mark(t, '{')) call complain(first, 'a variable of another image')         ! [ for the rules
     end do
   end subroutine check_images
 
   subroutine add_common(c, start)                    ! the variables of /name/
     integer, intent(in) :: c, start
     integer :: s
-    logical :: is_found
+    logical :: is_found, is_own
     if (is_openacc .and. is_one_of(c, 'present deviceptr ')) call complain(start, 'no common block is possible here')
     is_found = is_openacc .or. .not. is_word(c, 'copyin') .or. sees_unknown()
     do s = 1, symbols_used
       if (symbol(s)%common == token(start + 1)%value .and. symbol(s)%scope == unit_scope(current_scope)) is_found = .true.
     end do
     if (.not. is_found) call complain(start, 'no common block of this program unit')
+    is_own = .false.
+    do s = 1, symbols_used
+      if (symbol(s)%common == token(start + 1)%value .and. symbol(s)%scope == unit_scope(current_scope)) is_own = .true.
+    end do
     do s = 1, symbols_used
       if (symbol(s)%common /= token(start + 1)%value .or. symbol(s)%name == 0) cycle
+      if (is_own .and. symbol(s)%scope /= unit_scope(current_scope)) cycle ! that of a module with the same name
       if (find_outward(current_scope, symbol(s)%name) == s) call add_item(c, start, start, s)
     end do
   end subroutine add_common
@@ -244,7 +249,7 @@ contains
       if (node(node(e)%child)%rank /= 0) call complain(node(e)%token, 'components of several elements do not follow each other')
       call check_place((node(e)%child), c)
     case (e_substring)
-      call complain(node(e)%token, 'not possible for a part of a text')
+      call object_to(node(e)%token, 'not possible for a part of a text')
     case (e_part)
       call check_section(e, c)
       call check_place((node(e)%child), c)
@@ -275,7 +280,7 @@ contains
         call find_section(i, lowest, extent, first, last, step, is_known)
         if (step /= 1 .and. .not. is_update(c)) call complain(node(e)%token, 'needs all elements between the bounds')
         if (has_gap .and. is_known .and. last > first .and. .not. is_update(c) .and. .not. is_word(c, 'depend')) &
-          call complain(node(e)%token, 'the elements do not follow each other')
+          call object_to(node(e)%token, 'the elements do not follow each other')
         if (is_known .and. extent > 0 .and. last - first + 1 < extent) has_gap = .true.
         if (symbol(s)%shape == a_assumed_size .and. node(i)%next == 0) then
           if (node(node(node(i)%child)%next)%kind == e_empty) &
@@ -410,7 +415,7 @@ contains
         end if
       end if
       if (.not. is_plain .or. item_first(k) /= item_last(k)) cycle
-      if (exclude_each_other(a, b)) call complain((item_first(i)), 'stands already in the directive')
+      if (exclude_each_other(a, b)) call object_to((item_first(i)), 'stands already in the directive')
     end do
   end subroutine compare_item
 

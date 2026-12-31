@@ -1,6 +1,10 @@
 ! What the standard forbids although every single name and type is right: attributes that exclude each other, types whose procedures do not
 ! fit, generic names that mean two procedures at once.
 module constraints
+  use pointer_uses, only: check_pointer_uses
+  use loop_calls, only: check_loop_calls
+  use variant_rules, only: compare_variants
+  use region_rules, only: check_later_levels
   use references, only: has_no_specific_name
   use symbols, only: find_outward
   use references, only: has_unknown_target
@@ -9,7 +13,8 @@ module constraints
                             k_end
   use names, only: put_name, enter_text
   use buffers, only: open_buffer
-  use messages, only: need_standard, need_extension, detail, add_detail, complain, keeps_locals, has_rule, rule_locals, year_at
+  use messages, only: object_to, is_extended, need_standard, need_extension, detail, add_detail, complain, keeps_locals, has_rule, &
+    rule_locals, year_at
   use tree, only: node, e_name
   use symbols, only: is_block_data, b_logical
   use symbols, only: symbol, types, entry, scope, specific, current_scope, place_of, place_of_result, &
@@ -96,7 +101,7 @@ contains
     if (symbol(owner)%result > 0 .and. symbol(s)%kind == s_type) return
     t = symbol(s)%token
     if (symbol(s)%scope == current_scope .and. t > symbol(owner)%token) &
-      call complain(t, 'the program unit or procedure has this name')
+      call object_to(t, 'the program unit or procedure has this name')
   end subroutine check_own_name
 
   !> Calls of procedures that follow in the file, see also outer_calls
@@ -106,6 +111,10 @@ contains
       if (symbol(s)%called > 0 .and. symbol(s)%scope /= global_scope .and. is_procedure_kind(s)) &
         call check_outer_call(s, symbol(s)%called, symbol(s)%scope)
     end do
+    call compare_variants()
+    call check_later_levels()
+    call check_loop_calls()
+    call check_pointer_uses()
   end subroutine check_following_calls
 
   subroutine keep_locals()                           ! of a procedure that is not recursive
@@ -196,7 +205,7 @@ contains
     if (symbol(s)%is_pointer .and. symbol(s)%intent /= intent_none) &
       call need_standard(t, 2003, 'a pointer had no intent')
     if (symbol(s)%is_value .and. types(type)%base == b_character .and. types(type)%length < 0) &
-      call complain(t, 'a text with value needs a constant length')
+      call need_standard(t, 2008, 'a text with value needs a constant length')
     if (types(type)%base == b_derived .and. symbol(s)%shape == a_assumed_size .and. symbol(s)%intent == intent_out) then
       if (has_first_value(types(type)%symbol)) call complain(t, 'intent(out) and first values need a known size')
     end if
@@ -252,10 +261,36 @@ contains
     do while (place > 0)                             ! in the procedure itself, which can be an entry
       if (place == global_scope) exit
       if (scope(place)%owner == f .or. symbol(r)%scope == place .or. symbol(f)%scope == place) return
+      if (is_entry(f) .and. scope(place)%owner > 0) then
+        if (symbol(f)%token > symbol(scope(place)%owner)%token .and. .not. has_other_between(scope(place)%owner, f)) return
+      end if
       place = scope(place)%outer
     end do
     call check_explicit(f, t)
   end subroutine check_outer_call
+
+  function is_entry(f) result(answer)                ! entry f()
+    integer, intent(in) :: f
+    logical :: answer
+    integer :: w_entry
+    call enter_text(spelling, 'entry', w_entry)
+    answer = token(symbol(f)%token - 1)%value == w_entry
+  end function is_entry
+
+  function has_other_between(p, f) result(answer)    ! does a procedure of the program begin between p and the entry f?
+    integer, intent(in) :: p, f
+    logical :: answer
+    integer :: e, s
+    answer = .false.
+    e = scope(global_scope)%first
+    do while (e > 0)
+      s = entry(e)%symbol
+      if (is_procedure_kind(s) .and. s /= f .and. symbol(s)%token > symbol(p)%token .and. symbol(s)%token < symbol(f)%token) then
+        if (.not. is_entry(s)) answer = .true.
+      end if
+      e = entry(e)%next
+    end do
+  end function has_other_between
 
   subroutine check_explicit(f, t)                    ! what has to be known about the procedure f that is used at t
     integer, intent(in) :: f, t
@@ -293,7 +328,7 @@ contains
     character(len=*), intent(in) :: reason
     call open_buffer(detail, 100)
     call add_detail(reason)
-    call complain(t, 'an explicit interface is needed for this procedure')
+    call object_to(t, 'an explicit interface is needed for this procedure')
   end subroutine need_interface
 
   subroutine check_module_variable(s, owner)         ! Fortran 2008 saves all of them
@@ -325,9 +360,10 @@ contains
     if (symbol(s)%common > 0) call check_block_name(s)
     if (symbol(s)%is_allocatable) call complain(t, 'an allocatable variable cannot be in a common block')
     if (type == 0) return
-    if (types(type)%base == b_character .and. types(type)%length < 0) call complain(t, &
+    if (types(type)%base == b_character .and. types(type)%length < 0 .and. .not. symbol(s)%is_pointer) call complain(t, &
       'a text in a common block needs a constant length')
     if (types(type)%base /= b_derived) return
+    if (symbol(types(type)%symbol)%token == 0) return          ! c_ptr and c_funptr: 8 bytes, as all compilers take them
     if (.not. symbol(types(type)%symbol)%is_sequence) call complain(t, 'a type in a common block needs sequence')
     if (has_first_value(types(type)%symbol)) call complain(t, 'a type with first values cannot be in a common block')
   end subroutine check_common
@@ -338,9 +374,9 @@ contains
     e = find_in(current_scope, symbol(s)%common)
     if (e == 0) return
     other = entry(e)%symbol
-    if (symbol(other)%kind == s_constant) call complain(symbol(s)%common_token, 'the common block has the name of a constant')
+    if (symbol(other)%kind == s_constant) call object_to(symbol(s)%common_token, 'the common block has the name of a constant')
     if (symbol(other)%kind == s_intrinsic .or. is_procedure_kind(other) .and. symbol(other)%is_external) &
-      call complain(symbol(s)%common_token, 'the common block has the name of a procedure')
+      call object_to(symbol(s)%common_token, 'the common block has the name of a procedure')
   end subroutine check_block_name
 
   recursive function has_first_value(type) result(answer)
@@ -412,7 +448,7 @@ contains
     if (symbol(s)%corank > 0 .and. symbol(s)%is_pointer) call complain(t, 'a coarray is no pointer')
     if (symbol(s)%is_contiguous) then
       if (symbol(s)%rank == 0 .or. .not. (symbol(s)%is_pointer .or. symbol(s)%shape == a_assumed .or. &
-                                          symbol(s)%rank == any_rank)) call complain(t, &
+                                          symbol(s)%rank == any_rank)) call object_to(t, &
         'contiguous needs an array pointer or argument')
     end if
     if (symbol(s)%type == 0) return
@@ -465,8 +501,8 @@ contains
           call need_standard(symbol(s)%token, 2008, 'an argument of a pure procedure needs an intent, also with value')
         if (symbol(dummy)%intent == intent_none .and. .not. symbol(dummy)%is_value .and. .not. symbol(dummy)%is_pointer) &
           call complain(symbol(dummy)%token, 'an argument of a pure procedure needs an intent')
-        if (result > 0 .and. symbol(dummy)%intent > intent_in) &
-          call complain(symbol(dummy)%token, 'a pure function cannot change its arguments')
+        if (result > 0 .and. symbol(dummy)%intent > intent_in .and. .not. (is_extended .and. symbol(dummy)%is_pointer)) &
+          call object_to(symbol(dummy)%token, 'a pure function cannot change its arguments')
       end if
       if (symbol(s)%is_bound .and. symbol(dummy)%kind == s_variable) call check_bound_dummy(s, dummy)
       if (symbol(s)%is_pure .and. is_procedure_kind(dummy) .and. .not. symbol(dummy)%is_pure .and. symbol(dummy)%inner > 0) &
@@ -572,7 +608,7 @@ contains
       if (types(symbol(c)%type)%base == b_derived) then
         s = types(symbol(c)%type)%symbol             ! without a place it is c_ptr or c_funptr
         if (.not. symbol(s)%is_bound .and. symbol(s)%token > 0) &
-          call complain(symbol(s)%token, 'a type with bind(c) has this one as a part')
+          call object_to(symbol(s)%token, 'a type with bind(c) has this one as a part')
       end if
     end if
     if (symbol(type)%is_sequence .and. symbol(c)%type > 0 .and. .not. symbol(c)%is_procedure) then
@@ -584,7 +620,7 @@ contains
       if (has_lock(symbol(c)%type)) call complain(t, 'no pointer can lead to a lock or event')
     end if
     if (symbol(type)%parent > 0) then
-      if (find_component(symbol(type)%parent, symbol(c)%name) > 0) call complain(t, 'the extended type has this name already')
+      if (find_component(symbol(type)%parent, symbol(c)%name) > 0) call object_to(t, 'the extended type has this name already')
     end if
     if (symbol(c)%is_procedure) then
       if (.not. symbol(c)%is_pointer) call complain(t, 'needs pointer')
@@ -672,7 +708,7 @@ contains
     if (symbol(type)%parent == 0) return
     inherited = replaced_binding(b)
     if (inherited == 0) return
-    if (symbol(inherited)%kind /= s_binding) call complain(t, 'the extended type has this name already')
+    if (symbol(inherited)%kind /= s_binding) call object_to(t, 'the extended type has this name already')
     call check_override(b, procedure, inherited)
   end subroutine check_binding
 

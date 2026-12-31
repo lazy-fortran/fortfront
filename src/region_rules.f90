@@ -2,13 +2,15 @@
 module region_rules
   use fortran_tokens, only: token, spelling, source_text, k_end
   use requires_rules, only: note_device, check_ancestor, check_order_of_atomic
-  use messages, only: complain
+  use messages, only: object_to, complain
+  use directive_constructs, only: d_section
   use tree, only: node
   use symbols, only: symbol, scope, current_scope
   use clause_rules, only: is_word, is_mark, is_name_in, find_clause_from, behind_brackets
   use directive_constructs, only: read_name, name_word, name_words, part_limit
   implicit none
   private
+  public :: check_later_levels
   public :: check_region, enter_region, leave_region, has_regions, check_call_in_region, check_critical
   public :: region_clauses, regions, is_in, begins_with_omp, has_any_region
   public :: check_thread_variable
@@ -28,13 +30,16 @@ module region_rules
   integer, public :: own_tokens = 2000000000         ! those behind them were added for the values of variables
   integer, public :: loops = 0                       ! do constructs around the present statement
 
+  integer, parameter :: later_limit = 1000
+  integer :: later_token(later_limit), later_symbol(later_limit), later_level(later_limit), laters = 0     ! see check_later_levels
+
 contains
 
   subroutine check_region(n)                         ! before its statements. n: directive
     integer, intent(in) :: n
     integer :: codes(part_limit), count, first
     logical :: is_end
-    if (is_part(n)) return
+    if (is_part(n) .or. is_first_section(n)) return
     call read_name(n, codes, count, is_end, first)
     if (is_end .or. count == 0) return
     if (is_word(node(n)%token, 'acc$directive')) then
@@ -48,7 +53,7 @@ contains
     integer, intent(in) :: n
     integer :: codes(part_limit), count, first, i
     logical :: is_end
-    if (is_part(n)) return
+    if (is_part(n) .or. is_first_section(n)) return
     call read_name(n, codes, count, is_end, first)
     if (is_word(node(n)%token + 1, 'section')) return
     do i = 1, name_words
@@ -67,7 +72,10 @@ contains
     integer, intent(in) :: n, around_it
     integer :: outer, t
     outer = 0
-    if (around_it > 0) outer = node(around_it)%token
+    if (is_first_section(n)) return
+    if (around_it > 0) then
+      if (.not. is_first_section(around_it)) outer = node(around_it)%token
+    end if
     t = node(n)%token
     if (outer == t) return                           ! an inner part
     do while (regions > 0)
@@ -78,6 +86,13 @@ contains
     if (.not. is_in(regions, 'parallel kernels serial loop ') .and. own_level() == 0) &
       call complain(t, 'needs a construct with a computation around it')
   end subroutine leave_region
+
+  function is_first_section(n) result(answer)        ! without a directive. It has the token of its first statement
+    integer, intent(in) :: n
+    logical :: answer
+    answer = node(n)%type == d_section
+    if (answer) answer = .not. is_word(node(n)%token + 1, 'section')
+  end function is_first_section
 
   function is_part(n) result(answer)                 ! no directive of its own
     integer, intent(in) :: n
@@ -138,6 +153,7 @@ contains
     end if
     if (is_name_in(word, 'atomic ')) call check_order_of_atomic(t, first)
     if (is_on_ancestor()) call complain(t, 'no construct of OpenMP is possible in target with ancestor')
+    if (is_name_in(word, 'allocators allocate ')) call check_own_memory(t, first, is_name_in(word, 'allocators '))
     if (regions == 0) return
     if (is_openacc_region(regions)) return
     if (is_name_in(word, 'critical ')) call check_same_name(t, first)
@@ -168,6 +184,44 @@ contains
     end if
   end subroutine check_openmp
 
+  !> Memory on a device needs an allocator, unless requires dynamic_allocators stands in front (OpenMP 6.0, 8.2 and 8.6)
+  subroutine check_own_memory(t, first, has_clauses)
+    integer, intent(in) :: t, first
+    logical, intent(in) :: has_clauses               ! allocators allocate (allocator (a), align (8): x)
+    integer :: c, i
+    logical :: is_given
+    if (.not. has_any_region('target ')) then
+      if (.not. is_for_device(t)) return
+    end if
+    do i = 1, t
+      if (is_word(i, 'dynamic_allocators')) return
+    end do
+    if (.not. has_clauses) then
+      if (find_clause_from(first, 'allocator') == 0) call complain(t, 'needs the clause allocator within target')
+      return
+    end if
+    c = find_clause_from(first, 'allocate')
+    if (c == 0) return
+    is_given = .false.
+    do i = c + 2, behind_brackets(c + 1) - 1
+      if (is_word(i, 'allocator')) is_given = .true.
+      if (is_mark(i, ':') .and. .not. is_word(c + 2, 'align')) is_given = .true.
+    end do
+    if (.not. is_given) call complain(t, 'needs an allocator within target')
+  end subroutine check_own_memory
+
+  function is_for_device(t) result(answer)           ! declare target stands between the head of the procedure and t
+    integer, intent(in) :: t
+    logical :: answer
+    integer :: owner, i
+    answer = .false.
+    owner = scope(current_scope)%owner
+    if (owner == 0) return
+    do i = max(symbol(owner)%token, 1), t
+      if (is_word(i, 'omp$declaration') .and. is_word(i + 1, 'declare') .and. is_word(i + 2, 'target')) answer = .true.
+    end do
+  end function is_for_device
+
   function is_concurrent(i) result(answer)           ! the iterations have no order
     integer, intent(in) :: i
     logical :: answer
@@ -188,7 +242,7 @@ contains
     integer :: i
     do i = regions, 1, -1
       if (is_in(i, list)) then
-        call complain(t, 'not possible in this construct, as not all threads of the team come here')
+        call object_to(t, 'not possible in this construct, as not all threads of the team come here')
         return
       end if
       if (is_in(i, 'parallel teams target distribute ')) then
@@ -308,7 +362,7 @@ contains
     do i = 1, regions
       if (.not. is_in(i, 'critical ')) cycle
       other = critical_name((region_clauses(i)))
-      if (other == name) call complain(t, 'stands in a critical construct with the same name')
+      if (other == name) call object_to(t, 'stands in a critical construct with the same name')
     end do
   end subroutine check_same_name
 
@@ -490,12 +544,34 @@ contains
     if (.not. answer) answer = own_level() > 0
   end function has_regions
 
+  subroutine check_later_levels()                    ! when all procedures of the file are known
+    integer :: i, level
+    do i = 1, laters
+      level = mod(symbol(later_symbol(i))%level, 10)
+      if (level > 0 .and. level < l_seq .and. level <= later_level(i)) &
+        call complain(later_token(i), 'a loop around the call already uses the level of the procedure or one below it')
+    end do
+    laters = 0
+  end subroutine check_later_levels
+
   !> At the token t a procedure is called. description: its interface, 0: not known
   subroutine check_call_in_region(t, s, description)
     integer, intent(in) :: t, s, description
     integer :: level, i, outer, inner
     if (description > 0) then
       level = mod(symbol(description)%level, 10)
+      if (level == 0 .and. regions > 0 .and. laters < later_limit) then          ! its directive can follow
+        do i = regions, 1, -1
+          if (.not. is_in(i, 'loop ')) cycle
+          call find_levels((region_clauses(i)), outer, inner)
+          if (outer == 0 .or. is_in_kernels()) exit
+          laters = laters + 1
+          later_token(laters) = t
+          later_symbol(laters) = description
+          later_level(laters) = inner
+          exit
+        end do
+      end if
       if (level > 0 .and. level < own_level()) call complain(t, 'the called procedure has a level above this one')
       if (level > 0 .and. level < l_seq .and. .not. is_in_kernels()) then
         do i = regions, 1, -1

@@ -4,6 +4,7 @@
 ! a specification part completes them, and expressions with names that come later are found when all procedures of the unit are known.
 module declarations
   use, intrinsic :: iso_fortran_env, only: int64
+  use symbols, only: find_outward, replace_type
   use tree, only: e_unary, e_call, e_member, e_element, e_part, e_substring
   use references, only: is_target
   use tree, only: e_parentheses
@@ -12,17 +13,18 @@ module declarations
   use tree, only: e_intrinsic
   use intrinsics, only: intrinsic
   use intrinsics, only: c_elemental, c_reduction
-  use messages, only: year_at
-  use fortran_tokens, only: hints, k_name, k_boz, takes_any_boz, add_name, spelling, token, symbol_code, is_lost, statement, &
-                            statements, statement_of
+  use messages, only: object_to, year_at, is_extended, accepts_all
+  use fortran_tokens, only: hints, k_symbol, k_name, k_boz, k_end, takes_any_boz, add_name, spelling, token, symbol_code, is_lost, &
+                            statement, statements, statement_of
   use names, only: enter_text, enter_name
   use messages, only: complain, reject, reject_name, need_standard, need_extension
   use tree, only: node, new_node, child_of_kind, e_constructor, e_name, e_arguments
   use rule_numbers, only: r_directive_declaration_stmt
   use value_checks, only: check_loops
   use part_checks, only: check_rank, check_constant_size, check_constant_part
-  use shared_names, only: is_omp_include, read_text_statement
+  use shared_names, only: are_same_text, label_behind, has_other_label, is_omp_include, read_text_statement
   use rule_numbers, only: r_bind_entity
+  use rule_numbers, only: r_derived_type_spec
   use rule_numbers, only: r_use_stmt, r_implicit_part, r_implicit_stmt, r_import_stmt, r_access_stmt, r_type_declaration_stmt, &
                           r_derived_type_def, r_interface_block, r_external_stmt, r_stmt_function_stmt, &
                           r_procedure_declaration_stmt, r_parameter_stmt, r_dimension_stmt, r_allocatable_stmt, r_pointer_stmt, &
@@ -57,7 +59,7 @@ module declarations
                           r_subroutine_stmt, r_separate_module_subprogram, r_deferred_type_declaration_stmt, &
                           r_deferred_const_decl_stmt, r_deferred_proc_decl_stmt, r_deferred_const_attr_spec, &
                           r_deferred_const_entity_decl, r_require_stmt, r_call_stmt
-  use constant_values, only: find_value, is_constant_expression, filled_length
+  use constant_values, only: find_value, is_constant_expression, filled_length, has_wrapped
   use tree, only: e_literal
   use symbols, only: global_scope, &
                      l_unknown
@@ -75,8 +77,8 @@ module declarations
                               pend_target, can_convert, fit_value, fit_logical, set_usual_type, is_declaring, sized, found_length, &
                                   found_argument, &
                                   keep_pattern, &
-                                  copy_tree, find_pending, &
-                                  is_pattern
+                                  copy_tree, find_pending, prefix_type, prefix_result, &
+                                  is_pattern, stands_in_pattern
   use symbols, only: tell_types, b_logical, b_real, b_complex, b_unknown, t_real, t_double
   use argument_hints, only: follow_hints
   use symbols, only: usual_type, a_assumed, a_assumed_size, a_deferred, a_explicit, a_implied, access_usual, access_private, &
@@ -86,20 +88,22 @@ module declarations
                      intent_inout, intent_none, intent_out, is_procedure_kind, l_assumed, l_deferred, leave_scope, open_scope, &
                      s_binding, s_component, s_constant, s_function, s_generic, s_group, s_intrinsic, s_module, s_parameter, &
                      s_program, s_subroutine, s_type, s_variable, scope, set_usual_types, symbol, t_integer, t_procedure, types, &
-                     unit_scope, s_unknown, sees_unknown, s_template, change_scope, open_block, resume_scope
+                     unit_scope, s_unknown, sees_unknown, s_template, change_scope, open_block, resume_scope, &
+                     forget_entry, forget_procedure, last_entry
   use declared_directives, only: check_described
   implicit none
   private
   public :: open_declarations, declare_all, declare_procedure, declare_entries, complete_names, declare_contained, &
             move_declarations, make_instance_of
 
-  integer :: w_only
-  integer :: w_integer, w_real, w_complex, w_logical, w_character, w_double, w_private, w_public, w_protected, w_parameter, &
-    w_allocatable, w_intent, w_dimension, w_save, w_external, w_in, w_out, &
+  integer :: w_only, w_end, w_contains
+  integer :: w_integer, w_real, w_complex, w_logical, w_character, w_double, w_byte, w_private, w_public, w_protected, &
+    w_parameter, w_allocatable, w_intent, w_dimension, w_save, w_external, w_in, w_out, &
              w_inout, w_pointer, w_target, w_optional, w_value, w_contiguous, w_codimension, w_intrinsic, w_recursive, w_pure, &
              w_elemental, w_impure, w_module, w_none, w_type, w_nopass, w_deferred, w_pass, w_len, w_entry, w_abstract, w_extends, &
              w_non_recursive, w_volatile, w_non_overridable, w_asynchronous, w_bind, w_simple, w_static, w_automatic
 
+  integer :: whole_part = 0                          ! the specification that is being read
   integer :: this_statement                          ! with the variables that are declared
 
   type :: attribute_record                           ! of all names in a statement
@@ -120,6 +124,7 @@ contains
     call enter_text(spelling, 'logical', w_logical)
     call enter_text(spelling, 'character', w_character)
     call enter_text(spelling, 'double', w_double)
+    call enter_text(spelling, 'byte', w_byte)
     call enter_text(spelling, 'private', w_private)
     call enter_text(spelling, 'public', w_public)
     call enter_text(spelling, 'protected', w_protected)
@@ -133,6 +138,8 @@ contains
     call enter_text(spelling, 'out', w_out)
     call enter_text(spelling, 'inout', w_inout)
     call enter_text(spelling, 'pointer', w_pointer)
+    call enter_text(spelling, 'end', w_end)
+    call enter_text(spelling, 'contains', w_contains)
     call enter_text(spelling, 'target', w_target)
     call enter_text(spelling, 'optional', w_optional)
     call enter_text(spelling, 'value', w_value)
@@ -168,6 +175,7 @@ contains
     integer :: n, before
     if (specification == 0) return
     is_declaring = .true.
+    if (node(specification)%kind /= r_implicit_part) whole_part = specification
     n = node(specification)%child
     before = 0
     do while (n > 0)
@@ -185,6 +193,7 @@ contains
         call declare_variables(n)
       case (r_derived_type_def)
         call declare_type(n)
+        call set_implicit_again(node(specification)%child)
       case (r_interface_block)
         call declare_interfaces(n)
       case (r_external_stmt)
@@ -387,6 +396,7 @@ contains
     if (symbol(s)%type == 0) call set_usual_type(s, node(child)%token)
     symbol(s)%kind = s_function
     symbol(s)%is_pure = .true.
+    call copy_tree(n, symbol(s)%start)               ! as it was read
     node(n)%symbol = s
     call open_scope(s)
     count = 0
@@ -398,6 +408,8 @@ contains
       dummy_type = 0
       if (outside > 0) then
         if (symbol(outside)%kind == s_variable) dummy_type = symbol(outside)%type
+        if (symbol(outside)%rank /= 0 .and. symbol(outside)%scope == symbol(s)%scope) &
+          call object_to(node(child)%token, 'an array has this name (F2023, 19.4)')
       end if
       call enter(word_of(child), s_variable, node(child)%token, dummy)
       symbol(dummy)%argument = count
@@ -409,6 +421,59 @@ contains
     symbol(s)%arguments = count
     call leave_scope()
   end subroutine declare_statement_function
+
+  ! implicit type(t(4)) (o): the kinds of t are only known behind its definition
+  subroutine set_implicit_again(first)
+    integer, intent(in) :: first
+    integer :: n, statement, letter, type
+    logical :: is_open
+    is_open = .false.
+    do letter = 1, 26
+      type = scope(current_scope)%usual_type(letter)
+      if (type <= 0) cycle
+      if (types(type)%base /= b_derived) cycle
+      if (is_pattern(types(type)%symbol)) is_open = .true.
+    end do
+    if (.not. is_open) return
+    n = first
+    do while (n > 0)
+      if (node(n)%kind == r_implicit_stmt) call set_implicit(n)
+      if (node(n)%kind == r_implicit_part) then
+        statement = node(n)%child
+        do while (statement > 0)
+          if (node(statement)%kind == r_implicit_stmt) call set_implicit(statement)
+          statement = node(statement)%next
+        end do
+      end if
+      n = node(n)%next
+    end do
+  end subroutine set_implicit_again
+
+  ! implicit type(t) (a), and t follows here, so it is not the t of the host
+  subroutine enter_later_type(n)
+    integer, intent(in) :: n
+    integer :: part, name, word, s
+    if (n == 0 .or. whole_part == 0) return
+    if (node(n)%kind /= r_derived_type_spec) return
+    word = token(node(n)%token)%value
+    if (find_in(current_scope, word) > 0 .or. find(word) == 0) return
+    part = node(whole_part)%child
+    do while (part > 0)
+      if (node(part)%kind == r_derived_type_def) then
+        name = node(node(part)%child)%child
+        do while (node(name)%kind /= 0 .and. node(name)%next > 0)
+          name = node(name)%next
+        end do
+        if (word_of(name) == word) then
+          call enter_at(current_scope, word, s_type, node(n)%token, s)
+          call get_type(b_derived, 0, 0, s, symbol(s)%type)
+          symbol(s)%is_known = .true.
+          return
+        end if
+      end if
+      part = node(part)%next
+    end do
+  end subroutine enter_later_type
 
   subroutine set_implicit(n)                         ! implicit none, implicit real (a-h, o-z)
     integer, intent(in) :: n
@@ -426,6 +491,7 @@ contains
           call new_node(r_intrinsic_type_spec, (node(spec)%token), range)
           node(range)%next = node(spec)%child
         end if
+        call enter_later_type((node(range)%child))
         call find_type(range, type)
         range = node(range)%next
         do while (range > 0)
@@ -433,8 +499,9 @@ contains
           last = first
           if (node(node(range)%child)%next > 0) call find_letter(node(node(range)%child)%next, last)
           if (last < first) call reject(node(range)%token, 'letters in the wrong order')
-          do letter = first, last
+          do letter = max(first, 1), last            ! 0: $
             scope(current_scope)%usual_type(letter) = type
+            scope(current_scope)%usual_length(letter) = found_length
           end do
           range = node(range)%next
         end do
@@ -453,6 +520,10 @@ contains
     integer, intent(in) :: n
     integer, intent(out) :: letter
     letter = ichar(spelling%text%c(spelling%first(word_of(n)))) - ichar('a') + 1
+    if (accepts_all .and. letter == ichar('$') - ichar('a') + 1) then
+      letter = 0
+      return
+    end if
     if (letter < 1 .or. letter > 26) call reject(node(n)%token, 'no letter')
   end subroutine find_letter
 
@@ -533,7 +604,7 @@ contains
                .or. (word == w_value .and. attributes%is_value) .or. (word == w_contiguous .and. attributes%is_contiguous) &
                .or. (word == w_protected .and. attributes%is_protected) .or. (word == w_volatile .and. attributes%is_volatile) &
                .or. (word == w_intent .and. attributes%intent /= intent_none) .or. (word == w_dimension .and. attributes%shape > 0)
-    if (is_twice) call reject(node(n)%token, 'attribute given twice')
+    if (is_twice) call object_to(node(n)%token, 'attribute given twice')
     is_excluded = (word == w_save .and. (attributes%is_automatic .or. attributes%is_parameter)) .or. &
                   ((word == w_automatic .or. word == w_parameter) .and. attributes%is_saved)
     if (is_excluded) call reject(node(n)%token, 'excluded by another attribute')
@@ -780,7 +851,12 @@ contains
     child = node(n)%child
     do while (child > 0)
       name = node(child)%child
-      call get_name(name, p)
+      s = find_in(current_scope, word_of(name))
+      p = 0
+      if (s > 0 .and. accepts_all) then
+        if (entry(s)%is_used) p = entry(s)%symbol    ! of a module
+      end if
+      if (p == 0) call get_name(name, p)
       symbol(p)%is_address = .true.
       name = node(name)%next
       call get_name(name, s)
@@ -793,10 +869,21 @@ contains
 
   subroutine declare_common(n)                       ! common /block/ a, b(3)
     integer, intent(in) :: n
-    integer :: child, s, name, block
+    integer :: child, s, name, block, last, blank
+    last = 0
     child = node(n)%child
     block = -1
     do while (child > 0)
+      if (last > 0) then                             ! common /a/ x // y: the rules leave no trace of //
+        if (node(last)%kind == r_common_block_object .and. node(child)%kind == r_common_block_object .and. &
+            is_behind_two_slashes(node(child)%token)) then
+          call new_node(0, 0, blank)
+          node(blank)%next = child
+          node(last)%next = blank
+          child = blank
+        end if
+      end if
+      last = child
       if (node(child)%kind /= r_common_block_object) then
         block = -1
         if (node(child)%token > 0) block = token(node(child)%token)%value
@@ -824,6 +911,16 @@ contains
       child = node(child)%next
     end do
   end subroutine declare_common
+
+  function is_behind_two_slashes(t) result(answer)
+    integer, intent(in) :: t
+    logical :: answer
+    answer = .false.
+    if (token(t - 1)%kind /= k_symbol) return
+    answer = token(t - 1)%value == symbol_code('/', '/')
+    if (token(t - 1)%value /= symbol_code('/', ' ') .or. token(t - 2)%kind /= k_symbol) return
+    answer = token(t - 2)%value == symbol_code('/', ' ')
+  end function is_behind_two_slashes
 
   subroutine declare_group(n)                        ! namelist /group/ a, b
     integer, intent(in) :: n
@@ -933,6 +1030,7 @@ contains
         call check_old_values(n, child)
         call move_values(n, child)
         symbol(s)%is_saved = .true.
+        symbol(s)%is_kept = .true.
       case (r_coarray_spec, r_explicit_coshape_spec, r_deferred_coshape_spec)
         call find_coshape(s, n)
       case default
@@ -950,7 +1048,8 @@ contains
       symbol(s)%is_kept = .true.
     end if
     if (attributes%is_external) then
-      if (start > 0 .and. .not. attributes%is_pointer) call complain(node(node(n)%child)%token, 'a function has no first value')
+      if (start > 0 .and. .not. attributes%is_pointer .and. .not. symbol(s)%is_pointer) &
+        call complain(node(node(n)%child)%token, 'a function has no first value')
       symbol(s)%kind = s_function
       symbol(s)%is_external = .true.
       call find_procedure_pointer(s)
@@ -981,7 +1080,7 @@ contains
     integer :: t, value
     t = node(n)%token
     do while (t > node(this_statement)%token)
-      if (is_symbol(t, ':', ':')) call reject(node(values)%token, 'not behind ::, write = and the value')
+      if (is_symbol(t, ':', ':') .and. .not. accepts_all) call reject(node(values)%token, 'not behind ::, write = and the value')
       t = t - 1
       if (is_symbol(t, ')', ' ')) return             ! the brackets of a former name or of the type
     end do
@@ -1037,14 +1136,27 @@ contains
       symbol(s)%is_undeclared = .false.
       return
     end if
-    if (symbol(s)%type /= 0 .or. symbol(s)%is_known .or. entry(e)%is_used .or. is_component) &
-      call reject(node(n)%token, 'declared twice')
+    if (symbol(s)%type /= 0 .or. symbol(s)%is_known .or. entry(e)%is_used .or. is_component) then
+      if (.not. (is_procedure_kind(s) .or. is_own_result(s)) .or. is_component) call reject(node(n)%token, 'declared twice')
+      call object_to(node(n)%token, 'declared twice')
+      s = 0                                          ! the first declaration counts
+      return
+    end if
     if (symbol(s)%kind == s_subroutine .and. symbol(s)%is_external .and. symbol(s)%inner == 0) then
       symbol(s)%kind = s_function
     else if (symbol(s)%kind /= s_variable) then
       call reject(node(n)%token, 'declared twice')
     end if
   end subroutine find_declared
+
+  function is_own_result(s) result(answer)           ! of the procedure here: module procedure f gets it from the interface
+    integer, intent(in) :: s
+    logical :: answer
+    integer :: owner
+    owner = scope(current_scope)%owner
+    answer = .false.
+    if (owner > 0) answer = is_procedure_kind(owner) .and. symbol(owner)%result == s
+  end function is_own_result
 
   ! ------ Arrays
 
@@ -1071,6 +1183,7 @@ contains
     symbol(s)%shape = a_explicit
     rank = 0
     sized = s
+    has_wrapped = .false.
     do while (dimension > 0)
       if (node(dimension)%kind /= 0) then            ! 0: the name in pointer :: p(:)
         rank = rank + 1
@@ -1080,14 +1193,16 @@ contains
     end do
     sized = 0
     if (symbol(s)%rank == 0) symbol(s)%rank = rank   ! not from an array with the bounds
+    if (has_wrapped) call reject(node(n)%token, 'a bound is too large')
     call check_rank(s, node(n)%token)
-    call check_stars(n, s)
+    call check_stars(n, s, .false.)
   end subroutine find_shape
 
-  subroutine check_stars(n, s)                       ! a(2, *): only the last dimension of an argument. (*, *): only a constant
+  subroutine check_stars(n, s, is_complete)                       ! a(2, *): only the last dimension of an argument. (*, *): only a constant
     integer, intent(in) :: n, s
+    logical, intent(in) :: is_complete               ! otherwise a statement parameter can follow
     integer :: dimension, stars, others
-    if (symbol(s)%shape /= a_assumed_size) return
+    if (symbol(s)%shape /= a_assumed_size .or. node(n)%kind == r_rank_clause) return
     stars = 0
     others = 0
     dimension = node(n)%child
@@ -1099,7 +1214,8 @@ contains
       end if
       dimension = node(dimension)%next
     end do
-    if (stars > 1 .and. symbol(s)%kind /= s_constant) call reject(node(n)%token, 'only a constant has several dimensions with *')
+    if (stars > 1 .and. symbol(s)%kind /= s_constant .and. is_complete) &
+      call reject(node(n)%token, 'only a constant has several dimensions with *')
     if (others > 0 .and. symbol(s)%kind == s_constant) call reject(node(n)%token, 'a constant needs * in all dimensions or in none')
   end subroutine check_stars
 
@@ -1204,6 +1320,7 @@ contains
     type = symbol(s)%type
     if (types(type)%length == l_assumed .and. symbol(s)%kind == s_constant) symbol(s)%type = node(n)%type
     if (.not. can_convert(node(n)%type, symbol(s)%type)) then
+      if (types(node(n)%type)%base == b_derived .and. types(symbol(s)%type)%base == b_derived .and. stands_in_pattern()) return
       call tell_types((node(n)%type), ' instead of ', (symbol(s)%type))
       call reject(node(n)%token, 'the value has another type')
     end if
@@ -1297,6 +1414,16 @@ contains
 
   subroutine find_start_target(s, n)                 ! => null(), => t
     integer, intent(in) :: s, n
+    logical :: is_early                              ! the attribute follows in a statement of its own
+    is_early = .false.
+    if (.not. symbol(s)%is_pointer) is_early = has_pointer_statement(s, statement_of(node(n)%token))
+    if (is_early) symbol(s)%is_pointer = .true.
+    call find_target_at_start(s, n)
+    if (is_early) symbol(s)%is_pointer = .false.
+  end subroutine find_start_target
+
+  subroutine find_target_at_start(s, n)
+    integer, intent(in) :: s, n
     symbol(s)%start = n
     if (.not. symbol(s)%is_pointer) call reject(node(n)%token, 'no pointer')
     if (.not. names_are_known(n)) then
@@ -1318,7 +1445,29 @@ contains
       call reject(node(n)%token, 'the value has another type')
     end if
     call check_start_target(n)
-  end subroutine find_start_target
+  end subroutine find_target_at_start
+
+  function has_pointer_statement(s, k) result(answer)              ! behind statement k: integer :: p => null() with pointer p
+    integer, intent(in) :: s, k
+    logical :: answer
+    integer :: i, t, word
+    answer = .false.
+    i = k + 1
+    do while (i <= statements)
+      t = statement(i)%first
+      word = 0
+      if (token(t)%kind == k_name) word = token(t)%value
+      if (word == w_end .or. word == w_contains) return
+      if (word == w_pointer) then
+        do while (token(t)%kind /= k_end)
+          t = t + 1
+          if (token(t)%kind == k_name .and. token(t)%value == symbol(s)%name) answer = .true.
+        end do
+        if (answer) return
+      end if
+      i = i + 1
+    end do
+  end function has_pointer_statement
 
   !> The target of a pointer that starts with it exists all the time, and its place is known (F2023 8.5.4)
   subroutine check_start_target(n)
@@ -1343,7 +1492,7 @@ contains
     if (symbol(s)%kind /= s_variable) return
     if (symbol(s)%is_pointer) call reject(node(n)%token, 'the target is not known before the program runs')
     if (.not. symbol(s)%is_saved .and. symbol(s)%common == 0 .and. .not. scope(symbol(s)%scope)%saves_all) &
-      call reject(node(n)%token, 'the target needs save')
+      call object_to(node(n)%token, 'the target needs save')
   end subroutine check_start_target
 
   ! ------ Types
@@ -1547,7 +1696,7 @@ contains
     integer :: child
     child = node(n)%child
     do while (child > 0)
-      call add_specific(type, word_of(child), current_scope, 0)
+      call add_specific(type, word_of(child), symbol(type)%scope, 0)     ! not a binding of the type
       specific(specifics)%token = node(child)%token
       child = node(child)%next
     end do
@@ -1690,6 +1839,10 @@ contains
         child = node(child)%next
         cycle
       end if
+      if (is_procedure_kind(s) .and. accepts_all) then
+        child = node(child)%next
+        cycle
+      end if
       if (symbol(s)%kind /= s_variable .or. symbol(s)%rank /= 0) call reject(node(child)%token, 'declared twice')
       symbol(s)%kind = s_subroutine
       if (symbol(s)%type > 0) symbol(s)%kind = s_function
@@ -1702,7 +1855,7 @@ contains
   subroutine declare_procedures(n)                   ! procedure(f), pointer :: p => null(). Also as a component
     integer, intent(in) :: n
     type(attribute_record) :: attributes
-    integer :: child, s, type, interface_name, name
+    integer :: child, s, type, interface_name, name, e
     call clear_attributes(attributes)
     type = 0
     interface_name = 0
@@ -1728,16 +1881,25 @@ contains
         if (name == 0) name = child
         s = 0
         if (type == 0 .and. interface_name == 0) call find_typed_name(name, s)
-        if (s == 0) then
+        e = 0
+        if (accepts_all .and. s == 0) e = find_in(current_scope, word_of(name))
+        if (e > 0) then
+          if (symbol(entry(e)%symbol)%kind /= s_generic .or. .not. entry(e)%is_used) e = 0
+        end if
+        if (e > 0) then                              ! beside the procedures that a module has under this name
+          call enter_procedure(word_of(name), s_variable, node(name)%token, s)
+          symbol(s)%type = type
+        else if (s == 0) then
           call find_declared(name, s)
           if (s == 0) call reject(node(name)%token, 'declared twice')
-          if (is_procedure_kind(s) .and. symbol(s)%is_external) call reject(node(name)%token, 'declared twice')
+          if (is_procedure_kind(s) .and. symbol(s)%is_external .or. symbol(s)%is_procedure .and. symbol(s)%target > 0) &
+            call reject(node(name)%token, 'declared twice')
           symbol(s)%type = type
         end if
         symbol(s)%target = interface_name
         symbol(s)%is_procedure = .true.
         call add_attributes(s, attributes)
-        if (attributes%is_saved .and. .not. attributes%is_pointer .and. .not. symbol(s)%is_pointer) &
+        if (attributes%is_saved .and. .not. attributes%is_pointer .and. .not. symbol(s)%is_pointer .and. .not. is_extended) &
           call complain(node(name)%token, 'only a pointer to a procedure can be saved')
         if (attributes%access > 0) call set_entry_access(symbol(s)%name, attributes%access)
         if (symbol(s)%kind == s_variable .and. (is_saved_unit() .or. name /= child .and. node(name)%next > 0)) &
@@ -1773,8 +1935,10 @@ contains
     integer :: word
     word = word_of(n)
     answer = word == w_integer .or. word == w_real .or. word == w_complex .or. word == w_logical .or. word == w_character .or. &
-              word == w_double
+              word == w_double .or. word == w_byte
     if (.not. answer .or. find(word) == 0) return
+    if (word == w_byte) answer = .false.
+    if (word == w_byte) return
     answer = symbol(find(word))%kind == s_intrinsic
   end function is_type_word
 
@@ -1828,6 +1992,13 @@ contains
           if (is_symbol(node(spec)%token + 1, '(', ' ')) call check_operator(s)
         end if
         if (generic > 0) call add_specific(generic, symbol(s)%name, current_scope, s)
+        if (generic > 0 .and. symbol(s)%is_module_procedure) then            ! gfortran sees both under the same generic name
+          s = find_outward(scope(current_scope)%outer, symbol(s)%name)
+          if (s > 0) then
+            if (symbol(s)%is_module_procedure) &
+              call complain(node(child)%behind - 1, 'the module has an interface for this procedure')
+          end if
+        end if
       else
         call reject(node(child)%token, 'not supported')
       end if
@@ -1869,7 +2040,8 @@ contains
   recursive subroutine declare_procedure(n, is_interface)
     integer, intent(in) :: n
     logical, intent(in) :: is_interface
-    integer :: child, prefix, s, type_node, last, result, variable, kind, pattern
+    integer :: child, prefix, s, type_node, last, result, variable, kind, pattern, kept_node, kept_result
+    logical :: has_unknown
     is_declaring = .true.
     child = node(node(n)%child)%child
     prefix = 0
@@ -1892,6 +2064,10 @@ contains
       call set_usual_types(current_scope)
       scope(current_scope)%body = current_scope
       scope(current_scope)%import = import_of(child_of_kind(n, r_specification_part))
+    else if (is_interface) then
+      has_unknown = scope(current_scope)%has_unknown
+      call set_usual_types(current_scope)
+      scope(current_scope)%has_unknown = has_unknown
     end if
     call declare_dummies(node(child)%next, s, last)
     if (kind == s_function) then
@@ -1900,13 +2076,22 @@ contains
       symbol(s)%result = variable
     end if
     call enter_templates(child_of_kind(n, r_internal_subprogram_part))
+    if (is_interface) call check_body(child_of_kind(n, r_specification_part))
     call move_declarations(n)
+    kept_node = prefix_type
+    kept_result = prefix_result
+    prefix_type = type_node
+    prefix_result = symbol(s)%result
     call declare_all(child_of_kind(n, r_specification_part))
+    if (type_node > 0) type_node = prefix_type       ! 0: it was needed before, as in integer function f(); real(kind(f)) :: a
+    prefix_type = kept_node
+    prefix_result = kept_result
     call declare_late_entries(n)
     if (type_node > 0) call set_result_type(type_node, s, (symbol(s)%result))
     call complete_names()
     if (hints > 0) call follow_hints(s, (node(n)%token), (node(n)%behind))
     call check_interface(s)
+    if (is_interface) call forget_values()
     if (is_interface) call check_described(child_of_kind(n, r_specification_part))
     if (kind == s_function) call check_result(s, is_interface, has_binding(node(child)%next))
     call leave_scope()
@@ -1917,6 +2102,33 @@ contains
       call compare_with_pattern(s, pattern)
     end if
   end subroutine declare_procedure
+
+  recursive subroutine check_body(part)              ! of an interface (F2023 C1503)
+    integer, intent(in) :: part
+    integer :: n
+    if (part == 0) return
+    n = node(part)%child
+    do while (n > 0)
+      if (node(n)%kind == r_implicit_part) call check_body(n)
+      if (node(n)%kind == r_stmt_function_stmt .or. node(n)%kind == r_entry_stmt .or. node(n)%kind == r_data_stmt .or. &
+          node(n)%kind == r_format_stmt .and. .not. accepts_all) &
+        call reject(node(n)%token, 'this statement is not possible in an interface')
+      n = node(n)%next
+    end do
+  end subroutine check_body
+
+  subroutine forget_values()                         ! the variables of the procedure itself stay with it
+    integer :: e, s
+    e = scope(current_scope)%first
+    do while (e > 0)
+      s = entry(e)%symbol
+      if (symbol(s)%kind == s_variable .and. symbol(s)%scope == current_scope) then
+        symbol(s)%start = 0
+        symbol(s)%is_saved = .false.
+      end if
+      e = entry(e)%next
+    end do
+  end subroutine forget_values
 
   function has_word(prefix, word) result(answer)
     integer, intent(in) :: prefix, word
@@ -1964,6 +2176,10 @@ contains
       call complain(t, 'pure, elemental and recursive have to be as in the interface')
       return
     end if
+    if (symbol(s)%is_bound .and. symbol(pattern)%is_bound) then
+      if (.not. are_same_text(label_behind(t), label_behind(symbol(pattern)%token))) &
+        call complain(t, 'the interface has another name for C')
+    end if
     call compare_interfaces(s, pattern, difference, dummy)
     if (dummy == 0 .and. symbol(s)%result > 0 .and. symbol(pattern)%result > 0) then
       if (symbol(symbol(s)%result)%rank == symbol(symbol(pattern)%result)%rank .and. symbol(symbol(s)%result)%rank > 0 .and. &
@@ -1996,6 +2212,7 @@ contains
     logical, intent(in) :: is_interface, is_for_c
     integer :: r, length
     r = symbol(s)%result
+    if (is_procedure_kind(r)) call complain(symbol(r)%token, 'a result that is a procedure needs pointer')
     if (symbol(r)%is_procedure .or. symbol(r)%type <= 0) return
     if (types(symbol(r)%type)%base /= b_character) return
     length = types(symbol(r)%type)%length
@@ -2096,7 +2313,8 @@ contains
   subroutine set_result_type(n, f, result)
     integer, intent(in) :: n, f, result
     integer :: type
-    if (symbol(result)%type /= 0 .or. symbol(result)%is_procedure) &
+    if (symbol(result)%type /= 0 .or. (symbol(result)%is_procedure .and. (symbol(result)%target > 0 .or. &
+        .not. symbol(result)%is_pointer))) &
       call reject(max(place_of_result(f, result), symbol(result)%declared), 'its type is declared twice')
     call find_type(n, type)
     symbol(result)%type = type
@@ -2205,6 +2423,9 @@ contains
     integer :: s, child, count, e, result, dummy
     child = node(n)%child
     result = node(n)%symbol
+    if (symbol(procedure)%is_external) then
+      if (has_other_label(word_of(child), node(child)%token)) call forget_procedure(word_of(child), last_entry())
+    end if
     call enter_procedure(word_of(child), (symbol(procedure)%kind), node(child)%token, s)
     if (symbol(procedure)%inner > 0) then
       e = find_in(symbol(procedure)%inner, word_of(child))
@@ -2213,6 +2434,7 @@ contains
       end if
     end if
     node(n)%symbol = s
+    symbol(s)%host = procedure
     symbol(s)%is_external = symbol(procedure)%is_external
     symbol(s)%is_pure = symbol(procedure)%is_pure
     symbol(s)%is_elemental = symbol(procedure)%is_elemental
@@ -2281,11 +2503,13 @@ contains
 
   subroutine copy_interface(from, s)                 ! module procedure s: arguments and result come from the interface
     integer, intent(in) :: from, s
-    integer :: e
+    integer :: e, copy
     call open_scope(s)
     e = scope(symbol(from)%inner)%first
     do while (e /= 0)
       call enter_alias((entry(e)%name), (entry(e)%symbol), symbol(s)%token)
+      copy = find_in(current_scope, (entry(e)%name))
+      if (copy > 0) entry(copy)%is_used = entry(e)%is_used
       e = entry(e)%next
     end do
     call leave_scope()
@@ -2365,10 +2589,73 @@ contains
     node(n)%symbol = s
     specification = child_of_kind(n, r_specification_part)
     call resume_scope(symbol(s)%inner)
+    call forget_locals(symbol(s)%result)
+    call forget_interface(specification, symbol(s)%result)
     call declare_all(specification)
     call complete_names()
     call leave_scope()
   end subroutine declare_separate_procedure
+
+  subroutine forget_locals(result)                   ! what is no argument in the interface. With extensions it stays if its name is new
+    integer, intent(in) :: result
+    integer :: e, next, hidden
+    logical :: is_local
+    e = scope(current_scope)%first
+    do while (e > 0)
+      next = entry(e)%next
+      hidden = entry(e)%hidden
+      is_local = entry(e)%is_used
+      if (symbol(entry(e)%symbol)%kind == s_variable .and. symbol(entry(e)%symbol)%argument == 0 .and. &
+          entry(e)%symbol /= result) is_local = .true.
+      if (symbol(entry(e)%symbol)%kind == s_constant) is_local = .true.
+      if (entry(e)%name > 0 .and. is_local .and. hidden == 0) then         ! 15.6.2.5 gives only the interface to the body
+        if (find_in(current_scope, entry(e)%name) == e .and. .not. accepts_all) call forget_entry(e)
+      else if (entry(e)%name > 0 .and. is_local) then
+        if (find_in(current_scope, entry(e)%name) == e .and. symbol(entry(hidden)%symbol)%kind /= s_intrinsic .and. &
+            entry(hidden)%scope /= current_scope) call forget_entry(e)
+      end if
+      e = next
+    end do
+  end subroutine forget_locals
+
+  subroutine forget_interface(specification, result) ! what its body declares again, except arguments and the result
+    integer, intent(in) :: specification, result
+    integer :: n, a, e
+    if (specification == 0) return
+    n = node(specification)%child
+    do while (n > 0)
+      a = 0
+      if (node(n)%kind == r_type_declaration_stmt) a = node(n)%child
+      do while (a > 0)
+        if (node(a)%kind == r_entity_decl) then
+          e = find_in(current_scope, word_of(node(a)%child))
+          if (e > 0) then
+            if (symbol(entry(e)%symbol)%argument == 0 .and. entry(e)%symbol /= result) call forget_entry(e)
+          end if
+        end if
+        a = node(a)%next
+      end do
+      if (node(n)%kind == r_interface_block) call forget_bodies(n, result)
+      n = node(n)%next
+    end do
+  end subroutine forget_interface
+
+  subroutine forget_bodies(block, result)
+    integer, intent(in) :: block, result
+    integer :: n, name, e
+    n = node(block)%child
+    do while (n > 0)
+      if (node(n)%kind == r_interface_body) then
+        name = node(node(n)%child)%child
+        if (node(name)%kind == r_prefix) name = node(name)%next
+        e = find_in(current_scope, word_of(name))
+        if (e > 0) then
+          if (symbol(entry(e)%symbol)%argument == 0 .and. entry(e)%symbol /= result) call forget_entry(e)
+        end if
+      end if
+      n = node(n)%next
+    end do
+  end subroutine forget_bodies
 
   ! ------ Templates
 
@@ -2625,7 +2912,7 @@ contains
     do while (n > 0)
       next = node(n)%next
       select case (node(n)%kind)
-      case (r_type_declaration_stmt, r_template_instantiate_stmt, r_templated_subp_instantiate_stmt)
+      case (r_type_declaration_stmt, r_template_instantiate_stmt, r_templated_subp_instantiate_stmt, r_namelist_stmt)
         specification = child_of_kind(unit, r_specification_part)
         if (specification == 0) then
           call new_node(r_specification_part, (node(n)%token), specification)
@@ -2658,7 +2945,7 @@ contains
   ! ------ The end of a specification part
 
   subroutine complete_names()                        ! of the current scope
-    integer :: e, s, owner, result
+    integer :: e, s, owner, result, outside
     owner = scope(current_scope)%owner
     result = 0
     if (owner > 0) result = symbol(owner)%result
@@ -2667,12 +2954,66 @@ contains
       s = entry(e)%symbol
       if (.not. entry(e)%is_used .and. symbol(s)%scope == current_scope) then
         if (has_interface_body(s)) call part_from_interface(e, s)
-        if (symbol(s)%kind == s_type .and. symbol(s)%is_known) call reject_name(symbol(s)%token, 'type not declared')
+        if (symbol(s)%kind == s_type .and. symbol(s)%is_known) then
+          outside = 0                                ! an interface without import
+          if (accepts_all) outside = find_outward(scope(current_scope)%outer, (entry(e)%name))
+          if (outside > 0) then
+            if (symbol(outside)%kind /= s_type) outside = 0
+          end if
+          if (outside == 0) call reject_name(symbol(s)%token, 'type not declared')
+          if (outside > 0) call replace_type(s, outside)
+          if (outside > 0) entry(e)%symbol = outside
+        end if
         if (symbol(s)%kind == s_variable .or. symbol(s)%kind == s_constant) call complete_variable(s, s == result)
+        if (symbol(s)%kind == s_function .and. symbol(s)%start > 0) call check_statement_function(s)
       end if
       e = entry(e)%next
     end do
   end subroutine complete_names
+
+  subroutine check_statement_function(s)
+    integer, intent(in) :: s
+    integer :: e, dummy, outside, definition
+    definition = node(symbol(s)%start)%token
+    e = scope(symbol(s)%inner)%first
+    do while (e /= 0)                                ! a later declaration confirms the implicit type
+      dummy = entry(e)%symbol
+      outside = find_in(current_scope, (entry(e)%name))
+      if (outside > 0 .and. symbol(dummy)%argument > 0) then
+        outside = entry(outside)%symbol
+        if (symbol(outside)%kind == s_variable .and. symbol(outside)%declared > definition .and. &
+            symbol(outside)%type > 0 .and. symbol(outside)%type /= symbol(dummy)%type) &
+          call complain((symbol(outside)%declared), 'a statement function has used this name with another type')
+      end if
+      e = entry(e)%next
+    end do
+    if (uses_function(s, s)) call complain(definition, 'a statement function that needs its own value')
+  end subroutine check_statement_function
+
+  !> The statement function s or one in front of target needs the function target
+  recursive function uses_function(s, target) result(answer)
+    integer, intent(in) :: s, target
+    logical :: answer
+    integer :: t, other
+    answer = .false.
+    symbol(s)%collected = -target                    ! has been looked at for this one
+    t = closing(node(symbol(s)%start)%token + 1) + 2
+    do while (token(t)%kind /= k_end .and. .not. answer)
+      if (token(t)%kind == k_name) then
+        other = 0
+        if (find_in(symbol(s)%inner, token(t)%value) == 0) other = find_in(current_scope, token(t)%value)
+        if (is_symbol(t - 1, '%', ' ')) other = 0    ! x%im
+        if (other > 0) then
+          other = entry(other)%symbol
+          answer = other == target
+          if (.not. answer .and. symbol(other)%kind == s_function .and. symbol(other)%start > 0 .and. &
+              symbol(other)%start < symbol(target)%start .and. symbol(other)%collected /= -target) &
+            answer = uses_function(other, target)
+        end if
+      end if
+      t = t + 1
+    end do
+  end function uses_function
 
   function has_interface_body(s) result(answer)      ! interface; subroutine p(); end subroutine; end interface; pointer p
     integer, intent(in) :: s
@@ -2740,6 +3081,14 @@ contains
     logical, intent(in) :: is_result
     integer :: length
     if (symbol(s)%address > 0) symbol(s)%is_saved = .false.
+    if (symbol(s)%kind == s_variable .and. .not. symbol(s)%is_saved .and. symbol(s)%argument == 0 .and. &
+        symbol(s)%address == 0 .and. .not. is_result .and. symbol(s)%name > 0 .and. &
+        (symbol(s)%is_pointer .or. .not. symbol(s)%is_procedure)) then
+      if (is_saved_unit()) then                      ! no declaration has said it, only a statement such as pointer :: a
+        symbol(s)%is_saved = .true.
+        symbol(s)%is_kept = .true.
+      end if
+    end if
     if (symbol(s)%name <= 0 .or. symbol(s)%is_procedure) return
     if (symbol(s)%is_address .and. symbol(s)%type == 0) call set_address_type(s)
     if (symbol(s)%is_address .and. symbol(s)%argument == 0 .and. is_saved_unit()) symbol(s)%is_saved = .true.
@@ -2759,6 +3108,7 @@ contains
     if (length == l_deferred .and. .not. symbol(s)%is_allocatable .and. .not. symbol(s)%is_pointer) &
       call reject(symbol(s)%token, 'needs allocatable or pointer')
     if (symbol(s)%rank == 0) return
+    if (symbol(s)%shape == a_assumed_size .and. symbol(s)%bounds > 0) call check_stars(symbol(s)%bounds, s, .true.)
     if (symbol(s)%shape == a_assumed) then
       if (symbol(s)%is_allocatable .or. symbol(s)%is_pointer) then
         symbol(s)%shape = a_deferred
