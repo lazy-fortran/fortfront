@@ -32,6 +32,7 @@ It is written in [F1](https://github.com/lazy-fortran/ffc/blob/main/docs/f1.md),
 | `symbols.f90` | types, names and scopes |
 | `intrinsics.f90` | table of the intrinsic procedures |
 | `constant_values.f90` | values of constant expressions |
+| `constant_ranges.f90` | results of constant expressions that their type cannot hold |
 | `array_sizes.f90` | how many elements an array has, if that is known |
 | `references.f90` | which procedure a name means, and whether the arguments fit |
 | `constraints.f90` | attributes, types and generic names that contradict each other |

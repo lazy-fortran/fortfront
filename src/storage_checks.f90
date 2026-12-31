@@ -1,5 +1,7 @@
 ! What allocate and equivalence forbid, although each object is right for itself
 module storage_checks
+  use messages, only: complain
+  use symbols, only: l_deferred
   use fortran_tokens, only: source_text, token, spelling, symbol_code, k_symbol, k_name
   use names, only: enter_text
   use messages, only: reject, need_extension, default_integer, default_real, default_double
@@ -14,6 +16,9 @@ module storage_checks
   public :: open_storage_checks, check_allocate, check_equivalence
 
   integer :: w_source, w_mold, w_stat, w_errmsg
+
+  integer :: joined = 0, joined_scope = 0            ! variables that share memory with a common block of this scope
+  integer :: joined_symbol(200), joined_common(200)
 
 contains
 
@@ -167,6 +172,8 @@ contains
       end if
     else if (given == 0) then
       if (types(own)%base == b_any) call reject(node(object)%token, 'needs a type')
+      if (types(own)%base == b_character .and. types(own)%length == l_deferred) &
+        call reject(node(object)%token, 'needs a type with the length, or a source')
       if (types(own)%base == b_derived) then
         if (symbol(types(own)%symbol)%is_abstract) call reject(node(object)%token, 'needs a type that is not abstract')
       end if
@@ -204,9 +211,45 @@ contains
       end if
       child = node(child)%next
     end do
+    call join_commons(set)
     if (common > 0 .and. first_values > 0) call reject(node(first_values)%token, &
       'a type with first values cannot share the memory of a common block')
   end subroutine check_equivalence
+
+  !> equivalence (a, c) and (b, c) join the common blocks of a and b, which is not possible
+  subroutine join_commons(set)
+    integer, intent(in) :: set
+    integer :: child, s, k, name, found, place
+    if (joined_scope /= current_scope) joined = 0
+    joined_scope = current_scope
+    name = 0
+    place = 0
+    child = node(set)%child
+    do while (child > 0)
+      s = variable_in(child)
+      found = 0
+      if (s > 0) found = symbol(s)%common
+      do k = 1, joined
+        if (s == joined_symbol(k)) found = joined_common(k)
+      end do
+      place = max(place, node(child)%token)
+      if (s > 0) place = max(place, symbol(s)%common_token)
+      if (name /= 0 .and. found /= 0 .and. found /= name) call complain(place, 'two common blocks cannot share their memory')
+      if (name == 0) name = found
+      child = node(child)%next
+    end do
+    child = node(set)%child
+    if (name == 0) return
+    do while (child > 0)
+      s = variable_in(child)
+      if (joined < size(joined_symbol)) then
+        joined = joined + 1
+        joined_symbol(joined) = s
+        joined_common(joined) = name
+      end if
+      child = node(child)%next
+    end do
+  end subroutine join_commons
 
   !> 1: numbers and logical values of the usual kinds or a type made of them, 2: texts, 0: all others, which share their memory only
   !> with the same type (F2023 8.10.1.1)

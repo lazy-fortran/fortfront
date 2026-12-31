@@ -2,6 +2,9 @@
 ! The tables name procedures as intrinsics.f90 and gnu_procedures.f90 do, and are read once behind them.
 module argument_rules
   use, intrinsic :: iso_fortran_env, only: int64
+  use tree, only: e_part
+  use intrinsics, only: c_elemental
+  use references, only: has_list_of_indices
   use fortran_tokens, only: spelling
   use names, only: enter_text
   use messages, only: reject, need_standard, year_at, default_integer, default_real, default_double
@@ -38,6 +41,7 @@ contains
     call set_given('get_command_argument errmsg get_environment_variable value get_environment_variable length')
     call set_given('get_environment_variable status get_environment_variable errmsg')
     call set_given('move_alloc stat move_alloc errmsg mvbits to random_number harvest random_seed size random_seed get')
+    call set_given('co_sum a co_min a co_max a co_reduce a co_broadcast a')
     call set_given('split pos system_clock count system_clock count_rate system_clock count_max')
     call set_given('atomic_add atom atomic_and atom atomic_cas atom atomic_cas old atomic_define atom atomic_fetch_add atom')
     call set_given('atomic_fetch_add old atomic_fetch_and atom atomic_fetch_and old atomic_fetch_or atom atomic_fetch_or old')
@@ -183,6 +187,9 @@ contains
       end do
       if (argument(row)%is_given) then
         if (.not. is_variable(a)) call reject(node(a)%token, 'the procedure changes this argument, it has to be a variable')
+        if (node(a)%kind == e_part .and. intrinsic(number)%class /= c_elemental) then
+          if (has_list_of_indices(a)) call reject(node(a)%token, 'a list of indices is no variable, and it is changed')
+        end if
       end if
       if (argument(row)%elements > 0) call check_room(a, argument(row)%elements)
       if (intrinsic(number)%kinds > 0) call check_kind(number, a, slot(1), i)

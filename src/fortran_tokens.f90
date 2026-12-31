@@ -372,6 +372,7 @@ contains
     type(buffer), intent(inout) :: source
     integer, intent(inout) :: i
     integer, intent(in) :: last
+    integer :: first
     character(len=1) :: c
     do while (i <= last)
       c = source%c(i)
@@ -381,10 +382,12 @@ contains
         call read_name(source, i)
       else if (is_digit(c)) then
         if (at_start .and. label == 0) then
+          first = i
           do while (is_digit(source%c(i)))
             label = mod(10*label, 1000000) + ichar(source%c(i)) - ichar('0')
             i = i + 1
           end do
+          if (i > first + 5) call add_token(k_symbol, 0, first, i - first)   ! no label has so many digits
           cycle
         end if
         call read_number(source, i)

@@ -34,7 +34,7 @@ module constant_values
                         i_nint, i_floor, i_ceiling
   implicit none
   private
-  public :: read_escape
+  public :: read_escape, find_function_name, find_number_of_intrinsic
   public :: find_character, find_number, find_number_behind, find_known_number, can_be_number, forget_numbers
   public :: find_start, filled_length, is_control, find_range, find_element, get_long_bits, get_integer, get_character, &
                next_character, &
@@ -49,6 +49,7 @@ module constant_values
   integer, parameter :: fold_limit = 100000          ! elements of an array that are added up here
   integer :: fold_rule, fold_count                   ! sum, product and so on, and how many elements there were
   logical :: fold_failed
+  logical, public :: is_too_large = .false.          ! a sum or product left its kind
   integer(int64) :: fold_value
   integer, parameter :: kept_limit = 64
   integer :: kept_symbol(kept_limit), kept_start(kept_limit)     ! constants whose value has been found
@@ -706,6 +707,7 @@ contains
       end select
       call settle(type, x, y, is_known)
       if (.not. is_known) fold_failed = .true.
+      if (.not. is_known .and. found_x%class /= c_nan .and. found_y%class /= c_nan) is_too_large = .true.
       total_x = x
       total_y = y
       return
@@ -717,9 +719,11 @@ contains
       if (fold_count == 1 .or. element < fold_value) fold_value = element
     case (i_sum)
       if (.not. fits_sum(fold_value, element)) fold_failed = .true.
+      if (.not. fits_sum(fold_value, element)) is_too_large = .true.
       if (.not. fold_failed) fold_value = fold_value + element
     case (i_product)
       if (.not. fits_product(fold_value, element)) fold_failed = .true.
+      if (.not. fits_product(fold_value, element)) is_too_large = .true.
       if (.not. fold_failed) fold_value = fold_value*element
     case (i_count)
       fold_value = fold_value + element
@@ -729,7 +733,10 @@ contains
       fold_value = min(fold_value, element)
     end select
     if (types(type)%kind < 4) fold_failed = .true.   ! can be too large for the kind
-    if (types(type)%kind == 4 .and. abs(fold_value) > 2147483647_int64) fold_failed = .true.
+    if (types(type)%kind == 4 .and. abs(fold_value) > 2147483647_int64) then
+      fold_failed = .true.
+      is_too_large = .true.
+    end if
   end subroutine add_to_fold
 
   ! The element behind so many others of a constant array, whose number of elements is subtracted if it has fewer
@@ -1777,6 +1784,7 @@ contains
       if (.not. answer) answer = is_constant_expression(node(n)%child)
     case (e_structure)
       answer = are_constant(node(node(n)%child)%next)
+      if (answer) answer = .not. fills_allocatable(n)
     case (e_intrinsic)
       number = intrinsic(node(n)%symbol)%rule
       if (intrinsic(number)%class == c_inquiry .or. number == i_shape .or. number == i_lbound .or. number == i_ubound) then
@@ -1791,6 +1799,26 @@ contains
       answer = types(node(n)%type)%base == b_unknown
     end select
   end function is_constant_expression
+
+  !> t([1, 2]) with an allocatable component has to allocate it, so it is no constant. null() is one
+  function fills_allocatable(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: a, value, e, c
+    answer = .false.
+    if (symbol(node(n)%symbol)%inner == 0 .or. symbol(node(n)%symbol)%parent > 0) return
+    a = node(node(n)%child)%next
+    e = scope(symbol(node(n)%symbol)%inner)%first
+    do while (a > 0 .and. e > 0)
+      if (node(a)%kind == e_named) return            ! the names are not looked up here
+      c = entry(e)%symbol
+      e = entry(e)%next
+      if (symbol(c)%kind /= s_component) cycle
+      value = a
+      if (symbol(c)%is_allocatable .and. node(value)%type > 0) answer = answer .or. types(node(value)%type)%base /= b_nothing
+      a = node(a)%next
+    end do
+  end function fills_allocatable
 
   function takes_size(n) result(answer)              ! size(a) or len(a) of an argument that gets them from the caller
     integer, intent(in) :: n

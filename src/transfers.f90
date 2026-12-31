@@ -250,16 +250,14 @@ contains
     if (is_unknown(child)) return
     if (is_extended .and. types(node(child)%type)%base == b_integer .and. node(child)%rank == 0) then
       if (.not. is_variable(child)) call reject(node(child)%token, 'needs a text')
+      call check_elements_behind(child)
       call wait_for_labels(n)                        ! assign 10 to i
       return
     end if
     if (is_extended .and. types(node(child)%type)%base <= b_logical .and. &
         (node(child)%rank > 0 .or. node(child)%kind == e_element)) then                      ! 4habcd in numbers
       if (node(child)%kind == e_intrinsic) call reject(node(child)%token, 'needs a text')
-      if (node(child)%kind == e_element) then
-        if (symbol(node(node(child)%child)%symbol)%shape == a_assumed .or. symbol(node(node(child)%child)%symbol)%is_pointer) &
-          call reject(node(child)%token, 'the elements behind this one can stand elsewhere')
-      end if
+      call check_elements_behind(child)
       return
     end if
     if (types(node(child)%type)%base /= b_character) call reject(node(child)%token, 'needs a text')
@@ -268,6 +266,13 @@ contains
     call count_elements(child, elements)
     if (elements == 0) call reject(node(child)%token, 'the array has no text')
   end subroutine find_format
+
+  subroutine check_elements_behind(n)                ! a(1) with 4habcd in it as a format goes on in the next elements
+    integer, intent(in) :: n
+    if (node(n)%kind /= e_element) return
+    if (symbol(node(node(n)%child)%symbol)%shape == a_assumed .or. symbol(node(node(n)%child)%symbol)%is_pointer) &
+      call reject(node(n)%token, 'the elements behind this one can stand elsewhere')
+  end subroutine check_elements_behind
 
   subroutine find_group(n)                           ! nml=group
     integer, intent(in) :: n

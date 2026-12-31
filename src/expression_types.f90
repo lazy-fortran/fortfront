@@ -4,6 +4,11 @@
 ! procedure. A defined operator becomes a call. After find_types every expression is correct, so the compiler need not check it again.
 module expression_types
   use, intrinsic :: iso_fortran_env, only: int64
+  use references, only: is_hollerith
+  use references, only: has_unknown_target
+  use references, only: has_no_specific_name
+  use array_sizes, only: count_dimension, find_bounds_of
+  use constant_ranges, only: check_division, check_function_range
   use region_rules, only: check_thread_variable
   use references, only: is_on_other_image
   use symbols, only: intent_in
@@ -197,6 +202,7 @@ contains
       call check_value(a)
       call check_value((node(a)%next))
       call find_binary(n, a, (node(a)%next))
+      call check_division(n)
     case (e_member)
       call find_types(a)
       call find_member(n, a, .false.)
@@ -647,6 +653,9 @@ contains
     if (is_of_argument(a) .or. is_of_argument(b)) then
       call find_defined(n, a, s)
       if (s > 0) return
+    end if
+    if (op >= op_equal .and. op <= op_greater_equal .and. .not. converts_texts) then
+      if (is_hollerith(a) .or. is_hollerith(b)) call reject(node(n)%token, 'a text such as 4habcd cannot be compared')
     end if
     if (op /= op_join) then
       if (can_become_number(op, a)) call fit_text(a, (node(b)%type))
@@ -1239,6 +1248,8 @@ contains
 
   recursive subroutine find_component_value(n, s)
     integer, intent(in) :: n, s
+    integer(int64) :: lower, wanted, given
+    integer :: k
     if (symbol(s)%is_procedure) then
       call find_actual(n)
       if (types(node(n)%type)%base /= b_procedure .and. types(node(n)%type)%base /= b_nothing) &
@@ -1265,6 +1276,13 @@ contains
     end if
     if (node(n)%rank /= symbol(s)%rank .and. (node(n)%rank > 0 .or. symbol(s)%is_pointer .or. symbol(s)%is_allocatable)) &
       call reject(node(n)%token, 'the component has another rank')
+    if (node(n)%rank > 0 .and. .not. symbol(s)%is_pointer .and. .not. symbol(s)%is_allocatable) then
+      do k = 1, symbol(s)%rank
+        call find_bounds_of(s, k, lower, wanted)
+        call count_dimension(n, k, given)
+        if (wanted >= 0 .and. given >= 0 .and. wanted /= given) call reject(node(n)%token, 'the component has another shape')
+      end do
+    end if
     if (symbol(s)%is_pointer .and. types(symbol(s)%type)%base == b_character .and. types(node(n)%type)%length >= 0 .and. &
         types(symbol(s)%type)%length >= 0 .and. types(node(n)%type)%length /= types(symbol(s)%type)%length) &
       call reject(node(n)%token, 'the texts have different lengths')
@@ -2011,19 +2029,6 @@ contains
     symbol(s)%is_external = .true.
   end subroutine make_subroutine
 
-  function has_unknown_target(s) result(answer)      ! procedure(f), pointer :: p with f from an unknown module
-    integer, intent(in) :: s
-    logical :: answer
-    integer :: place, target
-    answer = .false.
-    if (symbol(s)%target == 0) return
-    place = symbol(s)%scope
-    if (symbol(s)%kind == s_binding .or. symbol(s)%kind == s_component) place = scope(place)%outer
-    target = procedure_named(place, symbol(s)%target)
-    answer = target == 0 .and. sees_unknown()
-    if (target > 0) answer = symbol(target)%kind == s_unknown
-  end function has_unknown_target
-
   subroutine order_arguments(n, number)              ! by the names in the intrinsic function that is the interface
     integer, intent(in) :: n, number
     integer :: slot(12), a, next, last, count, place, i
@@ -2235,32 +2240,8 @@ contains
     if (symbol(s)%kind /= s_intrinsic) return
     name = symbol(s)%name
     if (usual_type(unit_scope(current_scope), name) <= 0) return
-    answer = .true.
-    call look_among('abs acos aint alog alog10 anint asin atan cos cosh exp sin sinh sqrt tan tanh dabs dacos dint dlog ', &
-                    name, answer)
-    call look_among('dlog10 dnint dasin datan dcos dcosh dexp dsin dsinh dsqrt dtan dtanh aimag cabs ccos cexp clog ', &
-                    name, answer)
-    call look_among('conjg csin csqrt amod atan2 dim sign dmod datan2 ddim dsign dprod iabs mod idim isign nint idnint ', &
-                    name, answer)
-    call look_among('len index acosh dacosh asinh dasinh atanh datanh dimag dconjg zcos zexp zlog zsin zsqrt cdcos ', &
-                    name, answer)
-    call look_among('cdexp cdlog cdsin cdsqrt zabs cdabs ', &
-                    name, answer)
+    answer = has_no_specific_name(name)
   end function is_only_generic
-
-  subroutine look_among(names, name, is_missing)     ! a blank behind each
-    character(len=*), intent(in) :: names
-    integer, intent(in) :: name
-    logical, intent(inout) :: is_missing
-    integer :: first, i, another
-    first = 1
-    do i = 1, len(names)
-      if (names(i:i) /= ' ') cycle
-      call enter_text(spelling, names(first:i - 1), another)
-      if (another == name) is_missing = .false.
-      first = i + 1
-    end do
-  end subroutine look_among
 
   ! ------ Intrinsic procedures
 
@@ -2331,6 +2312,7 @@ contains
     call check_argument_rules(number, slot)
     call check_sizes(n, number, slot)
     call set_intrinsic_result(n, s, number, slot)
+    call check_function_range(n)
   end subroutine find_intrinsic
 
   subroutine check_tokens(first, last)               ! texts of any length and their separators, or two positions

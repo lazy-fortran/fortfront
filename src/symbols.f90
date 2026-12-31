@@ -1,6 +1,7 @@
 ! Types, and everything that has a name: where it is known and what it is. All are records known by their number.
 module symbols
   use, intrinsic :: iso_fortran_env, only: int64
+  use messages, only: needs_types
   use fortran_tokens, only: spelling, token, tokens, has_lost_names, is_lost, statement, statements, statement_of, symbol_code, &
                             k_name, k_symbol, k_end
   use messages, only: reject, is_extended, add_detail, detail, default_integer, default_real, default_double
@@ -328,6 +329,7 @@ contains
     do i = 1, 26
       scope(s)%usual_type(i) = t_real
       if (i >= 9 .and. i <= 14) scope(s)%usual_type(i) = t_integer
+      if (needs_types) scope(s)%usual_type(i) = 0
     end do
     scope(s)%needs_external = .false.
     scope(s)%has_unknown = .false.
