@@ -6,7 +6,7 @@ module directive_constructs
   use names, only: enter_text
   use messages, only: reject
   use clause_rules, only: is_word, check_clauses, check_end
-  use tree, only: node, new_node, set_end, child_of_kind, e_empty
+  use tree, only: node, new_node, set_end, child_of_kind, e_empty, e_name
   use expressions, only: read_expression, is_symbol
   use rule_numbers, only: r_directive_stmt, r_directive_construct, r_directive_clause, r_block, r_block_construct, r_do_construct, &
                           r_assignment_stmt, r_if_stmt, r_if_construct, r_else_stmt
@@ -20,7 +20,7 @@ module directive_constructs
   public :: k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, k_copyprivate, k_threads, k_if, &
             k_schedule, k_collapse, k_ordered, k_nowait, k_linear, k_filter, k_depend, k_map, k_expression, k_word, k_update, &
             k_read, k_write, k_capture, k_in_reduction, k_variables, k_teams, k_limit, k_final, k_detach, &
-            k_grain, k_tasks, k_at, k_severity, k_message, k_numbers, k_placement
+            k_grain, k_tasks, k_at, k_severity, k_message, k_numbers, k_placement, k_allocators
 
   ! Constructs with statements
   integer, parameter :: d_parallel = 1, d_do = 2, d_sections = 3, d_section = 4, d_single = 5, d_master = 6, d_critical = 7, &
@@ -41,13 +41,13 @@ module directive_constructs
                         k_update = 21, k_read = 22, k_write = 23, k_capture = 24, k_in_reduction = 25, k_variables = 26, &
                                                 k_teams = 27, k_limit = 28, k_final = 29, &
                         k_detach = 30, k_grain = 31, k_tasks = 32, k_at = 33, k_severity = 34, k_message = 35, &
-                        k_placement = 37, &
+                        k_placement = 37, k_allocators = 38, &
                         k_numbers = 36               ! any number of integers in OpenACC, also none
 
   integer, parameter :: word_limit = 60, clause_limit = 160, part_limit = 10
   integer :: word(word_limit), word_code(word_limit), words = 0
   integer :: clause(clause_limit), clause_kind(clause_limit), clauses = 0, openmp_clauses
-  integer :: w_allocate, w_allocators, w_allocator, w_align, w_conditional
+  integer :: w_allocate, w_allocators, w_allocator, w_align, w_conditional, w_memspace, w_traits
   integer :: name_word(part_limit), name_words       ! those of the directive whose name was read last, without end
   logical :: is_openacc = .false., is_update = .false.          ! the directive that is being read
   integer :: w_omp_directive, w_acc_directive, w_inscan, w_scan, w_inclusive, w_exclusive
@@ -66,6 +66,8 @@ contains
     call enter_text(spelling, 'allocate', w_allocate)
     call enter_text(spelling, 'allocators', w_allocators)
     call enter_text(spelling, 'allocator', w_allocator)
+    call enter_text(spelling, 'memspace', w_memspace)
+    call enter_text(spelling, 'traits', w_traits)
     call enter_text(spelling, 'align', w_align)
     call enter_text(spelling, 'conditional', w_conditional)
     ! A word that begins like another one stands in front of it
@@ -174,7 +176,7 @@ contains
     call add_clause('aligned', k_word)
     call add_clause('nontemporal', k_word)
     call add_clause('allocate', k_placement)
-    call add_clause('uses_allocators', k_word)
+    call add_clause('uses_allocators', k_allocators)
     call add_clause('defaultmap', k_word)
     call add_clause('dist_schedule', k_word)
     call add_clause('interop', k_variables)
@@ -530,6 +532,8 @@ contains
       if (colon == 0) colon = first - 1
       call read_placement(c, first, colon)
       call read_items(c, colon + 1, last)
+    case (k_allocators)
+      call read_allocators(c, first, last)
     case (k_reduction, k_in_reduction)
       colon = colon_in(first, last)
       if (colon == 0) call reject(first, 'needs an operator and :')
@@ -653,6 +657,66 @@ contains
     call add_child(c, alignment)
     call add_child(c, allocator)
   end subroutine read_placement
+
+  !> memspace (m), traits (t): h; h2, or h (t), h2. Three children of c for each allocator: the memory, the traits, the allocator
+  subroutine read_allocators(c, first, last)
+    integer, intent(in) :: c, first, last
+    integer :: at, behind, colon, space, traits, allocator
+    at = first
+    do while (at < last)
+      behind = at
+      do while (behind < last .and. .not. is_symbol(behind, ';', ' '))
+        behind = behind + 1
+      end do
+      call new_node(e_empty, at, space)
+      call new_node(e_empty, at, traits)
+      colon = colon_in(at, behind)
+      do while (at < colon)
+        if (.not. is_symbol(at + 1, '(', ' ')) call reject(at, 'needs memspace (...) or traits (...)')
+        if (token(at)%value == w_memspace) then
+          call read_value_of(at + 2, space)
+        else if (token(at)%value == w_traits) then
+          call read_value_of(at + 2, traits)
+        else
+          call reject(at, 'needs memspace (...) or traits (...)')
+        end if
+        at = closing(at + 1) + 1
+        if (at < colon .and. .not. is_symbol(at, ',', ' ')) call reject(at, 'needs a comma')
+        at = at + 1
+      end do
+      if (at >= behind) call reject(at, 'needs an allocator')
+      if (token(at)%kind /= k_name) call reject(at, 'needs an allocator')
+      call read_name_node(at, allocator)
+      at = at + 1
+      if (is_symbol(at, '(', ' ') .and. colon == 0) then
+        call read_value_of(at + 1, traits)
+        at = closing(at) + 1
+      end if
+      call add_child(c, space)
+      call add_child(c, traits)
+      call add_child(c, allocator)
+      if (at < last) then
+        if (.not. is_symbol(at, ',', ' ') .and. .not. is_symbol(at, ';', ' ')) call reject(at, 'needs a semicolon')
+        at = at + 1
+        if (at == last) call reject(at, 'needs an allocator')
+      end if
+    end do
+  end subroutine read_allocators
+
+  subroutine read_value_of(first, e)                 ! the text of (...), whose first token this is
+    integer, intent(in) :: first
+    integer, intent(out) :: e
+    integer :: behind
+    call read_node(first, e, behind)
+    if (.not. is_symbol(behind, ')', ' ')) call reject(behind, 'needs )')
+  end subroutine read_value_of
+
+  subroutine read_name_node(t, e)
+    integer, intent(in) :: t
+    integer, intent(out) :: e
+    call new_node(e_name, t, e)
+    call set_end(e, t + 1)
+  end subroutine read_name_node
 
   !> The directive allocate (a, b) allocator (h) as the clause allocate (allocator (h): a, b). behind: token behind (a, b)
   subroutine add_placement(n, behind, list)
@@ -1081,6 +1145,8 @@ contains
         call enter_text(spelling, 'parallel', w_parallel)
         if (token(node(c)%rank)%value /= w_parallel) place = 1
       end if
+    case (k_allocators)                              ! target
+      place = 1
     case (k_teams, k_limit)
       do i = 1, count
         if (codes(i) == d_teams) place = i

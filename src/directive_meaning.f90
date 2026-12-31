@@ -28,7 +28,7 @@ module directive_meaning
   use symbols, only: symbol, symbols_used, scope, types, enter, enter_alias, enter_at, find_outward, open_block, &
                      current_scope, unit_scope, change_scope, s_variable, s_unknown, s_intrinsic, s_type, s_generic, &
                                              s_component, s_group, s_function, entry, usual_type, &
-                     b_integer, b_real, b_complex, b_logical, b_derived, b_character, a_assumed_size, a_deferred, &
+                     b_integer, b_real, b_complex, b_logical, b_derived, b_character, b_unknown, a_assumed_size, a_deferred, &
                      intent_none, intent_in, is_procedure_kind, find
   use constant_values, only: find_value
   use expression_types, only: find_types, need_scalar, find_type
@@ -37,7 +37,7 @@ module directive_meaning
                                   k_private, k_firstprivate, k_lastprivate, k_reduction, k_shared, k_default, k_copyin, &
                                   k_copyprivate, k_threads, k_if, k_schedule, k_collapse, k_ordered, k_linear, k_filter, &
                                   k_expression, k_in_reduction, k_depend, d_simd, k_teams, k_limit, k_final, k_detach, &
-                                  k_grain, k_tasks, k_message, k_numbers, k_placement
+                                  k_grain, k_tasks, k_message, k_numbers, k_placement, k_allocators
   use symbols, only: s_module, s_program, s_constant
   use directive_constructs, only: read_node, is_loop
   use list_rules, only: check_lists
@@ -370,12 +370,16 @@ contains
       ways = f_copyin
     case (k_copyprivate)
       ways = f_copyprivate
-    case (k_shared, k_in_reduction, k_detach)
+    case (k_shared, k_in_reduction, k_detach, k_allocators)
       ways = 0
     case default
       return
     end select
     if (node(c)%type == k_in_reduction) return
+    if (node(c)%type == k_allocators) then
+      call find_allocators(n, c, outside)
+      return
+    end if
     if (ways == f_linear .and. node(c)%rank > 0) call find_step(node(c)%rank, outside)
     item = node(c)%child
     do while (item > 0)
@@ -388,6 +392,40 @@ contains
       item = following
     end do
   end subroutine find_list
+
+  ! A variable among the allocators of the clause is private and gets a new allocator. One of OpenMP is there already
+  subroutine find_allocators(n, c, outside)
+    integer, intent(in) :: n, c, outside
+    integer :: space, traits, allocator, following, here
+    space = node(c)%child
+    do while (space > 0)
+      traits = node(space)%next
+      allocator = node(traits)%next
+      following = node(allocator)%next
+      here = current_scope
+      call change_scope(outside)
+      if (node(space)%kind /= e_empty) then
+        call find_types(space)
+        call need_scalar(space, b_integer)
+      end if
+      if (node(traits)%kind /= e_empty) then
+        call find_types(traits)
+        if (types(node(traits)%type)%base /= b_unknown) then       ! omp_lib is not known everywhere
+          if (node(traits)%rank /= 1 .or. types(node(traits)%type)%base /= b_derived) call reject(node(traits)%token, &
+            'needs an array of the type omp_alloctrait')
+        end if
+      end if
+      call find_types(allocator)
+      call need_scalar(allocator, b_integer)
+      call change_scope(here)
+      if (symbol(node(allocator)%symbol)%kind == s_variable) then
+        call add_private(n, c, (node(allocator)%token), (node(allocator)%symbol), 0, f_private)
+      else if (node(space)%kind /= e_empty .or. node(traits)%kind /= e_empty) then
+        call reject(node(allocator)%token, 'an allocator of OpenMP has its memory and traits already')
+      end if
+      space = following
+    end do
+  end subroutine find_allocators
 
   subroutine find_step(e, outside)
     integer, intent(in) :: e, outside
