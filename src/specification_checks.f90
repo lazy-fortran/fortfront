@@ -3,7 +3,7 @@
 module specification_checks
   use fortran_tokens, only: token, spelling, statement, statements, statement_of, k_name
   use names, only: enter_text
-  use messages, only: complain, first_action, last_action, need_standard
+  use messages, only: accepts_all, complain, first_action, last_action, need_standard
   use tree, only: node, e_name, e_call, e_intrinsic, e_arguments, e_member
   use intrinsics, only: intrinsic, c_inquiry, i_present, i_len, i_shape, i_lbound, i_ubound, i_coshape, i_lcobound, i_ucobound
   use symbols, only: symbol, types, b_character, b_derived, entry, scope, is_procedure_kind, s_variable, s_module, &
@@ -23,6 +23,7 @@ contains
     integer :: owner
     if (symbol(s)%type == 0) return
     if (symbol(s)%length > 0 .and. types(symbol(s)%type)%base == b_character) then
+      if (needs(symbol(s)%length, s, 0)) call complain(node(symbol(s)%length)%token, 'this length needs itself')
       call check_expression(symbol(s)%length, symbol(s)%scope)
       owner = scope(symbol(s)%scope)%owner
       if (owner > 0 .and. .not. scope(symbol(s)%scope)%is_block) then
@@ -35,6 +36,28 @@ contains
     if (symbol(s)%rank > 0 .and. symbol(s)%bounds > 0 .and. symbol(s)%shape == a_explicit) &
       call check_parts(symbol(s)%bounds, symbol(s)%scope)
   end subroutine check_specification
+
+  !> implicit character(len(f)) (x) in a function f with the length len(x)
+  recursive function needs(n, s, depth) result(answer)
+    integer, intent(in) :: n, s, depth
+    logical :: answer
+    integer :: child, other
+    answer = .false.
+    if (n == 0 .or. depth > 20) return
+    if (node(n)%kind == e_name .and. node(n)%symbol > 0) then
+      other = node(n)%symbol
+      if (is_procedure_kind(other) .and. symbol(other)%result > 0) other = symbol(other)%result
+      if (symbol(other)%kind /= s_variable .or. symbol(other)%type <= 0) return
+      answer = other == s
+      if (.not. answer .and. types(symbol(other)%type)%base == b_character) answer = needs(symbol(other)%length, s, depth + 1)
+      return
+    end if
+    child = node(n)%child
+    do while (child > 0 .and. .not. answer)
+      answer = needs(child, s, depth + 1)
+      child = node(child)%next
+    end do
+  end function needs
 
   subroutine check_body_specifications(s)            ! of an interface body
     integer, intent(in) :: s
@@ -68,6 +91,12 @@ contains
     case (e_intrinsic)
       if (asks_only(s)) then
         if (intrinsic(s)%rule == i_len) call refuse_optional(node(n)%child)
+        child = node(node(n)%child)%next
+        do while (child > 0)                         ! a variable is only asked for its shape. Expressions need values
+          if (node(child)%kind == e_intrinsic .and. .not. accepts_all) call check_expression(child, place)
+          if (node(child)%kind == e_call) call check_arguments_of(child, place)
+          child = node(child)%next
+        end do
         return
       end if
       call check_arguments_of(n, place)

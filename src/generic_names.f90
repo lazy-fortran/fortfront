@@ -5,12 +5,12 @@ module generic_names
   use fortran_tokens, only: spelling, token, statement, statement_of
   use names, only: put_name, enter_text
   use buffers, only: open_buffer
-  use messages, only: detail, add_detail, complain, newest_standard
+  use messages, only: object_to, detail, add_detail, complain, newest_standard
   use expressions, only: op_add, op_subtract, op_join, op_equal, op_not_equal, op_greater_equal, op_and, op_defined
   use symbols, only: symbol, types, entry, scope, specific, current_scope, is_procedure_kind, b_derived, b_any, b_character, &
                      any_rank, s_type, s_generic, s_binding, s_parameter, b_unknown, s_unknown, sees_unknown, s_function, &
                      s_subroutine, s_module, s_intrinsic, intent_in, intent_out, b_integer, b_real, b_complex, b_logical, &
-                         find_in, access_private
+                         find_in, access_private, usual_type, unit_scope
   use references, only: find_bound_specific, note_functions, is_for_procedure, dummy_at, interface_of, result_of, same_types, &
                         is_extension, procedure_named, kind_by_use, is_language_operator, operator_number, n_assignment
   implicit none
@@ -26,6 +26,7 @@ module generic_names
   end type candidate_record
   type(candidate_record), allocatable :: candidate(:)
   integer :: candidates
+  integer :: collections                             ! searches for procedures of a generic name so far
 
   !> Two procedures of joined generic names that fit the same call
   type :: pair_record
@@ -38,6 +39,7 @@ contains
 
   subroutine open_generic_names()
     pairs = 0
+    collections = 0
     candidates = 0
     if (.not. allocated(pair)) allocate (pair(100), candidate(100))
   end subroutine open_generic_names
@@ -46,6 +48,7 @@ contains
     integer, intent(in) :: g, type
     integer :: i, k, function_place, subroutine_place
     candidates = 0
+    collections = collections + 1
     call collect(g, type, 0)
     function_place = 0
     subroutine_place = 0
@@ -63,7 +66,7 @@ contains
       end do
     end do
     if (function_place > 0 .and. subroutine_place > 0 .and. .not. has_type_name(g)) &
-      call complain(place_in(g, type, min(function_place, subroutine_place)), 'functions and subroutines under one name')
+      call object_to(place_in(g, type, min(function_place, subroutine_place)), 'functions and subroutines under one name')
   end subroutine check_generic
 
   recursive subroutine collect(g, type, source)
@@ -79,7 +82,10 @@ contains
       else if (symbol(s)%kind == s_generic) then
         from = source
         if (source == 0) from = s
-        if (type > 0 .or. specific(i)%scope > 0) call collect(s, type, from)      ! not the generic name of the host
+        if ((type > 0 .or. specific(i)%scope > 0) .and. symbol(s)%collected /= collections) then      ! not of the host
+          symbol(s)%collected = collections          ! modules that use each other's names lead here many times
+          call collect(s, type, from)
+        end if
       else if (symbol(s)%kind /= s_unknown) then
         if (type == 0 .and. source == 0 .and. specific(i)%token > 0) call check_named(s, specific(i)%token)
         call add_candidate(s, type, source, (specific(i)%token))
@@ -139,6 +145,7 @@ contains
     b = candidate(k)%procedure
     if (a == b) then
       if (type > 0 .and. (candidate(i)%source > 0 .or. candidate(k)%source > 0)) return          ! inherited
+      if (candidate(i)%object /= candidate(k)%object) return         ! one passes the object
       if (candidate(i)%source > 0 .and. candidate(k)%source > 0) return
       if (candidate(i)%source > 0 .and. candidate(k)%token == 0) return
       if (candidate(k)%source > 0 .and. candidate(i)%token == 0) return
@@ -177,7 +184,7 @@ contains
     call tell_procedure(a)
     call add_detail(', ')
     call put_name(detail, spelling, symbol(b)%name)
-    call complain(t, 'two procedures fit the same arguments')
+    call object_to(t, 'two procedures fit the same arguments')
   end subroutine complain_about_two
 
   subroutine note_pair(g, a, b)
@@ -365,13 +372,13 @@ contains
         call complain(t, 'an assignment has two arguments')
         return
       end if
-      if (symbol(dummy_at(s, 1))%intent < intent_out) call complain(t, 'the first argument of an assignment needs intent(out)')
+      if (symbol(dummy_at(s, 1))%intent < intent_out) call object_to(t, 'the first argument of an assignment needs intent(out)')
       call need_operand(dummy_at(s, 2), t)
     else
       if (symbol(s)%result == 0 .and. symbol(s)%kind == s_subroutine) call complain(t, 'only a function can be an operator')
       limit = operator_number(symbol(g)%name)
       if (count == 0 .or. count > 2) then
-        call complain(t, 'an operator has one or two arguments')
+        call object_to(t, 'an operator has one or two arguments')
         return
       end if
       if ((count == 1 .and. limit > 0 .and. limit /= op_add .and. limit /= op_subtract .and. limit /= op_defined) .or. &
@@ -390,7 +397,7 @@ contains
   subroutine need_operand(dummy, t)
     integer, intent(in) :: dummy, t
     if (symbol(dummy)%intent /= intent_in .and. .not. symbol(dummy)%is_value) &
-      call complain(t, 'an operand of an operator or assignment needs intent(in)')
+      call object_to(t, 'an operand of an operator or assignment needs intent(in)')
   end subroutine need_operand
 
   !> For the types and ranks of the dummy arguments of s (F2023 10.1.5, 10.2.1.2)
@@ -572,14 +579,24 @@ contains
   function has_other_result(x, y) result(answer)     ! two functions
     integer, intent(in) :: x, y
     logical :: answer
-    integer :: a, b
+    integer :: a, b, first, second
     a = result_of(x)
     b = result_of(y)
     answer = .false.
-    if (symbol(a)%type == 0 .or. symbol(b)%type == 0) return
-    if (types(symbol(a)%type)%base > b_character .or. types(symbol(b)%type)%base > b_character) return
-    answer = .not. same_types(symbol(a)%type, symbol(b)%type) .or. symbol(a)%rank /= symbol(b)%rank
+    first = type_of_result(a)
+    second = type_of_result(b)
+    if (first == 0 .or. second == 0) return
+    if (types(first)%base == b_derived .and. types(second)%base == b_derived) answer = types(first)%symbol /= types(second)%symbol
+    if (types(first)%base > b_character .or. types(second)%base > b_character) return
+    answer = .not. same_types(first, second) .or. symbol(a)%rank /= symbol(b)%rank
   end function has_other_result
+
+  function type_of_result(s) result(type)            ! external :: f gives what the first letter tells
+    integer, intent(in) :: s
+    integer :: type
+    type = symbol(s)%type
+    if (type == 0 .and. symbol(s)%argument > 0) type = usual_type(unit_scope(symbol(s)%scope), symbol(s)%name)
+  end function type_of_result
 
   function is_different(x, y) result(answer)         ! dummy arguments of which no value fits both
     integer, intent(in) :: x, y

@@ -2,7 +2,7 @@
 ! clauses and, if it stands for statements, takes these out of the list behind it. A combined directive becomes constructs in each other:
 ! parallel do is a parallel construct with a do construct. node%type of a construct and of a clause says which one it is.
 module directive_constructs
-  use fortran_tokens, only: token, spelling, symbol_code, k_name, k_symbol, k_end
+  use fortran_tokens, only: token, spelling, symbol_code, source_text, k_name, k_integer, k_symbol, k_end
   use names, only: enter_text
   use messages, only: reject
   use clause_rules, only: is_word, check_clauses, check_end
@@ -52,6 +52,8 @@ module directive_constructs
   logical :: is_openacc = .false., is_update = .false.          ! the directive that is being read
   integer :: w_omp_directive, w_acc_directive, w_inscan, w_scan, w_inclusive, w_exclusive
   integer :: scans = -1                              ! in the loop that is being read. -1: none can stand here
+
+  logical :: has_waited = .false.                    ! the last directive dispatch had nowait
 
 contains
 
@@ -133,7 +135,7 @@ contains
     call add_clause('firstprivate', k_firstprivate)
     call add_clause('lastprivate', k_lastprivate)
     call add_clause('reduction', k_reduction)
-    call add_clause('in_reduction', k_in_reduction)
+    call add_clause('in_reduction', k_reduction)
     call add_clause('task_reduction', k_in_reduction)
     call add_clause('shared', k_shared)
     call add_clause('default', k_default)
@@ -848,6 +850,7 @@ contains
     call read_name(n, codes, count, is_end, t)
     call new_node(0, (node(n)%token), list)
     if (is_end .and. codes(1) == d_other) then       ! end dispatch: no block of its own
+      if (is_word(node(n)%token + 2, 'dispatch')) call check_end(name_word, name_words, t, .false., has_waited)
       call set_construct(n, d_other)
       return
     end if
@@ -863,6 +866,7 @@ contains
     call check_clauses(name_word, name_words, t, is_openacc)
     call read_clauses(t, list)
     if (is_openacc .and. codes(1) == d_other) call read_queues(n, list)
+    if (codes(1) == d_other .and. is_word(node(n)%token + 1, 'dispatch')) has_waited = clause_of(list, k_nowait) > 0
     if (codes(1) == d_other .and. token(node(n)%token + 1)%value == w_allocate) call add_placement(n, t, list)
     first = 0
     outer_scans = scans
@@ -881,6 +885,7 @@ contains
       end if
     end if
     if (scans == 0) call reject(node(n)%token, 'needs scan in the loop')
+    if (scans > 0 .and. first > 0) call check_perfect(n, list, first)
     if (scans > 0) call run_in_order(codes, count, list)
     scans = outer_scans
     following = node(n)%next
@@ -953,6 +958,27 @@ contains
       c = node(c)%next
     end do
   end subroutine check_scan_clauses
+
+  subroutine check_perfect(n, list, first)           ! inscan with collapse (2): nothing stands between the loops
+    integer, intent(in) :: n, list, first
+    integer :: c, t, count, i, loop, s
+    c = clause_of(list, k_collapse)
+    if (c == 0) return
+    t = node(c)%token + 2
+    if (token(t)%kind /= k_integer .or. token(t)%length /= 1) return
+    count = index('123456789', source_text%c(token(t)%place))
+    loop = first
+    do i = 2, count
+      if (node(loop)%kind /= r_do_construct) return
+      s = child_of_kind(loop, r_block)
+      if (s == 0) return
+      s = node(s)%child
+      if (s == 0) return
+      if (node(s)%kind /= r_do_construct .or. node(s)%next > 0) &
+        call reject(node(n)%token, 'needs loops with nothing between them')
+      loop = s
+    end do
+  end subroutine check_perfect
 
   subroutine check_scan(n)                           ! scan inclusive (a, b)
     integer, intent(in) :: n

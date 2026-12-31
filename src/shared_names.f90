@@ -2,7 +2,7 @@
 module shared_names
   use fortran_tokens, only: spelling, token, symbol_code, k_name, k_dotted, k_symbol
   use names, only: enter_text
-  use messages, only: reject, complain, hides_names
+  use messages, only: accepts_all, object_to, reject, complain, hides_names, newest_standard
   use tree, only: node, child_of_kind
   use rule_numbers, only: r_directive_declaration_stmt, r_module_nature, r_module_options, r_rename, r_use_stmt, r_access_stmt
   use symbols, only: usual_type, global_scope, symbol, entry, scope, enter, enter_at, enter_alias, find, find_in, add_specific, &
@@ -10,22 +10,26 @@ module shared_names
                      find_module_in, &
                      is_procedure_kind, current_scope, s_variable, s_type, s_generic, s_module, s_template, access_usual, &
                          access_public, &
-                     access_private, s_intrinsic, open_scope, s_unknown, sees_unknown, t_unknown, enter_module, hides_procedures
-  use references, only: procedure_named, operator_name, n_assignment
+                     access_private, s_intrinsic, open_scope, s_unknown, forget_entry, last_entry, &
+                     sees_unknown, t_unknown, enter_module, hides_procedures
+  use references, only: procedure_named, operator_name, n_assignment, intrinsic_named, are_in_same_file
   use buffers, only: put_text
-  use fortran_tokens, only: source_text, read_more_tokens, tokens, k_text
+  use fortran_tokens, only: source_text, read_more_tokens, tokens, k_text, k_end
   use syntax, only: read_rule
   use tree, only: new_node
   use type_checks, only: note_module
   implicit none
   private
+  public :: are_same_text, label_behind
   public :: need_module, has_body, open_shared_names, use_module, use_instance, set_access, set_entry_access, generic_name, &
       enter_procedure, &
                enter_generic, word_of, &
-            enter_unknown_module, is_library_module, is_library_part, is_runtime_module, is_omp_include, read_text_statement
+            enter_unknown_module, is_unknown_module, has_other_label, is_library_module, &
+            is_library_part, is_runtime_module, is_omp_include, read_text_statement
 
   integer :: w_private, w_only, w_operator, w_assignment, w_read, w_formatted, w_intrinsic
   integer :: n_read_formatted, n_read_unformatted, n_write_formatted, n_write_unformatted
+  integer :: n_hidden                                ! of a pointer whose name now stands for several procedures
   integer :: n_omp_lib, n_omp_lib_kinds, n_library_omp_lib, n_library_threads, n_openacc, n_library_openacc
 
 contains
@@ -42,6 +46,7 @@ contains
     call enter_text(spelling, 'read(unformatted)', n_read_unformatted)
     call enter_text(spelling, 'write(formatted)', n_write_formatted)
     call enter_text(spelling, 'write(unformatted)', n_write_unformatted)
+    call enter_text(spelling, 'a pointer', n_hidden)
     call enter_text(spelling, 'omp_lib', n_omp_lib)
     call enter_text(spelling, 'omp_lib_kinds', n_omp_lib_kinds)
     call enter_text(spelling, 'ffc_rt_omp_lib', n_library_omp_lib)
@@ -101,10 +106,11 @@ contains
     name = word_of(child)
     if (scope(current_scope)%owner > 0) then
       if (is_procedure_kind(scope(current_scope)%owner) .and. symbol(scope(current_scope)%owner)%name == name) &
-        call complain(node(child)%token, 'the procedure that uses it has this name')
+        call object_to(node(child)%token, 'the procedure that uses it has this name')
     end if
     call check_other_nature(n, first_use, module)
     call note_module(node(child)%token)
+    call check_labels(module, node(child)%token)
     module = symbol(module)%inner
     first = node(child)%next
     if (token(node(child)%behind)%value == symbol_code(',', ' ') .and. token(node(child)%behind + 1)%value == w_only .and. &
@@ -154,6 +160,13 @@ contains
     scope(current_scope)%has_unknown = .true.
     current_scope = place
   end subroutine enter_unknown_module
+
+  function is_unknown_module(s) result(answer)       ! has only a use statement been seen?
+    integer, intent(in) :: s
+    logical :: answer
+    answer = .false.
+    if (symbol(s)%inner > 0) answer = scope(symbol(s)%inner)%has_unknown .and. scope(symbol(s)%inner)%first == 0
+  end function is_unknown_module
 
   subroutine find_module(name, is_intrinsic, is_own, s)          ! 0: unknown
     integer, intent(in) :: name
@@ -252,6 +265,12 @@ contains
         call enter_used(name, (entry(e)%symbol), node(local)%token)
         if (entry(e)%is_ambiguous) call spread_ambiguity(name)
       else
+        if (accepts_all .and. intrinsic_named(name) > 0) then        ! an intrinsic function that the module calls
+          call generic_name(local, e)
+          call enter_used(e, intrinsic_named(name), node(local)%token)
+          n = node(n)%next
+          cycle
+        end if
         if (.not. scope(module)%has_unknown) call reject(node(n)%token, 'not in this module')
         call generic_name(local, name)
         call enter_at(module, 0, s_unknown, node(local)%token, unknown)
@@ -328,14 +347,25 @@ contains
     end do
   end function is_renamed
 
+  ! The module describes the external procedure that uses it. Whether 19.3.1 of Fortran 2023 allows that is not clear
+  function is_same_procedure(unit, s) result(answer)
+    integer, intent(in) :: unit, s
+    logical :: answer
+    answer = is_procedure_kind(unit)
+    if (answer) answer = is_procedure_kind(s) .and. symbol(unit)%scope == global_scope
+    if (answer) answer = symbol(s)%is_external .or. symbol(s)%kind == symbol(unit)%kind
+  end function is_same_procedure
+
   ! The same thing can come through several modules, and generic names are joined
   subroutine enter_used(name, s, t)
     integer, intent(in) :: name, s, t
     integer :: e, old, generic
     e = scope(current_scope)%owner
     if (e > 0 .and. symbol(s)%kind /= s_generic .and. symbol(s)%kind /= s_unknown) then
-      if (symbol(e)%name == name .and. symbol(e)%token > 0 .and. .not. (symbol(e)%kind == s_module .and. symbol(e)%parent > 0)) &
-        call complain(t, 'the program unit or procedure that uses it has this name')
+      if (symbol(e)%name == name .and. symbol(e)%token > 0 .and. .not. (symbol(e)%kind == s_module .and. symbol(e)%parent > 0)) then
+        if (is_same_procedure(e, s) .and. find_in(current_scope, name) == 0) return
+        call object_to(t, 'the program unit or procedure that uses it has this name')
+      end if
     end if
     e = find_in(current_scope, name)
     if (e == 0) then
@@ -354,6 +384,8 @@ contains
     if (symbol(old)%kind == s_generic .and. symbol(s)%kind == s_generic) then
       call own_generic(e, t, generic)
       call add_specific(generic, name, current_scope, s)
+      if (symbol(generic)%result > 0 .and. symbol(s)%result > 0 .and. symbol(generic)%result /= symbol(s)%result .or. &
+          symbol(s)%is_doubled) symbol(generic)%is_doubled = .true.
       if (symbol(generic)%result == 0) symbol(generic)%result = symbol(s)%result
       if (symbol(generic)%value == 0) symbol(generic)%value = symbol(s)%value
     else if (symbol(old)%kind == s_generic .and. symbol(s)%kind == s_intrinsic) then
@@ -416,10 +448,10 @@ contains
             e = find_in(current_scope, name)
             if (e > 0) entry(e)%access = access
             if (e == 0 .and. is_listed(node(specification)%child, id, name)) &
-              call complain(node(id)%token, 'this name is public or private already')
+              call object_to(node(id)%token, 'this name is public or private already')
           else
             if (entry(e)%is_ambiguous) call reject(node(id)%token, 'two modules have different things with this name')
-            if (entry(e)%access /= access_usual) call complain(node(id)%token, 'this name is public or private already')
+            if (entry(e)%access /= access_usual) call object_to(node(id)%token, 'this name is public or private already')
             entry(e)%access = access
           end if
           id = node(id)%next
@@ -525,10 +557,11 @@ contains
       return
     end if
     old = entry(e)%symbol
-    if (symbol(old)%kind == s_unknown) then
+    if (symbol(old)%kind == s_unknown .or. symbol(old)%kind == s_intrinsic) then
       call enter_at(current_scope, 0, s_generic, t, s)
       symbol(s)%name = name
-      symbol(s)%is_incomplete = .true.
+      symbol(s)%is_incomplete = symbol(old)%kind == s_unknown
+      if (symbol(old)%kind == s_intrinsic) symbol(s)%value = old
       entry(e)%symbol = s
     else if (symbol(old)%kind == s_generic) then
       call own_generic(e, t, s)
@@ -538,11 +571,15 @@ contains
       call enter_at(current_scope, 0, s_generic, t, s)
       symbol(s)%name = name
       symbol(old)%generic = s
-    else if (is_procedure_kind(old)) then
+    else if (is_procedure_kind(old) .or. (symbol(old)%kind == s_variable .and. symbol(old)%is_procedure)) then
       call enter_at(current_scope, 0, s_generic, t, s)
       symbol(s)%name = name
       symbol(s)%result = old
       entry(e)%symbol = s
+      if (symbol(old)%kind == s_variable) then
+        call enter_alias(n_hidden, old, t)
+        call forget_entry(last_entry())
+      end if
     else
       call reject(t, 'declared twice')
     end if
@@ -560,6 +597,7 @@ contains
     symbol(s)%result = symbol(old)%result
     symbol(s)%value = symbol(old)%value
     symbol(s)%is_incomplete = symbol(old)%is_incomplete
+    symbol(s)%is_doubled = symbol(old)%is_doubled
     call add_specific(s, entry(e)%name, current_scope, old)
     entry(e)%symbol = s
   end subroutine own_generic
@@ -597,13 +635,13 @@ contains
       call enter(name, kind, t, s)
       return
     end if
-    if (entry(e)%is_used .and. symbol(old)%kind /= s_generic .and. .not. symbol(old)%is_module_procedure) &
-      call reject(t, 'declared twice')
+    if (is_second(e, old)) then
+      call object_to(t, 'declared twice')
+      call enter_at(current_scope, 0, kind, t, s)    ! the first one counts
+      symbol(s)%name = name
+      return
+    end if
     if (symbol(old)%kind == s_generic) then
-      if (symbol(old)%result > 0) then
-        if (symbol(symbol(old)%result)%scope == current_scope .and. .not. symbol(symbol(old)%result)%is_module_procedure) &
-          call reject(t, 'declared twice')
-      end if
       call own_generic(e, t, old)
       call enter_at(current_scope, 0, kind, t, s)
       symbol(s)%name = name
@@ -615,9 +653,118 @@ contains
       symbol(s)%kind = kind
       symbol(s)%token = t
       symbol(s)%is_module_procedure = .false.
-    else
-      call reject(t, 'declared twice')
     end if
   end subroutine enter_procedure
+
+  function is_second(e, old) result(answer)          ! no other procedure can have the name of this entry here
+    integer, intent(in) :: e, old
+    logical :: answer
+    integer :: s
+    if (symbol(old)%kind == s_generic) then
+      answer = .false.
+      s = symbol(old)%result
+      if (s > 0) answer = symbol(s)%scope == current_scope .and. .not. symbol(s)%is_module_procedure
+    else if (symbol(old)%is_module_procedure) then
+      answer = .false.
+    else if (entry(e)%is_used) then
+      answer = .true.
+    else if (symbol(old)%kind == s_variable) then
+      answer = symbol(old)%type /= 0 .or. symbol(old)%is_procedure
+    else if (is_procedure_kind(old)) then            ! after external :: f its interface can follow
+      answer = symbol(old)%argument == 0 .or. symbol(old)%inner /= 0 .or. symbol(old)%type /= 0
+    else
+      answer = .true.
+    end if
+  end function is_second
+
+  !> The binding labels of the procedures of all modules are global (F2023, 19.2). t: the name of the module in its use statement
+  subroutine check_labels(module, t)
+    integer, intent(in) :: module, t
+    integer :: e, f, g, s
+    if (symbol(module)%inner == 0) return
+    e = scope(symbol(module)%inner)%first
+    do while (e > 0)
+      s = entry(e)%symbol
+      if (has_own_label(s, symbol(module)%inner)) then
+        f = scope(global_scope)%first
+        do while (f > 0)
+          g = entry(f)%symbol
+          if (symbol(g)%kind == s_module .and. g /= module .and. symbol(g)%inner > 0) call compare_labels(s, symbol(g)%inner, t)
+          f = entry(f)%next
+        end do
+      end if
+      e = entry(e)%next
+    end do
+  end subroutine check_labels
+
+  subroutine compare_labels(s, place, t)
+    integer, intent(in) :: s, place, t
+    integer :: e, other, here, there
+    logical :: is_same
+    here = label_behind(symbol(s)%token)
+    e = scope(place)%first
+    do while (e > 0)
+      other = entry(e)%symbol
+      if (has_own_label(other, place) .and. other /= s) then
+        there = label_behind(symbol(other)%token)
+        is_same = are_same_text(here, there)
+        if (here == 0 .and. there == 0) is_same = symbol(s)%name == symbol(other)%name
+        if (is_same .and. are_in_same_file(symbol(s)%token, symbol(other)%token)) then
+          call complain(max(symbol(s)%token, symbol(other)%token), 'a procedure in front of this one has the same name for C')
+        else if (is_same) then
+          call complain(t, 'procedures of two modules have the same name for C')
+        end if
+      end if
+      e = entry(e)%next
+    end do
+  end subroutine compare_labels
+
+  function has_own_label(s, place) result(answer)    ! a module procedure with bind(c) and no interface
+    integer, intent(in) :: s, place
+    logical :: answer
+    answer = is_procedure_kind(s)
+    if (answer) answer = symbol(s)%is_bound .and. symbol(s)%scope == place
+    if (answer) answer = .not. symbol(s)%is_external .and. symbol(s)%token > 0
+  end function has_own_label
+
+  !> The procedure at the token t and one in front of it have the same name and different binding labels. Then only the labels are
+  !> global (F2023, 19.2)
+  function has_other_label(name, t) result(answer)
+    integer, intent(in) :: name, t
+    logical :: answer
+    integer :: e, s, here, there
+    answer = .false.
+    e = find_in(current_scope, name)
+    if (e == 0 .or. newest_standard < 2008) return
+    s = entry(e)%symbol
+    if (.not. symbol(s)%is_external) return
+    here = label_behind(t)
+    there = label_behind(symbol(s)%token)
+    answer = .not. are_same_text(here, there)
+  end function has_other_label
+
+  function are_same_text(here, there) result(answer)             ! two texts, 0: none
+    integer, intent(in) :: here, there
+    logical :: answer
+    integer :: i
+    answer = here == 0 .and. there == 0
+    if (here == 0 .or. there == 0) return
+    answer = token(here)%length == token(there)%length
+    if (.not. answer) return
+    do i = 0, token(here)%length - 1
+      if (source_text%c(token(here)%place + i) /= source_text%c(token(there)%place + i)) answer = .false.
+    end do
+  end function are_same_text
+
+  function label_behind(first) result(t)             ! the text in the statement of this token, 0: none
+    integer, intent(in) :: first
+    integer :: t
+    t = first
+    do while (token(t)%kind /= k_end)
+      if (token(t)%kind == k_text) return
+      t = t + 1
+    end do
+    t = 0
+  end function label_behind
 
 end module shared_names

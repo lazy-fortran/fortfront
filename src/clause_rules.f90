@@ -332,6 +332,7 @@ contains
         place(clauses) = t
       end if
       t = t + 1
+      if (.not. is_openacc .and. is_mark(t, '(')) call check_iterator(t + 1)
       if (is_mark(t, '(')) t = behind_brackets(t)
     end do
     if (is_openacc) then
@@ -340,6 +341,39 @@ contains
       call check_openmp(words, count, first)
     end if
   end subroutine check_clauses
+
+  !> iterator (integer :: i = 1: 10: 2, j = 1: 5) at token t. iterator (3) is an element of an array
+  subroutine check_iterator(t)
+    integer, intent(in) :: t
+    integer :: k, start, last, equal, colon, colons
+    if (.not. is_word(t, 'iterator') .or. .not. is_mark(t + 1, '(')) return
+    last = behind_brackets(t + 1) - 1
+    start = t + 2
+    do while (start < last)
+      equal = 0
+      colon = 0
+      colons = 0
+      k = start
+      do while (k < last .and. .not. is_mark(k, ','))
+        if (token(k)%kind == k_symbol .and. token(k)%value == symbol_code(':', ':')) then
+          start = k + 1
+          colons = k
+        end if
+        if (is_mark(k, '=')) equal = k
+        if (is_mark(k, ':') .and. colon == 0) colon = k
+        if (is_mark(k, '(') .or. is_mark(k, '[')) then
+          k = behind_brackets(k)
+        else
+          k = k + 1
+        end if
+      end do
+      if (equal == 0 .and. colons == 0) return
+      if (equal /= start + 1 .or. token(start)%kind /= k_name) call reject(start, 'an iterator needs a name and =')
+      if (colon <= equal + 1 .or. colon + 1 >= k) call reject(equal, 'an iterator needs a first and a last value')
+      start = k + 1
+    end do
+    if (.not. is_mark(last + 1, ':') .and. .not. is_mark(last + 1, ',')) call reject(last + 1, 'needs : behind the iterator')
+  end subroutine check_iterator
 
   subroutine exclude(one, other)                     ! both in one directive are wrong
     character(len=*), intent(in) :: one, other

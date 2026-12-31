@@ -2,21 +2,25 @@
 module variant_rules
   use fortran_tokens, only: tokens
   use symbols, only: is_block_data, sees_unknown
-  use fortran_tokens, only: token, k_name, k_symbol, k_end, k_text, source_text, spelling
+  use fortran_tokens, only: token, k_name, k_integer, k_symbol, k_end, k_text, source_text, spelling
   use names, only: enter_text
   use messages, only: complain
   use symbols, only: symbol, types, scope, current_scope, find_outward, entry, is_procedure_kind, s_variable, &
                      s_generic, s_unknown, s_subroutine, s_function, s_program, s_module, b_derived, b_unknown
   use clause_rules, only: is_word, is_mark, is_one_of, find_clause_from, behind_brackets, colon_before
+  use references, only: compare_interfaces
   use requires_rules, only: check_requires, note_device, forget_requires
   implicit none
   private
-  public :: check_procedure_directive, forget_variants, local_way, w_group
+  public :: compare_variants, check_procedure_directive, forget_variants, local_way, w_group
 
   integer, parameter :: variant_limit = 2000
   integer :: used_variant(variant_limit), used_first(variant_limit), used_last(variant_limit), used_at(variant_limit), variants = 0
   integer, parameter :: listed_limit = 2000
   integer :: listed(listed_limit), listed_scope(listed_limit), lists = 0
+  integer, parameter :: pair_limit = 1000
+  integer :: pair_base(pair_limit), pair_token(pair_limit), pair_scope(pair_limit), pairs = 0      ! pair_token: the variant
+  integer :: pair_more(pair_limit)                   ! arguments of append_args, -1: other clauses change the arguments
   integer, parameter :: w_enter = 1, w_link = 2, w_local = 3, w_group = 4
   integer :: listed_way(listed_limit), listed_device(listed_limit)
   integer, parameter :: set_limit = 100
@@ -26,6 +30,7 @@ contains
 
   subroutine forget_variants()                       ! another file begins
     variants = 0
+    pairs = 0
     lists = 0
     call forget_requires()
   end subroutine forget_variants
@@ -115,6 +120,13 @@ contains
     if (.not. is_mark(match + 1, '(')) return
     call check_selectors(match + 2, behind_brackets(match + 1) - 1)
     call compare_constructs(variant, match + 2, behind_brackets(match + 1) - 1)
+    if (token(variant)%kind == k_name .and. pairs < pair_limit) then
+      pairs = pairs + 1
+      pair_base(pairs) = base
+      pair_token(pairs) = variant
+      pair_scope(pairs) = place
+      pair_more(pairs) = appended(first)
+    end if
     if (adjusts > 0) then
       call check_appended(first)
       if (.not. has_dispatch(match + 2, behind_brackets(match + 1) - 1)) then
@@ -124,6 +136,86 @@ contains
       call check_adjusted(first, base)
     end if
   end subroutine check_variant
+
+  function appended(first) result(count)             ! append_args (interop (target), interop (targetsync)): 2
+    integer, intent(in) :: first
+    integer :: count, c, t
+    count = 0
+    c = first
+    do while (token(c)%kind /= k_end)
+      if (is_mark(c, ',')) c = c + 1
+      if (is_word(c, 'append_args') .and. is_mark(c + 1, '(')) then
+        t = c + 2
+        do while (is_word(t, 'interop'))
+          count = count + 1
+          t = behind_brackets(t + 1)
+          if (is_mark(t, ',')) t = t + 1
+        end do
+      end if
+      c = c + 1
+      if (is_mark(c, '(')) c = behind_brackets(c)
+    end do
+  end function appended
+
+  function has_simd(first) result(answer)
+    integer, intent(in) :: first
+    logical :: answer
+    integer :: t
+    answer = .false.
+    t = first
+    do while (token(t)%kind /= k_end)
+      if (is_word(t, 'simd')) answer = .true.
+      t = t + 1
+    end do
+  end function has_simd
+
+  !> At the end of a file, when all procedures are known: a variant has the arguments of its base
+  subroutine compare_variants()
+    integer :: i, variant, difference, dummy
+    do i = 1, pairs
+      if (pair_more(i) > 0) cycle
+      variant = find_outward(pair_scope(i), token(pair_token(i))%value)
+      if (variant == 0) cycle
+      if (.not. is_procedure_kind(variant) .or. .not. is_procedure_kind(pair_base(i))) cycle
+      if (symbol(variant)%arguments < 0 .or. symbol(pair_base(i))%arguments < 0) cycle
+      if (symbol(variant)%inner == 0 .or. symbol(pair_base(i))%inner == 0) cycle
+      if (has_simd(pair_token(i))) cycle             ! it takes vectors
+      call compare_interfaces(pair_base(i), variant, difference, dummy)
+      if (difference > 0) call complain(pair_token(i), 'the variant has other arguments than the base')
+    end do
+    call compare_dispatches()
+  end subroutine compare_variants
+
+  !> dispatch interop (a, b): the variant takes as many further arguments
+  subroutine compare_dispatches()
+    integer :: t, c, k, i, count, more, call_at
+    if (pairs == 0) return
+    do t = 2, tokens - 1
+      if (.not. is_word(t, 'dispatch') .or. .not. is_word(t - 1, 'omp$directive')) cycle
+      if (find_clause_from(t + 1, 'nocontext') > 0 .or. find_clause_from(t + 1, 'novariants') > 0) cycle
+      c = find_clause_from(t + 1, 'interop')
+      if (c == 0) cycle
+      if (.not. is_mark(c + 1, '(')) cycle
+      count = 1
+      do k = c + 2, behind_brackets(c + 1) - 2
+        if (is_mark(k, ',')) count = count + 1
+      end do
+      k = c
+      do while (token(k)%kind /= k_end)
+        k = k + 1
+      end do
+      more = -1
+      k = k + 1
+      do while (token(k)%kind /= k_end .and. more < 0)
+        do i = 1, pairs
+          if (token(k)%kind == k_name .and. token(k)%value == symbol(pair_base(i))%name) more = max(more, pair_more(i))
+        end do
+        call_at = k
+        k = k + 1
+      end do
+      if (more >= 0 .and. count > more) call complain(call_at, 'the variant takes fewer objects by append_args')
+    end do
+  end subroutine compare_dispatches
 
   subroutine find_base(t, place, base)               ! 0: with a message
     integer, intent(in) :: t, place
@@ -248,6 +340,12 @@ contains
         if (.not. is_word(t + 2, 'score') .and. .not. is_one_of(t + 2, 'relaxed seq_cst acq_rel acquire release ')) &
           call complain(t + 2, 'no order of memory')
       end if
+      if (is_word(t, 'condition') .and. behind == t + 4) then
+        if (token(t + 2)%kind == k_integer .or. token(t + 2)%kind == k_text) call complain(t + 2, 'no logical value')
+      end if
+      if (is_word(t, 'device_num') .and. is_mark(t + 2, '-') .and. behind == t + 5) then
+        if (token(t + 3)%value /= 1 .and. token(t + 3)%value /= 4) call complain(t + 2, 'no number of a device')
+      end if
       others = others + 1
       if (is_word(t, 'kind') .and. behind > t + 1) call find_any(t + 2, behind - 1, any, others)
       t = behind
@@ -364,18 +462,61 @@ contains
           call complain(c + 3, 'needs : and arguments')
           return
         end if
+        call check_ranges(colon + 1, last)
         do t = colon + 1, last - 1
           if (token(t)%kind == k_name .and. (is_mark(t - 1, ',') .or. is_mark(t - 1, ':')) .and. &
               (is_mark(t + 1, ',') .or. t + 1 == last)) then
             call check_argument(t, c + 2, base)
             call note_once(t, count, 'this argument stands there twice')
           end if
+          if (token(t)%kind == k_integer .and. (is_mark(t - 1, ',') .or. is_mark(t - 1, ':') .and. t == colon + 1) .and. &
+              (is_mark(t + 1, ',') .or. t + 1 == last)) call note_once(t, count, 'this argument stands there twice')
         end do
       end if
       c = c + 1
       if (is_mark(c, '(')) c = behind_brackets(c)
     end do
   end subroutine check_adjusted
+
+  !> adjust_args (nothing: a, 1, 2: omp_num_args - 1), last: token of the )
+  subroutine check_ranges(first, last)
+    integer, intent(in) :: first, last
+    integer :: t, start, colon
+    start = first
+    do while (start < last)
+      t = start
+      colon = 0
+      do while (t < last .and. .not. is_mark(t, ','))
+        if (is_mark(t, ':')) colon = t
+        if (is_mark(t, '(')) then
+          t = behind_brackets(t)
+        else
+          t = t + 1
+        end if
+      end do
+      if (colon == 0) then
+        if (t /= start + 1 .or. token(start)%kind /= k_name .and. token(start)%kind /= k_integer) &
+          call complain(start, 'needs the name or the number of an argument, or first: last')
+      else
+        call check_limit(start, colon)
+        call check_limit(colon + 1, t)
+      end if
+      start = t + 1
+    end do
+  end subroutine check_ranges
+
+  subroutine check_limit(first, last)                ! the tokens from first to that in front of last
+    integer, intent(in) :: first, last
+    integer :: s
+    logical :: is_wrong
+    if (first == last) return
+    is_wrong = is_mark(first, '-')
+    if (last == first + 1 .and. token(first)%kind == k_name .and. .not. is_word(first, 'omp_num_args')) then
+      s = find_outward(current_scope, token(first)%value)
+      if (s > 0) is_wrong = symbol(s)%kind == s_variable
+    end if
+    if (is_wrong) call complain(first, 'needs a positive constant')
+  end subroutine check_limit
 
   subroutine check_argument(t, way, base)            ! need_device_ptr: a
     integer, intent(in) :: t, way, base

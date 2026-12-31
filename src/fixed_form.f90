@@ -1,10 +1,11 @@
 ! Fixed form becomes free form before anything is read: columns 1 to 5 have the label, a character in column 6 continues the statement and
-! blanks mean nothing, so DO10I=1,5 becomes DO 10 I=1,5. A statement stays on its first line, so that messages have the right number.
+! blanks mean nothing, so DO10I=1,5 becomes DO 10 I=1,5. A statement stays on its first line. For messages find_move tells from which
+! line a part of it came.
 module fixed_form
   use buffers, only: buffer, open_buffer, put_byte_to, put_text
   implicit none
   private
-  public :: make_free_form, has_long_lines, keeps_openmp, keeps_openacc
+  public :: make_free_form, has_long_lines, keeps_openmp, keeps_openacc, notes_moves, find_move, forget_moves, shift_moves
 
   type(buffer) :: free                               ! the result
   integer :: free_line
@@ -23,6 +24,14 @@ module fixed_form
   logical :: has_long_lines = .false.                ! no end at column 72
   type(buffer) :: directive                          ! such a statement, with its next lines
   integer :: directive_line
+  ! The lines with which statements go on
+  logical :: notes_moves = .false.                   ! only for the main source
+  integer, parameter :: move_limit = 20000
+  integer :: moves = 0, written_moves = 0            ! those that stand in the result already
+  integer :: shifted_moves = 0                       ! those of the parts before
+  integer :: move_in_s(move_limit)                   ! first character in the statement
+  integer :: move_place(move_limit)                  ! and in the result, 0: none
+  integer :: move_by(move_limit)                     ! lines behind the first one of the statement
 
 contains
 
@@ -48,6 +57,9 @@ contains
     at = 1
     line = 1
     do while (at <= source%length)
+      if (ichar(source%c(at)) == 239 .and. source%length > at + 3) then
+        if (ichar(source%c(at + 1)) == 187) at = at + 3        ! mark of UTF-8 at the start of a file
+      end if
       behind = at
       do while (source%c(behind) /= achar(10))
         behind = behind + 1
@@ -288,6 +300,7 @@ contains
       i = i + 1
       if (is_continued) i = i + 1
       last = behind - 1
+      if (.not. has_long_lines) last = min(i + 65, last)         ! the tab reaches column 7
       column = 7
     else if (i < behind) then
       is_continued = source%c(i) /= ' ' .and. source%c(i) /= '0'
@@ -308,10 +321,20 @@ contains
         i = i + 1
       end do
       return
-    else if (has_label(source, first)) then
-      call put_text(label, '? ')
+    else
+      if (s%length == 0 .and. label%length == 0) then          ! the first line of a program can be one
+        call end_statement()
+        call begin_statement(line)
+      end if
+      if (has_label(source, first)) call put_text(label, '? ')
     end if
     if (.not. is_continued) call read_label(source, first, min(first + 4, behind - 1))
+    if (is_continued .and. notes_moves .and. moves < move_limit) then
+      moves = moves + 1
+      move_in_s(moves) = s%length + 1
+      move_place(moves) = 0
+      move_by(moves) = line - first_line
+    end if
     call read_columns(source, i, last, line)
     if (column + last - i + 1 <= 72 .and. .not. has_long_lines) call fill_text(72 - (column + last - i))
   end subroutine read_line
@@ -490,15 +513,55 @@ contains
     in_text(s%length) = .false.
     s%length = s%length - 1
     call write_statement(1)
+    if (notes_moves) written_moves = moves           ! what has not been written stays without a place
   end subroutine write_whole_statement
 
   subroutine write_part(first, last)
     integer, intent(in) :: first, last
     integer :: i
     do i = first, last
+      if (written_moves < moves .and. notes_moves) call note_move(i)
       call put_byte_to(free, ichar(s%c(i)))
     end do
   end subroutine write_part
+
+  subroutine forget_moves()                          ! before a source is read
+    moves = 0
+    written_moves = 0
+    shifted_moves = 0
+  end subroutine forget_moves
+
+  subroutine shift_moves(by)                         ! the result stands behind so many characters
+    integer, intent(in) :: by
+    do while (shifted_moves < moves)
+      shifted_moves = shifted_moves + 1
+      if (move_place(shifted_moves) > 0) move_place(shifted_moves) = move_place(shifted_moves) + by
+    end do
+  end subroutine shift_moves
+
+  subroutine note_move(i)                            ! i: the next character of s
+    integer, intent(in) :: i
+    do while (written_moves < moves)
+      if (move_in_s(written_moves + 1) > i) return
+      written_moves = written_moves + 1
+      move_place(written_moves) = free%length + 1
+    end do
+  end subroutine note_move
+
+  ! The character at this place of a line that begins at start came from a line behind it. first: the first character from there
+  subroutine find_move(place, start, by, first)
+    integer, intent(in) :: place, start
+    integer, intent(out) :: by, first
+    integer :: k
+    by = 0
+    first = start
+    do k = 1, moves
+      if (move_place(k) <= place .and. move_place(k) >= start .and. move_place(k) > 0) then
+        by = move_by(k)
+        first = move_place(k)
+      end if
+    end do
+  end subroutine find_move
 
   function lower(c) result(r)                        ! code of the letter in lower case
     character(len=1), intent(in) :: c

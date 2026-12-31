@@ -1,11 +1,11 @@
 ! Parts of arrays and texts: indices and bounds outside of what they are taken from, and the sizes of results and constants.
 module part_checks
   use, intrinsic :: iso_fortran_env, only: int64
-  use messages, only: reject, need_standard, default_integer, wraps_numbers, most_elements
+  use messages, only: reject, need_standard, default_integer, wraps_numbers, most_elements, is_extended, object_to
   use tree, only: node, e_literal, e_name, e_member, e_element, e_part, e_section, e_empty, e_unary, e_binary, e_parentheses, &
                   e_constructor, e_intrinsic, e_substring
   use symbols, only: symbol, types, a_assumed_size, b_integer, s_constant, s_variable, any_rank
-  use intrinsics, only: intrinsic, i_len, i_size, i_shape, i_ubound, i_spread, i_reshape
+  use intrinsics, only: intrinsic, i_len, i_size, i_shape, i_ubound, i_spread, i_reshape, i_findloc
   use constant_values, only: find_value, find_element
   use array_sizes, only: count_elements, count_dimension, find_bounds_of, find_extent, part, needs_elements
   use references, only: is_unknown
@@ -141,7 +141,8 @@ contains
     if (is_known .and. both) then
       if (low > high) return
       if (low < 1) call reject(node(first)%token, 'the first character is number 1')
-      if (length >= 0 .and. high > length) call reject(node(last)%token, 'the text is shorter')
+      if (length >= 0 .and. high > length .and. .not. (is_extended .and. node(node(n)%child)%kind == e_literal)) &
+        call reject(node(last)%token, 'the text is shorter')
     else if (node(last)%kind /= e_empty .and. .not. both) then
       if (.not. is_too_large(last)) return
       if (node(first)%kind /= e_empty .and. .not. is_known) then
@@ -195,6 +196,7 @@ contains
     do i = 1, intrinsic(number)%count
       if (slot(i) == 0) cycle
       if (is_unknown(slot(i))) cycle
+      if (rule == i_findloc .and. is_extended) cycle
       call check_value(slot(i))
     end do
   end subroutine check_sizes
@@ -262,7 +264,7 @@ contains
       intrinsic(node(n)%symbol)%rule == i_reshape
     if (node(n)%rank > 0 .and. (is_outside .or. is_list)) then
       call count_elements(n, count)
-      if (count > most_elements) call reject(node(n)%token, 'more elements than the option for constants allows')
+      if (count > most_elements) call object_to(node(n)%token, 'more elements than the option for constants allows')
     end if
     if (node(n)%kind /= e_unary .and. node(n)%kind /= e_binary .and. node(n)%kind /= e_parentheses .and. &
         node(n)%kind /= e_intrinsic .and. node(n)%kind /= e_constructor) return

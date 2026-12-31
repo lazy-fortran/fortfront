@@ -2407,3 +2407,77 @@ integer(m) :: l
 real(a(2)%i) :: y
 print *, kind(x), kind(i), kind(l), kind(y)
 end
+--- open: a generic name told apart by a dummy procedure with the interface of an intrinsic function
+module m
+  interface g
+    module procedure a, b
+  end interface
+contains
+  integer function a(f)
+    procedure(sin) :: f
+    a = 1
+    if (f(0.0) > 1) a = 2
+  end function a
+  integer function b(i)
+    integer, intent(in) :: i
+    b = i
+  end function b
+end module m
+program p
+  use m
+  intrinsic :: sin
+  if (g(sin) /= 1 .or. g(3) /= 3) stop 1
+end program p
+--- valid: operators of the program for objects of any type leave those of the language as they are
+module m
+  interface operator (==)
+    module procedure same
+  end interface
+contains
+  logical function same(a, b)
+    class(*), intent(in) :: a, b(:)
+    same = storage_size(a) == size(b)
+  end function same
+end module m
+program p
+  use m
+  integer :: i
+  i = 3
+  if (.not. (i == 3)) stop 1
+end program p
+--- open: a repeat factor that is an element of a component of a constant
+program p
+  type t
+    integer :: n(2)
+  end type t
+  type(t), parameter :: q = t([1, 3])
+  integer :: a(4)
+  data a / q%n(2)*10, q%n(1)*20 /
+  if (a(3) /= 10 .or. a(4) /= 20) stop 1
+end program p
+--- open: the mask and the kind of minloc by their places
+program p
+  integer :: a(4) = [3, 1, 2, 0]
+  integer(8) :: k(1)
+  k = minloc(a, a > 0, 8)
+  if (k(1) /= 2) stop 1
+end program p
+--- invalid 16: a constant of the interface body is not known in module procedure
+module m
+  implicit none
+  interface
+    module function f(x) result(r)
+      integer, parameter :: k = 4
+      real(k), intent(in) :: x
+      real(k) :: r
+    end function f
+  end interface
+end module m
+submodule (m) s
+  implicit none
+contains
+  module procedure f
+    r = x
+    r = r + k
+  end procedure f
+end submodule s

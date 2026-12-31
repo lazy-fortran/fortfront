@@ -2,12 +2,13 @@
 ! of a call fit. The types of the arguments are known before.
 module references
   use, intrinsic :: iso_fortran_env, only: int64
+  use loop_calls, only: note_loop_call, note_change
   use symbols, only: usual_type
   use symbols, only: unit_scope
   use symbols, only: sees_unknown
   use symbols, only: l_deferred
   use symbols, only: s_module, s_parameter, intent_out, l_assumed
-  use messages, only: complain, year_at, allows_recursion, need_standard
+  use messages, only: object_to, accepts_all, complain, year_at, allows_recursion, need_standard
   use fortran_tokens, only: spelling, source_text, token, is_lost, statement, statements, statement_of, symbol_code, &
       k_name, k_symbol, k_end, &
       k_hollerith, k_dotted, k_integer
@@ -16,19 +17,21 @@ module references
   use names, only: enter_name, enter_text, put_name
   use messages, only: find_file, is_same_file, reject, is_linked, is_extended, add_detail, detail, default_integer, &
       default_real, default_double
+  use symbols, only: b_logical
+  use tree, only: new_node
   use tree, only: e_literal, e_intrinsic, node, e_name, e_member, e_element, e_part, e_substring, e_call, e_named, e_alternate, &
       e_images, &
                   e_section, e_choice, e_empty
   use expressions, only: operator_at, op_defined, is_symbol
   use array_sizes, only: count_elements, find_bounds_of
-  use intrinsics, only: intrinsic
+  use intrinsics, only: intrinsic, i_int, i_real, i_logical
   use symbols, only: tell_types
   use symbols, only: global_scope, is_unsigned, b_unknown, s_unknown, access_private, current_scope, symbol, types, find_in, &
                find_outward, &
                scope, entry, &
                      specific, is_procedure_kind, b_character, b_integer, b_real, b_complex, b_derived, b_any, &
                      b_nothing, b_procedure, any_rank, s_variable, &
-                     s_component, s_intrinsic, s_generic, s_binding, intent_in, intent_none, a_explicit, &
+                     s_component, s_intrinsic, s_generic, s_binding, t_procedure, intent_in, intent_none, a_explicit, &
                      a_assumed_size, a_assumed, a_deferred, a_implied, l_unknown, s_function, s_subroutine
   use region_rules, only: check_call_in_region, has_regions
   implicit none
@@ -36,8 +39,8 @@ module references
   public :: concurrent_loops, is_inside, is_within, is_in_pure, need_pure, is_hidden, is_hidden_parent, is_protected
   public :: fits_procedure, dummy_number, has_lock, n_lock_type, n_event_type
   public :: note_variant, chosen_variant, dispatching
-  public :: has_unknown_target, has_no_specific_name
-  public :: is_unknown, result_of, is_target, is_coarray, is_on_other_image, has_list_of_indices
+  public :: convert_argument, has_unknown_target, has_no_specific_name
+  public :: is_index_name, is_unknown, result_of, is_target, is_coarray, is_on_other_image, has_list_of_indices
   public :: is_internal, checks_outer, compare_results, has_followers, is_hollerith, are_in_same_file
   public :: compare_values, compare_attributes, compare_dummies
   public :: compare_interfaces, tell_difference, found_difference, found_dummy, note_functions, is_for_procedure, dummy_at, &
@@ -78,6 +81,7 @@ module references
                         d_intent = 9, d_optional = 10, d_value = 11, d_is_target = 12, d_pointer = 13, d_allocatable = 14, &
                         d_contiguous = 15, d_volatile = 16, d_asynchronous = 17, d_label = 18, d_interface = 19
   logical :: checks_outer = .false.                  ! the call of a procedure behind it in the same file
+  logical, public :: needs_sure_fit = .false.        ! a type with this name exists, too
   logical :: is_choice = .false.                     ! between the specific procedures of a generic name
   logical :: has_generic_name = .false.              ! the call that is checked. Then the ranks have to be the same (15.5.5.2)
 
@@ -344,10 +348,13 @@ contains
 
   function procedure_named(place, name) result(s)    ! seen from a scope. 0: none
     integer, intent(in) :: place, name
-    integer :: s
+    integer :: s, outer
     s = find_outward(place, name)
     if (s == 0) return
-    if (symbol(s)%kind == s_generic) s = symbol(s)%result
+    if (symbol(s)%kind /= s_generic) return
+    outer = scope(symbol(s)%scope)%outer
+    s = symbol(s)%result
+    if (s == 0 .and. outer > 0) s = find_outward(outer, name)            ! interface p; procedure p, with p of the host
   end function procedure_named
 
   function has_unknown_target(s) result(answer)      ! procedure(f), pointer :: p with f from an unknown module
@@ -481,7 +488,7 @@ contains
       end do
     end do
     s = 0
-    if (is_choice) then                              ! a dummy procedure can be known only by its use in the text to come
+    if (is_choice .and. .not. needs_sure_fit) then   ! a dummy procedure can be known only by its use in the text to come
       is_choice = .false.
       call try_specific(generic, n, object, type, s)
     end if
@@ -578,18 +585,15 @@ contains
     end if
   end subroutine check_standard
 
-  ! A specific intrinsic function in a generic interface takes one type only (16.8), which its name tells
+  ! A specific intrinsic function in a generic interface takes one type only (16.8), which its name tells, for all arguments
   function fits_specific(n, s) result(answer)
     integer, intent(in) :: n, s
     logical :: answer
-    integer :: a, first, base, kind
+    integer :: a, value, type, first, base, kind
     character(len=1) :: c1, c2
-    answer = .true.
     a = node(node(n)%child)%next
+    answer = a > 0                                   ! each has an argument
     if (a == 0) return
-    if (node(a)%kind == e_named) a = node(a)%child
-    if (node(a)%type <= 0) return
-    if (types(node(a)%type)%base == b_unknown) return
     first = spelling%first(symbol(s)%name)
     if (spelling%first(symbol(s)%name + 1) - first < 3) return
     c1 = spelling%text%c(first)
@@ -635,8 +639,42 @@ contains
       base = b_complex
       kind = default_double
     end select
-    answer = types(node(a)%type)%base == base .and. types(node(a)%type)%kind == kind
+    do while (a > 0 .and. answer)
+      value = a
+      if (node(a)%kind == e_named) value = node(a)%child
+      type = node(value)%type
+      if (type > 0) then
+        if (types(type)%base /= b_unknown) answer = types(type)%base == base .and. types(type)%kind == kind
+      end if
+      a = node(a)%next
+    end do
   end function fits_specific
+
+  !> The node keeps its place among the arguments
+  subroutine convert_argument(a, type)
+    integer, intent(in) :: a, type
+    integer :: value, name, rule, number, word
+    call new_node((node(a)%kind), (node(a)%token), value)
+    node(value) = node(a)
+    node(value)%next = 0
+    call new_node(e_name, (node(a)%token), name)
+    node(name)%next = value
+    rule = i_int
+    if (types(type)%base == b_real) rule = i_real
+    if (types(type)%base == b_logical) rule = i_logical
+    if (rule == i_int) call enter_text(spelling, 'int', word)
+    if (rule == i_real) call enter_text(spelling, 'real', word)
+    if (rule == i_logical) call enter_text(spelling, 'logical', word)
+    node(name)%symbol = intrinsic_named(word)
+    number = 1
+    do while (intrinsic(number)%rule /= rule)
+      number = number + 1
+    end do
+    node(a)%kind = e_intrinsic
+    node(a)%symbol = number
+    node(a)%child = name
+    node(a)%type = type
+  end subroutine convert_argument
 
   subroutine miss(reason, t)
     integer, intent(in) :: reason, t
@@ -677,7 +715,7 @@ contains
     case (f_changed)
       call reject(misfit_token, 'the procedure changes this argument, it has to be a variable')
     case (f_order)
-      call reject(misfit_token, 'an argument with volatile or asynchronous takes no part of an array without its shape')
+      call object_to(misfit_token, 'an argument with volatile or asynchronous takes no part of an array without its shape')
     case (f_size)
       call reject(misfit_token, 'the array has too few elements')
     case (f_length)
@@ -688,7 +726,7 @@ contains
       call reject(misfit_token, 'the procedure expects a label')
     case (f_interface)
       call tell_difference(found_difference, found_dummy)
-      call reject(misfit_token, 'a procedure with other arguments or another result is expected')
+      call object_to(misfit_token, 'a procedure with other arguments or another result is expected')
     case default
       call reject(misfit_token, 'needs a procedure')
     end select
@@ -755,6 +793,18 @@ contains
     end do
   end subroutine check_changed_slots
 
+  subroutine find_called_dummy(actual)               ! an argument without a declaration that has to be a subroutine
+    integer, intent(in) :: actual
+    integer :: s
+    s = node(actual)%symbol
+    if (node(actual)%kind /= e_name .or. s == 0) return
+    if (symbol(s)%kind /= s_variable .or. symbol(s)%argument == 0 .or. .not. symbol(s)%is_undeclared) return
+    symbol(s)%kind = s_subroutine
+    symbol(s)%type = 0
+    symbol(s)%is_external = .true.
+    node(actual)%type = t_procedure
+  end subroutine find_called_dummy
+
   subroutine check_argument(actual, dummy, is_elemental)
     integer, intent(in) :: actual, dummy
     logical, intent(in) :: is_elemental
@@ -770,6 +820,10 @@ contains
       return
     end if
     if (symbol(dummy)%is_procedure .or. is_procedure_kind(dummy)) then
+      if (base /= b_procedure .and. symbol(dummy)%kind == s_subroutine .and. .not. is_choice) then
+        call find_called_dummy(actual)               ! s in subroutine a(s); call b(s); call s()
+        base = types(node(actual)%type)%base
+      end if
       if (base /= b_procedure .and. base /= b_nothing) call miss(f_procedure, t)
       if (base == b_procedure) then
         if (.not. fits_procedure(actual, dummy)) call miss(f_interface, t)
@@ -777,16 +831,21 @@ contains
       return
     end if
     wanted = symbol(dummy)%type
+    if (wanted == 0 .and. has_generic_name .and. is_extended) call miss(f_type, t)           ! its declaration follows
     if (wanted == 0 .or. base == b_unknown) return
     if (types(wanted)%base == b_unknown) return
     if (base == b_nothing) then
       if (node(actual)%kind == e_intrinsic) then     ! null(x) has the type and the rank of x
         t = node(node(actual)%child)%next
-        if (t == 0 .and. symbol(dummy)%rank == any_rank) call miss(f_rank, node(actual)%token)
+        if (t == 0 .and. symbol(dummy)%rank == any_rank .and. .not. (is_extended .and. symbol(dummy)%is_optional .and. &
+            .not. symbol(dummy)%is_pointer .and. .not. symbol(dummy)%is_allocatable)) call miss(f_rank, node(actual)%token)
         if (t == 0 .and. types(wanted)%length == l_assumed) call miss(f_length, node(actual)%token)
         if (t > 0) then
           if (.not. types_fit(node(t)%type, wanted)) call miss(f_type, node(actual)%token)
-          if (node(t)%rank /= symbol(dummy)%rank .and. symbol(dummy)%rank >= 0) call miss(f_rank, node(actual)%token)
+          if (node(t)%rank /= symbol(dummy)%rank .and. symbol(dummy)%rank >= 0) then
+            if (.not. is_extended .or. symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable) &
+              call miss(f_rank, node(actual)%token)
+          end if
           if (misfit > 0) return
         end if
         t = node(actual)%token
@@ -812,16 +871,21 @@ contains
       if (needs_shape(node(actual)%type) .and. hides_shape(actual)) call miss(f_rank, t)
       if (misfit > 0) return
     end if
-    if (symbol(dummy)%is_volatile .or. symbol(dummy)%is_asynchronous) then
+    if ((symbol(dummy)%is_volatile .or. symbol(dummy)%is_asynchronous) .and. .not. symbol(dummy)%is_value) then
       if (node(actual)%kind == e_part .and. .not. is_elemental) then
         if (has_list_of_indices(actual)) call miss(f_changed, t)
-        if (symbol(dummy)%rank > 0 .and. symbol(dummy)%shape /= a_assumed) call miss(f_order, t)
+        if (symbol(dummy)%rank > 0 .and. symbol(dummy)%shape /= a_assumed .and. &
+            (symbol(dummy)%is_volatile .or. .not. is_extended)) call miss(f_order, t)
         if (misfit > 0) return
       end if
     end if
     if (.not. types_fit(node(actual)%type, wanted)) then
       if (types(wanted)%base == base .and. base /= b_derived) then
-        if (.not. symbol(dummy)%has_any_kind) call miss(f_kind, t)
+        if (accepts_all .and. .not. has_generic_name .and. (base <= b_real .or. base == b_logical) .and. &
+            .not. symbol(dummy)%has_any_kind .and. .not. is_variable(actual)) then
+          call convert_argument(actual, wanted)
+        end if
+        if (types(node(actual)%type)%kind /= types(wanted)%kind .and. .not. symbol(dummy)%has_any_kind) call miss(f_kind, t)
       else if (.not. symbol(dummy)%has_any_type) then
         call miss(f_type, t)
       end if
@@ -837,10 +901,14 @@ contains
     end if
     if (types(wanted)%base == b_character .and. base == b_character .and. .not. checks_outer .and. &
         (symbol(dummy)%is_pointer .or. symbol(dummy)%is_allocatable .and. can_be_allocated(actual))) then
-      if ((types(wanted)%length == l_deferred) .neqv. (types(node(actual)%type)%length == l_deferred)) call miss(f_length, t)
+      if (((types(wanted)%length == l_deferred) .neqv. (types(node(actual)%type)%length == l_deferred)) .and. &
+          (has_attribute(actual, .true.) .or. has_attribute(actual, .false.))) call miss(f_length, t)       ! p(2:4) is a target
     end if
     if (symbol(dummy)%intent == intent_in .or. symbol(dummy)%intent == intent_none .or. symbol(dummy)%is_pointer) return
-    if (.not. is_variable(actual)) call miss(f_changed, t)
+    if (.not. is_choice .and. node(actual)%kind == e_name) call note_change(node(actual)%symbol)
+    if (.not. is_variable(actual)) then
+      if (.not. is_index_name(actual)) call miss(f_changed, t)
+    end if
     if (node(actual)%kind == e_part .and. .not. is_elemental) then
       if (has_list_of_indices(actual)) call miss(f_changed, t)
     end if
@@ -946,7 +1014,7 @@ contains
   function fits_procedure(n, s) result(answer)
     integer, intent(in) :: n, s
     logical :: answer
-    integer :: a, b
+    integer :: a, b, kind
     answer = .true.
     if (node(n)%kind /= e_name .and. node(n)%kind /= e_member) return
     if (node(n)%symbol == 0) return
@@ -964,6 +1032,11 @@ contains
     end if
     a = interface_of(node(n)%symbol)
     if (a == 0 .or. b == 0) return
+    if (is_choice .and. symbol(b)%kind == s_intrinsic .and. is_procedure_kind(a) .and. symbol(a)%arguments >= 0) then
+      b = int(symbol(b)%value)                       ! procedure(sin) :: f
+      answer = symbol(a)%result > 0 .and. symbol(a)%arguments >= intrinsic(b)%fewest .and. symbol(a)%arguments <= intrinsic(b)%most
+      return
+    end if
     if (.not. checks_outer .and. .not. is_choice .and. is_procedure_kind(a) .and. is_procedure_kind(b) .and. &
         symbol(a)%arguments < 0 .and. symbol(a)%inner == 0) then
       if (symbol(b)%arguments < 0 .and. symbol(a)%type > 0 .and. symbol(b)%type > 0 .and. &
@@ -973,6 +1046,15 @@ contains
       else if (symbol(b)%arguments >= 0 .and. symbol(b)%result > 0 .and. symbol(a)%is_external .and. symbol(a)%type == 0) then
         answer = usual_type(unit_scope(symbol(a)%scope), symbol(a)%name) > 0
         found_difference = d_sort
+      end if
+      if (symbol(b)%arguments >= 0 .and. symbol(a)%is_external .and. symbol(a)%type == 0) then
+        kind = s_subroutine
+        if (symbol(b)%result > 0) kind = s_function
+        if (symbol(a)%passed_as > 0 .and. symbol(a)%passed_as /= kind) then
+          answer = .false.
+          found_difference = d_sort
+        end if
+        symbol(a)%passed_as = kind
       end if
       found_dummy = 0
       if (.not. answer) return
@@ -985,10 +1067,15 @@ contains
       answer = symbol(a)%result > 0                  ! real(8), external :: f
       if (answer) answer = same_types(symbol(symbol(a)%result)%type, symbol(result_of(s))%type)
     end if
+    if (is_choice .and. symbol(b)%arguments < 0 .and. symbol(a)%arguments < 0 .and. symbol(a)%type > 0 .and. &
+        symbol(result_of(s))%type > 0) answer = same_types(symbol(a)%type, symbol(result_of(s))%type)
     if (symbol(a)%arguments < 0 .and. symbol(b)%arguments < 0 .and. symbol(a)%is_pointer .and. symbol(b)%is_pointer) then
       if (symbol(a)%type > 0 .and. symbol(b)%type > 0) answer = same_types(symbol(a)%type, symbol(b)%type)
       if (.not. answer) found_difference = d_type
       if (.not. answer) found_dummy = 0
+    end if
+    if (is_choice .and. symbol(a)%arguments < 0 .and. symbol(b)%arguments >= 0 .and. symbol(b)%result > 0) then
+      if (symbol(a)%type > 0) answer = same_types(symbol(a)%type, symbol(symbol(b)%result)%type)          ! integer, external :: f
     end if
     if (symbol(a)%arguments < 0 .or. symbol(b)%arguments < 0) return
     if (.not. is_procedure_kind(a) .or. .not. is_procedure_kind(b)) return
@@ -1499,6 +1586,7 @@ contains
     integer :: p
     if (s == 0) return
     call check_recursion(s, t)
+    call note_loop_call(s, t)
     if (has_regions()) call check_call_in_region(t, s, interface_of(s))
     if (concurrent_loops == 0 .and. .not. is_in_pure(0)) return
     p = interface_of(s)
@@ -1509,12 +1597,14 @@ contains
   !> Without RECURSIVE a procedure can call itself since Fortran 2018. gfortran wants the word also in its own language
   subroutine check_recursion(s, t)
     integer, intent(in) :: s, t
-    integer :: year
+    integer :: year, inner
     year = year_at(t)
     if (year >= 2018 .and. year < 9999 .or. allows_recursion) return
     if (.not. is_procedure_kind(s) .or. symbol(s)%inner == 0 .or. symbol(s)%is_recursive .or. symbol(s)%argument > 0) return
     if (symbol(s)%is_external .and. symbol(s)%scope /= global_scope) return
-    if (is_inside((symbol(s)%inner))) call complain(t, 'a procedure that calls itself needs recursive')
+    inner = symbol(s)%inner
+    if (symbol(s)%host > 0) inner = symbol(symbol(s)%host)%inner
+    if (is_inside(inner)) call object_to(t, 'a procedure that calls itself needs recursive')
   end subroutine check_recursion
 
   recursive function is_coarray(n) result(answer)    ! or a part of one, on the way to which is no pointer and nothing allocatable
@@ -1610,6 +1700,16 @@ contains
     if (symbol(s)%kind /= s_variable) return
     answer = symbol(s)%intent == intent_in .or. is_protected(s) .or. is_in_pure(s)
   end function keeps_pointer
+
+  function is_index_name(n) result(answer)           ! of do concurrent, which gfortran takes as an argument that is changed
+    integer, intent(in) :: n
+    logical :: answer
+    answer = .false.
+    if (node(n)%kind /= e_name .or. .not. is_extended) return
+    if (symbol(node(n)%symbol)%kind /= s_variable) return
+    answer = symbol(node(n)%symbol)%is_fixed .and. .not. symbol(node(n)%symbol)%is_associated .and. &
+             .not. symbol(node(n)%symbol)%is_counted
+  end function is_index_name
 
   recursive function is_variable(n) result(answer)   ! something that may be changed
     integer, intent(in) :: n

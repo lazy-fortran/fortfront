@@ -1,16 +1,19 @@
 ! The statements for input and output: the types of their specifiers, and what can be read or written.
 module transfers
   use, intrinsic :: iso_fortran_env, only: int64
+  use loop_calls, only: note_change
   use tree, only: e_intrinsic
   use array_sizes, only: count_elements
   use fortran_tokens, only: spelling, token, k_integer, k_symbol, symbol_code, reads_structures, takes_any_boz
   use names, only: enter_text
-  use messages, only: reject, need_standard, need_extension, is_extended, default_integer
-  use tree, only: node, e_name, e_literal, e_implied_do, e_element
-  use rule_numbers, only: r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, r_inquire_stmt, r_read_stmt, &
+  use messages, only: object_to, reject, need_standard, need_extension, is_extended, default_integer
+  use tree, only: new_node, e_parentheses, node, e_name, e_literal, e_implied_do, e_element
+  use rule_numbers, only: r_io_control_spec, r_input_item, r_output_item, r_io_unit, r_format, r_file_unit_number, &
+    r_inquire_stmt, r_read_stmt, &
                           r_open_stmt, &
                           r_write_stmt
-  use symbols, only: symbol, types, entry, scope, find, s_group, s_component, b_integer, b_character, b_logical, b_derived, &
+  use symbols, only: symbol, types, entry, scope, current_scope, find, s_group, s_component, b_integer, &
+                     b_character, b_logical, b_derived, &
                      get_type, b_any, b_nothing, b_procedure, b_typeless, sees_unknown, a_assumed
   use part_checks, only: check_whole
   use references, only: is_variable, is_in_pure, find_component, is_hidden, is_unknown
@@ -99,12 +102,24 @@ contains
 
   subroutine find_transfer(n)
     integer, intent(in) :: n
-    integer :: child
+    integer :: child, i
     logical :: is_internal, has_unit
     is_internal = .false.
     has_unit = .false.
     is_reading = node(n)%kind == r_read_stmt
     child = node(n)%child
+    if (is_reading .and. is_extended .and. child > 0) then
+      if (is_unit_alone(child)) then                 ! read (5), x
+        call new_node(r_io_control_spec, node(child)%token, i)
+        node(i)%child = child
+        node(i)%next = node(child)%next
+        node(child)%next = 0
+        node(child)%kind = r_io_unit
+        node(child)%child = node(node(child)%child)%child
+        node(n)%child = i
+        child = i
+      end if
+    end if
     if (child > 0) call check_specifiers(n)
     do while (child > 0)
       if (node(child)%kind == r_input_item .or. node(child)%kind == r_output_item) then
@@ -132,6 +147,18 @@ contains
     call check_transfer(n)
     if (is_in_pure(0) .and. .not. is_internal) call reject(node(n)%token, 'no input and output in a pure procedure')
   end subroutine find_transfer
+
+  function is_unit_alone(n) result(answer)           ! the format is an integer in parentheses
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: e
+    answer = .false.
+    if (node(n)%kind /= r_format .or. node(n)%child == 0) return
+    e = node(n)%child
+    if (node(e)%kind /= e_parentheses) return
+    call find_types(e)
+    answer = types(node(e)%type)%base == b_integer .and. node(e)%rank == 0
+  end function is_unit_alone
 
   !> No specifier twice. readonly, shared and noshared of DEC stand alone, and look like the number of a file
   subroutine check_specifiers(n)
@@ -204,6 +231,7 @@ contains
       do i = 1, defined
         if (word(i) == name) then
           call need(child, base(i))
+          if (is_given(name, statement_kind) .and. node(child)%kind == e_name) call note_change(node(child)%symbol)
           if (is_given(name, statement_kind) .and. .not. is_variable(child)) call reject(node(child)%token, 'cannot be changed')
         end if
       end do
@@ -282,8 +310,7 @@ contains
     s = find(token(node(n)%token)%value)
     if (s == 0) return
     if (symbol(s)%kind /= s_group) return
-    node(n)%symbol = s
-    call check_group_types(s, node(n)%token)
+    call set_group(n, s)
   end subroutine find_group
 
   function is_group(n) result(answer)                ! read (5, group)
@@ -294,9 +321,15 @@ contains
     if (node(n)%kind /= e_name) return
     s = find(token(node(n)%token)%value)
     if (s > 0) answer = symbol(s)%kind == s_group
-    if (answer) node(n)%symbol = s
-    if (answer) call check_group_types(s, node(n)%token)
+    if (answer) call set_group(n, s)
   end function is_group
+
+  subroutine set_group(n, s)
+    integer, intent(in) :: n, s
+    node(n)%symbol = s
+    node(n)%rank = current_scope                     ! its variables can have copies of their own in a directive
+    call check_group_types(s, node(n)%token)
+  end subroutine set_group
 
   subroutine check_group_types(s, t)                 ! an object of the namelist s, which is used at t, can need a procedure
     integer, intent(in) :: s, t
@@ -324,6 +357,7 @@ contains
       return
     end if
     call find_types(n)
+    if (is_input .and. node(n)%kind == e_name) call note_change(node(n)%symbol)
     if (is_input .and. .not. is_variable(n)) call reject(node(n)%token, 'cannot be changed')
     call check_whole(n)
     type = node(n)%type
@@ -365,7 +399,7 @@ contains
       if (symbol(c)%kind == s_component .and. symbol(c)%parent == 0) then
         if (symbol(c)%is_procedure .or. symbol(c)%is_pointer .or. symbol(c)%is_allocatable) &
           call reject(t, 'a pointer or allocatable component needs a procedure for input and output')
-        if (is_hidden(type, symbol(c)%name)) call reject(t, 'a private component needs a procedure for input and output')
+        if (is_hidden(type, symbol(c)%name)) call object_to(t, 'a private component needs a procedure for input and output')
         if (types(symbol(c)%type)%base == b_derived) then
           if (.not. has_defined_transfer(types(symbol(c)%type)%symbol)) call check_parts(types(symbol(c)%type)%symbol, t)
         end if

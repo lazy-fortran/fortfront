@@ -5,10 +5,11 @@ module messages
   use fortran_tokens, only: source_text, token, tokens, statement, statement_of, spelling, symbol_code, is_gap, &
                             gap_name, gap_checked, k_name, k_symbol, k_end
   use names, only: enter_text
+  use fixed_form, only: find_move
   implicit none
   private
   public :: keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, put_origin
-  public :: packs_commons, newest_standard, takes_mismatches
+  public :: accepts_all, object_to, packs_commons, newest_standard, takes_mismatches
   public :: turns_bytes, hides_names, allows_recursion, needs_types
   public :: keeps_locals, unset_integer, unset_real, unset_logical, unset_text, fills_integers, fills_types, has_unsigned_zeros
   public :: forget_places, find_file, is_same_file, note, advise
@@ -65,6 +66,7 @@ module messages
   logical :: needs_types = .false.                   ! as with implicit none in each program unit
   logical :: allows_recursion = .false.              ! a procedure can call itself without RECURSIVE
   logical :: hides_names = .false.                   ! names of a module are private if it does not say anything else
+  logical :: accepts_all = .false.                     ! what any other compiler takes
   logical :: takes_mismatches = .false.              ! calls of external procedures with other arguments than these have
   logical :: is_extended = .false.                   ! the dialect gnu: what is not standard, but usual
 
@@ -161,6 +163,12 @@ contains
     character(len=*), intent(in) :: reason
     if (.not. is_gap(gap_checked, token(t)%place)) call stop_with(t, reason, 'c')
   end subroutine complain
+
+  subroutine object_to(t, reason)                    ! a mistake with which other compilers know what to do
+    integer, intent(in) :: t
+    character(len=*), intent(in) :: reason
+    if (.not. accepts_all) call complain(t, reason)
+  end subroutine object_to
 
   subroutine reject_end(t, reason)
     integer, intent(in) :: t
@@ -285,8 +293,13 @@ contains
 
   subroutine put_line(place)
     integer, intent(in) :: place
-    integer :: line, start, marker
+    integer :: line, start, marker, by, first
     call count_lines(place, line, start, marker)
+    call find_move(place, start, by, first)
+    if (by > 0) then                                 ! a next line in fixed form, whose text begins in column 7
+      line = line + by
+      start = first - 6
+    end if
     if (marker == 0) then
       call put_text(message, 'line ')
     else

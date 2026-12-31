@@ -3,8 +3,9 @@ module value_checks
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: spelling, token, takes_any_boz
   use names, only: enter_text
-  use messages, only: reject, need_standard, year_at, default_integer
-  use tree, only: node, e_name, e_images, e_member, e_element, e_part, e_named, e_implied_do, e_intrinsic, e_call, e_section
+  use messages, only: object_to, reject, need_standard, year_at, wraps_numbers, default_integer, is_extended
+  use tree, only: node, e_name, e_images, e_member, e_element, e_part, e_named, e_binary, e_implied_do, e_intrinsic, e_call, &
+    e_section
   use symbols, only: scope, find_outward
   use symbols, only: symbol, types, b_character, b_integer, b_real, b_derived, b_any, b_procedure, b_nothing, b_typeless, &
                      b_unknown, a_assumed_size, a_explicit, s_constant, s_function, s_variable, is_unsigned, &
@@ -13,7 +14,7 @@ module value_checks
       i_transfer, &
                         i_present, i_associated, i_move_alloc, i_c_sizeof, i_storage, i_lcobound, &
                         i_ucobound, i_selected_real, i_iand, i_ior, i_ieor
-  use constant_values, only: find_value, find_element, find_range, find_number
+  use constant_values, only: find_value, find_element, find_range, find_number, is_constant_expression
   use exact_numbers, only: exact_number, c_zero
   use array_sizes, only: count_elements, count_dimension, bytes_of, part, same_values
   use references, only: has_attribute, is_target, is_unknown, is_variable, same_types, types_fit, is_coarray, is_on_other_image
@@ -26,6 +27,7 @@ module value_checks
   integer :: n_dim, n_pos, n_len, n_shift, n_size, n_array, n_source, n_p, n_c, n_fsource, n_mask, n_vector_b, n_matrix_b, n_i, &
              n_fptr, n_frompos, n_topos, w_maskl, w_maskr, w_ishftc, w_mvbits, w_complex, w_system_clock, w_random_seed, &
              w_c_loc, w_nearest, w_repeat, w_c_f_pointer, w_c_funloc
+  integer :: w_second(6)                             ! functions of Bessel of the second kind
   integer, parameter :: room = 12                    ! for arguments
   integer(int64) :: rounds = 0                       ! of the loops of one constant
   integer(int64), parameter :: element_limit = 1000  ! more of them are not looked at
@@ -62,6 +64,12 @@ contains
     call enter_text(spelling, 'c_funloc', w_c_funloc)
     call enter_text(spelling, 'nearest', w_nearest)
     call enter_text(spelling, 'repeat', w_repeat)
+    call enter_text(spelling, 'bessel_y0', w_second(1))
+    call enter_text(spelling, 'bessel_y1', w_second(2))
+    call enter_text(spelling, 'bessel_yn', w_second(3))
+    call enter_text(spelling, 'besy0', w_second(4))
+    call enter_text(spelling, 'besy1', w_second(5))
+    call enter_text(spelling, 'besyn', w_second(6))
   end subroutine open_value_checks
 
   subroutine check_values(n, number, name, slot)     ! slot: the arguments of this intrinsic procedure, 0: missing
@@ -97,7 +105,7 @@ contains
           if (node(a)%rank > 0 .and. slot(i + 1) == 0) call reject(node(a)%token, 'the shape of this array is missing')
         end if
         if (own == n_dim) call check_dimension(number, first, a, class == c_reduction)
-        if (class == c_elemental) call check_shapes(first, a, node(a)%token)
+        if (class == c_elemental .or. name == w_mvbits) call check_shapes(first, a, node(a)%token)
         if (own == n_mask .and. intrinsic(number)%rule /= i_unpack) call check_shapes(first, a, node(a)%token)
         if (own == n_vector_b) call check_shapes(first, a, node(a)%token)
         if (own == n_matrix_b) call check_product(first, a)
@@ -107,6 +115,7 @@ contains
       end if
     end do
     if (name == w_nearest .and. slot(2) > 0) call check_direction(slot(2))
+    if (is_second_bessel(name)) call check_zero(slot(max(1, intrinsic(number)%count)), slot(1))
     if (name == w_repeat .and. slot(2) > 0) call check_count(slot(2))
     call check_bits(number, name, slot)
     select case (intrinsic(number)%rule)
@@ -125,6 +134,30 @@ contains
         call reject(node(slot(2))%token, 'a type without memory cannot take the value')
     end select
   end subroutine check_values
+
+  function is_second_bessel(name) result(answer)
+    integer, intent(in) :: name
+    logical :: answer
+    integer :: i
+    answer = .false.
+    do i = 1, size(w_second)
+      if (name == w_second(i)) answer = .true.
+    end do
+  end function is_second_bessel
+
+  subroutine check_zero(last, only)                  ! bessel_yn (1, 0.0) is minus infinity. only: the argument of bessel_y0
+    integer, intent(in) :: last, only
+    type(exact_number) :: x, y
+    logical :: is_known
+    integer :: a
+    a = last
+    if (a == 0) a = only
+    if (wraps_numbers) return
+    if (types(node(a)%type)%base /= b_real .or. node(a)%rank /= 0) return
+    if (.not. is_constant_expression(a)) return
+    call find_number(a, x, y, is_known)
+    if (is_known .and. x%class == c_zero) call reject(node(a)%token, 'the result is infinite')
+  end subroutine check_zero
 
   !> The same for the calls in the loops of a constant: [(btest(8, i), i = -1, 2)]
   recursive subroutine check_loops(n, is_in_loop)
@@ -209,7 +242,7 @@ contains
     if (name /= n_array .and. name /= n_source .and. name /= n_mask) return
     if (is_reduction .and. node(n)%kind == e_name) then
       if (node(n)%symbol > 0) then
-        if (symbol(node(n)%symbol)%is_optional) call reject(node(n)%token, 'cannot be optional')
+        if (symbol(node(n)%symbol)%is_optional) call object_to(node(n)%token, 'cannot be optional')
       end if
     end if
     rank = node(array)%rank
@@ -244,6 +277,7 @@ contains
     if (argument(row)%name /= n_i .and. name /= w_mvbits) return
     do i = 2, intrinsic(number)%count
       if (slot(i) == 0) cycle
+      if (name == w_mvbits .and. is_extended .and. node(slot(i))%rank /= 0) cycle     ! gfortran looks at one number only
       own = argument(row + i - 1)%name
       if (own == n_shift .and. (intrinsic(number)%rule == i_ishft .or. name == w_ishftc)) then
         call check_numbers(slot(i), -bits, bits, 0, .false.)
@@ -276,7 +310,7 @@ contains
     logical :: is_known
     if (types(node(n)%type)%base /= b_integer .or. node(n)%rank /= 0) return
     call find_value(n, value, is_known)
-    if (is_known .and. value < 0) call reject(node(n)%token, 'cannot be negative')
+    if (is_known .and. value < 0) call object_to(node(n)%token, 'cannot be negative')
   end subroutine check_count
 
   subroutine check_direction(n)                      ! nearest(x, n)
@@ -286,7 +320,7 @@ contains
     if (types(node(n)%type)%base /= b_real .or. node(n)%rank /= 0) return
     call find_number(n, x, y, is_known)
     if (.not. is_known) return
-    if (x%class == c_zero) call reject(node(n)%token, 'zero is no direction')
+    if (x%class == c_zero) call object_to(node(n)%token, 'zero is no direction')
   end subroutine check_direction
 
   subroutine check_address(n)                        ! c_loc(n)
@@ -390,11 +424,11 @@ contains
         if (value == 0) call reject(node(n)%token, 'division by zero')
       else
         if (value < least .and. least > 0) call reject(node(n)%token, 'has to be positive')
-        if (value < least .and. least == 0) call reject(node(n)%token, 'cannot be negative')
-        if (value < least .or. value > most) call reject(node(n)%token, 'more than the number has bits')
+        if (value < least .and. least == 0) call object_to(node(n)%token, 'cannot be negative')
+        if (value < least .or. value > most) call object_to(node(n)%token, 'more than the number has bits')
         if (length > 0 .and. node(n)%rank == 0) then
           call find_value(length, more, both)
-          if (both .and. value + more > most) call reject(node(n)%token, 'the bits end behind those of the number')
+          if (both .and. value + more > most) call object_to(node(n)%token, 'the bits end behind those of the number')
         end if
       end if
       i = i + 1
@@ -646,14 +680,17 @@ contains
   subroutine check_character(n)
     integer, intent(in) :: n
     if (types(node(n)%type)%base /= b_character) return
-    if (types(node(n)%type)%length >= 0 .and. types(node(n)%type)%length /= 1) call reject(node(n)%token, 'needs one character')
+    if (node(n)%kind == e_binary .and. is_extended) then         ! ichar(a//b) gives the first one
+      if (.not. is_constant_expression(n)) return
+    end if
+    if (types(node(n)%type)%length >= 0 .and. types(node(n)%type)%length /= 1) call object_to(node(n)%token, 'needs one character')
   end subroutine check_character
 
   subroutine check_lengths(a, b)
     integer, intent(in) :: a, b
     if (types(node(a)%type)%base /= b_character .or. types(node(b)%type)%base /= b_character) return
     if (types(node(a)%type)%length < 0 .or. types(node(b)%type)%length < 0) return
-    if (types(node(a)%type)%length /= types(node(b)%type)%length) call reject(node(b)%token, 'the texts have different lengths')
+    if (types(node(a)%type)%length /= types(node(b)%type)%length) call object_to(node(b)%token, 'the texts have different lengths')
   end subroutine check_lengths
 
   subroutine check_product(a, b)                     ! matmul

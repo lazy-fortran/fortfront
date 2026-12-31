@@ -1,7 +1,7 @@
 ! The statements that can stand in the constructs atomic and workshare.
 module body_rules
   use fortran_tokens, only: token
-  use messages, only: complain
+  use messages, only: object_to, complain, accepts_all
   use tree, only: node, child_of_kind, e_name, e_literal, e_binary, e_parentheses, e_element, e_call, e_intrinsic, e_empty
   use rule_numbers, only: r_block, r_block_construct, r_assignment_stmt, r_if_stmt, r_if_construct, r_if_then_stmt, r_else_stmt, &
                           r_end_if_stmt, r_where_construct, r_forall_construct, r_block_stmt, r_end_block_stmt, r_end_where_stmt, &
@@ -10,7 +10,7 @@ module body_rules
                           r_directive_construct
   use directive_constructs, only: d_atomic, d_critical
   use symbols, only: symbol, types, b_integer, b_real, b_complex, b_logical
-  use references, only: is_variable, has_attribute, is_unknown
+  use references, only: is_variable, is_index_name, has_attribute, is_unknown
   use expressions, only: operator_at, op_add, op_subtract, op_multiply, op_divide, op_and, op_or, op_equal, op_equivalent, &
                          op_different
   use clause_rules, only: is_name_in, is_word, find_clause_from
@@ -55,7 +55,7 @@ contains
       if (.not. is_scalar(value_of(s))) call complain(node(s)%token, 'has to read one variable of an intrinsic type')
     else if (find_clause_from(first, 'write') > 0) then
       call check_target(s)
-      if (contains_variable(value_of(s), node(s)%child)) call complain(node(s)%token, 'the value depends on the variable')
+      if (contains_variable(value_of(s), node(s)%child)) call object_to(node(s)%token, 'the value depends on the variable')
     else
       call check_update(s)
       if (find_clause_from(first, 'fail') > 0 .and. .not. is_call_of(value_of(s), 'max min ')) &
@@ -93,7 +93,11 @@ contains
     answer = is_unknown(e)
     if (answer) return
     if (node(e)%kind == e_parentheses .or. node(e)%rank /= 0) return
-    if (.not. is_variable(e)) return
+    if (node(e)%kind == e_name) then                 ! associate (a => 1)
+      if (.not. symbol(node(e)%symbol)%is_associated .and. .not. is_variable(e) .and. .not. is_index_name(e)) return
+    else if (.not. is_variable(e)) then
+      return
+    end if
     base = types(node(e)%type)%base
     answer = base == b_integer .or. base == b_real .or. base == b_complex .or. base == b_logical
   end function is_scalar
@@ -175,9 +179,11 @@ contains
 
   subroutine check_intrinsic(s, x, e)
     integer, intent(in) :: s, x, e
-    integer :: a, others, literals, position, count
+    integer :: a, value, others, literals, position, count
     logical :: is_found
-    if (.not. is_call_of(e, 'max min iand ior ieor ')) then
+    is_found = is_call_of(e, 'max min iand ior ieor ')
+    if (accepts_all .and. .not. is_found) is_found = is_call_of(e, 'and or xor ')
+    if (.not. is_found) then
       call complain(node(s)%token, 'the function has to be max, min, iand, ior or ieor')
       return
     end if
@@ -190,7 +196,11 @@ contains
     do while (a > 0)
       count = count + 1
       if (node(a)%kind == e_literal) literals = literals + 1
-      if (is_same(a, x) .and. .not. is_found) then
+      value = a
+      if (node(a)%kind == e_intrinsic) then          ! converted, as in max(1, 2.0)
+        if (node(node(node(a)%child)%next)%token == node(a)%token) value = node(node(a)%child)%next
+      end if
+      if (is_same(value, x) .and. .not. is_found) then
         is_found = .true.
         position = count
       else if (contains_variable(a, x)) then
@@ -200,7 +210,7 @@ contains
     end do
     if (.not. is_found .or. others > 0) call complain(node(s)%token, 'the variable has to be exactly one of the arguments')
     if (position > 1 .and. position < count .and. literals < count - 1) &
-      call complain(node(s)%token, 'the variable has to be the first or the last argument')
+      call object_to(node(s)%token, 'the variable has to be the first or the last argument')
   end subroutine check_intrinsic
 
   recursive function is_same(a, b) result(answer)    ! two expressions
@@ -268,7 +278,7 @@ contains
     if (.not. is_same(left, node(body)%child)) then
       call complain(t, 'the variable has to stand at the left in the condition')
     else if (contains_variable(value_of(body), left)) then
-      call complain(node(body)%token, 'the value depends on the variable')
+      call object_to(node(body)%token, 'the value depends on the variable')
     else if (x > 0) then
       if (.not. is_same(left, x)) call complain(t, 'the other assignment has to read this variable')
     end if

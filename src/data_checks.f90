@@ -1,14 +1,14 @@
 ! Values from data statements: as many as the variables need, of their types and within their bounds.
 module data_checks
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: token, k_text, k_hollerith, takes_any_boz, source_text
-  use messages, only: reject, need_standard, need_extension, year_at
+  use fortran_tokens, only: token, add_text, k_text, k_hollerith, takes_any_boz, source_text
+  use messages, only: object_to, reject, need_standard, need_extension, year_at, accepts_all
   use tree, only: node, child_of_kind, e_literal, e_name, e_unary, e_member, e_element, e_part, e_section, e_substring, &
                   e_implied_do, e_typed, e_empty, e_structure
   use symbols, only: symbol, types, entry, scope, s_constant, s_component, b_character, b_complex, b_derived, b_integer, &
                      b_logical, b_nothing, b_procedure, b_real, b_typeless, b_unknown, is_block_data
   use rule_numbers, only: r_data_stmt_object, r_data_stmt_value
-  use constant_values, only: find_value, find_range, is_constant_expression
+  use constant_values, only: find_character, find_value, find_range, is_constant_expression
   use array_sizes, only: count_elements, find_bounds_of, part
   use references, only: has_attribute, is_target, is_unknown, same_types
   use part_checks, only: check_range
@@ -149,8 +149,11 @@ contains
       child = node(n)%child
       do while (child /= control)
         if (node(child)%kind == e_substring) then
-          if (node(node(child)%child)%kind == e_name) call reject(node(child)%token, 'a loop needs elements of an array')
+          if (node(node(child)%child)%kind == e_name) &
+            call object_to(node(child)%token, 'a loop needs elements of an array')
         end if
+        if (node(child)%kind == e_member .and. node(child)%symbol == 0) &
+          call object_to(node(child)%token, 'a loop needs elements of an array, but no parts of complex numbers')     ! R841
         call check_object(child, is_open)
         child = node(child)%next
       end do
@@ -189,7 +192,7 @@ contains
         'a variable of a common block gets its value in block data')
     end if
     if (types(node(n)%type)%base == b_derived .and. .not. has_attribute(n, .true.)) then
-      if (has_first_value(types(node(n)%type)%symbol)) call reject(node(n)%token, 'the type has first values already')
+      if (has_first_value(types(node(n)%type)%symbol)) call object_to(node(n)%token, 'the type has first values already')
     end if
   end subroutine check_place
 
@@ -262,9 +265,36 @@ contains
     if (base == b_derived .and. own == b_derived) then
       if (.not. same_types(node(n)%type, node(constant)%type)) call reject(t, 'the variable has another type')
     else if (base /= own) then
+      if (accepts_all .and. (base == b_logical .and. is_number(own) .or. is_number(base) .and. own == b_logical)) return
+      if (accepts_all .and. is_number(base) .and. own == b_character) then
+        call make_literal(constant)
+        return
+      end if
       call reject(t, 'the variable has another type')
     end if
   end subroutine check_type
+
+  subroutine make_literal(n)                         ! data x /text(6:9)/: as if the characters stood there
+    integer, intent(in) :: n
+    character(len=34) :: text
+    integer :: i, last, code
+    last = 1
+    text(1:1) = "'"
+    do i = 1, min(16, types(node(n)%type)%length)
+      call find_character(n, i, code)
+      if (code < 0 .or. code > 255) return
+      last = last + 1
+      text(last:last) = achar(code)
+      if (code /= ichar("'")) cycle
+      last = last + 1
+      text(last:last) = "'"
+    end do
+    last = last + 1
+    text(last:last) = "'"
+    call add_text(text(1:last), node(n)%token)
+    node(n)%kind = e_literal
+    node(n)%child = 0
+  end subroutine make_literal
 
   function is_number(base) result(answer)
     integer, intent(in) :: base
@@ -341,7 +371,7 @@ contains
         if (node(a)%kind == e_element) then
           if (is_first_element(a)) number = first_byte_of(node(a)%symbol)
         end if
-        if (number >= 0 .and. former >= 0 .and. number /= former) call reject(node(a)%token, &
+        if (number >= 0 .and. former >= 0 .and. number /= former) call object_to(node(a)%token, &
             'other value than the memory has already')
       end if
       if (number >= 0) former = number

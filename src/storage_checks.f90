@@ -1,6 +1,6 @@
 ! What allocate and equivalence forbid, although each object is right for itself
 module storage_checks
-  use messages, only: complain
+  use messages, only: object_to, complain
   use symbols, only: l_deferred
   use fortran_tokens, only: source_text, token, spelling, symbol_code, k_symbol, k_name
   use names, only: enter_text
@@ -52,7 +52,7 @@ contains
         other = node(child)%next
         do while (other > 0)
           if (node(other)%kind == node(child)%kind) then
-            if (is_part_of(other, child, is_new)) call reject(node(other)%token, 'the statement has this object already')
+            if (is_part_of(other, child, is_new)) call object_to(node(other)%token, 'the statement has this object already')
           end if
           other = node(other)%next
         end do
@@ -94,7 +94,7 @@ contains
     other = node(n)%child
     do while (other > 0)
       if (node(other)%kind == r_allocation .or. node(other)%kind == r_allocate_object) then
-        if (is_part_of(value, other, .true.)) call reject(node(value)%token, 'a part of an object of this statement')
+        if (is_part_of(value, other, .true.)) call object_to(node(value)%token, 'a part of an object of this statement')
       end if
       other = node(other)%next
     end do
