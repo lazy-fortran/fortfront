@@ -439,7 +439,7 @@ contains
     integer, intent(in) :: first
     integer :: i, number, kind, digit
     is_repeated = .true.
-    i = first
+    i = first + 1
     do while (.not. (source_text%c(i) == '(' .and. source_text%c(i - 1) == 's'))
       i = i + 1
     end do
