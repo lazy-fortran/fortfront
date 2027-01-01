@@ -105,7 +105,7 @@ contains
         call execute_command_line('test "$(uname -s -m)" = "Linux x86_64"', exitstat=ended)
         if (ended /= 0) then
             print '(a)', 'NOT run, needs Linux on x86-64'
-            stop 0, quiet=.true.
+            stop 77, quiet=.true.
         end if
         call execute_command_line('sh test/build_programs.sh', exitstat=ended)
         if (ended /= 0) call fail('test/build_programs.sh ended with status ' // number(ended))
