@@ -1524,12 +1524,16 @@ contains
 
   subroutine check_codimensions(n)                   ! allocate (a[2, *])
     integer, intent(in) :: n
-    integer :: i, count, a
+    integer :: i, count, a, bound
     count = 0
     i = node(node(n)%child)%next
     do while (i > 0)
       count = count + 1
       if (node(i)%kind == e_alternate .and. node(i)%next > 0) call reject(node(i)%token, 'only for the last codimension')
+      if (node(i)%kind == e_section) then
+        bound = node(i)%child
+        if (node(bound)%kind == e_empty .or. node(node(bound)%next)%kind == e_empty) call reject(node(i)%token, 'needs a size')
+      end if
       i = node(i)%next
     end do
     a = node(n)%child

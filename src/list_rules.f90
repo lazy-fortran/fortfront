@@ -4,7 +4,7 @@ module list_rules
   use, intrinsic :: iso_fortran_env, only: int64
   use symbols, only: sees_unknown, unit_scope
   use symbols, only: scope
-  use symbols, only: entry
+  use symbols, only: entry, base_of, is_class_type
   use symbols, only: b_derived
   use fortran_tokens, only: token, k_end, k_name
   use messages, only: object_to, complain
@@ -361,13 +361,13 @@ contains
       if (symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) call complain(t, 'the size of the array is not known')
       if (symbol(s)%is_threadprivate .and. is_word(c, 'map')) call complain(t, 'each thread has its own one')
     end if
-    if (is_word(c, 'map') .and. types(symbol(s)%type)%base == b_any .and. types(symbol(s)%type)%is_class) &
+    if (is_word(c, 'map') .and. base_of((symbol(s)%type)) == b_any .and. is_class_type((symbol(s)%type))) &
       call complain(t, 'the type is only known when the program runs')
     if (is_word(c, 'map') .and. local_way(s) > 0) call complain(t, 'the device has a variable of its own')
     if (is_word(c, 'map')) then
       if (has_any((symbol(s)%type), 0)) call complain(t, 'the type of a component is only known when the program runs')
     end if
-    if (is_target .and. is_one_of(c, 'private firstprivate ') .and. types(symbol(s)%type)%is_class) &
+    if (is_target .and. is_one_of(c, 'private firstprivate ') .and. is_class_type((symbol(s)%type))) &
       call complain(t, 'polymorphic on a device')
   end subroutine check_openmp
 
@@ -385,7 +385,7 @@ contains
     do while (e > 0 .and. .not. answer)
       c = entry(e)%symbol
       if (symbol(c)%kind == s_component .and. .not. symbol(c)%is_procedure .and. symbol(c)%type > 0) then
-        if (types(symbol(c)%type)%base == b_any .and. types(symbol(c)%type)%is_class) then
+        if (base_of((symbol(c)%type)) == b_any .and. is_class_type((symbol(c)%type))) then
           answer = .true.
         else if (.not. symbol(c)%is_pointer) then
           answer = has_any((symbol(c)%type), depth + 1)

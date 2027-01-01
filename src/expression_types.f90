@@ -39,7 +39,7 @@ module expression_types
                           r_data_component_def_stmt, r_component_attr_spec, r_component_array_spec, r_component_initialization, &
                           r_explicit_shape_spec
   use syntax, only: read_rule
-  use symbols, only: tell_types, global_scope
+  use symbols, only: tell_types, global_scope, base_of
   use symbols, only: find_outward, is_unsigned, usual_type, usual_length, symbol, types, get_type, get_class, &
                      change_length, make_real, &
                make_class, &
@@ -2793,6 +2793,7 @@ contains
 
   recursive subroutine find_intrinsic(n, s)
     integer, intent(in) :: n, s
+    logical :: is_mask
     integer :: number, a, first, count, given, place, i
     integer :: skipped                               ! 1: behind the mask in the place of dim
     integer :: slot(12)
@@ -2829,7 +2830,8 @@ contains
       if (node(a)%kind == e_named) place = place_of_name(number, token(node(a)%token)%value)
       if (node(a)%kind == e_named) call use_other_name(symbol(s)%name, token(node(a)%token)%value, given, place)
       if (place == 0) call reject(node(a)%token, 'no argument with this name')
-      if (place < intrinsic(number)%count .and. (types(node(a)%type)%base == b_logical .or. node(a)%type == t_team)) then ! sum(a, mask)
+      is_mask = node(a)%type == t_team .or. base_of((node(a)%type)) == b_logical
+      if (place < intrinsic(number)%count .and. is_mask) then  ! sum(a, mask)
         if (argument(intrinsic(number)%first + place - 1)%name == n_dim) place = place + 1
       end if
       if (place <= intrinsic(number)%count) then
@@ -3032,7 +3034,7 @@ contains
     integer, intent(in) :: number, a, place, first
     integer :: row, base, wanted, start
     row = intrinsic(number)%first + place - 1
-    base = types(node(a)%type)%base
+    base = base_of((node(a)%type))
     if (takes_any_boz .and. base == b_typeless .and. iand(argument(row)%bases, 256) == 0) then
       call set_type_of_boz(a)
       base = types(node(a)%type)%base

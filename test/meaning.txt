@@ -1921,6 +1921,21 @@ subroutine s
     i = b
   end associate
 end subroutine s
+--- invalid 3: a codimension without one of its bounds, 1:, *
+program p
+  integer, allocatable :: z[:, :]
+  allocate (z[1:, *])
+end program p
+--- invalid 3: a codimension without one of its bounds, :2, *
+program p
+  integer, allocatable :: z[:, :]
+  allocate (z[:2, *])
+end program p
+--- invalid 3: a codimension without one of its bounds, 1:2, :*
+program p
+  integer, allocatable :: z[:, :]
+  allocate (z[1:2, :*])
+end program p
 --- valid: names for coarrays
 program p
   type t

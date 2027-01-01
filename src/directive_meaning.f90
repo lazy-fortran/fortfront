@@ -8,7 +8,7 @@ module directive_meaning
   use region_rules, only: has_any_region
   use rule_numbers, only: r_save_stmt, r_data_stmt
   use value_rules, only: check_holds
-  use symbols, only: s_function
+  use symbols, only: s_function, base_of, is_class_type
   use buffers, only: put_text
   use fortran_tokens, only: source_text, token, tokens, spelling, read_more_tokens, copy_token, symbol_code, &
                             k_name, k_symbol, k_dotted, k_end
@@ -247,7 +247,7 @@ contains
     case (k_threads, k_schedule, k_filter, k_expression, k_teams, k_limit, k_grain, k_tasks)
       if (e == 0) return
       call find_types(e)
-      if (types(node(e)%type)%base == b_logical .and. node(c)%type == k_expression) return
+      if (base_of((node(e)%type)) == b_logical .and. node(c)%type == k_expression) return
       call need_scalar(e, b_integer)
     case (k_numbers)
       do while (e > 0)
@@ -410,8 +410,8 @@ contains
       end if
       if (node(traits)%kind /= e_empty) then
         call find_types(traits)
-        if (types(node(traits)%type)%base /= b_unknown) then       ! omp_lib is not known everywhere
-          if (node(traits)%rank /= 1 .or. types(node(traits)%type)%base /= b_derived) call reject(node(traits)%token, &
+        if (base_of((node(traits)%type)) /= b_unknown) then       ! omp_lib is not known everywhere
+          if (node(traits)%rank /= 1 .or. base_of((node(traits)%type)) /= b_derived) call reject(node(traits)%token, &
             'needs an array of the type omp_alloctrait')
         end if
       end if
@@ -574,7 +574,7 @@ contains
       symbol(own)%common = 0
       symbol(own)%start = 0
       ! memory of its own instead of a target, and for another dynamic type
-      if (ways == f_reduction .and. symbol(s)%is_pointer .or. types(symbol(s)%type)%is_class .and. .not. symbol(s)%is_pointer) then
+      if (ways == f_reduction .and. symbol(s)%is_pointer .or. is_class_type((symbol(s)%type)) .and. .not. symbol(s)%is_pointer) then
         symbol(own)%is_pointer = .false.
         symbol(own)%is_allocatable = .true.
       end if
@@ -658,7 +658,7 @@ contains
       first = text_of(s_copy)
       if (symbol(own)%is_pointer .or. symbol(own)%is_procedure) first = text_of(s_point)
       if (symbol(own)%is_allocatable) first = text_of(s_copy_allocated)
-      if (types(symbol(own)%type)%is_class .and. .not. symbol(own)%is_pointer) then
+      if (is_class_type((symbol(own)%type)) .and. .not. symbol(own)%is_pointer) then
         first = text_of(s_allocate)
         if (symbol(own)%is_allocatable .and. symbol(outside)%is_allocatable) first = text_of(s_allocate_there)
       end if
@@ -776,7 +776,7 @@ contains
     if (i > 0) then
       first = reduction(i)%start
       if (first == 0) then                           ! as if it were saved
-        select case (types(symbol(own)%type)%base)
+        select case (base_of((symbol(own)%type)))
         case (b_integer, b_real, b_complex)
           first = text_of(s_zero)
         case (b_logical)
@@ -785,13 +785,13 @@ contains
       end if
       last = reduction(i)%combiner
       more = reduction(i)%scope
-      if (types(symbol(own)%type)%base == b_character .and. symbol(own)%rank > 0) then
+      if (base_of((symbol(own)%type)) == b_character .and. symbol(own)%rank > 0) then
         call copy_for_elements(first, symbol(own)%rank)
         call copy_for_elements(last, symbol(own)%rank)
       end if
       return
     end if
-    base = types(symbol(own)%type)%base
+    base = base_of((symbol(own)%type))
     is_real = base == b_real
     t_place = node(c)%child
     if (token(t)%kind == k_symbol) then
@@ -1018,8 +1018,9 @@ contains
       end if
       if (symbol(s)%kind /= s_variable .or. symbol(s)%is_threadprivate) cycle
       if (symbol(s)%is_procedure .and. .not. symbol(s)%is_pointer) cycle
-      if (symbol(s)%rank == 0 .and. types(symbol(s)%type)%base /= b_character .and. .not. symbol(s)%is_pointer .and. &
-          is_symbol(seen_token(i) + 1, '(', ' ')) cycle        ! a function that is only known by its type
+      if (symbol(s)%rank == 0 .and. .not. symbol(s)%is_pointer .and. is_symbol(seen_token(i) + 1, '(', ' ')) then
+        if (base_of((symbol(s)%type)) /= b_character) cycle   ! a function that is only known by its type
+      end if
       if (private_of(n, s) > 0) cycle
       ways = 0
       if (seen_loop(i) .and. code /= d_target .and. .not. is_listed(n, s)) ways = f_private + f_loop
@@ -1038,7 +1039,7 @@ contains
       if (ways == 0 .and. code == d_target .and. is_copied_there(n, s)) ways = f_first
       if (ways == f_first .and. symbol(s)%is_optional .and. .not. (code == d_target .and. symbol(s)%is_pointer)) ways = 0
       if (ways == f_private .and. symbol(s)%shape == a_assumed_size .and. symbol(s)%rank > 0) ways = 0
-      if (ways == f_first .and. (symbol(s)%rank < 0 .or. types(symbol(s)%type)%is_class .or. symbol(s)%shape == a_assumed_size &
+      if (ways == f_first .and. (symbol(s)%rank < 0 .or. is_class_type((symbol(s)%type)) .or. symbol(s)%shape == a_assumed_size &
                                  .and. symbol(s)%rank > 0)) ways = 0
       if (ways > 0) call add_private(n, 0, seen_token(i), s, 0, ways)
     end do
@@ -1122,7 +1123,7 @@ contains
       call enter_text(spelling, 'pointer', category)
     else if (symbol(s)%is_allocatable) then
       call enter_text(spelling, 'allocatable', category)
-    else if (symbol(s)%rank /= 0 .or. types(symbol(s)%type)%base == b_derived) then
+    else if (symbol(s)%rank /= 0 .or. base_of((symbol(s)%type)) == b_derived) then
       call enter_text(spelling, 'aggregate', category)
     else
       call enter_text(spelling, 'scalar', category)
@@ -1144,7 +1145,7 @@ contains
   function is_plain_scalar(s) result(answer)         ! what a device gets as a copy
     integer, intent(in) :: s
     logical :: answer
-    answer = symbol(s)%rank == 0 .and. types(symbol(s)%type)%base /= b_derived .and. .not. symbol(s)%is_saved
+    answer = symbol(s)%rank == 0 .and. base_of((symbol(s)%type)) /= b_derived .and. .not. symbol(s)%is_saved
     if (symbol(s)%is_target .or. symbol(s)%is_allocatable .or. symbol(s)%is_pointer) answer = .false.
   end function is_plain_scalar
 
@@ -1685,7 +1686,7 @@ contains
     is_known = .false.
     call read_node(first, n, behind)
     call find_types(n)
-    if (node(n)%rank /= 0 .or. types(node(n)%type)%base /= b_integer) return
+    if (node(n)%rank /= 0 .or. base_of((node(n)%type)) /= b_integer) return
     call find_value(n, value, is_known)
   end subroutine read_constant
 

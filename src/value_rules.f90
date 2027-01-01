@@ -8,8 +8,8 @@ module value_rules
   use messages, only: object_to, complain
   use tree, only: node, e_name
   use rule_numbers, only: r_directive_clause, r_directive_construct
-  use symbols, only: symbol, types, scope, current_scope, find_outward, s_variable, s_module, s_program, b_integer, b_logical, &
-                     b_unknown, s_unknown
+  use symbols, only: base_of, symbol, types, scope, current_scope, find_outward, s_variable, s_module, s_program, b_integer, &
+                     b_logical, b_unknown, s_unknown
   use constant_values, only: find_value
   use expression_types, only: find_types
   use references, only: is_unknown
@@ -185,7 +185,7 @@ contains
       s = find_outward(current_scope, token(t)%value)
       if (s == 0) cycle
       if (symbol(s)%kind /= s_variable .or. symbol(s)%type == 0) cycle
-      if (symbol(s)%rank /= 0 .or. types(symbol(s)%type)%base > b_logical .and. types(symbol(s)%type)%base /= b_unknown) &
+      if (symbol(s)%rank /= 0 .or. base_of((symbol(s)%type)) > b_logical .and. base_of((symbol(s)%type)) /= b_unknown) &
         call complain(t, 'conditional needs one number or logical value')
     end do
   end subroutine check_conditional
@@ -215,7 +215,7 @@ contains
         call read_node(e, t, behind)
         if (e > colon + 1 .and. is_word(e - 2, 'step')) behind = behind + 1
         call find_types(t)
-        if (.not. is_unknown(t) .and. (types(node(t)%type)%base /= b_integer .or. node(t)%rank /= 0)) &
+        if (.not. is_unknown(t) .and. (base_of((node(t)%type)) /= b_integer .or. node(t)%rank /= 0)) &
           call complain(e, 'the step has to be one integer')
         t = max(behind, e + 1)
         if (t < last .and. .not. is_mark(t, ',')) then
@@ -265,7 +265,7 @@ contains
     call read_node(c + 2, e, behind)
     call find_types(e)
     if (is_unknown(e)) return
-    if (types(node(e)%type)%base /= b_logical .or. node(e)%rank /= 0) call complain(c, 'needs one logical value')
+    if (base_of((node(e)%type)) /= b_logical .or. node(e)%rank /= 0) call complain(c, 'needs one logical value')
   end subroutine check_holds
 
   ! ------ absent and contains
@@ -386,7 +386,7 @@ contains
     call find_types(e)
     if (is_unknown(e)) return
     call find_value(e, value, is_known)
-    if (types(node(e)%type)%base /= b_integer) is_known = .false.
+    if (base_of((node(e)%type)) /= b_integer) is_known = .false.
     power = 1
     do while (is_known .and. power < value .and. power < 1000000000)
       power = 2*power
@@ -406,7 +406,7 @@ contains
     if (s > 0) then
       if (symbol(s)%kind == s_unknown) return        ! the source of omp_lib is not there
     end if
-    if (types(node(e)%type)%base /= b_integer .or. types(node(e)%type)%kind /= 8 .or. node(e)%rank /= 0) &
+    if (base_of((node(e)%type)) /= b_integer .or. types(node(e)%type)%kind /= 8 .or. node(e)%rank /= 0) &
       call complain(t, 'needs an integer with the kind omp_allocator_handle_kind')
   end subroutine check_handle
 
@@ -491,8 +491,8 @@ contains
     s = find_outward(current_scope, token(t)%value)
     if (s == 0) return
     if (symbol(s)%type == 0) return
-    if (types(symbol(s)%type)%base == b_unknown) return
-    is_right = symbol(s)%kind == s_variable .and. symbol(s)%rank == 0 .and. types(symbol(s)%type)%base == b_integer
+    if (base_of((symbol(s)%type)) == b_unknown) return
+    is_right = symbol(s)%kind == s_variable .and. symbol(s)%rank == 0 .and. base_of((symbol(s)%type)) == b_integer
     if (is_right) is_right = types(symbol(s)%type)%kind == 8
     if (.not. is_right) call complain(t, 'needs one integer variable with the kind omp_interop_kind')
   end subroutine check_object

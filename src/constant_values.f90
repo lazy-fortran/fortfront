@@ -388,6 +388,7 @@ contains
     integer :: base, start
     value = 0
     is_known = .false.
+    if (node(n)%type == 0) return                    ! a procedure, or what has no type yet
     base = types(node(n)%type)%base
     if (base == b_typeless .and. node(n)%kind == e_literal) then
       call get_bits(node(n)%token, value)
@@ -904,10 +905,12 @@ contains
         return
       end if
       element = node(node(a)%child)%next
-      if (intrinsic(node(a)%symbol)%rule == i_shape .and. node(element)%kind == e_name .and. node(element)%rank > 0) then
-        if (behind < node(element)%rank) call find_extent(element, behind + 1, value, is_known)
-        behind = behind - node(element)%rank
-        return
+      if (intrinsic(node(a)%symbol)%rule == i_shape) then
+        if (node(element)%kind == e_name .and. node(element)%rank > 0) then
+          if (behind < node(element)%rank) call find_extent(element, behind + 1, value, is_known)
+          behind = behind - node(element)%rank
+          return
+        end if
       end if
     end if
     if (is_calculated_by_element(a)) then
