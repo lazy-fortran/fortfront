@@ -19,8 +19,8 @@ module messages
   public :: add_file, has_rule, file_limit, rule_shapes, rule_bounds, rule_loops, rule_pointers, rule_recursion, rule_locals, &
                rule_unset, rule_kinds, rule_elsewhere
   public :: makes_objects, makes_functions, runs_on_avx2, runs_on_fma, runs_on_arm64, runs_on_macos, lacks_real_10, &
-            keeps_sums, &
-               has_wide_functions
+            keeps_sums, has_free_terms, has_free_products, has_free_quotients, keeps_products, has_wide_functions, &
+                has_exact_functions
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -38,7 +38,12 @@ module messages
   logical :: lacks_real_10 = .false.                 ! no question for a kind answers with 10, as with gfortran on ARM64
   logical :: runs_on_macos = .false.                 ! instead of Linux: C has other kinds of numbers there
   logical :: keeps_sums = .false.                    ! sum, dot_product and matmul add from the first element to the last
-  logical :: has_wide_functions = .false.            ! C has sin, exp and others for 32 bytes of numbers at once, in libmvec
+  logical :: has_free_terms = .false.                ! in any order, also in the sums of the program
+  logical :: has_free_products = .false.             ! one in parentheses can get one rounding with a sum
+  logical :: has_free_quotients = .false.            ! x/y is x*(1/y), and complex ones may overflow
+  logical :: keeps_products = .false.                ! a product gets its rounding also in front of a sum
+  logical :: has_exact_functions = .false.           ! sin, exp and others are the numbers next to the exact values
+  logical :: has_wide_functions = .false.            ! real32 functions for more numbers at once that are less exact
   integer(int64) :: most_elements = 0                ! of a constant array, 0: any number
   integer :: default_integer = 4                     ! kind of numbers and logical values without a kind
   integer :: default_real = 4
