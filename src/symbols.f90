@@ -13,7 +13,7 @@ module symbols
     t_integer, t_int64, t_logical, &
     t_character, t_real, t_double, t_complex
   public :: t_typeless, t_nothing, t_procedure
-  public :: is_unsigned, tell_types
+  public :: is_unsigned, base_of, is_class_type, tell_types
   public :: b_integer, b_real, b_complex, b_logical, b_character, b_derived, b_any, b_typeless, b_nothing, b_procedure, b_unknown, &
     t_unknown, s_unknown, sees_unknown, can_be_unknown, enter_unknown, enter_module
   public :: l_assumed, l_unknown, l_deferred
@@ -991,5 +991,19 @@ contains
     logical :: answer
     answer = types(t)%base == b_integer .and. types(t)%length == 1
   end function is_unsigned
+
+  function base_of(t) result(base)                   ! 0 without a type: a procedure that nobody has declared with one
+    integer, intent(in) :: t
+    integer :: base
+    base = 0
+    if (t > 0) base = types(t)%base
+  end function base_of
+
+  function is_class_type(t) result(answer)
+    integer, intent(in) :: t
+    logical :: answer
+    answer = .false.
+    if (t > 0) answer = types(t)%is_class
+  end function is_class_type
 
 end module symbols
