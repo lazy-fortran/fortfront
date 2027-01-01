@@ -227,7 +227,6 @@ contains
         call read_parentheses(at, behind)
       else if (is_symbol(at, '{', ' ')) then
         call read_constructor(at, behind)
-        if (behind > 0) call read_parts(n, behind)
       else if (is_symbol(at, '%', ' ') .and. has(with_passing)) then
         call read_passing(at, behind)
       end if
