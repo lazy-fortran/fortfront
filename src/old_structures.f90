@@ -265,6 +265,7 @@ contains
     do k = 1, old_statements
       if (meaning(k) /= m_structure .or. structures == structure_limit) cycle
       if (.not. is_symbol(first(k) + 1, slash)) cycle
+      if (old(first(k) + 2)%kind /= k_name) cycle      ! refused later
       name = old(first(k) + 2)%value
       structures = structures + 1
       structure(structures) = name
