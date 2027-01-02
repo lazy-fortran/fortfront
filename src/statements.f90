@@ -81,7 +81,7 @@ module statements_meaning
   use rule_numbers, only: r_directive_construct, r_directive_private, r_directive_declaration_stmt
   use directive_constructs, only: d_barrier, d_error, d_other, d_atomic, d_workshare, d_target
   use directive_meaning, only: open_region, close_region, find_clauses, find_placements, next_private, &
-                               open_statement_of, set_statement_of, &
+                               open_statement_of, set_statement_of, add_local, f_private, f_first, f_reduction, &
                                find_directive_declaration
   use region_rules, only: check_critical, loops, region_clauses, regions
   use declared_directives, only: check_late_directive
@@ -97,7 +97,7 @@ module statements_meaning
   integer :: w_stat, w_mold
   integer :: w_out                                   ! of a combination, omp_out
   integer :: w_outside                               ! the variable outside in the text of a clause
-  integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_default, w_none, w_rank, w_do
+  integer :: w_concurrent, w_source, w_errmsg, w_class, w_local, w_local_init, w_reduce, w_default, w_none, w_rank, w_do
 
 contains
 
@@ -113,6 +113,8 @@ contains
     call enter_text(spelling, 'stat', w_stat)
     call enter_text(spelling, 'mold', w_mold)
     call enter_text(spelling, 'local', w_local)
+    call enter_text(spelling, 'local_init', w_local_init)
+    call enter_text(spelling, 'reduce', w_reduce)
     call enter_text(spelling, 'default', w_default)
     call enter_text(spelling, 'none', w_none)
     call enter_text(spelling, 'rank', w_rank)
@@ -922,9 +924,9 @@ contains
     end do
   end subroutine refuse_name
 
-  subroutine find_localities(control)                ! local (a) reduce (+: b)
+  recursive subroutine find_localities(control)      ! local (a) reduce (+: b)
     integer, intent(in) :: control
-    integer :: locality, child, s, outside, place
+    integer :: locality, child, s, outside, place, word
     if (child_of_kind(control, r_concurrent_locality) == 0) return
     locality = node(child_of_kind(control, r_concurrent_locality))%child
     do while (locality > 0)
@@ -939,14 +941,21 @@ contains
           if (token(node(locality)%token)%value == w_local .and. (symbol(outside)%is_allocatable .or. &
               symbol(outside)%is_optional .or. symbol(outside)%intent == intent_in)) &
             call reject(node(child)%token, 'cannot be local')
-          call enter(token(node(child)%token)%value, s_variable, node(child)%token, s)
-          node(child)%symbol = s
-          place = symbol(s)%scope
-          symbol(s) = symbol(outside)                ! for the check that a name is given once
-          symbol(s)%scope = place
+          word = token(node(locality)%token)%value
+          if (word == w_local) call add_local(locality, (node(child)%token), outside, f_private)
+          if (word == w_local_init) call add_local(locality, (node(child)%token), outside, f_first)
+          if (word == w_reduce) call add_local(locality, (node(child)%token), outside, f_reduction)
+          if (word /= w_local .and. word /= w_local_init .and. word /= w_reduce) then
+            call enter(token(node(child)%token)%value, s_variable, node(child)%token, s)
+            node(child)%symbol = s
+            place = symbol(s)%scope
+            symbol(s) = symbol(outside)              ! for the check that a name is given once
+            symbol(s)%scope = place
+          end if
         end if
         child = node(child)%next
       end do
+      call find_private_statements(locality)
       locality = node(locality)%next
     end do
   end subroutine find_localities
@@ -1667,7 +1676,6 @@ contains
   ! A construct of OpenMP: first the statements that give values to its own variables, then those in it
   recursive subroutine find_directive(n)
     integer, intent(in) :: n
-    integer :: p, part, statement, here
     if (node(n)%type >= d_barrier) then
       call find_clauses(n)
       if (node(n)%type == d_other) call find_placements(n)
@@ -1675,6 +1683,18 @@ contains
       return
     end if
     call open_region(n)
+    call find_private_statements(n)
+    call find_statements(child_of_kind(n, r_block))
+    call leave_scope()
+    if (node(n)%type == d_atomic) call check_atomic(n, region_clauses(regions))
+    if (node(n)%type == d_target) call check_teams(n)
+    if (node(n)%type == d_workshare) call check_workshare(child_of_kind(n, r_block))
+    call close_region()
+  end subroutine find_directive
+
+  recursive subroutine find_private_statements(n)    ! the first and the last values of the variables that n has for itself
+    integer, intent(in) :: n
+    integer :: p, part, statement, here
     p = node(n)%child
     do while (p > 0)
       if (node(p)%kind == r_directive_private) then
@@ -1691,13 +1711,7 @@ contains
       end if
       p = node(p)%next
     end do
-    call find_statements(child_of_kind(n, r_block))
-    call leave_scope()
-    if (node(n)%type == d_atomic) call check_atomic(n, region_clauses(regions))
-    if (node(n)%type == d_target) call check_teams(n)
-    if (node(n)%type == d_workshare) call check_workshare(child_of_kind(n, r_block))
-    call close_region()
-  end subroutine find_directive
+  end subroutine find_private_statements
 
   subroutine find_named(n)                           ! a name that has to be a variable
     integer, intent(in) :: n

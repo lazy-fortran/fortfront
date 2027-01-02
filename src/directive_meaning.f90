@@ -51,7 +51,7 @@ module directive_meaning
   implicit none
   private
   public :: open_directive_meaning, open_region, close_region, find_clauses, find_placements, next_private, &
-            open_statement_of, set_statement_of, &
+            open_statement_of, set_statement_of, add_local, &
             find_directive_declaration
   public :: f_private, f_first, f_last, f_reduction, f_copyin, f_copyprivate, f_loop, f_linear
 
@@ -513,6 +513,13 @@ contains
       p = node(p)%next
     end do
   end function private_of
+
+  subroutine add_local(n, t, s, ways)                ! do concurrent ... local (s). n: the locality with its list
+    integer, intent(in) :: n, t, s, ways
+    call read_texts()
+    node(n)%rank = node(n)%token + 2                 ! reduce (+: s)
+    call add_private(n, n, t, s, 0, ways)
+  end subroutine add_local
 
   ! c: clause, 0: none. t: token with the name. s: the variable outside. section: node of a part of it, 0: all
   subroutine add_private(n, c, t, s, section, ways)
