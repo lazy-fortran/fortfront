@@ -19,8 +19,8 @@ module messages
   public :: add_file, has_rule, file_limit, rule_shapes, rule_bounds, rule_loops, rule_pointers, rule_recursion, rule_locals, &
                rule_unset, rule_kinds, rule_elsewhere
   public :: makes_objects, makes_functions, runs_on_avx2, runs_on_fma, runs_on_arm64, runs_on_macos, has_one_thread, &
-            lacks_real_10, keeps_sums, has_free_terms, has_free_products, has_free_quotients, keeps_products, has_wide_functions, &
-                has_exact_functions
+            lacks_real_10, keeps_sums, has_free_terms, lacks_signed_zeros, has_free_products, has_free_quotients, keeps_products, &
+            has_wide_functions, has_exact_functions
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -38,6 +38,7 @@ module messages
   logical :: lacks_real_10 = .false.                 ! no question for a kind answers with 10, as with gfortran on ARM64
   logical :: runs_on_macos = .false.                 ! instead of Linux: C has other kinds of numbers there
   logical :: has_one_thread = .false.                ! for ever, so a threadprivate variable is like all others
+  logical :: lacks_signed_zeros = .false.            ! +0 and -0 are the same number
   logical :: keeps_sums = .false.                    ! sum, dot_product and matmul add from the first element to the last
   logical :: has_free_terms = .false.                ! in any order, also in the sums of the program
   logical :: has_free_products = .false.             ! one in parentheses can get one rounding with a sum
