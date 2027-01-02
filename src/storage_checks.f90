@@ -1,11 +1,13 @@
 ! What allocate and equivalence forbid, although each object is right for itself
 module storage_checks
+  use, intrinsic :: iso_fortran_env, only: int64
   use messages, only: object_to, complain
   use symbols, only: l_deferred
   use fortran_tokens, only: source_text, token, spelling, symbol_code, k_symbol, k_name
   use names, only: enter_text
   use messages, only: reject, need_extension, default_integer, default_real, default_double
-  use tree, only: node, e_name, e_images, e_arguments, e_member, e_element, e_part, e_substring
+  use constant_values, only: find_value
+  use tree, only: node, e_name, e_images, e_arguments, e_member, e_element, e_part, e_substring, e_section, e_empty
   use rule_numbers, only: r_allocation, r_alloc_opt, r_dealloc_opt, r_allocate_object
   use symbols, only: symbol, types, entry, scope, current_scope, find_in, tell_types, b_derived, b_any, b_character, b_integer, &
                      b_unknown, s_component, b_real, b_complex, b_logical
@@ -13,7 +15,7 @@ module storage_checks
   use constraints, only: has_first_value
   implicit none
   private
-  public :: open_storage_checks, check_allocate, check_equivalence
+  public :: open_storage_checks, check_allocate, check_equivalence, is_same_token
 
   integer :: w_source, w_mold, w_stat, w_errmsg
 
@@ -147,13 +149,36 @@ contains
     end do
   end function is_same_token
 
+  subroutine check_cobounds(object)                  ! allocate (x[2:1, *]), which also for images is no range
+    integer, intent(in) :: object
+    integer :: range, first, last
+    integer(int64) :: low, high
+    logical :: is_known, both
+    range = node(object)%next
+    do while (range > 0)
+      if (node(range)%kind == e_section) then
+        first = node(range)%child
+        last = node(first)%next
+        if (node(first)%kind /= e_empty .and. node(last)%kind /= e_empty) then
+          call find_value(first, low, is_known)
+          call find_value(last, high, both)
+          if (is_known .and. both .and. high < low) call reject(node(last)%token, 'smaller than the first bound')
+        end if
+      end if
+      range = node(range)%next
+    end do
+  end subroutine check_cobounds
+
   subroutine check_object(n, type, given)            ! given: source= or mold=, 0: none
     integer, intent(in) :: n, type, given
     integer :: object, own, value
     logical :: has_size
     object = n
     has_size = .false.
-    if (node(object)%kind == e_images) object = node(object)%child
+    if (node(object)%kind == e_images) then
+      object = node(object)%child
+      call check_cobounds(object)
+    end if
     if (node(object)%kind == e_arguments) then
       object = node(object)%child
       has_size = .true.

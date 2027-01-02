@@ -3,6 +3,7 @@ module body_rules
   use fortran_tokens, only: token
   use messages, only: object_to, complain, accepts_all
   use tree, only: node, child_of_kind, e_name, e_literal, e_binary, e_parentheses, e_element, e_call, e_intrinsic, e_empty
+  use storage_checks, only: is_same_token
   use rule_numbers, only: r_block, r_block_construct, r_assignment_stmt, r_if_stmt, r_if_construct, r_if_then_stmt, r_else_stmt, &
                           r_end_if_stmt, r_where_construct, r_forall_construct, r_block_stmt, r_end_block_stmt, r_end_where_stmt, &
                           r_end_forall_stmt, r_elsewhere_stmt, r_specification_part, r_block_specification_part, r_where_stmt, &
@@ -220,6 +221,7 @@ contains
     integer :: i, k
     answer = node(a)%kind == node(b)%kind .and. node(a)%symbol == node(b)%symbol .and. &
              token(node(a)%token)%value == token(node(b)%token)%value
+    if (answer .and. node(a)%kind == e_literal) answer = is_same_token(node(a)%token, node(b)%token)
     i = node(a)%child
     k = node(b)%child
     do while (i > 0 .and. k > 0 .and. answer)
