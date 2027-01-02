@@ -60,7 +60,7 @@ contains
       call count_elements(node(n)%child, count)
     case (e_binary)
       call count_elements(node(n)%child, count)
-      if (node(node(n)%child)%rank == 0) call count_elements(part(n, 2), count)
+      if (node(part(n, 2))%rank > 0 .and. (count < 0 .or. node(node(n)%child)%rank == 0)) call count_elements(part(n, 2), count)
     case (e_name)
       count = symbol(node(n)%symbol)%elements
     case (e_member)
@@ -98,7 +98,7 @@ contains
       do while (child > 0)
         if (node(argument_value(child))%rank > 0) then
           call count_elements(argument_value(child), count)
-          return
+          if (count >= 0) return                     ! all of them have the same shape
         end if
         child = node(child)%next
       end do
@@ -427,7 +427,7 @@ contains
       do while (child > 0)
         if (node(argument_value(child))%rank > 0) then
           call count_dimension(argument_value(child), k, count)
-          return
+          if (count >= 0) return
         end if
         child = node(child)%next
       end do

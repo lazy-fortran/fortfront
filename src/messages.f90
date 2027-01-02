@@ -20,7 +20,7 @@ module messages
                rule_unset, rule_kinds, rule_elsewhere
   public :: makes_objects, makes_functions, runs_on_avx2, runs_on_fma, runs_on_arm64, runs_on_macos, has_one_thread, &
             lacks_real_10, keeps_sums, has_free_terms, lacks_signed_zeros, has_free_products, has_free_quotients, keeps_products, &
-            has_wide_functions, has_exact_functions
+            has_wide_functions, has_exact_functions, keeps_file_calls
   public :: reject, reject_name, reject_place, reject_end, complain, is_extended, has_escapes, has_old_formats, &
                is_linked, is_repeated, &
                first_action, &
@@ -37,6 +37,7 @@ module messages
   logical :: runs_on_arm64 = .false.                 ! instead of x86-64
   logical :: lacks_real_10 = .false.                 ! no question for a kind answers with 10, as with gfortran on ARM64
   logical :: runs_on_macos = .false.                 ! instead of Linux: C has other kinds of numbers there
+  logical :: keeps_file_calls = .false.              ! a procedure of another file is called, never put in place of its call
   logical :: has_one_thread = .false.                ! for ever, so a threadprivate variable is like all others
   logical :: lacks_signed_zeros = .false.            ! +0 and -0 are the same number
   logical :: keeps_sums = .false.                    ! sum, dot_product and matmul add from the first element to the last
