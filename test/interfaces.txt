@@ -81,6 +81,37 @@ subroutine grow(this)
 class(shape), intent(inout) :: this
 end subroutine grow
 end module shapes
+--- a procedure with its own constants and modules keeps its body, one with a saved variable does not
+module k
+contains
+  subroutine s(x)
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    integer, parameter :: n = 2
+    real(dp), intent(inout) :: x
+    x = n*x
+  end subroutine s
+  subroutine t(x)
+    integer, intent(out) :: x
+    integer :: calls = 0
+    calls = calls + 1
+    x = calls
+  end subroutine t
+end module k
+===
+module k
+interface
+module subroutine t(x)
+integer, intent(out) :: x
+end subroutine
+end interface
+contains
+subroutine s(x)
+use, intrinsic :: iso_fortran_env, only:dp => real64
+integer, parameter :: n=2
+real(dp), intent(inout) :: x
+x=n*x
+end subroutine s
+end module k
 --- kinds of constants, bits, continued text
 MODULE k
   use iso_fortran_env
