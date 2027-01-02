@@ -20,7 +20,7 @@ module front_end
     rule_loops, rule_pointers, rule_recursion, rule_locals, rule_unset, rule_kinds, &
     rule_elsewhere, makes_objects, makes_functions, runs_on_avx2, runs_on_fma, runs_on_arm64, runs_on_macos, has_one_thread, &
     lacks_real_10, keeps_sums, has_free_terms, lacks_signed_zeros, has_free_products, has_free_quotients, keeps_products, &
-    has_wide_functions, has_exact_functions, &
+    has_wide_functions, has_exact_functions, keeps_file_calls, &
     keeps_shapes, checks_bounds, checks_loops, checks_pointers, checks_recursion, packs_commons, &
     keeps_locals, unset_integer, unset_real, &
     unset_logical, unset_text, fills_integers, fills_types, turns_bytes, has_unsigned_zeros, newest_standard, hides_names, &
@@ -363,6 +363,7 @@ contains
     if (line_has(first, 'processor(aarch64)')) runs_on_arm64 = .true.
     if (line_has(first, 'system(macos)')) runs_on_macos = .true.
     if (line_has(first, 'threads(one)')) has_one_thread = .true.
+    if (line_has(first, 'calls(files)')) keeps_file_calls = .true.
     if (line_has(first, 'lacks(real10)')) lacks_real_10 = .true.
     if (line_has(first, 'sums(ordered)')) keeps_sums = .true.
     if (line_has(first, 'zeros(free)')) lacks_signed_zeros = .true.
