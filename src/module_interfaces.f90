@@ -530,6 +530,18 @@ contains
     if (is_kept) call put_statement(b, item)
   end subroutine put_item
 
+  function has_constants(item) result(answer)        ! a declaration with the attribute `parameter`
+    integer, intent(in) :: item
+    logical :: answer
+    integer :: child
+    answer = .false.
+    child = node(item)%child
+    do while (child > 0 .and. .not. answer)
+      if (node(child)%kind == r_attr_spec) answer = token(node(child)%token)%value == w_parameter
+      child = node(child)%next
+    end do
+  end function has_constants
+
   ! The statement with those of its names that are needed. first: node of the first one
   subroutine put_list(b, item, first)
     type(buffer), intent(inout) :: b
@@ -537,12 +549,7 @@ contains
     integer :: child, value, behind
     logical :: is_first, is_kept, is_constant
     is_first = .true.
-    is_constant = .false.
-    child = node(item)%child
-    do while (child /= first .and. child > 0)
-      if (node(child)%kind == r_attr_spec .and. token(node(child)%token)%value == w_parameter) is_constant = .true.
-      child = node(child)%next
-    end do
+    is_constant = has_constants(item)
     child = first
     do while (child > 0)
       is_kept = name_in(child) == 0                  ! an operator
@@ -689,7 +696,8 @@ contains
     end do
   end function has_interface
 
-  ! It is short and nothing in it belongs to its file alone: no saved variable, no procedure inside, no directive
+  ! It is short and nothing in it belongs to its file alone: no saved variable, no procedure inside, no directive.
+  ! Constants and modules that it uses itself may be there
   function keeps_body(n) result(answer)
     integer, intent(in) :: n
     logical :: answer
@@ -712,9 +720,12 @@ contains
     integer :: child
     select case (node(n)%kind)
     case (r_data_stmt, r_save_stmt, r_format_stmt, r_stmt_function_stmt, r_entry_stmt, r_internal_subprogram_part, &
-          r_initialization, r_language_binding_spec, r_common_stmt, r_equivalence_stmt, r_interface_block, r_use_stmt, &
-          r_derived_type_def, r_namelist_stmt)
+          r_initialization, r_language_binding_spec, r_common_stmt, r_equivalence_stmt, r_interface_block, r_derived_type_def, &
+          r_namelist_stmt)
       answer = .true.
+    case (r_type_declaration_stmt)
+      answer = .false.
+      if (has_constants(n)) return
     case (r_attr_spec)
       answer = token(node(n)%token)%value == w_save
     case default
