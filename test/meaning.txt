@@ -198,6 +198,44 @@ program p
 end program p
 --- invalid 3: number too large
 program p
+  integer(1) :: k
+  k = -128_1
+end program p
+--- invalid 3: number too large
+program p
+  integer(2) :: k
+  k = 32768_2
+end program p
+--- valid: the largest numbers of their kinds
+program p
+  integer(1) :: k
+  integer(2) :: m
+  k = -127_1 - 1_1
+  m = 32767_2
+end program p
+--- valid: the number of a unit is no word of DEC
+program p
+  open (60, status='scratch'); open (61, status='scratch'); open (62, status='scratch'); open (63, status='scratch')
+  open (64, status='scratch'); open (65, status='scratch'); open (66, status='scratch'); open (67, status='scratch')
+  open (68, status='scratch'); open (69, status='scratch'); open (70, status='scratch'); open (71, status='scratch')
+  open (72, status='scratch'); open (73, status='scratch'); open (74, status='scratch'); open (75, status='scratch')
+  open (76, status='scratch'); open (77, status='scratch'); open (78, status='scratch'); open (79, status='scratch')
+  open (80, status='scratch'); open (81, status='scratch'); open (82, status='scratch'); open (83, status='scratch')
+  open (84, status='scratch'); open (85, status='scratch'); open (86, status='scratch'); open (87, status='scratch')
+  open (88, status='scratch'); open (89, status='scratch'); open (90, status='scratch'); open (91, status='scratch')
+end program p
+--- invalid 3: smaller than the first bound
+program p
+  integer, allocatable :: z(:)[:, :]
+  allocate (z(3)[2:1, *])
+end program p
+--- valid: one image in this direction
+program p
+  integer, allocatable :: z(:)[:, :]
+  allocate (z(3)[1:1, *])
+end program p
+--- invalid 3: number too large
+program p
   integer :: i
   i = 2147483648
 end program p

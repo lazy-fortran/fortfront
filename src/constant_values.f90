@@ -109,7 +109,9 @@ contains
       end if
     end do
     if (wraps_numbers) call cut(value, 8*min(types(node(n)%type)%kind, 8))
-    if (types(node(n)%type)%kind == 4 .and. value > 2147483647) call reject(t, 'number too large')
+    if (types(node(n)%type)%kind <= 4) then
+      if (value > ishft(1_int64, 8*types(node(n)%type)%kind - 1) - 1) call reject(t, 'number too large')
+    end if
   end subroutine get_integer
 
   subroutine get_unsigned(n, value, is_known)        ! 4294967295u

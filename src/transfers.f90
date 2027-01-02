@@ -4,7 +4,7 @@ module transfers
   use loop_calls, only: note_change
   use tree, only: e_intrinsic
   use array_sizes, only: count_elements
-  use fortran_tokens, only: spelling, token, k_integer, k_symbol, symbol_code, reads_structures, takes_any_boz
+  use fortran_tokens, only: spelling, token, k_integer, k_name, k_symbol, symbol_code, reads_structures, takes_any_boz
   use names, only: enter_text
   use messages, only: object_to, reject, need_standard, need_extension, is_extended, default_integer
   use tree, only: new_node, e_parentheses, node, e_name, e_literal, e_implied_do, e_element
@@ -187,6 +187,7 @@ contains
     integer :: name
     name = token(node(n)%token)%value
     if (is_named(node(n)%token)) return
+    if (token(node(n)%token)%kind /= k_name) name = 0          ! the value of a number could be the code of such a word
     if (is_open .and. (name == w_shared .or. name == w_noshared)) name = w_share
     if (.not. is_open .or. (name /= w_share .and. name /= w_readonly)) name = 0
   end function specifier_name
